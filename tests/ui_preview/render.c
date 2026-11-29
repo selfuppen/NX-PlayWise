@@ -2866,6 +2866,10 @@ static int check_batch8_pages_text(const PtcUiModel *baseline, int dark, int sty
                     fprintf(stderr, "FAIL: software info idle state text mismatch\n");
                     ++failed;
                 }
+                if (action_trace_has_text(ptc_ui_text(PTC_UI_T_A_CLOSE))) {
+                    fprintf(stderr, "FAIL: software info must not show A Close button\n");
+                    ++failed;
+                }
                 if (scenario == 1 && !action_trace_has_text(ptc_ui_text(PTC_UI_T_SW_INFO_UP_TO_DATE))) {
                     fprintf(stderr, "FAIL: software info current state text mismatch\n");
                     ++failed;
@@ -3277,6 +3281,33 @@ static int render_update_previews(const char *directory, const PtcUiModel *basel
             stale.view = PTC_UI_PARENT;
             stale.parent_page = PTC_UI_PARENT_TODAY;
             failed |= save_preview(directory, "parent", "parent-today-stale", &stale, dark);
+        }
+        {
+            PtcUiModel chk = *baseline;
+            PtcUiThemeView theme = ptc_ui_theme_make_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+                PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+            chk.view = PTC_UI_CHILD;
+            chk.overlay = PTC_UI_OVERLAY_NONE;
+            chk.update_status = PTC_UPDATE_CHECKING;
+            chk.update_busy = true;
+            memset(&action_trace, 0, sizeof(action_trace));
+            action_trace.enabled = true;
+            ptc_ui_graphics_draw(&chk, &theme);
+            action_trace.enabled = false;
+            PtcUiRect bar = ptc_ui_time_status_bar_for_model(&chk);
+            bool found_hint = false;
+            for (int i = 0; i < action_trace.count; ++i) {
+                if (strcmp(action_trace.text[i], ptc_ui_text(PTC_UI_T_UPDATE_CHECKING_BG_HINT)) == 0) {
+                    UiRect b = action_trace.bounds[i];
+                    found_hint = b.x >= 124 && b.x + b.width <= bar.x - 16 &&
+                                 b.y >= 78 && b.y + b.height <= 102;
+                    break;
+                }
+            }
+            if (!found_hint) {
+                fprintf(stderr, "FAIL: child checking hint missing or out of bounds dark=%d\n", dark);
+                ++failed;
+            }
         }
     }
     failed |= check_rules_explain_cards(baseline);

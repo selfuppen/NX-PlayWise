@@ -10,6 +10,7 @@
 #include "../../common/time/ptc_time.h"
 #include "../../common/protocol/error_code.h"
 #include "../../common/protocol/result_builder.h"
+#include "../../common/update/update.h"
 #include "../../companion/result_summary.h"
 #include "../../third_party/cjson/cJSON.h"
 
@@ -1938,8 +1939,14 @@ static void test_release_hit_targets(void)
 
     model.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
     model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
-              "software information close button");
+    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_NONE, 0,
+              "software information removes misleading A-close footer button when idle");
+    check_hit(hit_center(&model, ptc_ui_version_about_go_update_rect()), PTC_UI_HIT_VERSION_UPDATE_TAB, 0,
+              "software information retains online update entry card");
+    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
+              "software information uses top back button to close");
+    check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
+              "software information uses footer back button to close");
     check_hit(hit_center(&model, ptc_ui_version_about_reload_rect()), PTC_UI_HIT_NONE, 0,
               "current version has no inline hot reload button");
     check_true(ptc_ui_cancel_overlay(&model), "software information closes with the shared modal path");
@@ -1948,8 +1955,8 @@ static void test_release_hit_targets(void)
     model.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
     model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
     model.parent_support_only = true;
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
-              "read-only support retains only a close action");
+    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_NONE, 0,
+              "read-only support hides A-close and blocks hot reload action");
     check_hit(hit_center(&model, ptc_ui_version_about_reload_rect()), PTC_UI_HIT_NONE, 0,
               "read-only support has no inline hot reload button");
     model.parent_support_only = false;
@@ -1959,6 +1966,19 @@ static void test_release_hit_targets(void)
               "pending software information exposes inline hot reload action");
     check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
               "pending software information exposes back button");
+
+    model.overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
+    model.update_hub_tab = 1;
+    model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
+    check_hit(hit_center(&model, ptc_ui_settings_page_primary_rect()), PTC_UI_HIT_NONE, 0,
+              "version & QR hub tab hides A-close footer button when idle");
+    check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()), PTC_UI_HIT_UPDATE_ACTION, 12,
+              "version & QR hub tab routes footer back to B-cancel");
+    model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
+    check_hit(hit_center(&model, ptc_ui_settings_page_primary_rect()), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
+              "version & QR hub tab exposes primary footer action when hot reload is pending");
+    model.update_hub_tab = 0;
+    model.hot_reload_status = PTC_UI_HOT_RELOAD_UNKNOWN;
     model.operation = PTC_UI_OPERATION_HOT_RELOAD;
     model.overlay = PTC_UI_OVERLAY_CONFIRM;
     check_int(ptc_ui_take_confirmed_operation(&model), PTC_UI_OPERATION_HOT_RELOAD,
@@ -5490,6 +5510,51 @@ static void test_online_update_layout(void)
     model.update_status = 2;
     check_true(ptc_ui_settings_status_label(&model) == NULL,
         "current software status clears support badge");
+
+    /* Background checking & exit-draining header hint visibility */
+    {
+        PtcUiModel chk = {0};
+        chk.view = PTC_UI_CHILD;
+        chk.overlay = PTC_UI_OVERLAY_NONE;
+        chk.update_status = PTC_UPDATE_IDLE;
+        check_true(!ptc_ui_update_checking_hint_visible(&chk),
+            "idle status does not show background checking hint");
+        chk.update_status = PTC_UPDATE_CHECKING;
+        check_true(ptc_ui_update_checking_hint_visible(&chk),
+            "startup update check shows non-blocking hint in child view");
+        chk.update_status = PTC_UPDATE_CURRENT;
+        chk.calendar_update_status = PTC_UPDATE_CHECKING;
+        check_true(ptc_ui_update_checking_hint_visible(&chk),
+            "startup calendar check also shows non-blocking hint");
+        chk.view = PTC_UI_PARENT;
+        chk.update_busy = true;
+        check_true(ptc_ui_update_action_enabled(&chk, 6),
+            "calendar check can be canceled when update_busy is set");
+        chk.update_busy = false;
+        chk.view = PTC_UI_CHILD;
+        chk.calendar_update_status = PTC_UPDATE_IDLE;
+        chk.update_status = PTC_UPDATE_AVAILABLE;
+        strcpy(chk.update_version, "2.1.0");
+        check_true(ptc_ui_update_badge_visible(&chk) && !ptc_ui_update_checking_hint_visible(&chk),
+            "available update badge takes precedence over checking hint");
+        chk.update_status = PTC_UPDATE_CHECKING;
+        chk.overlay = PTC_UI_OVERLAY_PIN;
+        check_true(!ptc_ui_update_checking_hint_visible(&chk),
+            "checking hint hides when an overlay is open");
+        chk.overlay = PTC_UI_OVERLAY_NONE;
+        chk.recovery_active = true;
+        check_true(!ptc_ui_update_checking_hint_visible(&chk),
+            "checking hint hides during active recovery");
+        chk.recovery_active = false;
+        chk.hot_reload_status = PTC_UI_HOT_RELOAD_RUNNING;
+        check_true(!ptc_ui_update_checking_hint_visible(&chk),
+            "checking hint hides while hot reload is running");
+        chk.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
+        chk.update_status = PTC_UPDATE_IDLE;
+        chk.update_exit_pending = true;
+        check_true(ptc_ui_update_checking_hint_visible(&chk),
+            "exit draining keeps exit hint visible in header");
+    }
 }
 
 static void test_upgrade_flow_and_grace_state(void)

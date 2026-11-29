@@ -168,7 +168,7 @@ static bool fetch(PtcOnlineUpdater *u, const char *initial, Download *d, unsigne
         curl_easy_cleanup(curl); return false;
     }
     u64 started = armGetSystemTick(); unsigned timeout = d->file ? 180 : 20;
-    for (int redirects = 0; redirects <= 3 && ptc_update_url_for(url, source, d->file != NULL, redirects > 0); ++redirects) {
+    for (int redirects = 0; redirects <= 3 && !atomic_load(&u->cancel) && ptc_update_url_for(url, source, d->file != NULL, redirects > 0); ++redirects) {
         if (d->file && (d->used || fseek(d->file, 0, SEEK_SET))) break;
         d->used = d->headers = d->skipped = 0; d->redirect = false;
         uint64_t elapsed = armTicksToNs(armGetSystemTick() - started) / UINT64_C(1000000000);
@@ -244,7 +244,7 @@ static bool network_job(PtcOnlineUpdater *u)
         }
     }
     bool ok = false;
-    if (curl && u->job == PTC_ONLINE_JOB_CALENDAR) {
+    if (curl && !atomic_load(&u->cancel) && u->job == PTC_ONLINE_JOB_CALENDAR) {
         char *text = calloc(1, PTC_UPDATE_METADATA_LIMIT + 1);
         char root[768];
         Download d = {u, NULL, text, 0, PTC_UPDATE_METADATA_LIMIT, 0, 0, false};
@@ -265,7 +265,7 @@ static bool network_job(PtcOnlineUpdater *u)
         u->calendar_status = !ok ? PTC_UPDATE_FAILED :
             (imported ? PTC_UPDATE_COMPLETED : PTC_UPDATE_CURRENT);
         free(text);
-    } else if (curl && u->job == 1) {
+    } else if (curl && !atomic_load(&u->cancel) && u->job == 1) {
         char *text = calloc(1, PTC_UPDATE_METADATA_LIMIT + 1);
         Download d = {u, NULL, text, 0, PTC_UPDATE_METADATA_LIMIT, 0, 0, false};
         const char *urls[] = {PTC_UPDATE_REPO_URL, PTC_UPDATE_FALLBACK_URL};
@@ -287,7 +287,7 @@ static bool network_job(PtcOnlineUpdater *u)
             u->status = ptc_update_offer_status(&u->offer, PLAYWISE_VERSION, u->stable_only);
         }
         free(text);
-    } else if (curl && u->job == 2) {
+    } else if (curl && !atomic_load(&u->cancel) && u->job == 2) {
         char relative[160], path[768];
         snprintf(relative, sizeof(relative), "switch/playwise/updates/%s/download.zip", u->journal.transaction_id);
         ok = ptc_update_fs_path(&u->fs, relative, path, sizeof(path)) && !u->fs.io.exists(&u->fs, relative) &&

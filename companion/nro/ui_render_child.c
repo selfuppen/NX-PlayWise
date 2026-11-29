@@ -815,7 +815,12 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
             headline = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_PROTECTION_TITLE);
             subtext = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_PROTECTION_SUB);
         } else if (!p->fresh) {
-            subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_PENDING_SUB);
+            if (model->waiting) {
+                headline = ptc_ui_text(PTC_UI_T_READING_TODAY_S_GAME_STATUS);
+                subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_LOADING_SUB);
+            } else {
+                subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_PENDING_SUB);
+            }
         } else if (overview->blocked) {
             if (overview->reasons == PTC_UI_STOP_DAILY) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DAILY_SUB);
             else if (overview->reasons == PTC_UI_STOP_DOCK) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DOCK_SUB);
@@ -896,6 +901,7 @@ static void draw_child_today_hero(uint32_t *pixels, uint32_t stride, const PtcUi
         if (hot_reload_recovery) pill_title = ptc_ui_text(PTC_UI_T_REQUIRES_RECOVERY);
         else if (hot_reload_pending) pill_title = ptc_ui_text(PTC_UI_T_TO_BE_LOADED);
         else if (reconfirm) pill_title = ptc_ui_text(PTC_UI_T_RECONFIRM_BADGE);
+        else if (!parent_step_needed && !overview->fresh && model->waiting) pill_title = ptc_ui_text(PTC_UI_T_SYNCING);
     }
     char fitted_pill[96];
     fit_text(fitted_pill, sizeof(fitted_pill), pill_title, 13, left.width - 68);
@@ -1353,12 +1359,15 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
                       ptc_ui_text((model->child_actions_focused || model->header_language_focused)
                           ? PTC_UI_T_OVERVIEW_FOCUS : PTC_UI_T_A_ENTER_CODE),
                       18, disabled && !model->header_language_focused ? UI_DISABLED : UI_MUTED);
-    if (model->show_parent_shortcut_hint && model->custom_shortcut_enabled)
+    if (model->update_exit_pending) {
+        snprintf(hint, sizeof(hint), "%s", ptc_ui_text(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK));
+    } else if (model->show_parent_shortcut_hint && model->custom_shortcut_enabled)
         ptc_ui_format_custom_shortcut_hint(model->custom_shortcut_label, hint, sizeof(hint));
     else snprintf(hint, sizeof(hint), "%s", ptc_ui_text(PTC_UI_T_STATUS_AUTO_SYNCS_IN_BACKGROUND));
     fit_text(fitted_hint, sizeof(fitted_hint), hint, 18, ptc_ui_child_footer_rect(1).w - 24);
     draw_text_center(pixels, stride, to_uirect(ptc_ui_child_footer_rect(1)), fitted_hint, 18, UI_RGB(UI_BLENDED(text_secondary)));
-    draw_footer_button(pixels, stride, ptc_ui_child_footer_rect(2), ptc_ui_text(PTC_UI_T_B_EXIT));
+    draw_button_label(pixels, stride, to_uirect(ptc_ui_child_footer_rect(2)), ptc_ui_text(PTC_UI_T_B_EXIT),
+                      18, model->update_exit_pending ? UI_DISABLED : UI_MUTED);
     draw_refresh_footer_button(pixels, stride, ptc_ui_child_refresh_rect(),
         ptc_ui_text(PTC_UI_T_Y_REFRESH), ptc_ui_status_needs_refresh(model, now),
         ptc_ui_status_refresh_failed(model), false, model->waiting);

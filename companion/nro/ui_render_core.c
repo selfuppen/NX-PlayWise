@@ -92,19 +92,37 @@ void draw_header(uint32_t *pixels, uint32_t stride, const char *title, const cha
 
 void draw_update_badge(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    if (!ptc_ui_update_badge_visible(model)) return;
-    UiRect update = to_uirect(ptc_ui_update_badge_rect(model));
-    char label[64];
-    fill_round_rect(pixels, stride, update, 6, UI_ACCENT_SOFT);
-    draw_rect_outline(pixels, stride, update, 6, 1, UI_ACCENT);
-    fit_text(label, sizeof(label), ptc_ui_text(PTC_UI_T_UPDATE_BADGE), 12, update.width - 32);
-    int label_x = update.x + update.width - 8 - measure_text(label, 12);
-    int icon_x = label_x - 13;
-    draw_line(pixels, stride, icon_x, update.y + 5, icon_x, update.y + 11, 1, UI_ACCENT);
-    draw_line(pixels, stride, icon_x - 3, update.y + 8, icon_x, update.y + 11, 1, UI_ACCENT);
-    draw_line(pixels, stride, icon_x, update.y + 11, icon_x + 3, update.y + 8, 1, UI_ACCENT);
-    draw_line(pixels, stride, icon_x - 4, update.y + 14, icon_x + 4, update.y + 14, 1, UI_ACCENT);
-    draw_text(pixels, stride, label_x, update.y + 14, label, 12, UI_ACCENT);
+    if (ptc_ui_update_badge_visible(model)) {
+        UiRect update = to_uirect(ptc_ui_update_badge_rect(model));
+        char label[64];
+        fill_round_rect(pixels, stride, update, 6, UI_ACCENT_SOFT);
+        draw_rect_outline(pixels, stride, update, 6, 1, UI_ACCENT);
+        fit_text(label, sizeof(label), ptc_ui_text(PTC_UI_T_UPDATE_BADGE), 12, update.width - 32);
+        int label_x = update.x + update.width - 8 - measure_text(label, 12);
+        int icon_x = label_x - 13;
+        draw_line(pixels, stride, icon_x, update.y + 5, icon_x, update.y + 11, 1, UI_ACCENT);
+        draw_line(pixels, stride, icon_x - 3, update.y + 8, icon_x, update.y + 11, 1, UI_ACCENT);
+        draw_line(pixels, stride, icon_x, update.y + 11, icon_x + 3, update.y + 8, 1, UI_ACCENT);
+        draw_line(pixels, stride, icon_x - 4, update.y + 14, icon_x + 4, update.y + 14, 1, UI_ACCENT);
+        draw_text(pixels, stride, label_x, update.y + 14, label, 12, UI_ACCENT);
+        return;
+    }
+    if (!ptc_ui_update_checking_hint_visible(model)) return;
+    PtcUiRect bar = ptc_ui_time_status_bar_for_model(model);
+    int max_w = bar.x - 16 - 124;
+    if (max_w < 128) max_w = 128;
+    const char *raw = ptc_ui_text(model->update_exit_pending
+        ? PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK : PTC_UI_T_UPDATE_CHECKING_BG_HINT);
+    char label[96];
+    fit_text(label, sizeof(label), raw, 12, max_w - 28);
+    int pill_w = measure_text(label, 12) + 28;
+    if (pill_w > max_w) pill_w = max_w;
+    UiRect pill = {124, 80, pill_w, 20};
+    bool exiting = model->update_exit_pending;
+    fill_round_rect(pixels, stride, pill, 6, exiting ? UI_WARNING_SOFT : UI_SURFACE);
+    draw_rect_outline(pixels, stride, pill, 6, 1, exiting ? UI_WARNING_BORDER : UI_BORDER);
+    fill_round_rect(pixels, stride, (UiRect){pill.x + 8, pill.y + 7, 6, 6}, 3, exiting ? UI_WARNING : UI_ACCENT);
+    draw_text(pixels, stride, pill.x + 20, pill.y + 14, label, 12, exiting ? UI_WARNING_TEXT : UI_MUTED);
 }
 
 uint32_t time_projection_color(PtcUiTimeState state)

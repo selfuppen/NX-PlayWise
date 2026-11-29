@@ -307,7 +307,7 @@ void online_update_action(UiState *ui, int action)
         ui->model.update_cleanup_failed = false;
         list_backups(ui); ui->model.overlay = PTC_UI_OVERLAY_UPDATE_BACKUPS; ui->model.overlay_selection = 0; return;
     }
-    if (action == 6 && u->worker_live && u->job <= 2) {
+    if (action == 6 && u->worker_live && (u->job <= 2 || u->job == PTC_ONLINE_JOB_CALENDAR)) {
         ptc_audio_play(PTC_SE_CANCEL);
         atomic_store(&u->cancel, true);
         return;
@@ -465,6 +465,9 @@ void handle_online_update_input(UiState *ui, u64 down)
 #ifndef PLAYWISE_EDEN
                 open_hot_reload_confirmation(ui);
 #endif
+            } else if (ui->model.update_busy) {
+                ptc_audio_play(PTC_SE_ERROR);
+                snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TAB_LOCKED_BUSY));
             } else {
                 ptc_audio_play(PTC_SE_TAB);
                 ui->model.update_hub_tab = 0;

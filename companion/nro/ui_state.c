@@ -12,7 +12,7 @@ bool ptc_ui_update_action_enabled(const PtcUiModel *m, int action)
 {
     if (!m || m->view != PTC_UI_PARENT || action < 0 || action > 8) return false;
     if (ptc_ui_online_update_blocks_input(m)) return false;
-    if (m->update_busy) return action == 6 && (m->update_status == PTC_UPDATE_CHECKING || m->update_status == PTC_UPDATE_DOWNLOADING || m->update_status == PTC_UPDATE_VERIFYING);
+    if (m->update_busy) return action == 6 && (m->update_status == PTC_UPDATE_CHECKING || m->update_status == PTC_UPDATE_DOWNLOADING || m->update_status == PTC_UPDATE_VERIFYING || m->calendar_update_status == PTC_UPDATE_CHECKING);
     if (action == 4) return true;
     if (action == 7) return m->update_status == PTC_UPDATE_AWAITING_REOPEN;
     if (action == 8) return m->update_notes[0] != '\0';
@@ -51,6 +51,19 @@ bool ptc_ui_update_badge_visible(const PtcUiModel *m)
         !ptc_ui_setup_activating_grace(m) &&
         !m->weekly_dirty && !m->holiday_dirty &&
         !m->bedtime_dirty && !m->dock_dirty && !ptc_ui_eye_care_dirty(m);
+}
+
+bool ptc_ui_update_checking_hint_visible(const PtcUiModel *m)
+{
+    if (!m || (m->view != PTC_UI_CHILD && m->view != PTC_UI_PARENT) ||
+        m->overlay != PTC_UI_OVERLAY_NONE || ptc_ui_update_badge_visible(m))
+        return false;
+    if (m->update_exit_pending) return true;
+    if (m->recovery_active || m->hot_reload_status == PTC_UI_HOT_RELOAD_RUNNING ||
+        ptc_ui_setup_activating_grace(m))
+        return false;
+    return m->update_status == PTC_UPDATE_CHECKING ||
+        m->calendar_update_status == PTC_UPDATE_CHECKING;
 }
 #include "ui_layout.h"
 

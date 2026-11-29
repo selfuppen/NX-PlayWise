@@ -61,6 +61,7 @@ int main(int argc, char **argv)
     bool install_defaults_ready;
 #ifndef PLAYWISE_EDEN
     bool backend_expected;
+    bool exit_draining = false;
 #endif
 #ifdef PLAYWISE_EDEN
     /* PtcSysmodule alone is ~10 KiB, far too much for the main thread stack. */
@@ -246,8 +247,12 @@ int main(int argc, char **argv)
             ui.r_stick_prev_h_dir = 0;
         }
         bool upgrade_input_blocked = ptc_ui_busy_modal_blocks_input(&ui.model);
-        if (upgrade_input_blocked) {
-            if (down != 0 || (touch_active && !touch_down)) {
+        if (upgrade_input_blocked
+#ifndef PLAYWISE_EDEN
+            || exit_draining
+#endif
+        ) {
+            if (upgrade_input_blocked && (down != 0 || (touch_active && !touch_down))) {
                 ptc_audio_play(PTC_SE_ERROR);
             }
             touch_down = touch_active;
@@ -436,6 +441,25 @@ int main(int argc, char **argv)
         if (ui.exit_requested) {
             running = false;
         }
+#ifndef PLAYWISE_EDEN
+        if (!running && !exit_draining && ui.updater.worker_live &&
+            (ui.updater.job <= 2 || ui.updater.job == PTC_ONLINE_JOB_CALENDAR)) {
+            exit_draining = true;
+            running = true;
+            ui.exit_requested = false;
+            ui.model.update_exit_pending = true;
+            atomic_store(&ui.updater.cancel, true);
+            snprintf(ui.model.message, sizeof(ui.model.message), "%s",
+                ptc_ui_text(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK));
+            draw_elapsed_ms = DRAW_INTERVAL_MS;
+        }
+        if (exit_draining) {
+            (void)ptc_online_update_poll(&ui.updater);
+            if (!ui.updater.worker_live) {
+                running = false;
+            }
+        }
+#endif
 
         int elapsed_ms = ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms());
         background_poll_elapsed_ms = ptc_loop_add_ms(background_poll_elapsed_ms, elapsed_ms);

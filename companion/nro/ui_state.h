@@ -270,4 +270,5 @@ bool ptc_ui_calendar_update_action_enabled(const PtcUiModel *model, int action);
 bool ptc_ui_update_action_enabled(const PtcUiModel *model, int action);
 bool ptc_ui_update_can_resume_backup(const PtcUiModel *model);
 bool ptc_ui_update_badge_visible(const PtcUiModel *model);
+bool ptc_ui_update_checking_hint_visible(const PtcUiModel *model);
 #endif

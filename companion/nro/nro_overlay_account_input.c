@@ -294,14 +294,23 @@ static void handle_software_info_overlay_input(UiState *ui, u64 down)
         ui->model.software_info_repo_source = ui->model.software_info_repo_source ? 0 : 1;
         return;
     }
-    if ((down & (HidNpadButton_A | HidNpadButton_Plus)) &&
-        ui->model.hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !ui->model.parent_support_only) {
-#ifndef PLAYWISE_EDEN
-        open_hot_reload_confirmation(ui);
-#endif
-    } else if (down & (HidNpadButton_B | HidNpadButton_A | HidNpadButton_Plus)) {
+    if (down & HidNpadButton_B) {
         ptc_audio_play(PTC_SE_CANCEL);
         ptc_ui_cancel_overlay(&ui->model);
+        return;
+    }
+    if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+        if (ui->model.hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !ui->model.parent_support_only) {
+#ifndef PLAYWISE_EDEN
+            open_hot_reload_confirmation(ui);
+#endif
+        } else if (ui->model.update_busy) {
+            ptc_audio_play(PTC_SE_ERROR);
+            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TAB_LOCKED_BUSY));
+        } else {
+            ptc_audio_play(PTC_SE_TAB);
+            open_version_update(ui, 0);
+        }
     }
     return;
 }

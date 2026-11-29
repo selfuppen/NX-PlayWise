@@ -1309,7 +1309,8 @@ static void draw_software_info_overlay(uint32_t *pixels, uint32_t stride, const 
     fill_round_rect(pixels, stride, (UiRect){banner.x + 12, banner.y + 16, 5, banner.height - 32},
                     3, banner_bar_color);
 
-    const char *btn_lbl = ptc_ui_text(update_available ? PTC_UI_T_UPDATE_NOW_ENTRY : PTC_UI_T_UPDATE_ENTRY);
+    const char *btn_lbl = ptc_ui_text(pending ? PTC_UI_T_UPDATE_TAB_ONLINE :
+        (update_available ? PTC_UI_T_UPDATE_NOW_ENTRY : PTC_UI_T_UPDATE_ENTRY));
     int cta_w = measure_text(btn_lbl, 15) + 34;
     if (cta_w < 166) cta_w = 166;
     if (cta_w > 240) cta_w = 240;
@@ -1407,9 +1408,6 @@ static void draw_software_info_overlay(uint32_t *pixels, uint32_t stride, const 
                     ptc_ui_text(model->hot_reload_capture_restart
                         ? PTC_UI_T_CAPTURE_RESTART_BUTTON : PTC_UI_T_A_LOAD_NEW_VERSION),
                     true, false, false);
-    } else {
-        home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                    ptc_ui_text(PTC_UI_T_A_CLOSE), true, false, false);
     }
     if (ptc_ui_online_update_blocks_input(model)) {
         draw_update_busy_modal(pixels, stride, model);
