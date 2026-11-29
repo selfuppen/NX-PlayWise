@@ -300,11 +300,39 @@ def _is_reparse(path: Path) -> bool:
     return bool(getattr(st, 'st_file_attributes', 0) & 1024) or stat.S_ISLNK(st.st_mode)
 
 
+def _win_long_path(abs_path: str) -> str:
+    """Expand Windows 8.3 short components without resolving junctions or symlinks."""
+    import ctypes
+
+    get_long = ctypes.windll.kernel32.GetLongPathNameW
+    get_long.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get_long.restype = ctypes.c_uint32
+    tail: list[str] = []
+    cur = abs_path
+    while cur:
+        needed = get_long(cur, None, 0)
+        if needed:
+            buf = ctypes.create_unicode_buffer(needed + 1)
+            written = get_long(cur, buf, len(buf))
+            if written:
+                expanded = buf.value
+                return os.path.join(expanded, *reversed(tail)) if tail else expanded
+        parent, name = os.path.split(cur)
+        if not name or parent == cur:
+            break
+        tail.append(name)
+        cur = parent
+    return abs_path
+
+
 def _norm_path(path: Path | str) -> str:
     text = str(path)
     if text.startswith('\\\\?\\'):
         text = text[4:]
-    return os.path.normcase(os.path.abspath(text)).rstrip('\\/')
+    abs_path = os.path.abspath(text)
+    if os.name == 'nt':
+        abs_path = _win_long_path(abs_path)
+    return os.path.normcase(abs_path).rstrip('\\/')
 
 
 def _rmtree(path: Path) -> None:

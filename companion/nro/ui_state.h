@@ -96,6 +96,7 @@ PtcUiTextId ptc_ui_setup_option_title(int index);
 unsigned ptc_ui_setup_option_revision(int index);
 int ptc_ui_setup_next_option(const PtcUiModel *model);
 void ptc_ui_setup_sync(PtcUiModel *model);
+void ptc_ui_clear_pairing_qr(PtcUiModel *model);
 void ptc_ui_return_from_parent(PtcUiModel *model);
 void ptc_ui_setup_record_issue(PtcUiModel *model, PtcUiSetupIssueKind kind, int code);
 bool ptc_ui_setup_has_issues(const PtcUiModel *model);
@@ -271,4 +272,8 @@ bool ptc_ui_update_action_enabled(const PtcUiModel *model, int action);
 bool ptc_ui_update_can_resume_backup(const PtcUiModel *model);
 bool ptc_ui_update_badge_visible(const PtcUiModel *model);
 bool ptc_ui_update_checking_hint_visible(const PtcUiModel *model);
+static inline bool ptc_ui_pairing_qr_visible(const PtcUiModel *model)
+{
+    return model != NULL && model->qr_code[0] > 0;
+}
 #endif

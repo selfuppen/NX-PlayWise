@@ -22,13 +22,6 @@ static const UiAction PLAN_ACTIONS[] = {
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_AUTONOMY_BUFFER_2), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_SUCCESS, UI_ACTION_ICON_BUFFER, UI_ACTION_VISUAL_NONE},
 };
 
-static const UiAction GRANT_ACTIONS[] = {
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_HOST_GENERATION), PTC_UI_TEXT_REFERENCE(PTC_UI_T_NATIVE_SIGNATURE_8_BIT_CODE), UI_SUCCESS, UI_ACTION_ICON_CONSOLE, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_MOBILE_PC_GENERATOR), PTC_UI_TEXT_REFERENCE(PTC_UI_T_AVAILABLE_OFFLINE_ACROSS_DEVICES), UI_ACCENT, UI_ACTION_ICON_DEVICE, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_GRANT_SETTINGS), PTC_UI_TEXT_REFERENCE(PTC_UI_T_DEVICE_AND_KEY_CONFIGURED), UI_MUTED, UI_ACTION_ICON_SLIDERS, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_USAGE_HISTORY), PTC_UI_TEXT_REFERENCE(PTC_UI_T_LAST_100), UI_MUTED, UI_ACTION_ICON_HISTORY, UI_ACTION_VISUAL_NONE},
-};
-
 static const UiAction SETTINGS_ACTIONS[] = {
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_CHANGE_PIN), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_ENABLED), UI_ACCENT, UI_ACTION_ICON_KEY, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_ALERT_PREFERENCES), "", UI_SUCCESS, UI_ACTION_ICON_NOTIFICATION, UI_ACTION_VISUAL_NONE},
@@ -41,7 +34,6 @@ static const UiAction SETTINGS_ACTIONS[] = {
 const UiAction GRANT_MANAGER_ACTIONS[] = {
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_MANAGES_THE_TIME_CODE_DEVICE_NAME), PTC_UI_TEXT_REFERENCE(PTC_UI_T_VIEW_ENTER_OR_RANDOMLY_GENERATE_DEVICE_NAMES), UI_ACCENT, UI_ACTION_ICON_DEVICE, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_MANAGE_GRANT_CODE_KEYS), PTC_UI_TEXT_REFERENCE(PTC_UI_T_VIEW_ENTER_OR_RANDOMLY_GENERATE_A_SIGNING), UI_DANGER, UI_ACTION_ICON_KEY, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_EXPORT_MOBILE_PHONE_COMPUTER_CONFIGURATION), PTC_UI_TEXT_REFERENCE(PTC_UI_T_EXPORT_CONFIGURATION_FILES_FOR_USE_ON_MOBILE), UI_SUCCESS, UI_ACTION_ICON_EXPORT, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_EDIT_QR_CODE_JUMP_ADDRESS), PTC_UI_TEXT_REFERENCE(PTC_UI_T_MODIFY_THE_WEB_PAGE_ADDRESS_OPENED_AFTER), UI_ACCENT, UI_ACTION_ICON_DEVICE, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_RESTORE_THE_DEFAULT_ADDRESS_OF_QR_CODE), PTC_UI_TEXT_REFERENCE(PTC_UI_T_RESTORES_THE_DEFAULT_WEB_PAGE_ADDRESS_PROVIDED), UI_MUTED, UI_ACTION_ICON_RESTORE, UI_ACTION_VISUAL_NONE},
 };
@@ -131,10 +123,6 @@ static const UiAction *actions_for_page(PtcUiParentPage page, int *count)
     if (page == PTC_UI_PARENT_PLAN) {
         *count = (int)(sizeof(PLAN_ACTIONS) / sizeof(PLAN_ACTIONS[0]));
         return PLAN_ACTIONS;
-    }
-    if (page == PTC_UI_PARENT_GRANT) {
-        *count = (int)(sizeof(GRANT_ACTIONS) / sizeof(GRANT_ACTIONS[0]));
-        return GRANT_ACTIONS;
     }
     if (page == PTC_UI_PARENT_SETTINGS) {
         *count = (int)(sizeof(SETTINGS_ACTIONS) / sizeof(SETTINGS_ACTIONS[0]));
@@ -592,123 +580,6 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
     }
 }
 
-static void draw_grant_help(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
-{
-    UiRect panel = {842, 176, 384, 452};
-    draw_plan_card(pixels, stride, panel, false);
-
-    int sel = model ? model->selected_index : 0;
-    if (sel < 0 || sel > 3) sel = 0;
-
-    const char *tag = ptc_ui_text(PTC_UI_T_OFFLINE_GRANTS);
-    const char *title = ptc_ui_text(PTC_UI_T_HOST_GENERATION);
-    const char *status_text = ptc_ui_text(PTC_UI_T_NATIVE_SIGNATURE_8_BIT_CODE);
-    uint32_t status_color = UI_ACCENT;
-    const char *desc1 = "";
-    const char *desc2 = "";
-    const char *desc3 = "";
-    const char *action_hint = ptc_ui_text(PTC_UI_T_GRANT_INSPECTOR_OPEN);
-
-    switch (sel) {
-    case 0: /* 主机生成 */
-        tag = ptc_ui_text(PTC_UI_T_OFFLINE_GRANTS);
-        title = ptc_ui_text(PTC_UI_T_GENERATE_CODE_ON_CONSOLE);
-        status_text = ptc_ui_text(PTC_UI_T_NATIVE_SIGNATURE_8_BIT_CODE);
-        status_color = UI_SUCCESS;
-        desc1 = ptc_ui_text(PTC_UI_T_PARENTS_CAN_DIRECTLY_SELECT_THE_SHORTCUT_TIME);
-        desc2 = ptc_ui_text(PTC_UI_T_THE_EXTRA_TIME_CODE_INCLUDES_ANTI_REPLAY);
-        desc3 = ptc_ui_text(PTC_UI_T_PIN_WILL_BE_VERIFIED_AGAIN_BEFORE_GENERATION);
-        break;
-    case 1: /* 手机 / 电脑生成 */
-        tag = ptc_ui_text(PTC_UI_T_PHONE_PC_PAIRING);
-        title = ptc_ui_text(PTC_UI_T_MOBILE_PC_GENERATOR);
-        status_text = ptc_ui_text(PTC_UI_T_AVAILABLE_OFFLINE_ACROSS_DEVICES);
-        status_color = UI_ACCENT;
-        desc1 = ptc_ui_text(PTC_UI_T_RECOMMENDED_SOLUTION_ONE_SCAN_THE_QR_CODE);
-        desc2 = ptc_ui_text(PTC_UI_T_NO_NETWORK_REQUIRED_FOR_DAILY_GENERATION_NO);
-        desc3 = ptc_ui_text(PTC_UI_T_THE_QR_CODE_CONTAINS_A_TIME_CODE);
-        break;
-    case 2: /* 生成设置 */
-        tag = ptc_ui_text(PTC_UI_T_GRANT_SECRET_MANAGEMENT);
-        title = ptc_ui_text(PTC_UI_T_GRANT_SETTINGS);
-        status_text = model && model->demo_secret_enabled
-            ? ptc_ui_text(PTC_UI_T_DEMO) : ptc_ui_text(PTC_UI_T_DEVICE_AND_KEY_CONFIGURED);
-        status_color = model && model->demo_secret_enabled ? UI_WARNING : UI_SUCCESS;
-        desc1 = ptc_ui_text(PTC_UI_T_VIEW_ENTER_OR_RANDOMLY_GENERATE_DEVICE_NAMES);
-        desc2 = ptc_ui_text(PTC_UI_T_IT_IS_RECOMMENDED_TO_USE_RANDOM_GENERATION);
-        desc3 = ptc_ui_text(PTC_UI_T_FILE_CONTAINS_A_TIME_CODED_KEY_AND);
-        break;
-    case 3: /* 使用记录 */
-    default: {
-        tag = ptc_ui_text(PTC_UI_T_SECURITY_AUDIT);
-        title = ptc_ui_text(PTC_UI_T_EXTRA_TIME_CODE_USAGE_RECORD);
-        bool available = model && model->redemption_history_available &&
-            ptc_ui_status_is_fresh(model, ptc_ui_render_now());
-        if (available) {
-            status_text = ptc_ui_text(PTC_UI_T_LAST_100);
-            status_color = UI_ACCENT;
-        } else {
-            status_text = ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED);
-            status_color = UI_MUTED;
-        }
-        desc1 = ptc_ui_text(PTC_UI_T_ONLY_DISPLAYS_THE_LAST_100_SUCCESSFULLY_REDEEMED);
-        desc2 = ptc_ui_text(PTC_UI_T_THE_EXTRA_TIME_CODE_INCLUDES_ANTI_REPLAY);
-        desc3 = ptc_ui_text(PTC_UI_T_NOTE_THE_EXTRA_TIME_CODE_IS_ONLY);
-        break;
-    }
-    }
-
-    char fitted_title[128];
-    fit_text(fitted_title, sizeof(fitted_title), title, 22, panel.width - 48);
-    draw_text(pixels, stride, panel.x + 24, panel.y + 72, fitted_title, 22, UI_RGB(UI_BLENDED(text_primary)));
-
-    char fitted_badge[96], fitted_tag[96];
-    int tag_w = measure_text(tag, 14);
-    int max_badge_w = panel.width - 48 - tag_w - 28;
-    if (max_badge_w < 120) max_badge_w = 120;
-    if (max_badge_w > panel.width - 140) max_badge_w = panel.width - 140;
-    fit_text(fitted_badge, sizeof(fitted_badge), status_text, 12, max_badge_w);
-    int badge_width = measure_text(fitted_badge, 12) + 16;
-    UiRect badge = {panel.x + panel.width - 24 - badge_width, panel.y + 24, badge_width, 26};
-    fit_text(fitted_tag, sizeof(fitted_tag), tag, 14, badge.x - panel.x - 36);
-    fill_round_rect(pixels, stride, badge, 6,
-        status_color == UI_SUCCESS ? UI_SUCCESS_SOFT :
-        (status_color == UI_WARNING ? UI_WARNING_SOFT :
-        (status_color == UI_ACCENT ? UI_ACCENT_SOFT : UI_PAGE)));
-    draw_rect_outline(pixels, stride, badge, 6, 1,
-        status_color == UI_SUCCESS ? UI_SUCCESS_BORDER :
-        (status_color == UI_WARNING ? UI_WARNING_BORDER : status_color));
-    draw_text_center(pixels, stride, badge, fitted_badge, 12, status_color);
-    draw_text(pixels, stride, panel.x + 24, panel.y + 42, fitted_tag, 14, UI_ACCENT);
-
-    UiRect div = {panel.x + 24, panel.y + 92, panel.width - 48, 1};
-    fill_round_rect(pixels, stride, div, 0, UI_BORDER);
-
-    const char *descs[3] = {desc1, desc2, desc3};
-    int desc_y = panel.y + 122;
-    for (int i = 0; i < 3; ++i) {
-        const char *text = descs[i];
-        if (!text || !*text) continue;
-        /* Strip leading UTF-8 bullet ("• ") so draw_wrapped_text never orphans the bullet on its own line. */
-        if ((unsigned char)text[0] == 0xE2 && (unsigned char)text[1] == 0x80 && (unsigned char)text[2] == 0xA2) {
-            text += 3;
-            while (*text == ' ') ++text;
-        }
-        fill_round_rect(pixels, stride, (UiRect){panel.x + 24, desc_y - 8, 5, 5}, 2, UI_ACCENT);
-        desc_y = draw_wrapped_text(pixels, stride, panel.x + 36, desc_y, text, 14,
-                                   panel.width - 60, 18, 3, UI_RGB(UI_BLENDED(text_secondary))) + 6;
-    }
-
-    UiRect hint_box = {panel.x + 24, panel.y + 300, panel.width - 48, 44};
-    fill_round_rect(pixels, stride, hint_box, 10, UI_ACCENT_SOFT);
-    draw_rect_outline(pixels, stride, hint_box, 10, 1, UI_ACCENT);
-    draw_button_label(pixels, stride, hint_box, action_hint, 15, UI_ACCENT);
-
-    draw_wrapped_text(pixels, stride, panel.x + 24, panel.y + panel.height - 76,
-                      ptc_ui_text(PTC_UI_T_NOTE_THE_EXTRA_TIME_CODE_IS_ONLY), 12,
-                      panel.width - 48, 16, 4, UI_MUTED);
-}
-
 static void draw_diagnostic_notice(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect rect = {54, 522, 1172, 128};
@@ -754,7 +625,7 @@ static void draw_parent_header(uint32_t *pixels, uint32_t stride, const PtcUiMod
         model->parent_page == PTC_UI_PARENT_SUPPORT ? ptc_ui_text(PTC_UI_T_COMPATIBILITY_STATUS_DIAGNOSTICS_AND_SAFE_RECOVERY) :
          (model->parent_page == PTC_UI_PARENT_PLAN ? ptc_ui_text(PTC_UI_T_CREDIT_RULES_AND_BEDTIME_PLAN) :
          (model->parent_page == PTC_UI_PARENT_TODAY ? ptc_ui_text(PTC_UI_T_TODAY_S_QUOTA_ADJUSTMENT_AND_SINGLE_MEASURES) :
-         (model->parent_page == PTC_UI_PARENT_GRANT ? ptc_ui_text(PTC_UI_T_OFFLINE_GRANT_SUBTITLE) :
+         (model->parent_page == PTC_UI_PARENT_GRANT ? ptc_ui_text(PTC_UI_T_GRANT_HUB_SUBTITLE) :
           ptc_ui_text(PTC_UI_T_LOCAL_RULES_AND_DEVICE_SECURITY_SETTINGS))));
 
     char subtitle_buf[256];
@@ -1325,34 +1196,6 @@ static void draw_parent_action_grid(uint32_t *pixels, uint32_t stride, const Ptc
         draw_text(pixels, stride, 440 + pw + 8, 195, ptc_ui_text(PTC_UI_T_OPERATES_INDEPENDENTLY), 13, UI_MUTED);
 
     }
-    if (model->parent_page == PTC_UI_PARENT_GRANT) {
-        UiRect grant_banner = {54, 484, 750, 144};
-        fill_round_rect(pixels, stride, grant_banner, 16, UI_SURFACE);
-        draw_rect_outline(pixels, stride, grant_banner, 16, 1, UI_BORDER);
-        fill_round_rect(pixels, stride, (UiRect){grant_banner.x + 16, grant_banner.y + 18, 4, grant_banner.height - 36}, 2, UI_ACCENT);
-        draw_text(pixels, stride, grant_banner.x + 32, grant_banner.y + 36,
-            ptc_ui_text(PTC_UI_T_USAGE_HISTORY), 18, UI_INK);
-        char summary[160];
-        bool available = model->redemption_history_available &&
-            ptc_ui_status_is_fresh(model, ptc_ui_render_now());
-        if (available) {
-            unsigned count = 0, added = 0;
-            for (int row = 0; row < model->redemption_history_count; ++row) {
-                const PtcRedemptionHistoryRecord *record = &model->redemption_history[row];
-                if (record->day_index != model->day_index) continue;
-                ++count;
-                added += record->effective_add_minutes;
-            }
-            snprintf(summary, sizeof(summary), ptc_ui_text(PTC_UI_T_GRANT_TODAY_REDEEMED), count, added);
-        } else {
-            snprintf(summary, sizeof(summary), "%s", ptc_ui_text(PTC_UI_T_UNAVAILABLE));
-        }
-        draw_wrapped_text(pixels, stride, grant_banner.x + 32, grant_banner.y + 76, summary,
-            18, grant_banner.width - 64, 23, 2, available ? UI_INK : UI_MUTED);
-        draw_wrapped_text(pixels, stride, grant_banner.x + 32, grant_banner.y + 119,
-            ptc_ui_text(PTC_UI_T_ONLY_DISPLAYS_THE_LAST_100_SUCCESSFULLY_REDEEMED),
-            13, grant_banner.width - 64, 16, 1, UI_MUTED);
-    }
     for (index = 0; index < action_count; ++index) {
         draw_parent_action_card(pixels, stride, model, actions, index);
     }
@@ -1793,7 +1636,8 @@ void draw_parent(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
         (ptc_ui_operation_feedback_visible(model) || !alert_visible);
 
     draw_parent_header(pixels, stride, model);
-    if (!plan_subpage && model->parent_page != PTC_UI_PARENT_TODAY) {
+    if (!plan_subpage && model->parent_page != PTC_UI_PARENT_TODAY &&
+        model->parent_page != PTC_UI_PARENT_GRANT) {
         draw_parent_action_grid(pixels, stride, model);
     }
     if (draw_parent_plan_surface(pixels, stride, model)) {
@@ -1801,7 +1645,7 @@ void draw_parent(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     } else if (model->parent_page == PTC_UI_PARENT_TODAY) {
         draw_today_status(pixels, stride, model);
     } else if (model->parent_page == PTC_UI_PARENT_GRANT) {
-        draw_grant_help(pixels, stride, model);
+        draw_grant_main_page(pixels, stride, model);
     } else if (model->parent_page == PTC_UI_PARENT_SUPPORT) {
         draw_safety_status(pixels, stride, model);
     }

@@ -75,8 +75,8 @@ class InputFlow(PlanFlow):
         self.select_language(self.identity["input_language"])
         self.open_pairing()
         self.capture("optical-pairing-qr")
-        self.action(button="B")
-        self.wait_ui(overlay=0)
+        self.action(button="A")
+        self.wait_ui(parent_page=2, overlay=0, grant_qr_visible=False)
 
     def write_ids(self) -> list[str]:
         return sorted(p.stem for p in (self.app / "results").glob("*.json") if read(p).get("type") != "status")

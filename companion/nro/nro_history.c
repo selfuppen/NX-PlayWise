@@ -32,8 +32,6 @@ void request_clear_redemption_history(UiState *ui)
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THERE_ARE_CURRENTLY_NO_GRANT_CODE_USAGE));
         return;
     }
-    ui->auth_retry_action = AUTH_RETRY_CLEAR_REDEMPTION_HISTORY;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_BEFORE_CLEARING_ALL_GRANT_CODE_USAGE_RECORDS))) return;
     open_danger_confirm_overlay(ui, PTC_UI_OPERATION_CLEAR_REDEMPTION_HISTORY,
         ptc_ui_text(PTC_UI_T_CLEAR_ALL_GRANT_CODE_USAGE_RECORDS),
         ptc_ui_text(PTC_UI_T_THIS_OPERATION_IS_IRREVERSIBLE_BUT_IT_WILL));

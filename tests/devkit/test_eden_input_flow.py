@@ -66,12 +66,20 @@ def test_preference_navigation() -> None:
                 prefix += [("action", {"button": "A"}), ("wait", {"overlay": 0})]
                 assert flow.calls[:len(prefix)] == prefix, (flow_type.__name__, language, flow.calls)
                 pairing = [
-                    ("page", 2), ("wait", {"selected_index": 0}),
-                    ("action", {"button": "Right"}), ("wait", {"selected_index": 1}),
-                    ("action", {"button": "A"}), ("wait", {"overlay": 22, "pin_length": 0}),
-                    ("pin",), ("wait", {"overlay": 7, "waiting": False}),
+                    ("page", 2),
+                    ("wait", {"parent_page": 2, "overlay": 0, "grant_hub_mode": 0,
+                              "grant_qr_visible": False, "selected_index": 0}),
+                    ("action", {"button": "A"}),
+                    ("wait", {"parent_page": 2, "overlay": 0, "grant_hub_mode": 0,
+                              "grant_qr_visible": True, "waiting": False}),
                 ]
                 assert flow.calls[len(prefix):len(prefix) + len(pairing)] == pairing
+                reopen = [
+                    ("capture", "optical-pairing-qr"),
+                    ("action", {"button": "A"}),
+                    ("wait", {"parent_page": 2, "overlay": 0, "grant_qr_visible": False}),
+                ]
+                assert flow.calls[len(prefix) + len(pairing):len(prefix) + len(pairing) + len(reopen)] == reopen
                 assert not any(call == ("action", {"target": "card_3"}) for call in flow.calls)
                 if flow_type is InputHoldFlow:
                     assert ("action", {"target": "card_5"}) in flow.calls

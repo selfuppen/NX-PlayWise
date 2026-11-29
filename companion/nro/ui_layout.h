@@ -154,7 +154,9 @@ typedef enum {
     PTC_UI_HIT_SETUP_PCTL_STEP,
     PTC_UI_HIT_VERSION_UPDATE_TAB,
     PTC_UI_HIT_UPDATE_TRACK_OPTION,
-    PTC_UI_HIT_UPDATE_CHECK_REFRESH
+    PTC_UI_HIT_UPDATE_CHECK_REFRESH,
+    PTC_UI_HIT_GRANT_AUX,
+    PTC_UI_HIT_QR_REVEAL
 } PtcUiHitKind;
 
 typedef struct {
@@ -232,11 +234,13 @@ PtcUiRect ptc_ui_version_about_reload_rect(void);
 PtcUiRect ptc_ui_version_about_go_update_rect(void);
 PtcUiRect ptc_ui_update_check_footer_rect(void);
 PtcUiRect ptc_ui_qr_export_rect(void);
+PtcUiRect ptc_ui_qr_reveal_rect(void);
 PtcUiRect ptc_ui_qr_panel_rect(int index);
 PtcUiRect ptc_ui_qr_code_rect(void);
 PtcUiRect ptc_ui_qr_address_rect(void);
 PtcUiRect ptc_ui_qr_warning_rect(void);
 PtcUiRect ptc_ui_grant_hub_mode_rect(int index);
+PtcUiRect ptc_ui_grant_aux_rect(int index);
 PtcUiRect ptc_ui_grant_preset_rect(int index);
 uint16_t ptc_ui_grant_preset_minutes(int index);
 int ptc_ui_grant_hub_active_mode(const PtcUiModel *model);

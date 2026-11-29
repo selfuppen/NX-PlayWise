@@ -433,25 +433,32 @@ PtcUiRect ptc_ui_software_info_auto_check_rect(void)
     return (PtcUiRect){0, 0, 0, 0};
 }
 
-/* Unified 3-in-1 Grant & Pairing full-page shell (Scheme A2):
-   left column = 3 radio mode cards, right column = active mode workbench. */
+/* Unified 3-in-1 Grant & Pairing main page (Option B):
+   left column = 3 radio mode cards + 2 auxiliary cards (history & settings),
+   right column = active mode workbench. */
 int ptc_ui_grant_hub_active_mode(const PtcUiModel *model)
 {
     if (!model) return 0;
-    if (model->overlay == PTC_UI_OVERLAY_GRANT_LOCAL) return 2;
-    return model->grant_hub_mode == 1 ? 1 : 0;
+    if (model->grant_hub_mode < 0 || model->grant_hub_mode > 2) return 0;
+    return model->grant_hub_mode;
 }
 
 PtcUiRect ptc_ui_grant_hub_mode_rect(int index)
 {
     if (index < 0 || index > 2) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){54, 172 + index * 162, 408, 150};
+    return (PtcUiRect){54, 176 + index * 124, 408, 114};
+}
+
+PtcUiRect ptc_ui_grant_aux_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54 + index * 209, 550, 199, 94};
 }
 
 PtcUiRect ptc_ui_grant_preset_rect(int index)
 {
     if (index < 0 || index >= 5) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){504 + index * 78, 276, 70, 38};
+    return (PtcUiRect){504 + index * 78, 278, 70, 38};
 }
 
 uint16_t ptc_ui_grant_preset_minutes(int index)
@@ -462,14 +469,19 @@ uint16_t ptc_ui_grant_preset_minutes(int index)
 
 PtcUiRect ptc_ui_qr_export_rect(void)
 {
-    return (PtcUiRect){972, 578, 230, 48};
+    return (PtcUiRect){952, 576, 250, 48};
 }
 
-/* Panel 0 = left 3-mode radio column, panel 1 = right focused workbench. */
+PtcUiRect ptc_ui_qr_reveal_rect(void)
+{
+    return (PtcUiRect){942, 576, 260, 48};
+}
+
+/* Panel 0 = left navigation column, panel 1 = right focused workbench. */
 PtcUiRect ptc_ui_qr_panel_rect(int index)
 {
-    if (index == 0) return (PtcUiRect){54, 172, 408, 474};
-    if (index == 1) return (PtcUiRect){480, 172, 746, 474};
+    if (index == 0) return (PtcUiRect){54, 176, 408, 468};
+    if (index == 1) return (PtcUiRect){480, 176, 746, 468};
     return (PtcUiRect){0, 0, 0, 0};
 }
 
@@ -477,19 +489,19 @@ PtcUiRect ptc_ui_qr_panel_rect(int index)
 PtcUiRect ptc_ui_qr_code_rect(void)
 {
     PtcUiRect panel = ptc_ui_qr_panel_rect(1);
-    return (PtcUiRect){panel.x + 24, panel.y + 72, 256, 256};
+    return (PtcUiRect){panel.x + 24, panel.y + 68, 256, 256};
 }
 
 PtcUiRect ptc_ui_qr_address_rect(void)
 {
     PtcUiRect panel = ptc_ui_qr_panel_rect(1);
-    return (PtcUiRect){panel.x + 298, panel.y + 198, panel.w - 322, 68};
+    return (PtcUiRect){panel.x + 298, panel.y + 194, panel.w - 322, 68};
 }
 
 PtcUiRect ptc_ui_qr_warning_rect(void)
 {
     PtcUiRect panel = ptc_ui_qr_panel_rect(1);
-    return (PtcUiRect){panel.x + 298, panel.y + 276, panel.w - 322, 52};
+    return (PtcUiRect){panel.x + 298, panel.y + 272, panel.w - 322, 52};
 }
 
 /* Safety & preferences secondary pages: full-page shell with the same footer
@@ -1603,7 +1615,7 @@ PtcUiRect ptc_ui_grant_manager_card_rect(int index)
 
 PtcUiRect ptc_ui_grant_generate_rect(void)
 {
-    return (PtcUiRect){942, 578, 260, 48};
+    return (PtcUiRect){942, 576, 260, 48};
 }
 
 PtcUiRect ptc_ui_today_quota_preset_rect(int index)
@@ -1697,7 +1709,7 @@ PtcUiRect ptc_ui_shortcut_hint_rect(void)
 
 PtcUiRect ptc_ui_grant_adjust_rect(int index)
 {
-    PtcUiRect rect = {504, 324, 382, 46};
+    PtcUiRect rect = {504, 326, 382, 46};
     if (index != 0) {
         rect.w = 0;
         rect.h = 0;

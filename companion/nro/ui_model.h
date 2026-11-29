@@ -184,10 +184,9 @@ typedef enum {
 typedef enum {
     PTC_UI_GRANT_MANAGER_DEVICE = 0,
     PTC_UI_GRANT_MANAGER_SECRET = 1,
-    PTC_UI_GRANT_MANAGER_EXPORT = 2,
-    PTC_UI_GRANT_MANAGER_EDIT_URL = 3,
-    PTC_UI_GRANT_MANAGER_RESET_URL = 4,
-    PTC_UI_GRANT_MANAGER_COUNT = 5
+    PTC_UI_GRANT_MANAGER_EDIT_URL = 2,
+    PTC_UI_GRANT_MANAGER_RESET_URL = 3,
+    PTC_UI_GRANT_MANAGER_COUNT = 4
 } PtcUiGrantManagerSelection;
 
 typedef enum {
@@ -325,7 +324,8 @@ typedef enum {
     PTC_UI_OPERATION_CONFIG_REQUIREMENTS = 37,
     PTC_UI_OPERATION_ONLINE_UPDATE = 38,
     PTC_UI_OPERATION_UPDATE_RECOVER = 39,
-    PTC_UI_OPERATION_UPDATE_CLEANUP = 40
+    PTC_UI_OPERATION_UPDATE_CLEANUP = 40,
+    PTC_UI_OPERATION_SAVE_PAIRING_URL = 41
 } PtcUiOperation;
 
 typedef struct {
@@ -762,6 +762,7 @@ typedef struct {
     char credential_current[80];
     char credential_new[80];
     char pairing_base_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
+    char pending_pairing_base_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
     char pairing_url[768];
     int grant_hub_mode;
     uint16_t grant_minutes;

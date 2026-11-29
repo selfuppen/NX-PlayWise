@@ -219,7 +219,7 @@ void edit_grant_minutes(UiState *ui)
 {
     if (!ui) return;
     ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_GRANT_MINUTES,
-        PTC_UI_OVERLAY_GRANT_LOCAL, ptc_ui_text(PTC_UI_T_SET_CODE_DURATION),
+        PTC_UI_OVERLAY_NONE, ptc_ui_text(PTC_UI_T_SET_CODE_DURATION),
         ptc_ui_text(PTC_UI_T_LEGAL_DENOMINATIONS_1_4_5_120_EVERY), 4, 1,
         ui->model.grant_max_minutes, ui->model.grant_minutes);
 }

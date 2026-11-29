@@ -136,25 +136,16 @@ class WebFlow(MainFlow):
         export = self.app / 'parent-import.json'
         require(not export.exists(), 'pairing export must be created by this UI journey')
         self.open_pairing()
-        self.action(button='R')  # QR -> pairing file.
-        self.wait_ui(overlay=7, waiting=False)
-        self.action(button='R')  # Pairing file -> on-console generator.
-        self.wait_ui(overlay=10, waiting=False)
+        self.action(button='Down')  # QR pairing -> config file pairing (auto-clears QR).
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, grant_qr_visible=False, selected_index=1, waiting=False)
+        self.action(button='Down')  # Config file pairing -> on-console generator.
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=2, grant_qr_visible=False, selected_index=2, waiting=False)
         self.capture('grant-hub-local')
-        self.action(button='R')  # Returning to QR requires a fresh PIN.
-        self.wait_ui(overlay=22, pin_length=0)
-        self.enter_pin('110')
-        self.wait_ui(overlay=7, waiting=False)
-        self.action(button='R')
-        self.wait_ui(overlay=7, waiting=False)
-        self.action(button='A')
-        self.wait_ui(overlay=22, pin_length=0)
-        self.action(button='B')
-        self.wait_ui(overlay=7, waiting=False)
-        require(not export.exists(), 'cancelled file authorization created an export')
-        self.action(button='A')
-        self.wait_ui(overlay=22, pin_length=0)
-        self.enter_pin('110')
+        self.action(button='Up')  # Back to config file pairing (sole export entry).
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, grant_qr_visible=False, selected_index=1, waiting=False)
+        self.action(button='Right')  # Focus export button on right workbench.
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, selected_index=5, waiting=False)
+        self.action(button='A')  # Export without redundant PIN prompt.
         self.wait_ui(overlay=38, waiting=False)
         pair = read(export)
         require(pair == {'version': 1, 'device_id': 'eden-switch',
@@ -162,17 +153,14 @@ class WebFlow(MainFlow):
         target = self.output / 'browser/input/parent-import.json'
         target.parent.mkdir(parents=True)
         shutil.copy2(export, target)
-        self.checked('web_pair_export', ['normal input switches among QR, file and local generation',
-                                         'return to QR requires a fresh PIN',
-                                         'cancelled authorization creates no file',
-                                         'file export after PIN creates fresh matching fixture'],
+        self.checked('web_pair_export', ['main page Grant Hub switches QR, file and local generation without extra PIN',
+                                         'switching away from QR mode auto-clears revealed QR',
+                                         'sole file export entry creates fresh matching fixture'],
                      export_sha256=digest(export))
 
     def web_issue(self) -> None:
         self.action(button='B')
-        self.wait_ui(overlay=7)
-        self.action(button='B')
-        self.wait_ui(view=1, overlay=0)
+        self.wait_ui(view=1, parent_page=2, overlay=0)
         # Obtain a new read-only receipt after the export, never a cached host-selected date.
         latest = self.refresh()
         pairing = self.output / 'browser/input/parent-import.json'

@@ -156,7 +156,8 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "\"setup_review_active\":%s,\"setup_review_option\":%d,"
         "\"notification_preview\":%d,\"reason_notifications_enabled\":%s,"
         "\"reason_external_notifications\":%d,\"reason_detail_ready\":%s,"
-        "\"reason_overlay_installed\":%s,\"notification_feedback\":%d,",
+        "\"reason_overlay_installed\":%s,\"notification_feedback\":%d,"
+        "\"grant_hub_mode\":%d,\"grant_qr_visible\":%s,\"grant_has_code\":%s,",
         m->auth_cooldown_seconds, m->parent_support_only ? "true" : "false",
         m->quota_refresh_failed ? "true" : "false", (unsigned)m->confirm_hold_progress,
         m->overlay == PTC_UI_OVERLAY_CONFIRM && m->operation == PTC_UI_OPERATION_SET_TODAY_LIMIT
@@ -165,7 +166,9 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         m->setup_review_active ? "true" : "false", ptc_ui_setup_next_option(m),
         m->notification_preview, m->reason_notifications_enabled ? "true" : "false",
         m->reason_external_notifications, m->reason_detail_ready ? "true" : "false",
-        m->reason_overlay_installed ? "true" : "false", ptc_eden_notification_feedback(m));
+        m->reason_overlay_installed ? "true" : "false", ptc_eden_notification_feedback(m),
+        ptc_ui_grant_hub_active_mode(m), ptc_ui_pairing_qr_visible(m) ? "true" : "false",
+        m->grant_has_code ? "true" : "false");
     if (n < 0 || (size_t)n >= size - used) goto fail;
     used += (size_t)n;
     /* Only this non-secret editor value is observable; other numeric entry
@@ -308,6 +311,26 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
     }
     if (!ptc_eden_target(out, size, &used, "eye_master", ptc_ui_eye_care_page_master_rect()) ||
         !ptc_eden_target(out, size, &used, "bedtime_master", ptc_ui_bedtime_master_switch_rect())) goto fail;
+    if (m->parent_page == PTC_UI_PARENT_GRANT) {
+        for (int i = 0; i < 3; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "grant_mode_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_grant_hub_mode_rect(i))) goto fail;
+        }
+        for (int i = 0; i < 2; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "grant_aux_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_grant_aux_rect(i))) goto fail;
+        }
+        if (!ptc_eden_target(out, size, &used, "grant_qr_reveal", ptc_ui_qr_reveal_rect()) ||
+            !ptc_eden_target(out, size, &used, "grant_qr_export", ptc_ui_qr_export_rect()) ||
+            !ptc_eden_target(out, size, &used, "grant_generate", ptc_ui_grant_generate_rect())) goto fail;
+        for (int i = 0; i < 5; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "grant_preset_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_grant_preset_rect(i))) goto fail;
+        }
+    }
     for (int digit = 0; digit <= 9; ++digit) {
         char key[16];
         snprintf(key, sizeof(key), "pin_%d", digit);

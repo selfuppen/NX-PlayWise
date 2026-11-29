@@ -166,6 +166,7 @@ bool commit_credential(UiState *ui)
     free(rendered);
     if (!ok) return false;
     snprintf(ui->model.credential_current, sizeof(ui->model.credential_current), "%s", ui->model.credential_new);
+    ptc_ui_clear_pairing_qr(&ui->model);
     show_grant_manager(ui, ui->model.credential_kind == 1
         ? PTC_UI_GRANT_MANAGER_DEVICE : PTC_UI_GRANT_MANAGER_SECRET);
     refresh_security_state(ui);
@@ -236,14 +237,20 @@ void request_save_credential(UiState *ui)
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_NEW_VALUE_IS_THE_SAME_AS));
         return;
     }
-    ui->auth_retry_action = AUTH_RETRY_SAVE_CREDENTIAL;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_PLEASE_ENTER_THIS_APPLICATION_PIN_AGAIN_BEFORE_3))) return;
     if (ui->model.credential_kind == 2 && ptc_grant_secret_is_demo(ui->model.credential_new)) {
-        open_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_CREDENTIAL, ptc_ui_text(PTC_UI_T_ENABLE_PUBLIC_DEMO_KEY),
+        open_danger_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_CREDENTIAL, ptc_ui_text(PTC_UI_T_ENABLE_PUBLIC_DEMO_KEY),
             ptc_ui_text(PTC_UI_T_ANYONE_WHO_KNOWS_THE_DEVICE_NAME_CAN));
         return;
     }
-    if (!commit_credential(ui)) snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_SAVE_PAIRING_INFORMATION));
+    if (ui->model.credential_kind == 2) {
+        open_danger_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_CREDENTIAL,
+            ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_SECRET_TITLE),
+            ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_SECRET_BODY));
+        return;
+    }
+    open_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_CREDENTIAL,
+        ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_DEVICE_TITLE),
+        ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_DEVICE_BODY));
 }
 void show_grant_manager(UiState *ui, int selection)
 {
@@ -258,79 +265,58 @@ void open_grant_manager(UiState *ui)
     ui->model.message[0] = '\0';
     show_grant_manager(ui, PTC_UI_GRANT_MANAGER_DEVICE);
 }
-void open_local_grant(UiState *ui)
+void enter_grant_page(UiState *ui)
 {
     uint16_t maximum = PTC_TOKEN_V2_MAX_MINUTES;
+    if (!ui) return;
     if (!read_pairing_config(ui, ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), &maximum)) {
-        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_READ_NATIVE_GENERATOR_CONFIGURATION));
-        return;
+        snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", PTC_PAIRING_BASE_URL);
+        maximum = PTC_TOKEN_V2_MAX_MINUTES;
     }
     ui->model.grant_max_minutes = maximum;
-    ui->model.grant_minutes = legal_grant_minutes(20U, maximum);
+    if (ui->model.grant_minutes == 0 || ui->model.grant_minutes > maximum) {
+        ui->model.grant_minutes = legal_grant_minutes(20U, maximum);
+    }
+    ui->model.grant_hub_mode = 0;
+    ui->model.selected_index = 0;
     ui->model.grant_notice[0] = '\0';
-    ui->model.grant_has_code = false;
-    ui->model.grant_issued_minutes = 0;
-    ui->model.grant_estimate_available = false;
-    ui->model.grant_estimate_minutes = 0;
-    ui->model.grant_estimate_capped = false;
-    ui->model.grant_estimate_unrestricted = false;
-    ui->model.grant_estimated_at = 0;
     ui->model.grant_status_refresh_failed = false;
-    ui->model.grant_code[0] = '\0';
-    ui->model.grant_hub_mode = 2;
-    ui->model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-    ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
-    ui->model.grant_status_refresh_failed = false;
-    snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_TITLE));
-    snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
-             "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_SUBTITLE));
-    submit_status(ui);
-    if (!ui->waiting) ui->model.grant_status_refresh_failed = true;
+    ptc_ui_clear_pairing_qr(&ui->model);
+    (void)load_redemption_history(ui);
+    refresh_security_state(ui);
+    refresh_status_on_navigation(ui);
+}
+void open_local_grant(UiState *ui)
+{
+    enter_grant_page(ui);
+    select_grant_hub_mode(ui, 2);
 }
 void select_grant_hub_mode(UiState *ui, int mode)
 {
     uint16_t maximum = PTC_TOKEN_V2_MAX_MINUTES;
     if (!ui || mode < 0 || mode > 2) return;
-    if (mode == 0) {
-        if (ui->model.overlay != PTC_UI_OVERLAY_QR || ui->model.grant_hub_mode != 0) {
-            show_pairing_qr(ui);
+    if (mode != 0) {
+        ptc_ui_clear_pairing_qr(&ui->model);
+    }
+    if (mode == 2) {
+        if (read_pairing_config(ui, ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), &maximum)) {
+            ui->model.grant_max_minutes = maximum;
+            if (ui->model.grant_minutes == 0 || ui->model.grant_minutes > maximum)
+                ui->model.grant_minutes = legal_grant_minutes(20U, maximum);
+        } else if (ui->model.grant_minutes == 0) {
+            ui->model.grant_max_minutes = PTC_TOKEN_V2_MAX_MINUTES;
+            ui->model.grant_minutes = 20U;
         }
-        return;
+        if (!ui->waiting && !ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL))) {
+            refresh_status_on_navigation(ui);
+        }
     }
-    if (mode == 1) {
-        ui->model.grant_hub_mode = 1;
-        ui->model.overlay = PTC_UI_OVERLAY_QR;
-        snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_TITLE));
-        snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_SUBTITLE));
-        return;
-    }
-    if (ui->model.overlay == PTC_UI_OVERLAY_GRANT_LOCAL) {
-        ui->model.grant_hub_mode = 2;
-        return;
-    }
-    if (read_pairing_config(ui, ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), &maximum)) {
-        ui->model.grant_max_minutes = maximum;
-        if (ui->model.grant_minutes == 0 || ui->model.grant_minutes > maximum)
-            ui->model.grant_minutes = legal_grant_minutes(30U, maximum);
-    } else if (ui->model.grant_minutes == 0) {
-        ui->model.grant_max_minutes = PTC_TOKEN_V2_MAX_MINUTES;
-        ui->model.grant_minutes = 30U;
-    }
-    ui->model.grant_hub_mode = 2;
-    ui->model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-    ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
-    snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_TITLE));
-    snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_SUBTITLE));
-    if (!ui->waiting && !ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL))) {
-        submit_status(ui);
-        if (!ui->waiting) ui->model.grant_status_refresh_failed = true;
-    }
+    ui->model.grant_hub_mode = mode;
 }
 void edit_pairing_base_url(UiState *ui)
 {
     char value[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
-    ui->auth_retry_action = AUTH_RETRY_EDIT_URL;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_BEFORE_MODIFYING_THE_QR_CODE_JUMP_ADDRESS))) return;
+    char body[512];
     if (!keyboard_input(ptc_ui_text(PTC_UI_T_QR_CODE_JUMP_ADDRESS), ptc_ui_text(PTC_UI_T_FILL_IN_THE_OFFICIAL_OR_TRUSTED_PARENT),
                         value, sizeof(value), false, false, false)) return;
     if (!ptc_pairing_base_url_valid(value)) {
@@ -338,13 +324,30 @@ void edit_pairing_base_url(UiState *ui)
                  "%s", ptc_ui_text(PTC_UI_T_INVALID_ADDRESS_256_CHARACTERS_MAXIMUM_NO_ACCOUNT));
         return;
     }
-    if (!save_pairing_base_url(ui, value)) {
-        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_SAVE_THE_QR_CODE_JUMP));
+    if (strcmp(ui->model.pairing_base_url, value) == 0) {
+        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_NEW_VALUE_IS_THE_SAME_AS));
         return;
     }
-    snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", value);
+    snprintf(ui->model.pending_pairing_base_url, sizeof(ui->model.pending_pairing_base_url), "%s", value);
+    snprintf(body, sizeof(body), ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_URL_BODY), value);
+    open_danger_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_PAIRING_URL,
+        ptc_ui_text(PTC_UI_T_CONFIRM_SAVE_URL_TITLE), body);
+}
+bool commit_pairing_base_url(UiState *ui)
+{
+    if (!ui || !ptc_pairing_base_url_valid(ui->model.pending_pairing_base_url)) return false;
+    if (!save_pairing_base_url(ui, ui->model.pending_pairing_base_url)) {
+        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_SAVE_THE_QR_CODE_JUMP));
+        show_grant_manager(ui, PTC_UI_GRANT_MANAGER_EDIT_URL);
+        return false;
+    }
+    snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", ui->model.pending_pairing_base_url);
+    ui->model.pending_pairing_base_url[0] = '\0';
+    ptc_ui_clear_pairing_qr(&ui->model);
     snprintf(ui->model.message, sizeof(ui->model.message),
              "%s", ptc_ui_text(PTC_UI_T_THE_QR_CODE_JUMP_ADDRESS_HAS_BEEN));
+    show_grant_manager(ui, PTC_UI_GRANT_MANAGER_EDIT_URL);
+    return true;
 }
 void apply_default_pairing_base_url(UiState *ui)
 {
@@ -352,6 +355,7 @@ void apply_default_pairing_base_url(UiState *ui)
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_RESTORE_THE_OFFICIAL_QR_CODE));
     } else {
         snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", PTC_PAIRING_BASE_URL);
+        ptc_ui_clear_pairing_qr(&ui->model);
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_DEFAULT_ADDRESS_FOR_QR_CODE_JUMP));
     }
     show_grant_manager(ui, PTC_UI_GRANT_MANAGER_RESET_URL);
@@ -359,8 +363,6 @@ void apply_default_pairing_base_url(UiState *ui)
 void request_reset_pairing_base_url(UiState *ui)
 {
     char body[320];
-    ui->auth_retry_action = AUTH_RETRY_RESET_URL;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_BEFORE_RESTORING_THE_DEFAULT_ADDRESS_FOR_QR))) return;
     snprintf(body, sizeof(body), ptc_ui_text(PTC_UI_T_RESTORE_THE_QR_DESTINATION_TO_ITS_DEFAULT), PTC_PAIRING_BASE_URL);
     open_confirm_overlay(ui, PTC_UI_OPERATION_RESET_PAIRING_URL,
                          ptc_ui_text(PTC_UI_T_RESTORE_THE_DEFAULT_ADDRESS_OF_QR_CODE), body);
@@ -382,8 +384,6 @@ void generate_local_grant_code(UiState *ui)
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_UNABLE_TO_CONFIRM_THE_DEVICE_DATE_PLEASE));
         return;
     }
-    ui->auth_retry_action = AUTH_RETRY_GENERATE_CODE;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_PLEASE_ENTER_THE_APPLICATION_PIN_AGAIN_BEFORE))) return;
     if (!read_pairing_values(ui, device, sizeof(device), secret, sizeof(secret)) ||
         ptc_token_v2_tier_for_minutes(ui->model.grant_minutes, &tier) != PTC_ERR_OK) {
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_THE_PAIRING_INFORMATION_IS_INVALID_PLEASE_RETURN));
@@ -421,18 +421,22 @@ void generate_local_grant_code(UiState *ui)
         ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL));
     ui->model.grant_estimate_unrestricted = ui->model.unrestricted_today == 1;
     ui->model.grant_estimated_at = (int64_t)time(NULL);
-    ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
+    ui->model.selected_index = 6;
     snprintf(ui->model.message, sizeof(ui->model.message), ptc_ui_text(PTC_UI_T_GENERATED_A_U_MIN_CODE_VALID_TODAY),
              (unsigned int)ui->model.grant_minutes);
 }
-void show_pairing_qr(UiState *ui)
+void toggle_pairing_qr(UiState *ui)
 {
     char device[PTC_DEVICE_ID_MAX_LEN + 1];
     char secret[PTC_GRANT_SECRET_MAX_LEN + 1];
     uint8_t temp[qrcodegen_BUFFER_LEN_MAX];
     uint16_t maximum;
-    ui->auth_retry_action = AUTH_RETRY_SHOW_QR;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_PLEASE_ENTER_THE_APPLICATION_PIN_AGAIN_BEFORE_2))) return;
+    if (!ui) return;
+    ui->model.grant_hub_mode = 0;
+    if (ptc_ui_pairing_qr_visible(&ui->model)) {
+        ptc_ui_clear_pairing_qr(&ui->model);
+        return;
+    }
     if (!read_pairing_values(ui, device, sizeof(device), secret, sizeof(secret)) ||
         !read_pairing_config(ui, ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), &maximum) ||
         !ptc_build_pairing_url_with_base(ui->model.pairing_base_url, device, secret,
@@ -440,14 +444,10 @@ void show_pairing_qr(UiState *ui)
         !qrcodegen_encodeText(ui->model.pairing_url, temp, ui->model.qr_code,
             qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
             qrcodegen_Mask_AUTO, true)) {
+        ptc_ui_clear_pairing_qr(&ui->model);
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_GENERATE_MATCHING_QR_CODE));
         return;
     }
-    ui->model.grant_hub_mode = 0;
-    ui->model.overlay = PTC_UI_OVERLAY_QR;
-    snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_TITLE));
-    snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
-             "%s", ptc_ui_text(PTC_UI_T_GRANT_HUB_SUBTITLE));
 }
 void export_parent_import(UiState *ui)
 {
@@ -456,18 +456,7 @@ void export_parent_import(UiState *ui)
     cJSON *root;
     char *json;
     bool ok;
-    /* Only the active, PIN-verified QR page carries its existing export authorization. */
-    const bool verified_qr_page = ui->model.overlay == PTC_UI_OVERLAY_QR &&
-        ui->model.grant_hub_mode == 0 && qrcodegen_getSize(ui->model.qr_code) != 0;
-    if (ui->model.overlay == PTC_UI_OVERLAY_QR ||
-        ui->model.overlay == PTC_UI_OVERLAY_GRANT_MANAGER)
-        ui->export_return_overlay = ui->model.overlay;
-    if (ui->export_return_overlay == PTC_UI_OVERLAY_NONE)
-        ui->export_return_overlay = PTC_UI_OVERLAY_GRANT_MANAGER;
-    if (!verified_qr_page) {
-        ui->auth_retry_action = AUTH_RETRY_EXPORT_CONFIG;
-        if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_PLEASE_ENTER_THIS_APPLICATION_PIN_AGAIN_BEFORE_4))) return;
-    }
+    ui->export_return_overlay = PTC_UI_OVERLAY_NONE;
     ui->model.parent_export_succeeded = false;
     ui->model.overlay = PTC_UI_OVERLAY_PARENT_EXPORT_RESULT;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_EXPORT_MOBILE_PHONE_COMPUTER_CONFIGURATION));
@@ -498,13 +487,6 @@ void export_parent_import(UiState *ui)
 void reveal_current_credential(UiState *ui)
 {
     if (!ui) return;
-    if (ui->model.credential_kind == 1 || ui->model.credential_revealed) {
-        ui->model.credential_revealed = !ui->model.credential_revealed;
-        ui->model.credential_new_revealed = ui->model.credential_revealed;
-        return;
-    }
-    ui->auth_retry_action = AUTH_RETRY_REVEAL_CREDENTIAL;
-    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_PLEASE_ENTER_THIS_APPLICATION_PIN_AGAIN_BEFORE_5))) return;
-    ui->model.credential_revealed = true;
-    ui->model.credential_new_revealed = true;
+    ui->model.credential_revealed = !ui->model.credential_revealed;
+    ui->model.credential_new_revealed = ui->model.credential_revealed;
 }

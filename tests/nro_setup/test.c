@@ -156,6 +156,7 @@ static void test_grant_hub_pairing_authentication(void)
 {
     static PtcMemStorage mem;
     UiState ui;
+    char first_code[16];
     init(&ui, &mem);
     check(ptc_companion_auth_set_pin(&ui.auth, "1234", fixed_time, switch_random, NULL) == PTC_AUTH_OK,
           "pairing PIN fixture");
@@ -163,31 +164,78 @@ static void test_grant_hub_pairing_authentication(void)
           mem.storage.vtable->write_text_atomic(&mem.storage, CREDENTIALS_PATH,
               "{\"grant_secret\":\"fixture-secret-for-pairing-tests-012345\"}"), "pairing config fixture");
     ui.model.view = PTC_UI_PARENT;
-    select_grant_hub_mode(&ui, 1);
-    pin_values[0] = "1234";
-    select_grant_hub_mode(&ui, 0);
-    check(pin_opens == 1 && ui.model.overlay == PTC_UI_OVERLAY_QR && ui.model.grant_hub_mode == 0 &&
-          qrcodegen_getSize(ui.model.qr_code) > 0, "QR tab opens after sensitive PIN verification");
-    export_parent_import(&ui);
-    check(pin_opens == 1 && ui.model.parent_export_succeeded, "verified QR page can export as before");
-    check(mem.storage.vtable->remove_path(&mem.storage, APP_ROOT "/parent-import.json"), "reset export fixture");
+    ui.model.parent_page = PTC_UI_PARENT_GRANT;
+    ui.model.status_loaded = true;
+    ui.model.status_updated_at = fixed_time;
+    ui.model.day_index = 2380;
+    ui.model.remaining_minutes = 40;
+    ui.model.grant_max_minutes = 240;
 
-    ui.model.overlay = PTC_UI_OVERLAY_QR;
+    enter_grant_page(&ui);
+    ui.waiting = false;
+    ui.model.waiting = false;
+    check(pin_opens == 0 && ui.model.parent_page == PTC_UI_PARENT_GRANT &&
+          ui.model.grant_hub_mode == 0 && ui.model.selected_index == 0 &&
+          !ptc_ui_pairing_qr_visible(&ui.model),
+          "grant main page opens on mode 0 with anti-shoulder-surfing mask and zero PIN prompts");
+
+    toggle_pairing_qr(&ui);
+    check(pin_opens == 0 && ui.model.overlay == PTC_UI_OVERLAY_NONE &&
+          ptc_ui_pairing_qr_visible(&ui.model),
+          "QR reveals on main page without redundant PIN verification");
+    toggle_pairing_qr(&ui);
+    check(!ptc_ui_pairing_qr_visible(&ui.model), "second toggle hides revealed pairing QR");
+
+    toggle_pairing_qr(&ui);
+    check(ptc_ui_pairing_qr_visible(&ui.model), "QR reveals before mode switch");
     select_grant_hub_mode(&ui, 1);
-    pin_cursor = 0;
-    pin_values[0] = NULL;
-    select_grant_hub_mode(&ui, 0);
-    check(pin_opens == 2 && ui.model.overlay == PTC_UI_OVERLAY_QR && ui.model.grant_hub_mode == 1,
-          "canceling later PIN keeps the file tab even when a cached QR exists");
+    check(pin_opens == 0 && ui.model.grant_hub_mode == 1 &&
+          !ptc_ui_pairing_qr_visible(&ui.model),
+          "switching away from mode 0 scrubs QR cache without PIN prompts");
+
     export_parent_import(&ui);
-    check(pin_opens == 3 && !mem.storage.vtable->exists(&mem.storage, APP_ROOT "/parent-import.json"),
-          "cached QR does not authorize export from the file tab");
-    pin_cursor = 0;
-    pin_values[0] = "1234";
-    export_parent_import(&ui);
-    check(pin_opens == 4 && ui.model.parent_export_succeeded &&
+    check(pin_opens == 0 && ui.model.overlay == PTC_UI_OVERLAY_PARENT_EXPORT_RESULT &&
+          ui.model.parent_export_succeeded &&
           mem.storage.vtable->exists(&mem.storage, APP_ROOT "/parent-import.json"),
-          "verified file tab exports the pairing configuration");
+          "file pairing tab exports pairing config without redundant PIN");
+    ptc_ui_cancel_overlay(&ui.model);
+    check(ui.model.overlay == PTC_UI_OVERLAY_NONE && ui.model.parent_page == PTC_UI_PARENT_GRANT,
+          "dismissing export result returns cleanly to grant main page");
+
+    select_grant_hub_mode(&ui, 2);
+    ui.waiting = false;
+    ui.model.waiting = false;
+    check(ui.model.grant_hub_mode == 2,
+          "selecting local generation mode updates main page workbench");
+    generate_local_grant_code(&ui);
+    check(pin_opens == 0 && ui.model.grant_has_code && strlen(ui.model.grant_code) == 8 &&
+          ui.model.selected_index == 6,
+          "local code generation succeeds on main page without PIN");
+    snprintf(first_code, sizeof(first_code), "%s", ui.model.grant_code);
+    generate_local_grant_code(&ui);
+    check(pin_opens == 0 && ui.model.grant_has_code &&
+          strcmp(ui.model.grant_code, first_code) != 0,
+          "consecutive local code generation produces a distinct nonce without PIN");
+
+    open_credential_manager(&ui, 2);
+    check(pin_opens == 0 && ui.model.overlay == PTC_UI_OVERLAY_CREDENTIAL &&
+          ui.model.credential_kind == 2 && ui.model.credential_current[0] != '\0',
+          "secret manager opens without extra PIN prompt");
+    randomize_credential(&ui);
+    request_save_credential(&ui);
+    check(pin_opens == 0 && ui.model.overlay == PTC_UI_OVERLAY_CONFIRM &&
+          ui.model.confirm_hold_required && ui.model.operation == PTC_UI_OPERATION_SAVE_CREDENTIAL,
+          "saving a new secret uses 1s danger hold confirmation without extra PIN");
+    check(commit_credential(&ui) && pin_opens == 0 &&
+          ui.model.overlay == PTC_UI_OVERLAY_GRANT_MANAGER,
+          "confirmed secret save returns to Grant Settings without extra PIN");
+    ptc_ui_cancel_overlay(&ui.model);
+
+    request_reset_pairing_base_url(&ui);
+    check(pin_opens == 0 && ui.model.overlay == PTC_UI_OVERLAY_CONFIRM &&
+          !ui.model.confirm_hold_required && ui.model.operation == PTC_UI_OPERATION_RESET_PAIRING_URL,
+          "resetting default pairing URL uses plain confirmation without extra PIN");
+    ptc_ui_cancel_overlay(&ui.model);
 }
 
 static void test_update_badge_entry(void)

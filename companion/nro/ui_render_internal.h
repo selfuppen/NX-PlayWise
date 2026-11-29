@@ -243,6 +243,7 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_setup(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_error(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_parent(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
+void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 bool draw_parent_plan_surface(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 const char *ui_rule_source_label(const char *source);
 void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,

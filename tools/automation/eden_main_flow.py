@@ -94,14 +94,9 @@ class MainFlow:
 
     def open_pairing(self) -> None:
         self.page(2)
-        # The observer's generic card targets do not describe the grant page.
-        self.wait_ui(selected_index=0)
-        self.action(button="Right")
-        self.wait_ui(selected_index=1)
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=False, selected_index=0)
         self.action(button="A")
-        self.wait_ui(overlay=22, pin_length=0)
-        self.enter_pin("110")
-        self.wait_ui(overlay=7, waiting=False)
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=True, waiting=False)
 
     def plan(self, card: int, page: int | None = None, overlay: int = 0) -> dict:
         self.page(1)
@@ -460,8 +455,29 @@ class MainFlow:
         require((self.app / "ledger/used_nonces.jsonl").read_bytes() == ledger, "restore refunded consumed nonce")
         self.action(button="B")
         self.wait_ui(overlay=0)
+        # Exercise the unified 3-in-1 Grant Hub main page without redundant PIN prompts.
+        self.page(2)
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=False, selected_index=0)
+        self.capture("grant-main-masked")
+        self.action(button="A")
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=True)
+        self.capture("grant-main-qr")
+        self.action(button="Down")
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, grant_qr_visible=False, selected_index=1)
+        self.capture("grant-main-file")
+        self.action(button="Down")
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=2, grant_qr_visible=False, selected_index=2)
+        self.action(button="Plus")
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=2, grant_has_code=True)
+        self.capture("grant-main-local")
+        self.action(target="grant_aux_1")
+        self.wait_ui(overlay=6, overlay_selection=0)
+        self.capture("grant-settings-2x2")
+        self.action(button="B")
+        self.wait_ui(parent_page=2, overlay=0)
         self.checked("backup_journey", ["UI creates archive", "week changed after backup", "PIN and hold restore only week",
-                                       "buffer policy and consumed nonce survive selective restore"])
+                                       "buffer policy and consumed nonce survive selective restore",
+                                       "unified Grant Hub main page switches 3 modes, issues local code and opens 2x2 settings without extra PIN"])
 
     def business_reopen(self) -> None:
         before_rules = read(self.app / "rules.json")

@@ -209,7 +209,7 @@ static void test_release_navigation(void)
     memset(&model, 0, sizeof(model));
     check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_TODAY), 8, "today exposes quota, bedtime, buffer, eye care and TV waiver cards");
     check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_PLAN), 7, "time plan root exposes seven direct cards");
-    check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_GRANT), 4, "grant page exposes generation, management and history");
+    check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_GRANT), 5, "grant page exposes three main modes and two auxiliary cards");
     check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_SETTINGS), 6, "settings page exposes six action cards");
     check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_SUPPORT), 6, "support is a top-level six-action page");
 
@@ -1032,7 +1032,7 @@ static void test_numeric_input(void)
         "设置指定日期额度", "输入 1 到 1440 分钟", 4, 1, 1440, 90);
     check_int(model.overlay, PTC_UI_OVERLAY_MINUTE_EDITOR,
               "scheduled quota uses the compact minute editor");
-    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_GRANT_MINUTES, PTC_UI_OVERLAY_GRANT_LOCAL,
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_GRANT_MINUTES, PTC_UI_OVERLAY_NONE,
         "设置代码时长", "合法面额", 4, 1, 240, 120);
     snprintf(model.duration_hours_text, sizeof(model.duration_hours_text), "2");
     snprintf(model.duration_minutes_text, sizeof(model.duration_minutes_text), "1");
@@ -1461,21 +1461,30 @@ static void test_candidate_navigation(void)
     check_int(model.overlay_selection, PTC_UI_GRANT_MANAGER_SECRET,
               "grant manager moves across a card row");
     ptc_ui_move_overlay_selection(&model, 0, 1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_MANAGER_EDIT_URL,
-              "grant manager moves down in the same column");
-    ptc_ui_move_overlay_selection(&model, 0, 1);
     check_int(model.overlay_selection, PTC_UI_GRANT_MANAGER_RESET_URL,
-              "grant manager falls back to the final card in an incomplete row");
+              "grant manager moves down in the second column");
+    ptc_ui_move_overlay_selection(&model, -1, 0);
+    check_int(model.overlay_selection, PTC_UI_GRANT_MANAGER_EDIT_URL,
+              "grant manager moves across the second row");
+    ptc_ui_move_overlay_selection(&model, 0, 1);
+    check_int(model.overlay_selection, PTC_UI_GRANT_MANAGER_DEVICE,
+              "grant manager wraps vertically within its 2x2 grid");
 
-    model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-    model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
-    ptc_ui_move_overlay_selection(&model, 0, -1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_LOCAL_ADJUST_FIRST,
-              "local generator moves from generate to adjustment row");
-    ptc_ui_move_overlay_selection(&model, 0, 1);
-    ptc_ui_move_overlay_selection(&model, 0, 1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_LOCAL_BACK,
-              "local generator can focus the return button");
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_GRANT;
+    model.overlay = PTC_UI_OVERLAY_NONE;
+    model.grant_hub_mode = 2;
+    model.selected_index = 6;
+    ptc_ui_move_parent_selection(&model, 0, -1);
+    check_int(model.selected_index, 5,
+              "local generator mode moves from generate to adjustment row");
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_int(model.selected_index, 6,
+              "local generator mode moves down back to generate");
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_true(model.parent_footer_focused,
+               "local generator mode moves down into the footer bar");
+    model.parent_footer_focused = false;
 
     model.overlay = PTC_UI_OVERLAY_CONFIRM;
     model.confirm_return_overlay = PTC_UI_OVERLAY_CREDENTIAL;
@@ -2058,13 +2067,16 @@ static void test_release_hit_targets(void)
     check_hit(hit_center(&model, ptc_ui_grant_manager_card_rect(PTC_UI_GRANT_MANAGER_DEVICE)),
               PTC_UI_HIT_GRANT_MANAGER_CARD, PTC_UI_GRANT_MANAGER_DEVICE,
               "grant manager exposes device-name management");
-    check_hit(hit_center(&model, ptc_ui_grant_manager_card_rect(PTC_UI_GRANT_MANAGER_EXPORT)),
-              PTC_UI_HIT_GRANT_MANAGER_CARD, PTC_UI_GRANT_MANAGER_EXPORT,
-              "grant manager exposes parent config export");
+    check_hit(hit_center(&model, ptc_ui_grant_manager_card_rect(PTC_UI_GRANT_MANAGER_SECRET)),
+              PTC_UI_HIT_GRANT_MANAGER_CARD, PTC_UI_GRANT_MANAGER_SECRET,
+              "grant manager exposes secret management");
     check_hit(hit_center(&model, ptc_ui_grant_manager_card_rect(PTC_UI_GRANT_MANAGER_RESET_URL)),
               PTC_UI_HIT_GRANT_MANAGER_CARD, PTC_UI_GRANT_MANAGER_RESET_URL,
               "grant manager exposes default URL restore");
-    model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_GRANT;
+    model.overlay = PTC_UI_OVERLAY_NONE;
+    model.grant_hub_mode = 2;
     check_hit(hit_center(&model, ptc_ui_grant_adjust_rect(0)), PTC_UI_HIT_GRANT_ADJUST, 0,
               "local generator exposes the shared duration field");
     check_int(ptc_ui_grant_adjust_rect(1).w, 0, "local generator removes legacy adjustment shortcuts");
@@ -2363,8 +2375,8 @@ static void test_redemption_history_state(void)
     memset(&model, 0, sizeof(model));
     model.view = PTC_UI_PARENT;
     model.parent_page = PTC_UI_PARENT_GRANT;
-    check_hit(hit_center(&model, ptc_ui_parent_card_rect(3)), PTC_UI_HIT_PARENT_CARD, 3,
-        "fourth grant card opens redemption history");
+    check_hit(hit_center(&model, ptc_ui_grant_aux_rect(0)), PTC_UI_HIT_GRANT_AUX, 0,
+        "first auxiliary grant card opens redemption history");
     model.overlay = PTC_UI_OVERLAY_REDEMPTION_HISTORY;
     previous = ptc_ui_redemption_history_prev_rect();
     next = ptc_ui_redemption_history_next_rect();
@@ -3161,32 +3173,35 @@ static void test_grant_flow_polish(void)
     check_true(strcmp(text, "____ ____") == 0, "empty code has eight slots");
     model.view = PTC_UI_PARENT;
     model.parent_page = PTC_UI_PARENT_GRANT;
-    model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-    model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
+    model.overlay = PTC_UI_OVERLAY_NONE;
+    model.grant_hub_mode = 2;
+    model.selected_index = 6;
     model.grant_has_code = true;
     model.grant_issued_minutes = 20;
     model.grant_minutes = 60;
     snprintf(model.grant_code, sizeof(model.grant_code), "12345678");
-    ptc_ui_move_overlay_selection(&model, 0, -1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_LOCAL_ADJUST_FIRST,
+    ptc_ui_move_parent_selection(&model, 0, -1);
+    check_int(model.selected_index, 5,
         "shared duration field is reachable by controller");
     check_hit(hit_center(&model, ptc_ui_grant_adjust_rect(0)), PTC_UI_HIT_GRANT_ADJUST, 0,
         "shared duration field is reachable by touch");
     for (int i = 1; i <= PTC_UI_GRANT_LOCAL_ADJUST_LAST; ++i)
         check_true(ptc_ui_grant_adjust_rect(i).w == 0 && ptc_ui_grant_adjust_rect(i).h == 0,
             "legacy adjustment touch targets are removed");
-    ptc_ui_move_overlay_selection(&model, 0, 1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_LOCAL_GENERATE, "down reaches generate");
-    PtcUiRect back = ptc_ui_cancel_rect(model.overlay);
-    check_true(back.x + back.w < ptc_ui_dialog_rect(920, 650).x + 280, "return button does not overlap shortcut hints");
-    check_hit(hit_center(&model, back), PTC_UI_HIT_OVERLAY_CANCEL, 0, "local grant return is touch reachable");
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_int(model.selected_index, 6, "down reaches generate");
     model.waiting = true;
     check_hit(hit_center(&model, ptc_ui_grant_generate_rect()), PTC_UI_HIT_NONE, 0, "refresh blocks overlapping generation");
     model.waiting = false;
-    ptc_ui_move_overlay_selection(&model, 0, 1);
-    check_int(model.overlay_selection, PTC_UI_GRANT_LOCAL_BACK, "down reaches return");
-    ptc_ui_cancel_overlay(&model);
-    check_int(model.parent_page, PTC_UI_PARENT_GRANT, "return keeps grant tab");
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_true(model.parent_footer_focused, "down reaches parent footer");
+    model.parent_footer_focused = false;
+    model.setup_completion_known = true;
+    model.setup_wizard_completed = true;
+    model.qr_code[0] = 21;
+    ptc_ui_return_from_parent(&model);
+    check_int(model.view, PTC_UI_CHILD, "return exits parent view");
+    check_true(!ptc_ui_pairing_qr_visible(&model), "return from parent scrubs pairing QR");
     check_int(model.grant_issued_minutes, 20, "navigation preserves issued duration");
     check_true(strcmp(model.grant_code, "12345678") == 0, "navigation preserves issued code");
     model.code_completed_at = 2000;
@@ -4302,7 +4317,9 @@ static void test_language_and_short_weekly_limits(void)
         !ptc_ui_parse_minutes("1441", 1, 1440, &minutes),
         "weekly editor rejects zero and values over one day");
     memset(&model, 0, sizeof(model));
-    model.overlay = PTC_UI_OVERLAY_QR;
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_GRANT;
+    model.overlay = PTC_UI_OVERLAY_NONE;
     model.grant_hub_mode = 0;
     check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(0)), PTC_UI_HIT_GRANT_HUB_MODE, 0,
         "Grant Hub mode 0 (phone pairing) is touchable");
@@ -4310,28 +4327,45 @@ static void test_language_and_short_weekly_limits(void)
         "Grant Hub mode 1 (offline file pairing) is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(2)), PTC_UI_HIT_GRANT_HUB_MODE, 2,
         "Grant Hub mode 2 (local voucher) is touchable");
-    check_hit(hit_center(&model, ptc_ui_qr_export_rect()), PTC_UI_HIT_QR_EXPORT, 0,
-        "QR instructions provide touch export button");
+    check_hit(hit_center(&model, ptc_ui_grant_aux_rect(0)), PTC_UI_HIT_GRANT_AUX, 0,
+        "Grant auxiliary history card is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_aux_rect(1)), PTC_UI_HIT_GRANT_AUX, 1,
+        "Grant auxiliary settings card is touchable");
+    check_hit(hit_center(&model, ptc_ui_qr_reveal_rect()), PTC_UI_HIT_QR_REVEAL, 0,
+        "QR pairing mode exposes reveal/hide toggle button");
+    {
+        model.qr_code[0] = 21;
+        check_true(ptc_ui_pairing_qr_visible(&model), "populated QR marker is visible");
+        check_hit(hit_center(&model, ptc_ui_qr_code_rect()), PTC_UI_HIT_QR_REVEAL, 0,
+            "QR canvas supports tap-to-hide when revealed");
+        model.grant_hub_mode = 1;
+        check_hit(hit_center(&model, ptc_ui_qr_export_rect()), PTC_UI_HIT_QR_EXPORT, 0,
+            "Offline file mode provides sole touch export button");
+        ptc_ui_clear_pairing_qr(&model);
+        check_true(!ptc_ui_pairing_qr_visible(&model), "clear_pairing_qr scrubs pairing QR buffer");
+        model.grant_hub_mode = 0;
+    }
     {
         PtcUiRect left = ptc_ui_qr_panel_rect(0);
         PtcUiRect right = ptc_ui_qr_panel_rect(1);
         PtcUiRect code = ptc_ui_qr_code_rect();
         PtcUiRect address = ptc_ui_qr_address_rect();
         PtcUiRect warning = ptc_ui_qr_warning_rect();
-        PtcUiRect export_btn = ptc_ui_qr_export_rect();
+        PtcUiRect aux0 = ptc_ui_grant_aux_rect(0);
+        PtcUiRect aux1 = ptc_ui_grant_aux_rect(1);
         check_true(!rects_overlap(left, right), "Grant Hub mode list and right workbench do not overlap");
+        check_true(!rects_overlap(ptc_ui_grant_hub_mode_rect(2), aux0) && !rects_overlap(aux0, aux1),
+            "Grant Hub modes and auxiliary cards do not overlap");
         check_true(code.x >= right.x && code.y >= right.y && code.x + code.w <= right.x + right.w &&
             code.y + code.h <= right.y + right.h, "QR canvas stays inside the right workbench");
         check_true(!rects_overlap(code, address) && !rects_overlap(address, warning) &&
             !rects_overlap(code, warning),
             "QR canvas, address and warning blocks do not overlap");
         check_true(warning.y + warning.h <= right.y + right.h, "QR warning stays inside the right workbench");
-        check_true(export_btn.x != ptc_ui_cancel_rect(PTC_UI_OVERLAY_QR).x,
-            "QR export and back occupy different button slots");
     }
     /* Batch 5: Grant Hub Mode 2 quick presets & Today Quota Editor quick presets */
-    model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-    check_int(ptc_ui_grant_hub_active_mode(&model), 2, "local grant overlay activates Grant Hub mode 2");
+    model.grant_hub_mode = 2;
+    check_int(ptc_ui_grant_hub_active_mode(&model), 2, "mode 2 activates local voucher workbench");
     for (int i = 0; i < 5; ++i) {
         check_hit(hit_center(&model, ptc_ui_grant_preset_rect(i)), PTC_UI_HIT_GRANT_PRESET, i,
             "Grant Hub local voucher preset chip is touchable");

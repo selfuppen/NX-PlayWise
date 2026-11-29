@@ -246,38 +246,6 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
             return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
-    /* Unified 3-in-1 Grant & Pairing full-page shell (PTC_UI_OVERLAY_QR and PTC_UI_OVERLAY_GRANT_LOCAL). */
-    if (model->overlay == PTC_UI_OVERLAY_QR || model->overlay == PTC_UI_OVERLAY_GRANT_LOCAL) {
-        int active_mode = ptc_ui_grant_hub_active_mode(model);
-        if (ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y) ||
-            ptc_ui_rect_contains(ptc_ui_cancel_rect(model->overlay), x, y)) {
-            return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
-        }
-        if (ptc_ui_rect_contains(ptc_ui_scheduled_refresh_rect(), x, y)) {
-            return make_hit(PTC_UI_HIT_PARENT_REFRESH, 0);
-        }
-        for (i = 0; i < 3; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_grant_hub_mode_rect(i), x, y)) {
-                return make_hit(PTC_UI_HIT_GRANT_HUB_MODE, i);
-            }
-        }
-        if (active_mode == 2) {
-            for (i = 0; i < 5; ++i) {
-                if (ptc_ui_rect_contains(ptc_ui_grant_preset_rect(i), x, y)) {
-                    return make_hit(PTC_UI_HIT_GRANT_PRESET, i);
-                }
-            }
-            if (ptc_ui_rect_contains(ptc_ui_grant_adjust_rect(0), x, y)) {
-                return make_hit(PTC_UI_HIT_GRANT_ADJUST, 0);
-            }
-            if (!model->waiting && ptc_ui_rect_contains(ptc_ui_grant_generate_rect(), x, y)) {
-                return make_hit(PTC_UI_HIT_GRANT_GENERATE, 0);
-            }
-        } else if (ptc_ui_rect_contains(ptc_ui_qr_export_rect(), x, y)) {
-            return make_hit(PTC_UI_HIT_QR_EXPORT, 0);
-        }
-        return make_hit(PTC_UI_HIT_NONE, 0);
-    }
     if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
         if (ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
@@ -554,16 +522,6 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
             if (ptc_ui_rect_contains(ptc_ui_grant_manager_card_rect(i), x, y)) {
                 return make_hit(PTC_UI_HIT_GRANT_MANAGER_CARD, i);
             }
-        }
-        break;
-    case PTC_UI_OVERLAY_GRANT_LOCAL:
-        for (i = 0; i < 1; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_grant_adjust_rect(i), x, y)) {
-                return make_hit(PTC_UI_HIT_GRANT_ADJUST, i);
-            }
-        }
-        if (!model->waiting && ptc_ui_rect_contains(ptc_ui_grant_generate_rect(), x, y)) {
-            return make_hit(PTC_UI_HIT_GRANT_GENERATE, 0);
         }
         break;
     case PTC_UI_OVERLAY_SHORTCUT_MANAGER:
@@ -930,6 +888,35 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
     if (model->parent_page == PTC_UI_PARENT_SETTINGS &&
         ptc_ui_rect_contains(ptc_ui_settings_language_rect(), x, y)) {
         return make_hit(PTC_UI_HIT_PARENT_CARD, 6);
+    }
+    if (model->parent_page == PTC_UI_PARENT_GRANT) {
+        int active_mode = ptc_ui_grant_hub_active_mode(model);
+        for (i = 0; i < 3; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_grant_hub_mode_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_GRANT_HUB_MODE, i);
+        }
+        for (i = 0; i < 2; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_grant_aux_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_GRANT_AUX, i);
+        }
+        if (active_mode == 0) {
+            if (ptc_ui_rect_contains(ptc_ui_qr_reveal_rect(), x, y) ||
+                ptc_ui_rect_contains(ptc_ui_qr_code_rect(), x, y))
+                return make_hit(PTC_UI_HIT_QR_REVEAL, 0);
+        } else if (active_mode == 1) {
+            if (ptc_ui_rect_contains(ptc_ui_qr_export_rect(), x, y))
+                return make_hit(PTC_UI_HIT_QR_EXPORT, 0);
+        } else {
+            for (i = 0; i < 5; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_grant_preset_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_GRANT_PRESET, i);
+            }
+            if (ptc_ui_rect_contains(ptc_ui_grant_adjust_rect(0), x, y))
+                return make_hit(PTC_UI_HIT_GRANT_ADJUST, 0);
+            if (!model->waiting && ptc_ui_rect_contains(ptc_ui_grant_generate_rect(), x, y))
+                return make_hit(PTC_UI_HIT_GRANT_GENERATE, 0);
+        }
+        return make_hit(PTC_UI_HIT_NONE, 0);
     }
     count = ptc_ui_parent_action_count(model->parent_page);
     for (i = 0; i < count; ++i) {

@@ -512,7 +512,10 @@ static void handle_parent_page_input(UiState *ui, u64 down)
 {
     if ((down & HidNpadButton_X) && ptc_ui_open_notice_details(&ui->model)) {
     } else if ((down & HidNpadButton_Plus) &&
-               ptc_ui_parent_footer_shortcuts(&ui->model)) {
+               ptc_ui_parent_footer_shortcuts(&ui->model) &&
+               !(ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+                 ptc_ui_grant_hub_active_mode(&ui->model) == 2 &&
+                 !ui->model.parent_footer_focused)) {
         ptc_audio_play(PTC_SE_POPUP);
         ptc_ui_open_home_details(&ui->model);
     } else if ((down & HidNpadButton_Minus) &&
@@ -640,6 +643,11 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_CANCEL);
         ui->model.selected_index = 4;
         discard_holiday_draft(ui);
+    } else if ((down & HidNpadButton_Plus) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 2 && !ui->model.parent_footer_focused) {
+        ptc_audio_play(PTC_SE_CONFIRM);
+        ui->model.selected_index = 6;
+        generate_local_grant_code(ui);
     } else if (down & HidNpadButton_A) {
         if (ui->model.header_language_focused && ui->model.parent_page == PTC_UI_PARENT_TODAY) {
             ptc_audio_play(PTC_SE_POPUP);

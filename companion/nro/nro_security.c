@@ -112,7 +112,7 @@ void dispatch_auth_retry(UiState *ui, AuthRetryAction action)
     case AUTH_RETRY_EDIT_URL: edit_pairing_base_url(ui); break;
     case AUTH_RETRY_RESET_URL: request_reset_pairing_base_url(ui); break;
     case AUTH_RETRY_GENERATE_CODE: generate_local_grant_code(ui); break;
-    case AUTH_RETRY_SHOW_QR: show_pairing_qr(ui); break;
+    case AUTH_RETRY_SHOW_QR: toggle_pairing_qr(ui); break;
     case AUTH_RETRY_EXPORT_CONFIG: export_parent_import(ui); break;
     case AUTH_RETRY_REVEAL_CREDENTIAL: reveal_current_credential(ui); break;
     case AUTH_RETRY_CLEAR_REDEMPTION_HISTORY: request_clear_redemption_history(ui); break;

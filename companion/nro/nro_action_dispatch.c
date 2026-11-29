@@ -369,12 +369,49 @@ void handle_parent_action(UiState *ui)
         return;
     }
     if (ui->model.parent_page == PTC_UI_PARENT_GRANT) {
+        int active_mode = ptc_ui_grant_hub_active_mode(&ui->model);
         switch (index) {
-        case 0: open_local_grant(ui); break;
-        case 1: show_pairing_qr(ui); break;
-        case 2: open_grant_manager(ui); break;
-        case 3: open_redemption_history(ui); break;
-        default: break;
+        case 0:
+            select_grant_hub_mode(ui, 0);
+            toggle_pairing_qr(ui);
+            break;
+        case 1:
+            select_grant_hub_mode(ui, 1);
+            ui->model.selected_index = 5;
+            break;
+        case 2:
+            select_grant_hub_mode(ui, 2);
+            ui->model.selected_index = 6;
+            break;
+        case 3:
+            open_redemption_history(ui);
+            break;
+        case 4:
+            open_grant_manager(ui);
+            break;
+        case 5:
+            if (active_mode == 0) toggle_pairing_qr(ui);
+            else if (active_mode == 1) export_parent_import(ui);
+            else edit_grant_minutes(ui);
+            break;
+        case 6:
+            if (active_mode == 2) generate_local_grant_code(ui);
+            break;
+        case 7:
+        case 8:
+        case 9:
+        case 10:
+        case 11:
+            if (active_mode == 2 && !ui->waiting) {
+                uint16_t minutes = ptc_ui_grant_preset_minutes(index - 7);
+                if (ui->model.grant_max_minutes > 0 && minutes > ui->model.grant_max_minutes)
+                    minutes = ui->model.grant_max_minutes;
+                ui->model.grant_minutes = minutes;
+                ptc_audio_play(PTC_SE_STEP);
+            }
+            break;
+        default:
+            break;
         }
         return;
     }
@@ -756,6 +793,9 @@ void confirm_operation(UiState *ui)
         break;
     case PTC_UI_OPERATION_RESET_PAIRING_URL:
         apply_default_pairing_base_url(ui);
+        break;
+    case PTC_UI_OPERATION_SAVE_PAIRING_URL:
+        (void)commit_pairing_base_url(ui);
         break;
     case PTC_UI_OPERATION_COMPLETE_SETUP:
         start_reconfirm_activation(ui, false);

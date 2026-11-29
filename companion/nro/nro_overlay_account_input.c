@@ -448,7 +448,6 @@ static void handle_grant_manager_overlay_input(UiState *ui, u64 down)
     else if (down & HidNpadButton_A) {
         if (ui->model.overlay_selection == PTC_UI_GRANT_MANAGER_DEVICE) open_credential_manager(ui, 1);
         else if (ui->model.overlay_selection == PTC_UI_GRANT_MANAGER_SECRET) open_credential_manager(ui, 2);
-        else if (ui->model.overlay_selection == PTC_UI_GRANT_MANAGER_EXPORT) export_parent_import(ui);
         else if (ui->model.overlay_selection == PTC_UI_GRANT_MANAGER_EDIT_URL) edit_pairing_base_url(ui);
         else if (ui->model.overlay_selection == PTC_UI_GRANT_MANAGER_RESET_URL) request_reset_pairing_base_url(ui);
     }
@@ -520,8 +519,8 @@ static void handle_qr_overlay_input(UiState *ui, u64 down)
             submit_status(ui);
         }
     } else if (down & HidNpadButton_A) {
-        if (active == 0 && qrcodegen_getSize(ui->model.qr_code) == 0) {
-            show_pairing_qr(ui);
+        if (active == 0) {
+            toggle_pairing_qr(ui);
         } else {
             export_parent_import(ui);
         }
@@ -532,8 +531,7 @@ static void handle_qr_overlay_input(UiState *ui, u64 down)
 static void handle_parent_export_result_overlay_input(UiState *ui, u64 down)
 {
     if (down & (HidNpadButton_A | HidNpadButton_B)) {
-        ui->model.overlay = ui->export_return_overlay;
-        ui->model.overlay_selection = PTC_UI_GRANT_MANAGER_EXPORT;
+        ui->model.overlay = PTC_UI_OVERLAY_NONE;
     }
     return;
 }

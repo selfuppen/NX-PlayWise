@@ -54,7 +54,7 @@ int ptc_ui_parent_action_count(PtcUiParentPage page)
     case PTC_UI_PARENT_PLAN:
         return 7;
     case PTC_UI_PARENT_GRANT:
-        return 4;
+        return 5;
     case PTC_UI_PARENT_SETTINGS:
         return 6;
     case PTC_UI_PARENT_SUPPORT:
@@ -114,10 +114,15 @@ void ptc_ui_change_parent_page(PtcUiModel *model, int direction)
     } else if (page >= PTC_UI_PARENT_PAGE_COUNT) {
         page = 0;
     }
+    if (model->parent_page == PTC_UI_PARENT_GRANT) ptc_ui_clear_pairing_qr(model);
     model->parent_page = (PtcUiParentPage)page;
     model->header_language_focused = false;
     model->today_settings_origin = false;
     if (model->parent_page == PTC_UI_PARENT_PLAN) model->plan_page = PTC_UI_PLAN_PAGE_ROOT;
+    if (model->parent_page == PTC_UI_PARENT_GRANT) {
+        model->grant_hub_mode = 0;
+        ptc_ui_clear_pairing_qr(model);
+    }
     if (!model->parent_footer_focused) model->selected_index = 0;
 }
 
@@ -232,13 +237,15 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     }
     index = model->selected_index;
     if (index < 0 ||
-        (model->parent_page == PTC_UI_PARENT_SUPPORT
-            ? index > count + model->recent_event_count
-            : (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT && model->forecast_available
-                ? index > 13
-                : (model->parent_page == PTC_UI_PARENT_TODAY ? index > 10 :
-                   (model->parent_page == PTC_UI_PARENT_SETTINGS ? index > 6 :
-                    (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT ? index >= 7 : index >= count)))))) {
+        (model->parent_page == PTC_UI_PARENT_GRANT
+            ? index > 11
+            : (model->parent_page == PTC_UI_PARENT_SUPPORT
+                ? index > count + model->recent_event_count
+                : (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT && model->forecast_available
+                    ? index > 13
+                    : (model->parent_page == PTC_UI_PARENT_TODAY ? index > 10 :
+                       (model->parent_page == PTC_UI_PARENT_SETTINGS ? index > 6 :
+                        (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT ? index >= 7 : index >= count))))))) {
         index = 0;
     }
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_HOLIDAY) {
@@ -261,6 +268,85 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
             model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
                     PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
         }
+        return;
+    }
+    if (model->parent_page == PTC_UI_PARENT_GRANT) {
+        int active = model->grant_hub_mode;
+        if (active < 0 || active > 2) active = 0;
+        if (index < 0 || index > 11) index = active;
+        if (index <= 2) {
+            if (vertical < 0 && index > 0) {
+                index -= 1;
+                model->grant_hub_mode = index;
+                if (index != 0) ptc_ui_clear_pairing_qr(model);
+            } else if (vertical > 0) {
+                if (index < 2) {
+                    index += 1;
+                    model->grant_hub_mode = index;
+                    ptc_ui_clear_pairing_qr(model);
+                } else {
+                    index = 3;
+                }
+            } else if (horizontal > 0) {
+                index = (active == 2) ? 6 : 5;
+            }
+        } else if (index == 3 || index == 4) {
+            if (horizontal < 0 && index == 4) {
+                index = 3;
+            } else if (horizontal > 0) {
+                if (index == 3) index = 4;
+                else index = (active == 2) ? 6 : 5;
+            } else if (vertical < 0) {
+                index = 2;
+                model->grant_hub_mode = 2;
+                ptc_ui_clear_pairing_qr(model);
+            } else if (vertical > 0) {
+                model->parent_content_selection = index;
+                model->parent_footer_focused = true;
+                model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                    PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+            }
+        } else if (active == 2) {
+            if (index >= 7 && index <= 11) {
+                if (horizontal < 0) index = (index == 7) ? 2 : index - 1;
+                else if (horizontal > 0 && index < 11) index += 1;
+                else if (vertical > 0) index = 5;
+            } else if (index == 5) {
+                if (horizontal < 0) index = 2;
+                else if (vertical < 0) {
+                    int preset_idx = 0;
+                    for (int p = 0; p < 5; ++p) {
+                        if (model->grant_minutes == ptc_ui_grant_preset_minutes(p)) {
+                            preset_idx = p;
+                            break;
+                        }
+                    }
+                    index = 7 + preset_idx;
+                } else if (vertical > 0) {
+                    index = 6;
+                }
+            } else {
+                index = 6;
+                if (horizontal < 0) index = 2;
+                else if (vertical < 0) index = 5;
+                else if (vertical > 0) {
+                    model->parent_content_selection = 6;
+                    model->parent_footer_focused = true;
+                    model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                        PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+                }
+            }
+        } else {
+            index = 5;
+            if (horizontal < 0) index = active;
+            else if (vertical > 0) {
+                model->parent_content_selection = 5;
+                model->parent_footer_focused = true;
+                model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                    PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+            }
+        }
+        model->selected_index = index;
         return;
     }
     if (model->parent_page == PTC_UI_PARENT_SUPPORT) {
@@ -828,7 +914,7 @@ void ptc_ui_move_overlay_selection(PtcUiModel *model, int horizontal, int vertic
         if (vertical != 0) {
             row = index / 2;
             column = index % 2;
-            row = (row + (vertical > 0 ? 1 : 2)) % 3;
+            row = row == 0 ? 1 : 0;
             index = row * 2 + column;
             if (index >= PTC_UI_GRANT_MANAGER_COUNT) index = row * 2;
         }

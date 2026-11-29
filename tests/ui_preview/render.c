@@ -1306,24 +1306,28 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
 
         ptc_ui_cancel_overlay(&model);
         model.parent_page = PTC_UI_PARENT_GRANT;
+        model.overlay = PTC_UI_OVERLAY_NONE;
+        model.grant_hub_mode = 0;
+        memset(model.qr_code, 0, sizeof(model.qr_code));
         model.redemption_history_available = true;
         model.redemption_history_count = 1;
         model.redemption_history[0] = (PtcRedemptionHistoryRecord){
             .day_index = model.day_index, .grant_minutes = 30, .effective_add_minutes = 30
         };
         failed |= save_preview(directory, "grant", "grant-entry", &model, dark);
-        model.overlay = PTC_UI_OVERLAY_GRANT_LOCAL;
-        model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
+        model.grant_hub_mode = 2;
+        model.selected_index = 6;
         model.grant_minutes = 20;
         model.grant_max_minutes = 240;
         model.grant_has_code = false;
-        snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_NATIVELY_GENERATES_8_BIT_PLUS_TIME_CODE));
         failed |= save_preview(directory, "grant", "grant-empty", &model, dark);
-        model.overlay_selection = PTC_UI_GRANT_LOCAL_ADJUST_FIRST;
-        ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_GRANT_MINUTES, PTC_UI_OVERLAY_GRANT_LOCAL,
+        model.selected_index = 5;
+        ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_GRANT_MINUTES, PTC_UI_OVERLAY_NONE,
             ptc_ui_text(PTC_UI_T_SET_CODE_DURATION), ptc_ui_text(PTC_UI_T_SELECT_A_VALID_TIER_SUPPORTED_BY_THE), 4, 1, 240, 20);
         failed |= save_preview(directory, "grant", "grant-duration-editor", &model, dark);
         ptc_ui_cancel_overlay(&model);
+        model.grant_hub_mode = 2;
+        model.selected_index = 6;
         model.grant_has_code = true;
         model.grant_issued_minutes = 20;
         model.grant_day_index = 2380;
@@ -2106,11 +2110,9 @@ static int render_pairing_qr_previews(const char *directory, const PtcUiModel *b
         uint8_t temp[qrcodegen_BUFFER_LEN_MAX];
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_GRANT;
-        model.overlay = PTC_UI_OVERLAY_QR;
-        snprintf(model.overlay_title, sizeof(model.overlay_title), "%s",
-                 ptc_ui_text(PTC_UI_T_MOBILE_PHONE_COMPUTER_GENERATES_GRANT_CODE));
-        snprintf(model.overlay_body, sizeof(model.overlay_body), "%s",
-                 ptc_ui_text(PTC_UI_T_YOU_CAN_SCAN_THE_QR_CODE_FOR));
+        model.overlay = PTC_UI_OVERLAY_NONE;
+        model.grant_hub_mode = 0;
+        model.selected_index = 0;
         snprintf(model.pairing_base_url, sizeof(model.pairing_base_url), "%s", PTC_PAIRING_BASE_URL);
         model.demo_secret_enabled = true;
         if (!ptc_build_pairing_url("kid-switch", PTC_DEMO_GRANT_SECRET, model.pairing_url, sizeof(model.pairing_url)) ||
@@ -2568,30 +2570,35 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         failed += check_action_text(to_uirect(ptc_ui_dialog_rect(860, 476)), NULL);
     }
 
-    /* 3. Grant Hub 3-in-1 A2 Full Page: Mode 0 (Phone QR), Mode 1 (Offline File), Mode 2 (Local Voucher) */
-    for (int mode = 0; mode < 3; ++mode) {
+    /* 3. Grant Hub 3-in-1 Main Page: Mode 0 masked, Mode 1 file, Mode 2 local, Mode 0 QR revealed */
+    for (int mode = 0; mode < 4; ++mode) {
         uint8_t qr_tmp[qrcodegen_BUFFER_LEN_MAX];
         PtcUiModel model = *baseline;
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_GRANT;
-        model.overlay = model.rendered_overlay = (mode == 2) ? PTC_UI_OVERLAY_GRANT_LOCAL : PTC_UI_OVERLAY_QR;
-        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
-        model.grant_hub_mode = mode;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NONE;
+        model.grant_hub_mode = (mode == 3) ? 0 : mode;
+        model.selected_index = model.grant_hub_mode;
         snprintf(model.pairing_base_url, sizeof(model.pairing_base_url), "https://selfuppen.github.io/NX-PlayWise/");
         snprintf(model.pairing_url, sizeof(model.pairing_url), "https://selfuppen.github.io/NX-PlayWise/#demo");
-        (void)qrcodegen_encodeText(model.pairing_url, qr_tmp, model.qr_code,
-                                   qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                                   qrcodegen_Mask_AUTO, true);
+        memset(model.qr_code, 0, sizeof(model.qr_code));
+        if (mode == 3) {
+            (void)qrcodegen_encodeText(model.pairing_url, qr_tmp, model.qr_code,
+                                       qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                                       qrcodegen_Mask_AUTO, true);
+        }
         model.grant_minutes = 45;
         model.grant_has_code = true;
         model.grant_issued_minutes = 30;
         snprintf(model.grant_code, sizeof(model.grant_code), "58291406");
         ptc_ui_graphics_draw(&model, &theme);
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
-        draw_account_overlay_surface(preview_pixels, 1280, &model);
+        draw_parent(preview_pixels, 1280, &model);
         action_trace.enabled = false;
         for (int m = 0; m < 3; ++m)
             failed += check_action_text(to_uirect(ptc_ui_grant_hub_mode_rect(m)), NULL);
+        for (int a = 0; a < 2; ++a)
+            failed += check_action_text(to_uirect(ptc_ui_grant_aux_rect(a)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_qr_panel_rect(1)), NULL);
     }
 

@@ -150,11 +150,19 @@ void ptc_ui_setup_sync(PtcUiModel *model)
     }
 }
 
+void ptc_ui_clear_pairing_qr(PtcUiModel *model)
+{
+    if (!model) return;
+    memset(model->qr_code, 0, sizeof(model->qr_code));
+    model->pairing_url[0] = '\0';
+}
+
 void ptc_ui_return_from_parent(PtcUiModel *model)
 {
     if (!model) return;
     /* Wizard completion and backend activation are independent.  Reuse the
        same routing as startup instead of displaying an inert step zero. */
+    ptc_ui_clear_pairing_qr(model);
     model->header_language_focused = false;
     model->view = PTC_UI_CHILD;
     ptc_ui_setup_sync(model);
@@ -188,7 +196,11 @@ bool ptc_ui_setup_has_issues(const PtcUiModel *model)
 
 bool ptc_ui_parent_read_only_action(const PtcUiModel *model, int index)
 {
-    return model && model->parent_page == PTC_UI_PARENT_SUPPORT &&
+    if (!model) return false;
+    if (model->parent_page == PTC_UI_PARENT_GRANT) {
+        return !(index == 6 && model->grant_hub_mode == 2);
+    }
+    return model->parent_page == PTC_UI_PARENT_SUPPORT &&
         (index == 4 || index == 5 || index == 6 + model->recent_event_count);
 }
 

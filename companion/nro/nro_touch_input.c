@@ -1004,7 +1004,9 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_GRANT_GENERATE:
         ptc_audio_play(PTC_SE_CONFIRM);
-        ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 6;
         generate_local_grant_code(ui);
         break;
     case PTC_UI_HIT_SHORTCUT_OPTION:
@@ -1049,11 +1051,36 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_QR_EXPORT:
         ptc_audio_play(PTC_SE_CONFIRM);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 5;
         export_parent_import(ui);
+        break;
+    case PTC_UI_HIT_QR_REVEAL:
+        ptc_audio_play(PTC_SE_CONFIRM);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 5;
+        toggle_pairing_qr(ui);
         break;
     case PTC_UI_HIT_GRANT_HUB_MODE:
         ptc_audio_play(PTC_SE_TAB);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = hit.index;
         select_grant_hub_mode(ui, hit.index);
+        break;
+    case PTC_UI_HIT_GRANT_AUX:
+        ptc_audio_play(PTC_SE_POPUP);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        if (hit.index == 0) {
+            ui->model.selected_index = 3;
+            open_redemption_history(ui);
+        } else {
+            ui->model.selected_index = 4;
+            open_grant_manager(ui);
+        }
         break;
     case PTC_UI_HIT_GRANT_PRESET:
         if (!ui->waiting && hit.index >= 0 && hit.index < 5) {
@@ -1061,7 +1088,9 @@ void handle_touch(UiState *ui, int x, int y)
             if (ui->model.grant_max_minutes > 0 && minutes > ui->model.grant_max_minutes)
                 minutes = ui->model.grant_max_minutes;
             ui->model.grant_minutes = minutes;
-            ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_GENERATE;
+            ui->model.header_language_focused = false;
+            ui->model.parent_footer_focused = false;
+            ui->model.selected_index = 7 + hit.index;
             ptc_audio_play(PTC_SE_STEP);
         }
         break;
@@ -1076,7 +1105,9 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_GRANT_ADJUST:
         ptc_audio_play(PTC_SE_POPUP);
-        ui->model.overlay_selection = PTC_UI_GRANT_LOCAL_ADJUST_FIRST;
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 5;
         edit_grant_minutes(ui);
         break;
     case PTC_UI_HIT_NUMPAD_KEY:

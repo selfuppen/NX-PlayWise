@@ -106,6 +106,9 @@ void apply_pending_navigation(UiState *ui)
             refresh_status_on_navigation(ui);
         }
     } else if (ui->pending_parent_page >= 0) {
+        if (ui->model.parent_page == PTC_UI_PARENT_GRANT && ui->pending_parent_page != PTC_UI_PARENT_GRANT) {
+            ptc_ui_clear_pairing_qr(&ui->model);
+        }
         ui->model.today_settings_origin = false;
         ui->model.parent_page = (PtcUiParentPage)ui->pending_parent_page;
         ui->model.selected_index = 0;
@@ -115,7 +118,7 @@ void apply_pending_navigation(UiState *ui)
         if (ui->model.parent_page == PTC_UI_PARENT_TODAY) {
             refresh_status_on_navigation(ui);
         } else if (ui->model.parent_page == PTC_UI_PARENT_GRANT) {
-            (void)load_redemption_history(ui);
+            enter_grant_page(ui);
         } else if (ui->model.parent_page == PTC_UI_PARENT_SETTINGS) {
             refresh_album_restriction(ui);
         }
