@@ -50,6 +50,7 @@ typedef struct {
 } PtcStorageMetadata;
 
 typedef bool (*PtcStorageLineVisitor)(const char *line, void *ctx);
+typedef bool (*PtcStorageEntryVisitor)(const PtcStorageEntry *entry, void *ctx);
 
 typedef struct {
     bool (*read_text)(PtcStorage *storage, const char *path, char *out, size_t out_size);
@@ -72,6 +73,8 @@ typedef struct {
     /* Optional bounded binary read at offset (e.g. NRO/NACP header inspection). */
     bool (*read_range)(PtcStorage *storage, const char *path, uint64_t offset,
                        void *out, size_t size, size_t *bytes_read);
+    /* Stream directory entries without a fixed caller array; return false from visit to stop early. */
+    bool (*visit_entries)(PtcStorage *storage, const char *dir, PtcStorageEntryVisitor visit, void *ctx);
 } PtcStorageVTable;
 
 struct PtcStorage {

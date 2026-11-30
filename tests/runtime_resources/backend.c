@@ -64,6 +64,12 @@ static bool list_entries(PtcStorage *s, const char *dir, PtcStorageEntry *entrie
     return original->list_entries(s, dir, entries, max, count);
 }
 
+static bool visit_entries(PtcStorage *s, const char *dir, PtcStorageEntryVisitor visit, void *ctx)
+{
+    ++storage_calls;
+    return original->visit_entries ? original->visit_entries(s, dir, visit, ctx) : false;
+}
+
 static bool metadata(PtcStorage *s, const char *path, PtcStorageMetadata *out)
 {
     ++storage_calls;
@@ -174,6 +180,7 @@ int main(void)
     counted.exists = exists;
     counted.list_json = list_json;
     counted.list_entries = list_entries;
+    counted.visit_entries = visit_entries;
     mem->storage.vtable = &counted;
     ptc_fake_time_init(&clock, 1000, 2380, 496);
     core->storage = &mem->storage;

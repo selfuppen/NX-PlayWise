@@ -374,6 +374,50 @@ static bool mem_read_range(PtcStorage *storage, const char *path, uint64_t offse
     return true;
 }
 
+static bool mem_visit_entries(PtcStorage *storage, const char *dir, PtcStorageEntryVisitor visit, void *ctx)
+{
+    PtcMemStorage *mem = (PtcMemStorage *)storage->ctx;
+    int i;
+    if (!dir || !visit) return false;
+    if (mem->fail_reads || (mem->fail_read_path_contains && strstr(dir, mem->fail_read_path_contains))) return false;
+    for (i = 0; i < PTC_MEM_STORAGE_MAX_FILES; ++i) {
+        const char *name;
+        const char *slash;
+        bool is_directory;
+        size_t name_len;
+        int j;
+        bool duplicate = false;
+        PtcStorageEntry item;
+        if (!mem->files[i].present || !path_is_direct_child(mem->files[i].path, dir, &name, &is_directory)) continue;
+        slash = strchr(name, '/');
+        name_len = slash ? (size_t)(slash - name) : strlen(name);
+        if (name_len >= sizeof(item.name)) continue;
+        for (j = 0; j < i; ++j) {
+            const char *prev_name;
+            const char *prev_slash;
+            bool prev_dir;
+            size_t prev_len;
+            if (!mem->files[j].present ||
+                !path_is_direct_child(mem->files[j].path, dir, &prev_name, &prev_dir)) continue;
+            prev_slash = strchr(prev_name, '/');
+            prev_len = prev_slash ? (size_t)(prev_slash - prev_name) : strlen(prev_name);
+            if (prev_len == name_len && strncmp(prev_name, name, name_len) == 0) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) continue;
+        memset(&item, 0, sizeof(item));
+        memcpy(item.name, name, name_len);
+        item.name[name_len] = '\0';
+        item.type = is_directory ? PTC_STORAGE_ENTRY_DIRECTORY : PTC_STORAGE_ENTRY_FILE;
+        item.modified_unix_seconds = mem->files[i].modified_unix_seconds;
+        item.modified_time_valid = !is_directory && mem->files[i].modified_time_valid;
+        if (!visit(&item, ctx)) break;
+    }
+    return true;
+}
+
 static const PtcStorageVTable MEM_STORAGE_VTABLE = {
     mem_read_text,
     mem_write_text_atomic,
@@ -389,6 +433,7 @@ static const PtcStorageVTable MEM_STORAGE_VTABLE = {
     NULL,
     NULL,
     mem_read_range,
+    mem_visit_entries,
 };
 
 void ptc_mem_storage_init(PtcMemStorage *mem)

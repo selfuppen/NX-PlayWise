@@ -8,6 +8,8 @@
 #include "../../companion/overlay/bridge.h"
 #include "../../companion/nro/eden_timer.h"
 #include "../../third_party/cjson/cJSON.h"
+#include <time.h>
+#include <utime.h>
 
 static int failures;
 static const char *SECRET = "control-safety-fixture-secret";
@@ -2694,6 +2696,124 @@ static void test_dock_operation_mode_dedup(void)
     free(f.mem);
 }
 
+typedef struct {
+    size_t total;
+    size_t fresh;
+    size_t old;
+} RetentionCount;
+
+static bool count_retention_entry(const PtcStorageEntry *entry, void *ctx)
+{
+    RetentionCount *counts = (RetentionCount *)ctx;
+    if (entry->type != PTC_STORAGE_ENTRY_FILE) return true;
+    ++counts->total;
+    if (strncmp(entry->name, "fresh-", 6) == 0) ++counts->fresh;
+    else if (strncmp(entry->name, "old-", 4) == 0) ++counts->old;
+    return true;
+}
+
+static void seed_retention_file(PtcStorage *storage, const char *path, int64_t mtime_sec)
+{
+    struct utimbuf times;
+    expect(storage->vtable->write_text_atomic(storage, path, "{}"), "seed retention json");
+    times.actime = (time_t)mtime_sec;
+    times.modtime = (time_t)mtime_sec;
+    expect(utime(path, &times) == 0, "set retention file mtime");
+}
+
+static void test_cleanup_unbounded_retention(void)
+{
+    PtcFsStorage fs;
+    PtcPctlStub pctl;
+    PtcFakeTime clock;
+    PtcSysmodule core;
+    const int64_t now_sec = 1783526401;
+    const int64_t old_sec = now_sec - 35LL * 86400LL;
+    const uint16_t today = ptc_day_index_from_unix(now_sec);
+    RetentionCount results_count = {0};
+    RetentionCount done_count = {0};
+
+    ptc_fs_storage_init(&fs);
+    (void)fs.storage.vtable->remove_tree(&fs.storage, "build/host/cleanup-retention");
+    ptc_pctl_stub_init(&pctl);
+    ptc_fake_time_init(&clock, now_sec, today, 720);
+    ptc_sysmodule_init(&core, "build/host/cleanup-retention", &fs.storage, &pctl.pctl, &clock.provider);
+
+    for (unsigned i = 0; i < 300; ++i) {
+        char path[320];
+        snprintf(path, sizeof(path), "build/host/cleanup-retention/results/fresh-%03u.json", i);
+        seed_retention_file(&fs.storage, path, now_sec);
+        snprintf(path, sizeof(path), "build/host/cleanup-retention/inbox/done/fresh-%03u.json", i);
+        seed_retention_file(&fs.storage, path, now_sec);
+    }
+    for (unsigned i = 0; i < 80; ++i) {
+        char path[320];
+        snprintf(path, sizeof(path), "build/host/cleanup-retention/results/old-%03u.json", i);
+        seed_retention_file(&fs.storage, path, old_sec);
+        snprintf(path, sizeof(path), "build/host/cleanup-retention/inbox/done/old-%03u.json", i);
+        seed_retention_file(&fs.storage, path, old_sec);
+    }
+
+    expect(ptc_sysmodule_cleanup(&core) == 1 && core.cleanup_pending,
+        "first cleanup pass deletes one bounded batch and leaves cleanup_pending set");
+    fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/results",
+        count_retention_entry, &results_count);
+    fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/inbox/done",
+        count_retention_entry, &done_count);
+    expect(results_count.fresh == 300 && results_count.old == 16 &&
+        done_count.fresh == 300 && done_count.old == 16,
+        "first batch removes 64 expired files past 300 fresh files per directory");
+
+    expect(ptc_sysmodule_cleanup(&core) == 1 && !core.cleanup_pending && core.cleanup_initialized,
+        "second cleanup pass drains remaining expired files and clears cleanup_pending");
+    memset(&results_count, 0, sizeof(results_count));
+    memset(&done_count, 0, sizeof(done_count));
+    fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/results",
+        count_retention_entry, &results_count);
+    fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/inbox/done",
+        count_retention_entry, &done_count);
+    expect(results_count.fresh == 300 && results_count.old == 0 &&
+        done_count.fresh == 300 && done_count.old == 0,
+        "all expired files past 256 fresh entries are removed while fresh files stay intact");
+    expect(fs.storage.vtable->remove_tree(&fs.storage, "build/host/cleanup-retention"),
+        "remove isolated cleanup fixture");
+
+    /* Verify log directory retention and failed-delete non-spinning behavior on mem_storage. */
+    {
+        Fixture f;
+        char date[11];
+        char keep_log[320];
+        char fail_log[320];
+        char event_path[320];
+        char event_text[4096];
+        init_fixture(&f);
+        expect(ptc_format_date(f.clock.snapshot.day_index, date), "format today date");
+        snprintf(keep_log, sizeof(keep_log), "app/logs/%s/events.jsonl", date);
+        expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, keep_log, "{}\n") &&
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/logs/2020-01-01/events.jsonl", "{}\n") &&
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/logs/2020-01-02/events.jsonl", "{}\n"),
+            "seed expired and current log directories");
+        expect(ptc_sysmodule_cleanup(&f.core) == 1 && !f.core.cleanup_pending &&
+            f.mem->storage.vtable->exists(&f.mem->storage, keep_log) &&
+            !f.mem->storage.vtable->exists(&f.mem->storage, "app/logs/2020-01-01/events.jsonl") &&
+            !f.mem->storage.vtable->exists(&f.mem->storage, "app/logs/2020-01-02/events.jsonl"),
+            "cleanup removes expired log directories and retains today's directory");
+
+        snprintf(fail_log, sizeof(fail_log), "app/logs/2020-01-03/events.jsonl");
+        expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, fail_log, "{}\n"),
+            "seed unremovable expired log directory");
+        f.mem->fail_remove_path_contains = "2020-01-03";
+        expect(ptc_sysmodule_cleanup(&f.core) == 0 && !f.core.cleanup_pending,
+            "failed delete records error without spinning cleanup_pending");
+        f.mem->fail_remove_path_contains = NULL;
+        expect(daily_log_path(&f.core, "events.jsonl", event_path, sizeof(event_path)) &&
+            f.mem->storage.vtable->read_text(&f.mem->storage, event_path, event_text, sizeof(event_text)) &&
+            strstr(event_text, "cleanup_failed"),
+            "failed cleanup emits cleanup_failed event");
+        free(f.mem);
+    }
+}
+
 int ptc_test_control_safety(void)
 {
     failures = 0;
@@ -2723,6 +2843,7 @@ int ptc_test_control_safety(void)
     test_direct_usage_history();
     test_daily_summary_split_and_archive();
     test_dock_operation_mode_dedup();
+    test_cleanup_unbounded_retention();
     test_dock_midnight_allowance_change();
     test_eden_timer_restart();
     test_eden_legacy_dock_switch();

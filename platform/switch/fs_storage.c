@@ -240,6 +240,24 @@ static PtcStorageReadResult fs_read_text_status(PtcStorage *storage, const char 
         ? PTC_STORAGE_READ_MISSING : PTC_STORAGE_READ_FAILED;
 }
 
+static bool fs_fill_entry(const char *dir, const char *name, PtcStorageEntry *out)
+{
+    char path[352];
+    struct stat info;
+    size_t name_len = strlen(name);
+    if (name_len >= sizeof(out->name)) return false;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    memset(out, 0, sizeof(*out));
+    memcpy(out->name, name, name_len + 1);
+    if (stat(path, &info) == 0) {
+        out->type = S_ISREG(info.st_mode) ? PTC_STORAGE_ENTRY_FILE :
+            (S_ISDIR(info.st_mode) ? PTC_STORAGE_ENTRY_DIRECTORY : PTC_STORAGE_ENTRY_UNKNOWN);
+        out->modified_unix_seconds = (int64_t)info.st_mtime;
+        out->modified_time_valid = info.st_mtime > 0;
+    }
+    return true;
+}
+
 static bool fs_list_entries(PtcStorage *storage, const char *dir, PtcStorageEntry *entries, size_t max, size_t *count)
 {
     DIR *handle;
@@ -250,23 +268,30 @@ static bool fs_list_entries(PtcStorage *storage, const char *dir, PtcStorageEntr
     handle = opendir(dir);
     if (!handle) { *count = 0; return false; }
     while ((entry = readdir(handle)) != NULL && found < max) {
-        char path[352];
-        struct stat info;
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
-        snprintf(path, sizeof(path), "%s/%s", dir, entry->d_name);
-        memset(&entries[found], 0, sizeof(entries[found]));
-        if (strlen(entry->d_name) >= sizeof(entries[found].name)) continue;
-        memcpy(entries[found].name, entry->d_name, strlen(entry->d_name) + 1);
-        if (stat(path, &info) == 0) {
-            entries[found].type = S_ISREG(info.st_mode) ? PTC_STORAGE_ENTRY_FILE :
-                (S_ISDIR(info.st_mode) ? PTC_STORAGE_ENTRY_DIRECTORY : PTC_STORAGE_ENTRY_UNKNOWN);
-            entries[found].modified_unix_seconds = (int64_t)info.st_mtime;
-            entries[found].modified_time_valid = info.st_mtime > 0;
-        }
+        if (!fs_fill_entry(dir, entry->d_name, &entries[found])) continue;
         ++found;
     }
     closedir(handle);
     *count = found;
+    return true;
+}
+
+static bool fs_visit_entries(PtcStorage *storage, const char *dir, PtcStorageEntryVisitor visit, void *ctx)
+{
+    DIR *handle;
+    struct dirent *entry;
+    (void)storage;
+    if (!dir || !visit) return false;
+    handle = opendir(dir);
+    if (!handle) return false;
+    while ((entry = readdir(handle)) != NULL) {
+        PtcStorageEntry item;
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        if (!fs_fill_entry(dir, entry->d_name, &item)) continue;
+        if (!visit(&item, ctx)) break;
+    }
+    closedir(handle);
     return true;
 }
 
@@ -350,6 +375,7 @@ static const PtcStorageVTable FS_STORAGE_VTABLE = {
     fs_write_text_transient,
     fs_read_text_status,
     fs_read_range,
+    fs_visit_entries,
 };
 
 void ptc_fs_storage_init(PtcFsStorage *fs)

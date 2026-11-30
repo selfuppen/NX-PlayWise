@@ -82,12 +82,10 @@ typedef struct {
 #define PTC_V2_FAILURE_LIMIT 5u
 #define PTC_V2_COOLDOWN_SECONDS 600
 
-/* Retention shares a single PtcStorageEntry array across the log scan and both
-   cleanup_timestamped_json calls. One array is ~39 KiB; nesting two of them
-   (cleanup -> cleanup_timestamped_json) overflowed the 128 KiB main thread stack.
-   Capacity stays at 256 because list_entries has no offset/paging parameter, so a
-   smaller value would silently truncate retention. */
-#define PTC_CLEANUP_MAX_ENTRIES 256u
+/* Retention streams directory entries and deletes expired items in bounded
+   batches of 64 names (~8 KiB on stack), preventing 256-entry starvation while
+   keeping main-thread stack usage well below the 128 KiB limit. */
+#define PTC_CLEANUP_BATCH_LIMIT 64u
 
 void join_path(char *out, size_t out_size, const char *a, const char *b);
 bool daily_log_path(PtcSysmodule *sysmodule, const char *name, char *out, size_t out_size);

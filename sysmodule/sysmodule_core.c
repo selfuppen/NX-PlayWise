@@ -504,6 +504,7 @@ void ptc_sysmodule_init(
     sysmodule->scan_backoff_ms = 500;
     sysmodule->minute_initialized = false;
     sysmodule->cleanup_initialized = false;
+    sysmodule->cleanup_pending = false;
     sysmodule->startup_recovery_checked = false;
     sysmodule->disable_initialized = false;
     sysmodule->disable_present = false;
@@ -693,69 +694,134 @@ static bool date_directory_day_index(const char *name, uint16_t *out)
     return ptc_day_index_from_date((uint16_t)year, (uint8_t)month, (uint8_t)day, out);
 }
 
-/* entries is supplied by the caller: a PtcStorageEntry[256] costs ~38 KiB, so a
-   nested copy here plus the caller's own array overflows the main thread stack. */
-static bool cleanup_timestamped_json(
+typedef struct {
+    bool directories_only;
+    uint16_t today;
+    char (*names)[128];
+    size_t capacity;
+    size_t count;
+    bool has_more;
+} PtcCleanupCollect;
+
+static bool collect_expired_cleanup_entry(const PtcStorageEntry *entry, void *ctx)
+{
+    PtcCleanupCollect *collect = (PtcCleanupCollect *)ctx;
+    if (collect->directories_only) {
+        uint16_t day_index;
+        if (entry->type != PTC_STORAGE_ENTRY_DIRECTORY ||
+            !date_directory_day_index(entry->name, &day_index) ||
+            day_index > collect->today ||
+            (uint16_t)(collect->today - day_index) < 30u) {
+            return true;
+        }
+    } else {
+        char stem[80];
+        uint16_t file_day;
+        if (entry->type != PTC_STORAGE_ENTRY_FILE ||
+            !request_file_stem(entry->name, stem, sizeof(stem)) ||
+            !entry->modified_time_valid ||
+            entry->modified_unix_seconds < PTC_DAY_INDEX_EPOCH_UNIX) {
+            return true;
+        }
+        file_day = ptc_day_index_from_unix(entry->modified_unix_seconds);
+        if (file_day > collect->today || (uint16_t)(collect->today - file_day) < 30u) {
+            return true;
+        }
+    }
+    if (collect->count >= collect->capacity) {
+        collect->has_more = true;
+        return false;
+    }
+    memcpy(collect->names[collect->count], entry->name, sizeof(collect->names[collect->count]));
+    collect->names[collect->count][127] = '\0';
+    ++collect->count;
+    return true;
+}
+
+static bool cleanup_directory_batch(
     PtcSysmodule *sysmodule,
     const char *relative_dir,
+    bool directories_only,
     uint16_t today,
-    PtcStorageEntry *entries,
-    size_t entry_capacity)
+    char names[][128],
+    size_t capacity,
+    size_t *removed_total,
+    bool *has_more)
 {
     char dir[320];
-    size_t count = 0;
+    PtcCleanupCollect collect = {
+        directories_only, today, names, capacity, 0, false
+    };
     size_t i;
     bool ok = true;
     snprintf(dir, sizeof(dir), "%s/%s", sysmodule->app_root, relative_dir);
-    if (!sysmodule->storage->vtable->list_entries(sysmodule->storage, dir, entries, entry_capacity, &count)) return true;
-    for (i = 0; i < count; ++i) {
-        char stem[80];
-        char path[512];
-        uint16_t file_day;
-        if (entries[i].type != PTC_STORAGE_ENTRY_FILE || !request_file_stem(entries[i].name, stem, sizeof(stem)) ||
-            !entries[i].modified_time_valid || entries[i].modified_unix_seconds < PTC_DAY_INDEX_EPOCH_UNIX) continue;
-        file_day = ptc_day_index_from_unix(entries[i].modified_unix_seconds);
-        if (file_day > today || (uint16_t)(today - file_day) < 30u) continue;
-        if (strlen(dir) + 1u + strlen(entries[i].name) >= sizeof(path)) continue;
-        memcpy(path, dir, strlen(dir));
-        path[strlen(dir)] = '/';
-        memcpy(path + strlen(dir) + 1u, entries[i].name, strlen(entries[i].name) + 1u);
-        if (!sysmodule->storage->vtable->remove_path(sysmodule->storage, path)) ok = false;
+    if (sysmodule->storage->vtable->visit_entries) {
+        if (!sysmodule->storage->vtable->visit_entries(
+                sysmodule->storage, dir, collect_expired_cleanup_entry, &collect)) {
+            return true;
+        }
+    } else if (sysmodule->storage->vtable->list_entries) {
+        PtcStorageEntry fallback[PTC_CLEANUP_BATCH_LIMIT];
+        size_t found = 0;
+        if (!sysmodule->storage->vtable->list_entries(
+                sysmodule->storage, dir, fallback, PTC_CLEANUP_BATCH_LIMIT, &found)) {
+            return true;
+        }
+        for (i = 0; i < found; ++i) {
+            if (!collect_expired_cleanup_entry(&fallback[i], &collect)) break;
+        }
+    } else {
+        return true;
     }
+    for (i = 0; i < collect.count; ++i) {
+        char path[512];
+        size_t dir_len = strlen(dir);
+        size_t name_len = strlen(collect.names[i]);
+        bool removed;
+        if (dir_len + 1u + name_len >= sizeof(path)) continue;
+        memcpy(path, dir, dir_len);
+        path[dir_len] = '/';
+        memcpy(path + dir_len + 1u, collect.names[i], name_len + 1u);
+        removed = directories_only
+            ? sysmodule->storage->vtable->remove_tree(sysmodule->storage, path)
+            : sysmodule->storage->vtable->remove_path(sysmodule->storage, path);
+        if (removed) ++(*removed_total);
+        else ok = false;
+    }
+    if (collect.has_more) *has_more = true;
     return ok;
 }
 
 int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
 {
-    char logs_dir[320];
-    /* Reused across the log scan and both cleanup_timestamped_json calls so the
-       ~38 KiB entry array is only reserved once on the stack. */
-    PtcStorageEntry entries[PTC_CLEANUP_MAX_ENTRIES];
-    size_t count = 0;
-    size_t i;
+    /* Stream directory entries and buffer only up to PTC_CLEANUP_BATCH_LIMIT
+       expired names (~8 KiB on stack), eliminating both the ~38 KiB array and
+       256-entry starvation when hundreds of newer files sit ahead of old ones. */
+    char names[PTC_CLEANUP_BATCH_LIMIT][128];
+    size_t removed_total = 0;
+    bool has_more = false;
     bool ok = true;
     PtcClockSnapshot now;
-    if (!sysmodule || !sysmodule->storage->vtable->list_entries || !sysmodule->storage->vtable->remove_tree) return 0;
-    now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
-    snprintf(logs_dir, sizeof(logs_dir), "%s/logs", sysmodule->app_root);
-    if (sysmodule->storage->vtable->list_entries(sysmodule->storage, logs_dir, entries, PTC_CLEANUP_MAX_ENTRIES, &count)) {
-        for (i = 0; i < count; ++i) {
-            uint16_t day_index;
-            char path[512];
-            if (entries[i].type != PTC_STORAGE_ENTRY_DIRECTORY || !date_directory_day_index(entries[i].name, &day_index) ||
-                day_index > now.day_index || (uint16_t)(now.day_index - day_index) < 30u) continue;
-            if (strlen(logs_dir) + 1u + strlen(entries[i].name) >= sizeof(path)) continue;
-            memcpy(path, logs_dir, strlen(logs_dir));
-            path[strlen(logs_dir)] = '/';
-            memcpy(path + strlen(logs_dir) + 1u, entries[i].name, strlen(entries[i].name) + 1u);
-            if (!sysmodule->storage->vtable->remove_tree(sysmodule->storage, path)) ok = false;
-        }
+    if (!sysmodule ||
+        (!sysmodule->storage->vtable->visit_entries && !sysmodule->storage->vtable->list_entries) ||
+        !sysmodule->storage->vtable->remove_tree || !sysmodule->storage->vtable->remove_path) {
+        return 0;
     }
-    if (!cleanup_timestamped_json(sysmodule, "results", now.day_index, entries, PTC_CLEANUP_MAX_ENTRIES)) ok = false;
-    if (!cleanup_timestamped_json(sysmodule, "inbox/done", now.day_index, entries, PTC_CLEANUP_MAX_ENTRIES)) ok = false;
+    now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
+    if (!cleanup_directory_batch(sysmodule, "logs", true, now.day_index,
+            names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
+    if (!cleanup_directory_batch(sysmodule, "results", false, now.day_index,
+            names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
+    if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index,
+            names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
     if (!ok) append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "retention");
-    sysmodule->last_cleanup_day_index = now.day_index;
-    sysmodule->cleanup_initialized = true;
+    if (has_more && removed_total > 0) {
+        sysmodule->cleanup_pending = true;
+    } else {
+        sysmodule->cleanup_pending = false;
+        sysmodule->last_cleanup_day_index = now.day_index;
+        sysmodule->cleanup_initialized = true;
+    }
     return ok ? 1 : 0;
 }
 
@@ -873,7 +939,8 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     sysmodule->disable_present = disable_present;
     sysmodule->disable_initialized = true;
     if (reload) (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, reload_path);
-    if (!sysmodule->cleanup_initialized || sysmodule->last_cleanup_day_index != now.day_index) {
+    if (!sysmodule->cleanup_initialized || sysmodule->cleanup_pending ||
+        sysmodule->last_cleanup_day_index != now.day_index) {
         actions += ptc_sysmodule_cleanup(sysmodule);
     }
 #ifndef PLAYWISE_DEVICE_LAB
