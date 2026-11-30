@@ -13,6 +13,8 @@ static const char *const PTC_SUPPORT_FILES[] = {
     "support/update-network.json",
     /* 后台冻结账本：休眠／唤醒区间与主循环轮次，不含任何凭据。 */
     "support/power-ledger.json",
+    /* 浮窗隐藏态遥测快照：记录 IPC 续租、SD 回退计数与唤醒耗时，不含任何凭据。 */
+    "support/reason-brief-receiver.json",
 };
 
 static const char *const PTC_SENSITIVE_MARKERS[] = {

@@ -13,6 +13,12 @@ typedef struct {
     bool read_ok;
 } PtcOverlayHiddenReadTiming;
 
+typedef enum {
+    PTC_OVERLAY_READY_CHANNEL_NONE = 0,
+    PTC_OVERLAY_READY_CHANNEL_IPC = 1,
+    PTC_OVERLAY_READY_CHANNEL_SD = 2,
+} PtcOverlayReadyChannel;
+
 typedef struct {
     uint64_t poll_started_ms;
     uint64_t previous_poll_started_ms;
@@ -24,6 +30,12 @@ typedef struct {
     uint64_t ready_write_completed_ms;
     uint64_t previous_ready_issued_ms;
     uint64_t previous_ready_write_completed_ms;
+    uint64_t ready_ipc_ok_count;
+    uint64_t ready_sd_fallback_count;
+    uint64_t ready_fallback_streak;
+    uint64_t ready_fallback_since_ms;
+    uint64_t ready_fallback_max_ms;
+    PtcOverlayReadyChannel ready_last_channel;
     bool neutral;
     bool ready_write_ok;
     bool previous_ready_write_ok;
@@ -108,6 +120,25 @@ static inline void ptc_overlay_hidden_timing_ready_end(PtcOverlayHiddenTiming *t
     if (completed_ms < trace->ready_write_started_ms) trace->clock_order_valid = false;
 }
 
+static inline void ptc_overlay_hidden_timing_note_ready_channel(PtcOverlayHiddenTiming *trace,
+    PtcOverlayReadyChannel channel, uint64_t completed_ms)
+{
+    trace->ready_last_channel = channel;
+    if (channel == PTC_OVERLAY_READY_CHANNEL_IPC) {
+        if (trace->ready_ipc_ok_count != UINT64_MAX) ++trace->ready_ipc_ok_count;
+        trace->ready_fallback_streak = 0;
+        trace->ready_fallback_since_ms = 0;
+    } else if (channel == PTC_OVERLAY_READY_CHANNEL_SD) {
+        if (trace->ready_sd_fallback_count != UINT64_MAX) ++trace->ready_sd_fallback_count;
+        if (trace->ready_fallback_streak != UINT64_MAX) ++trace->ready_fallback_streak;
+        if (trace->ready_fallback_since_ms == 0) trace->ready_fallback_since_ms = completed_ms;
+        if (completed_ms >= trace->ready_fallback_since_ms) {
+            uint64_t duration = completed_ms - trace->ready_fallback_since_ms;
+            if (duration > trace->ready_fallback_max_ms) trace->ready_fallback_max_ms = duration;
+        }
+    }
+}
+
 /* Snapshot only. Callers retain their existing state-change write budget. */
 static inline bool ptc_overlay_hidden_read_timing_format(const PtcOverlayHiddenReadTiming *read,
     char *out, size_t capacity)
@@ -128,11 +159,15 @@ static inline bool ptc_overlay_hidden_timing_format(const PtcOverlayHiddenTiming
     if (!ptc_overlay_hidden_read_timing_format(&trace->config_read, config, sizeof(config)) ||
         !ptc_overlay_hidden_read_timing_format(&trace->runtime_read, runtime, sizeof(runtime)) ||
         !ptc_overlay_hidden_read_timing_format(&trace->request_read, request, sizeof(request))) return false;
+    const char *channel_name = trace->ready_last_channel == PTC_OVERLAY_READY_CHANNEL_IPC ? "ipc"
+        : (trace->ready_last_channel == PTC_OVERLAY_READY_CHANNEL_SD ? "sd" : "none");
     int length = snprintf(out, capacity,
         "{\"version\":1,\"poll_started_ms\":\"%llu\",\"previous_poll_started_ms\":\"%llu\","
         "\"max_poll_gap_ms\":\"%llu\",\"non_neutral_polls\":\"%llu\",\"neutral\":%s,"
         "\"ready_issued_ms\":\"%llu\",\"ready_expires_ms\":\"%llu\","
         "\"ready_write_started_ms\":\"%llu\",\"ready_write_completed_ms\":\"%llu\",\"ready_write_ok\":%s,"
+        "\"ready_channel\":\"%s\",\"ready_ipc_ok_count\":\"%llu\",\"ready_sd_fallback_count\":\"%llu\","
+        "\"ready_fallback_streak\":\"%llu\",\"ready_fallback_max_ms\":\"%llu\","
         "\"previous_ready_issued_ms\":\"%llu\",\"previous_ready_write_completed_ms\":\"%llu\","
         "\"previous_ready_write_ok\":%s,\"clock_order_valid\":%s,"
         "\"reads\":{\"config\":%s,\"runtime\":%s,\"request\":%s}}",
@@ -141,6 +176,10 @@ static inline bool ptc_overlay_hidden_timing_format(const PtcOverlayHiddenTiming
         trace->neutral ? "true" : "false", (unsigned long long)trace->ready_issued_ms,
         (unsigned long long)trace->ready_expires_ms, (unsigned long long)trace->ready_write_started_ms,
         (unsigned long long)trace->ready_write_completed_ms, trace->ready_write_ok ? "true" : "false",
+        channel_name, (unsigned long long)trace->ready_ipc_ok_count,
+        (unsigned long long)trace->ready_sd_fallback_count,
+        (unsigned long long)trace->ready_fallback_streak,
+        (unsigned long long)trace->ready_fallback_max_ms,
         (unsigned long long)trace->previous_ready_issued_ms,
         (unsigned long long)trace->previous_ready_write_completed_ms,
         trace->previous_ready_write_ok ? "true" : "false", trace->clock_order_valid ? "true" : "false",

@@ -35,8 +35,12 @@ int main(void)
     ptc_overlay_hidden_timing_poll(&timing, 1000, true);
     ptc_overlay_hidden_timing_ready_begin(&timing, 1000, 2500, 1040);
     ptc_overlay_hidden_timing_ready_end(&timing, 1080, true);
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_IPC, 1080);
     assert(timing.ready_issued_ms == 1000 && timing.ready_write_started_ms == 1040);
     assert(timing.ready_write_completed_ms == 1080 && timing.ready_write_ok);
+    assert(timing.ready_last_channel == PTC_OVERLAY_READY_CHANNEL_IPC &&
+        timing.ready_ipc_ok_count == 1 && timing.ready_sd_fallback_count == 0 &&
+        timing.ready_fallback_streak == 0 && timing.ready_fallback_max_ms == 0);
     ptc_overlay_hidden_timing_read_begin(&timing, &timing.config_read, 1100);
     ptc_overlay_hidden_timing_read_end(&timing, &timing.config_read, 1963, true);
     ptc_overlay_hidden_timing_read_begin(&timing, &timing.runtime_read, 1970);
@@ -52,14 +56,28 @@ int main(void)
     assert(timing.config_read.max_elapsed_ms == 863 && timing.request_read.max_elapsed_ms == 8);
     ptc_overlay_hidden_timing_ready_begin(&timing, 2800, 4300, 2810);
     ptc_overlay_hidden_timing_ready_end(&timing, 4500, false);
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_SD, 4500);
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_SD, 6200);
     assert(timing.previous_ready_issued_ms == 1000 && timing.previous_ready_write_completed_ms == 1080);
     assert(timing.previous_ready_write_ok && !timing.ready_write_ok);
+    assert(timing.ready_last_channel == PTC_OVERLAY_READY_CHANNEL_SD &&
+        timing.ready_sd_fallback_count == 2 && timing.ready_fallback_streak == 2 &&
+        timing.ready_fallback_max_ms == 1700);
     assert(timing.clock_order_valid); /* completion after expiry is retained as measured */
     char hidden_timing_json[1536];
     assert(ptc_overlay_hidden_timing_format(&timing, hidden_timing_json, sizeof(hidden_timing_json)));
     assert(strstr(hidden_timing_json, "\"ready_write_completed_ms\":\"4500\""));
     assert(strstr(hidden_timing_json, "\"ready_write_ok\":false"));
+    assert(strstr(hidden_timing_json, "\"ready_channel\":\"sd\""));
+    assert(strstr(hidden_timing_json, "\"ready_ipc_ok_count\":\"1\""));
+    assert(strstr(hidden_timing_json, "\"ready_sd_fallback_count\":\"2\""));
+    assert(strstr(hidden_timing_json, "\"ready_fallback_streak\":\"2\""));
+    assert(strstr(hidden_timing_json, "\"ready_fallback_max_ms\":\"1700\""));
     assert(strstr(hidden_timing_json, "\"previous_ready_write_ok\":true"));
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_IPC, 7000);
+    assert(timing.ready_last_channel == PTC_OVERLAY_READY_CHANNEL_IPC &&
+        timing.ready_ipc_ok_count == 2 && timing.ready_fallback_streak == 0 &&
+        timing.ready_fallback_since_ms == 0 && timing.ready_fallback_max_ms == 1700);
     assert(strstr(hidden_timing_json, "\"reads\":{\"config\":{\"started_ms\":\"0\""));
     assert(strstr(hidden_timing_json, "\"max_elapsed_ms\":\"863\",\"attempted\":false,\"read_ok\":false"));
     assert(!ptc_overlay_hidden_timing_format(&timing, hidden_timing_json, 8));
@@ -100,6 +118,15 @@ int main(void)
     }
     ptc_overlay_hidden_timing_ready_begin(&timing, UINT64_MAX - 1, UINT64_MAX, UINT64_MAX - 1);
     ptc_overlay_hidden_timing_ready_end(&timing, UINT64_MAX, true);
+    timing.ready_ipc_ok_count = UINT64_MAX;
+    timing.ready_sd_fallback_count = UINT64_MAX;
+    timing.ready_fallback_streak = UINT64_MAX;
+    timing.ready_fallback_max_ms = UINT64_MAX;
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_SD, UINT64_MAX);
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_IPC, UINT64_MAX);
+    timing.ready_fallback_streak = UINT64_MAX;
+    assert(timing.ready_ipc_ok_count == UINT64_MAX && timing.ready_sd_fallback_count == UINT64_MAX &&
+        timing.ready_fallback_max_ms == UINT64_MAX);
     assert(ptc_overlay_hidden_timing_format(&timing, hidden_timing_json, sizeof(hidden_timing_json)));
     assert(strstr(hidden_timing_json, "18446744073709551615"));
     char read_timing_json[256];

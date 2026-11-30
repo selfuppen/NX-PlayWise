@@ -856,18 +856,23 @@ static void test_daily_summary_and_read_only_stats_boundary(void)
 static void test_support_redaction(void)
 {
     size_t index;
-    check_int((long)ptc_support_export_file_count(), 9, "support export uses a fixed allowlist");
+    check_int((long)ptc_support_export_file_count(), 10, "support export uses a fixed allowlist");
     bool network_report_seen = false;
     bool power_ledger_seen = false;
+    bool overlay_receiver_seen = false;
     for (index = 0; index < ptc_support_export_file_count(); ++index) {
         const char *name = ptc_support_export_file(index);
         if (name && !strcmp(name, "support/update-network.json")) network_report_seen = true;
         if (name && !strcmp(name, "support/power-ledger.json")) power_ledger_seen = true;
+        if (name && !strcmp(name, "support/reason-brief-receiver.json")) overlay_receiver_seen = true;
         check_true(name && strcmp(name, "credentials.json") != 0 && strcmp(name, "auth.json") != 0,
             "support allowlist excludes credential files");
     }
     check_true(network_report_seen, "support export includes the bounded network worker snapshot");
     check_true(power_ledger_seen, "support export includes the backend freeze ledger");
+    check_true(overlay_receiver_seen, "support export includes the hidden overlay receiver snapshot");
+    check_true(ptc_support_export_text_safe("{\"version\":1,\"ready_channel\":\"ipc\",\"ready_ipc_ok_count\":\"12\",\"ready_sd_fallback_count\":\"0\"}"),
+        "hidden overlay receiver telemetry exports without credential material");
     check_true(ptc_support_export_text_safe("{\"kind\":\"online_update_network\",\"tls_backend\":\"libnx\",\"curl_result_available\":false}"),
         "network result availability exports without credential material");
     check_true(ptc_support_export_text_safe("{\"version\":1,\"device_id\":\"kid-switch\"}"),

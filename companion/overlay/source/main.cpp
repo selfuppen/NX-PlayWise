@@ -1686,6 +1686,7 @@ public:
             if (runtime_known_ && std::strcmp(boot, runtime_boot_) != 0) {
                 eventClose(&reason_event_);
                 next_reason_subscribe_ms_ = 0;
+                reason_ipc_retry_shift_ = 0;
                 std::snprintf(runtime_boot_, sizeof(runtime_boot_), "%s", boot);
                 next_ready_ms_ = 0; /* a lease bound to the previous backend is useless */
                 seen_sequence_ = 0;
@@ -1708,12 +1709,18 @@ public:
             return false;
         }
         if (!eventActive(&reason_event_) && ms >= next_reason_subscribe_ms_) {
-            next_reason_subscribe_ms_ = ms + PTC_OVERLAY_HIDDEN_RUNTIME_MS;
             if (!bridge_.ipc.initialized) (void)ptc_switch_ipc_client_probe(&bridge_.ipc);
             if (bridge_.ipc.initialized &&
                 ptc_switch_ipc_subscribe_reason(&bridge_.ipc, PLAYWISE_BUILD_RELEASE_ID, runtime_boot_, &reason_event_)) {
                 reason_session_ = bridge_.ipc.service.session;
+                reason_ipc_retry_shift_ = 0;
+                next_reason_subscribe_ms_ = ms + PTC_OVERLAY_HIDDEN_RUNTIME_MS;
                 ptc_overlay_reason_wake(&reason_wake_, armTicksToNs(armGetSystemTick()) / 1000000);
+            } else {
+                uint64_t step = static_cast<uint64_t>(PTC_OVERLAY_HIDDEN_RUNTIME_RETRY_MS) << reason_ipc_retry_shift_;
+                if (step > PTC_OVERLAY_HIDDEN_RUNTIME_MS) step = PTC_OVERLAY_HIDDEN_RUNTIME_MS;
+                next_reason_subscribe_ms_ = ms + step;
+                if (reason_ipc_retry_shift_ < 4u) ++reason_ipc_retry_shift_;
             }
             ms = armTicksToNs(armGetSystemTick()) / 1000000;
         }
@@ -1732,10 +1739,25 @@ public:
             next_ready_ms_ = ms + 1000;
             ptc_overlay_hidden_timing_ready_begin(&hidden_timing_, ready.issued_ms, ready.expires_ms,
                 armTicksToNs(armGetSystemTick()) / 1000000);
-            bool written = (bridge_.ipc.initialized &&
-                ptc_switch_ipc_update_reason_ready(&bridge_.ipc, &ready)) ||
-                ptc_reason_detail_write(s, APP_ROOT, "ready", &ready);
-            ptc_overlay_hidden_timing_ready_end(&hidden_timing_, armTicksToNs(armGetSystemTick()) / 1000000, written);
+            bool ipc_ok = bridge_.ipc.initialized &&
+                ptc_switch_ipc_update_reason_ready(&bridge_.ipc, &ready);
+            bool sd_ok = !ipc_ok && ptc_reason_detail_write(s, APP_ROOT, "ready", &ready);
+            bool written = ipc_ok || sd_ok;
+            uint64_t ready_done_ms = armTicksToNs(armGetSystemTick()) / 1000000;
+            ptc_overlay_hidden_timing_ready_end(&hidden_timing_, ready_done_ms, written);
+            ptc_overlay_hidden_timing_note_ready_channel(&hidden_timing_,
+                ipc_ok ? PTC_OVERLAY_READY_CHANNEL_IPC
+                       : (sd_ok ? PTC_OVERLAY_READY_CHANNEL_SD : PTC_OVERLAY_READY_CHANNEL_NONE),
+                ready_done_ms);
+            if (ipc_ok) {
+                reason_ipc_retry_shift_ = 0;
+            } else if (!bridge_.ipc.initialized) {
+                uint64_t step = static_cast<uint64_t>(PTC_OVERLAY_HIDDEN_RUNTIME_RETRY_MS) << reason_ipc_retry_shift_;
+                if (step > PTC_OVERLAY_HIDDEN_RUNTIME_MS) step = PTC_OVERLAY_HIDDEN_RUNTIME_MS;
+                if (next_reason_subscribe_ms_ > ready_done_ms + step) {
+                    next_reason_subscribe_ms_ = ready_done_ms + step;
+                }
+            }
             if (!written) { ++automatic_failures_; return false; }
         }
         if (wake_recheck_pending_) {
@@ -1904,7 +1926,8 @@ private:
     void brief_diagnostic(uint64_t ms, bool blocked)
     {
         unsigned key = (brief_notice_.active ? 1u : 0u) | (automatic_enabled_ ? 2u : 0u) |
-            (runtime_known_ ? 4u : 0u) | (blocked ? 8u : 0u) | (automatic_failures_ << 8);
+            (runtime_known_ ? 4u : 0u) | (blocked ? 8u : 0u) |
+            ((hidden_timing_.ready_fallback_streak > 0u) ? 16u : 0u) | (automatic_failures_ << 8);
         bool wake_changed = !blocked && wake_detected_ns_ != 0 && wake_detected_ns_ != brief_diag_wake_ns_;
         if ((!automatic_enabled_ && !brief_diag_sampled_) || brief_diag_updates_ >= 32 ||
             brief_diag_failures_ >= 5 || ms < next_brief_diag_ms_ ||
@@ -1971,6 +1994,7 @@ private:
     uint64_t next_brief_read_ms_ = 0, next_detail_poll_ms_ = 0;
     uint64_t next_brief_diag_ms_ = 0;
     unsigned brief_diag_key_ = 0, brief_diag_updates_ = 0, brief_diag_failures_ = 0;
+    uint8_t reason_ipc_retry_shift_ = 0;
     bool brief_diag_sampled_ = false;
     char brief_diag_seen_[2][96] = {};
     unsigned automatic_failures_ = 0;
