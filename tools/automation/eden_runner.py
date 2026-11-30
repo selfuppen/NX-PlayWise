@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -419,6 +419,125 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         save(app / "calendars/catalog.json", {"entries": [entry]})
         save(app / "calendars/active.json", {"option_id": "EDEN", "entries": [entry]})
         save(output / "fixtures/calendar.json", calendar)
+        local_today = (datetime.now().date() - date(2020, 1, 1)).days
+        archived_day = local_today - 3
+        rollover_day = local_today - 2
+
+        def summary_line(day: int, minutes: int) -> str:
+            captured_at = 1577836800 + day * 86400 + 43200
+            row = {
+                "version": 2,
+                "day_index": day,
+                "captured_at": captured_at,
+                "rule_source": "weekly",
+                "limited": True,
+                "configured_minutes": 120,
+                "remaining_available": True,
+                "remaining_minutes": 120 - minutes,
+                "consumed_available": True,
+                "consumed_minutes": minutes,
+                "granted_minutes": 0,
+                "consumption_source": "pctl_1952",
+                "scope": "console_usable_time",
+                "coverage": "partial",
+                "total_ns": str(minutes * 60_000_000_000),
+                "observed_at": captured_at,
+                "latest_available": True,
+            }
+            return json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+
+        history_seed_line = summary_line(archived_day, 25)
+        current_seed_line = summary_line(rollover_day, 40)
+        (app / "stats").mkdir(parents=True, exist_ok=True)
+        (app / "stats/daily-summaries.jsonl").write_bytes((history_seed_line + "\n").encode("utf-8"))
+        (app / "stats/daily-summaries-current.jsonl").write_bytes((current_seed_line + "\n").encode("utf-8"))
+        save(output / "fixtures/daily-summary-seed.json", {
+            "archived_day": archived_day,
+            "archived_minutes": 25,
+            "rollover_day": rollover_day,
+            "rollover_minutes": 40,
+            "history_seed_line": history_seed_line,
+            "current_seed_line": current_seed_line,
+        })
+    if args.suite == "support":
+        receiver = {
+            "version": 1,
+            "release_id": manifest["release_id"],
+            "boot_id": "eden-overlay-fixture",
+            "ui_instance": "1000",
+            "sampled_mono_ms": "5000",
+            "automatic_enabled": True,
+            "runtime_known": True,
+            "home_power_blocked": False,
+            "detail_io_failures": 0,
+            "brief_active": False,
+            "reason_file": "none",
+            "test_file": "none",
+            "update_count": 1,
+            "display_confirmed": False,
+            "hidden_timing": {
+                "version": 1,
+                "poll_started_ms": "5000",
+                "previous_poll_started_ms": "4000",
+                "max_poll_gap_ms": "1000",
+                "non_neutral_polls": "0",
+                "neutral": True,
+                "ready_issued_ms": "5000",
+                "ready_expires_ms": "6500",
+                "ready_write_started_ms": "5005",
+                "ready_write_completed_ms": "5020",
+                "ready_write_ok": True,
+                "ready_channel": "sd",
+                "ready_ipc_ok_count": "4",
+                "ready_sd_fallback_count": "2",
+                "ready_fallback_streak": "1",
+                "ready_fallback_max_ms": "1700",
+                "previous_ready_issued_ms": "4000",
+                "previous_ready_write_completed_ms": "4010",
+                "previous_ready_write_ok": True,
+                "clock_order_valid": True,
+                "reads": {
+                    "config": {"started_ms": "5021", "completed_ms": "5022", "max_elapsed_ms": "1", "attempted": True, "read_ok": True},
+                    "runtime": {"started_ms": "5022", "completed_ms": "5023", "max_elapsed_ms": "1", "attempted": True, "read_ok": True},
+                    "request": {"started_ms": "5023", "completed_ms": "5024", "max_elapsed_ms": "1", "attempted": True, "read_ok": True},
+                },
+            },
+            "wake_diag": {
+                "lock_screen": False,
+                "wake_ms": "0",
+                "sleep_start_ms": "0",
+                "last_power_ms": "0",
+                "last_home_ms": "0",
+                "last_input_ms": "0",
+                "unlock_done_ms": "0",
+                "power_cooldown_ms": "0",
+                "effective_cooldown_ms": "0",
+            },
+        }
+        (app / "support/reason-brief-receiver.json").write_bytes(
+            json.dumps(receiver, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        save(output / "fixtures/reason-brief-receiver.json", receiver)
+        today_local = datetime.now().date()
+        # Keep 268 lexicographically preceding placeholder directories ('0000-keep-*' < '202x-*')
+        # plus 2 recent date directories (total 270 > 256) and 75 expired date directories (>64 batch cap).
+        kept_placeholders = [f"0000-keep-{index:03d}" for index in range(268)]
+        kept_recent_date_dirs = [(today_local - timedelta(days=offset)).isoformat() for offset in (2, 1)]
+        kept_log_dirs = sorted([*kept_placeholders, *kept_recent_date_dirs])
+        expired_log_dirs = sorted((today_local - timedelta(days=offset)).isoformat() for offset in range(45, 120))
+        for folder_name in kept_placeholders:
+            (app / "logs" / folder_name).mkdir(parents=True, exist_ok=True)
+        for folder_name in (*kept_recent_date_dirs, *expired_log_dirs):
+            log_folder = app / "logs" / folder_name
+            log_folder.mkdir(parents=True, exist_ok=True)
+            (log_folder / "events.jsonl").write_bytes(b'{"event":"eden_retention_seed"}\n')
+        kept_log_sha256 = hashlib.sha256("\n".join(kept_log_dirs).encode("utf-8")).hexdigest()
+        save(output / "fixtures/retention-seed.json", {
+            "kept_log_dirs": kept_log_dirs,
+            "kept_recent_date_dirs": sorted(kept_recent_date_dirs),
+            "expired_log_dirs": expired_log_dirs,
+            "kept_log_sha256": kept_log_sha256,
+        })
     if args.suite in ("plans", "input", "input-hold"):
         from tools.automation.eden_plan_flow import prepare_plans
         prepare_plans(app, output, rules)
@@ -1310,7 +1429,9 @@ def run(args: argparse.Namespace) -> int:
          profile_settings((runtime / "user/config/qt-config.ini").read_text(encoding="utf-8-sig")))
     app = runtime / "user" / APP
     for name in ("config.json", "rules.json", "state.json", "build.json", "ledger/used_nonces.jsonl", "activity/history.jsonl",
-                 "setup.json", "setup-guide.json", "flags/disable.flag", "backups/install_pctl_snapshot.json", "support/automation-ui.jsonl",
+                 "stats/daily-summaries.jsonl", "stats/daily-summaries-current.jsonl",
+                 "setup.json", "setup-guide.json", "flags/disable.flag", "backups/install_pctl_snapshot.json",
+                 "support/reason-brief-receiver.json", "support/automation-ui.jsonl",
                  "support/automation-progress.jsonl", "support/automation-input.jsonl"):
         path = app / name
         if path.is_file():

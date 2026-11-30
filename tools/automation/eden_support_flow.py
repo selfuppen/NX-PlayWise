@@ -1,23 +1,37 @@
 """Targeted support/recovery journey through the real NRO, using isolated Eden data."""
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 import shutil
+import time
 
 from tools.automation.eden_main_flow import MainFlow
 from tools.automation.eden_runner import decode, digest, read, require, save
 
 SUPPORT_SCENARIOS = ("setup", "support_seed", "support_diagnostics", "support_temp_unlock",
                      "support_disable", "support_restore", "support_reopen")
+OVERLAY_TELEMETRY_KEYS = ("ready_channel", "ready_ipc_ok_count", "ready_sd_fallback_count",
+                          "ready_fallback_streak", "ready_fallback_max_ms")
 
 
-def verify_diagnostic(value: dict, disabled: bool) -> None:
+def verify_diagnostic(value: dict, disabled: bool, expected_receiver: dict | None = None) -> None:
     require(type(value.get("version")) is int and value["version"] == 1 and
             value.get("redaction") == "credentials-auth-codes-and-nonces-omitted", "diagnostic schema differs")
     runtime = value.get("runtime_snapshot", {})
     require(isinstance(runtime, dict) and runtime.get("status_loaded") is True and runtime.get("disable_flag_present") is disabled and
             type(runtime.get("status_age_seconds")) is int and 0 <= runtime["status_age_seconds"] <= 20,
             "diagnostic runtime snapshot is missing, stale or has wrong disable state")
+    if expected_receiver is not None:
+        exported = value.get("support/reason-brief-receiver.json")
+        require(isinstance(exported, dict) and exported == expected_receiver,
+                "diagnostic export omitted or altered support/reason-brief-receiver.json")
+        timing = exported.get("hidden_timing", {})
+        expected_timing = expected_receiver.get("hidden_timing", {})
+        require(isinstance(timing, dict) and isinstance(expected_timing, dict) and
+                all(isinstance(timing.get(k), str) and timing.get(k) == expected_timing.get(k)
+                    for k in OVERLAY_TELEMETRY_KEYS),
+                "exported overlay hidden_timing telemetry differs")
     forbidden = {"grant_secret", "pin_hash", "pin_salt", "offline_code", "nonce", "used_nonces",
                  "credentials.json", "auth.json"}
 
@@ -33,6 +47,34 @@ def verify_diagnostic(value: dict, disabled: bool) -> None:
             require(item != "playwise-eden-test-secret-00000001", "diagnostic contains test secret")
 
     visit(value)
+
+
+def inspect_retention(app: Path, seed: dict, recent_events: list[dict] | None = None) -> dict:
+    logs_dir = app / "logs"
+    present_kept = sorted(name for name in seed["kept_log_dirs"] if (logs_dir / name).is_dir())
+    kept_recent_events_ok = all((logs_dir / name / "events.jsonl").is_file() for name in seed["kept_recent_date_dirs"])
+    remaining_expired_logs = sorted(name for name in seed["expired_log_dirs"] if (logs_dir / name).exists())
+    kept_log_sha256 = hashlib.sha256("\n".join(present_kept).encode("utf-8")).hexdigest()
+    cleanup_failed_events = sum(1 for row in (recent_events or []) if row.get("event") == "cleanup_failed")
+    return {
+        "kept_log_count": len(present_kept),
+        "kept_log_sha256": kept_log_sha256,
+        "kept_recent_events_ok": kept_recent_events_ok,
+        "remaining_expired_logs": remaining_expired_logs,
+        "cleanup_failed_events": cleanup_failed_events,
+    }
+
+
+def verify_retention(snapshot: dict, seed: dict) -> None:
+    require(type(snapshot.get("kept_log_count")) is int and
+            snapshot["kept_log_count"] == len(seed["kept_log_dirs"]) and
+            snapshot.get("kept_log_sha256") == seed["kept_log_sha256"],
+            "streaming retention dropped or altered unexpired logs entries")
+    require(snapshot.get("remaining_expired_logs") == [],
+            "streaming retention left expired log directories uncleaned")
+    require(snapshot.get("kept_recent_events_ok") is True and
+            snapshot.get("cleanup_failed_events") == 0,
+            "streaming retention missing recent log events or recorded cleanup_failed")
 
 
 def verify_restored_status(value: dict, baseline: dict) -> None:
@@ -69,7 +111,20 @@ def verify_support(output: Path) -> None:
     for name in ("restored", "reopened"):
         verify_restored_status(read(output / f"support-status/{name}.json"), baseline)
     for name, disabled in (("active", False), ("disabled", True)):
-        verify_diagnostic(read(output / f"diagnostics/{name}.json"), disabled)
+        expected_receiver = None
+        receiver_fixture = output / "fixtures/reason-brief-receiver.json"
+        if receiver_fixture.is_file():
+            expected_receiver = read(receiver_fixture)
+        verify_diagnostic(read(output / f"diagnostics/{name}.json"), disabled, expected_receiver=expected_receiver)
+    receiver_fixture = output / "fixtures/reason-brief-receiver.json"
+    if receiver_fixture.is_file():
+        require(read(output / "app-final/support/reason-brief-receiver.json") == read(receiver_fixture),
+                "app-final overlay receiver snapshot differs from fixture")
+    retention_fixture = output / "fixtures/retention-seed.json"
+    if retention_fixture.is_file():
+        retention_seed = read(retention_fixture)
+        verify_retention(read(output / "support-before/retention-after.json"), retention_seed)
+        verify_retention(read(output / "support-status/retention-final.json"), retention_seed)
     for path in (output / "receipts").glob("*.json"):
         require(read(path)["request_id"] == path.stem, "archived support receipt ID differs")
     receipts = [read(path) for path in (output / "receipts").glob("*.json")]
@@ -164,6 +219,16 @@ class SupportFlow(MainFlow):
         self.parent()
         before = self.refresh()
         save(self.output / "support-before/status.json", before)
+        retention_fixture = self.output / "fixtures/retention-seed.json"
+        if retention_fixture.is_file():
+            retention_seed = read(retention_fixture)
+            deadline = min(self.deadline, time.monotonic() + 15)
+            retention = inspect_retention(self.app, retention_seed, before.get("recent_events"))
+            while retention["remaining_expired_logs"] and time.monotonic() < deadline:
+                time.sleep(0.1)
+                retention = inspect_retention(self.app, retention_seed, before.get("recent_events"))
+            save(self.output / "support-before/retention-after.json", retention)
+            verify_retention(retention, retention_seed)
         shutil.copy2(self.app / "backups/install_pctl_snapshot.json",
                      self.output / "support-before/install_pctl_snapshot.json")
         self.action(button="B")
@@ -187,7 +252,9 @@ class SupportFlow(MainFlow):
         created = set((self.app / "support").glob("diagnostic-*.json")) - before
         require(len(created) == 1, "diagnostic export did not create exactly one new file")
         source = created.pop()
-        verify_diagnostic(read(source), disabled)
+        receiver_fixture = self.output / "fixtures/reason-brief-receiver.json"
+        expected_receiver = read(receiver_fixture) if receiver_fixture.is_file() else None
+        verify_diagnostic(read(source), disabled, expected_receiver=expected_receiver)
         save(self.output / f"diagnostics/{name}.json", read(source))
         save(self.output / f"diagnostics/{name}-identity.json", {"filename": source.name, "sha256": digest(source)})
         return status
@@ -330,6 +397,12 @@ class SupportFlow(MainFlow):
         self.page(4)  # Re-enter through normal parent PIN, without reactivating control.
         result = self.archive_status("reopened", disable_flag_present=True, recovery_active=False)
         verify_restored_status(result, read(self.output / "support-before/status.json"))
+        retention_fixture = self.output / "fixtures/retention-seed.json"
+        if retention_fixture.is_file():
+            retention_seed = read(retention_fixture)
+            retention = inspect_retention(self.app, retention_seed, result.get("recent_events"))
+            save(self.output / "support-status/retention-final.json", retention)
+            verify_retention(retention, retention_seed)
         require((self.app / "ledger/used_nonces.jsonl").read_bytes() == self.ledger, "reopen lost business nonce")
         self.checked("support_reopen", ["new instance remains restored and disabled", "support/status reachable with normal PIN",
                                         "restored simulated baseline and normal business traces persist"])

@@ -2,13 +2,54 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import time
 
-from tools.automation.eden_runner import read, require, save, digest
+from tools.automation.eden_runner import decode, digest, read, require, save
 from tools.lib.ptc_token_v2 import encode_token, tier_for_minutes
 
 MAIN_SCENARIOS = ("code_cancel_journey", "plan_journey", "priority_journey", "buffer_journey", "eye_journey",
                   "bedtime_journey", "dock_journey", "backup_journey", "preferences_journey", "business_reopen")
+
+
+def parse_summary_jsonl(path: Path) -> list[dict]:
+    require(path.is_file(), f"missing daily summary file: {path.name}")
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [decode(line) for line in lines]
+
+
+def verify_daily_summary_evidence(history_path: Path, current_path: Path, status: dict, seed: dict, today: int,
+                                 *, require_latest: bool = True) -> None:
+    history_rows = parse_summary_jsonl(history_path)
+    current_rows = parse_summary_jsonl(current_path)
+    by_day_source = {(row.get("day_index"), row.get("consumption_source")): row for row in history_rows}
+    for key_day, key_minutes in (("archived_day", "archived_minutes"), ("rollover_day", "rollover_minutes")):
+        row = by_day_source.get((seed[key_day], "pctl_1952"))
+        require(row is not None and row.get("consumed_available") is True and
+                row.get("consumed_minutes") == seed[key_minutes],
+                f"archived daily summary missing or mismatched for {key_day}")
+    require(all(row.get("day_index") != today for row in history_rows),
+            "active-day summary row leaked into archived history file")
+    require(1 <= len(current_rows) <= 2 and all(row.get("day_index") == today for row in current_rows),
+            "active-day summary file does not contain only today rows")
+    direct_current = [row for row in current_rows if row.get("consumption_source") == "pctl_1952"]
+    require(len(direct_current) == 1 and direct_current[0].get("consumed_available") is True and
+            type(direct_current[0].get("consumed_minutes")) is int and
+            type(direct_current[0].get("latest_available")) is bool,
+            "active-day direct pctl_1952 summary row missing or invalid")
+    expected_min_minutes = seed["archived_minutes"] + seed["rollover_minutes"] + direct_current[0]["consumed_minutes"]
+    direct = status.get("state", {}).get("usage_summary", {}).get("direct", {})
+    latest_ok = (direct.get("latest_available") is True) if require_latest else (
+        type(direct.get("latest_available")) is bool and
+        direct.get("latest_available") is direct_current[0]["latest_available"]
+    )
+    require(isinstance(direct, dict) and direct.get("source") == "pctl_1952" and
+            type(direct.get("known_days_7")) is int and direct["known_days_7"] >= 3 and
+            type(direct.get("known_days_30")) is int and direct["known_days_30"] >= 3 and
+            type(direct.get("consumed_minutes_7")) is int and direct["consumed_minutes_7"] >= expected_min_minutes and
+            type(direct.get("consumed_minutes_30")) is int and direct["consumed_minutes_30"] >= expected_min_minutes and
+            latest_ok,
+            "merged usage_summary.direct projection differs from split summary files")
 
 
 def verify_main(output: Path) -> None:
@@ -56,6 +97,30 @@ def verify_main(output: Path) -> None:
                  "waive_dock_policy_today", "create_config_backup", "restore_config_backup", "set_holiday_policy"):
         require(any(r.get("type") == kind and r.get("status") == "ok" for r in rows), f"missing receipt: {kind}")
     require(sum(r.get("type") == "claim_daily_buffer" for r in rows) == 1, "buffer duplicated")
+    summary_seed_path = output / "fixtures/daily-summary-seed.json"
+    if summary_seed_path.is_file():
+        seed = read(summary_seed_path)
+        after_status = read(output / "stats-evidence/after-rollover-status.json")
+        reopen_status = read(output / "stats-evidence/reopen-status.json")
+        today = plan["summary_today"]
+        require(type(today) is int and after_status.get("state", {}).get("day_index") == today and
+                reopen_status.get("state", {}).get("day_index") == today,
+                "daily summary status day_index differs")
+        verify_daily_summary_evidence(
+            output / "stats-evidence/after-rollover-history.jsonl",
+            output / "stats-evidence/after-rollover-current.jsonl",
+            after_status, seed, today,
+        )
+        verify_daily_summary_evidence(
+            output / "app-final/stats/daily-summaries.jsonl",
+            output / "app-final/stats/daily-summaries-current.jsonl",
+            reopen_status, seed, today, require_latest=False,
+        )
+        expected_sha = plan["summary_history_sha256"]
+        require(digest(output / "stats-evidence/after-rollover-history.jsonl") == expected_sha and
+                digest(output / "app-final/stats/daily-summaries.jsonl") == expected_sha and
+                reopen.get("summary_history_sha256") == expected_sha,
+                "same-day updates rewrote archived daily-summaries.jsonl")
 
 
 class MainFlow:
@@ -203,10 +268,26 @@ class MainFlow:
         self.wait_ui(plan_page=0)
         self.weekday = self.weekly(180)
         self.page(0)
-        self.refresh(today_minutes=180)
+        status = self.refresh(today_minutes=180)
+        extra: dict[str, object] = {}
+        summary_seed_path = self.output / "fixtures/daily-summary-seed.json"
+        if summary_seed_path.is_file():
+            seed = read(summary_seed_path)
+            today = status["state"]["day_index"]
+            history_file = self.app / "stats/daily-summaries.jsonl"
+            current_file = self.app / "stats/daily-summaries-current.jsonl"
+            verify_daily_summary_evidence(history_file, current_file, status, seed, today)
+            evidence_dir = self.output / "stats-evidence"
+            evidence_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(history_file, evidence_dir / "after-rollover-history.jsonl")
+            shutil.copy2(current_file, evidence_dir / "after-rollover-current.jsonl")
+            save(evidence_dir / "after-rollover-status.json", status)
+            self.summary_history_sha256 = digest(history_file)
+            extra["summary_history_sha256"] = self.summary_history_sha256
+            extra["summary_today"] = today
         self.checked("plan_journey", ["discard leaves persisted week unchanged", "date selection leaves the draft clean",
                                      "save reaches backend and changes only the selected day",
-                                     "today projects saved 180 minutes"], weekday=self.weekday)
+                                     "today projects saved 180 minutes"], weekday=self.weekday, **extra)
 
     def priority_journey(self) -> None:
         self.holiday(True)
@@ -395,11 +476,13 @@ class MainFlow:
         before = self.ids()
         self.action(target="dock_7")  # Existing Eden-only simulated TV button.
         self.submitted("status", before)
-        self.refresh(dock_restriction_active=False, restricted_now=0)
+        docked = self.refresh(dock_restriction_active=False, restricted_now=0)
+        require(docked["state"]["dock"]["operation_mode"] == "docked", "simulated TV did not report docked mode")
         before = self.ids()
         self.action(target="dock_8")
         self.submitted("status", before)
-        self.refresh(dock_restriction_active=True, restricted_now=1)
+        undocked = self.refresh(dock_restriction_active=True, restricted_now=1)
+        require(undocked["state"]["dock"]["operation_mode"] == "undocked", "simulated handheld did not report undocked mode")
         before = self.ids()
         self.action(target="dock_4")
         self.wait_ui(overlay=22)
@@ -482,6 +565,7 @@ class MainFlow:
     def business_reopen(self) -> None:
         before_rules = read(self.app / "rules.json")
         ledger = digest(self.app / "ledger/used_nonces.jsonl")
+        before_reopen_ids = self.ids()
         self.stop()
         self.start()
         self.wait_ui(view=0, overlay=0, daily_buffer_claimed=True, daily_buffer_available=False, today_minutes=180)
@@ -489,8 +573,24 @@ class MainFlow:
         require(digest(self.app / "ledger/used_nonces.jsonl") == ledger, "reopen lost consumed nonce")
         config = read(self.app / "config.json")
         require(config["theme"] == "dark" and config["ui_language"] == "en", "reopen lost preferences")
+        extra: dict[str, object] = {}
+        summary_seed_path = self.output / "fixtures/daily-summary-seed.json"
+        if summary_seed_path.is_file():
+            seed = read(summary_seed_path)
+            reopen_status = self.wait_receipt("status", before_reopen_ids)
+            require(reopen_status.get("status") == "ok", "reopen automatic status failed")
+            save(self.output / "stats-evidence/reopen-status.json", reopen_status)
+            history_file = self.app / "stats/daily-summaries.jsonl"
+            current_file = self.app / "stats/daily-summaries-current.jsonl"
+            today = reopen_status["state"]["day_index"]
+            verify_daily_summary_evidence(history_file, current_file, reopen_status, seed, today, require_latest=False)
+            require(digest(history_file) == self.summary_history_sha256,
+                    "archived daily-summaries.jsonl changed during same-day operations")
+            extra["summary_history_sha256"] = self.summary_history_sha256
+            extra["reopen_status_id"] = reopen_status["request_id"]
         self.checked("business_reopen", ["normal close/reopen preserves saved week and restored policies",
-                                        "claimed buffer remains unavailable", "nonce ledger remains consumed"], ledger_sha256=ledger)
+                                        "claimed buffer remains unavailable", "nonce ledger remains consumed"],
+                     ledger_sha256=ledger, **extra)
 
     def select_language(self, language: str) -> None:
         self.page(0)

@@ -414,6 +414,73 @@ def test_support_suite_evidence_gates() -> None:
                                "temporary_unlocked": False, "parent_footer_status_visible": False}}),
             encoding="utf-8")
         rejected(lambda: verify_support(root))
+        (root / "checkpoints/temp-unlock-support.json").write_text(
+            json.dumps({"ui": {"view": 1, "parent_page": 4, "overlay": 0,
+                               "temporary_unlocked": True, "parent_footer_status_visible": True}}),
+            encoding="utf-8")
+        receiver = {
+            "version": 1,
+            "release_id": "eden-test",
+            "hidden_timing": {
+                "ready_channel": "sd",
+                "ready_ipc_ok_count": "4",
+                "ready_sd_fallback_count": "2",
+                "ready_fallback_streak": "1",
+                "ready_fallback_max_ms": "1700",
+            },
+        }
+        save(root / "fixtures/reason-brief-receiver.json", receiver)
+        save(root / "app-final/support/reason-brief-receiver.json", receiver)
+        for name, disabled in (("active", False), ("disabled", True)):
+            save_path = root / f"diagnostics/{name}.json"
+            doc = read(save_path)
+            doc["support/reason-brief-receiver.json"] = receiver
+            save_path.write_text(json.dumps(doc), encoding="utf-8")
+        kept_logs = sorted([*(f"0000-keep-{i:03d}" for i in range(268)), "2026-11-28", "2026-11-29"])
+        seed = {
+            "kept_log_dirs": kept_logs,
+            "kept_recent_date_dirs": ["2026-11-28", "2026-11-29"],
+            "expired_log_dirs": [f"2025-01-{i:02d}" for i in range(1, 30)],
+            "kept_log_sha256": hashlib.sha256("\n".join(kept_logs).encode("utf-8")).hexdigest(),
+        }
+        save(root / "fixtures/retention-seed.json", seed)
+        retention_ok = {
+            "kept_log_count": 270,
+            "kept_log_sha256": seed["kept_log_sha256"],
+            "kept_recent_events_ok": True,
+            "remaining_expired_logs": [],
+            "cleanup_failed_events": 0,
+        }
+        save(root / "support-before/retention-after.json", retention_ok)
+        save(root / "support-status/retention-final.json", retention_ok)
+        verify_support(root)
+        # Missing or tampered overlay telemetry export must fail offline verification.
+        active_diag = read(root / "diagnostics/active.json")
+        (root / "diagnostics/active.json").write_text(
+            json.dumps({k: v for k, v in active_diag.items() if k != "support/reason-brief-receiver.json"}),
+            encoding="utf-8")
+        rejected(lambda: verify_support(root))
+        tampered_receiver = deepcopy(receiver)
+        tampered_receiver["hidden_timing"]["ready_sd_fallback_count"] = "99"
+        (root / "diagnostics/active.json").write_text(
+            json.dumps({**active_diag, "support/reason-brief-receiver.json": tampered_receiver}),
+            encoding="utf-8")
+        rejected(lambda: verify_support(root))
+        tampered_receiver["hidden_timing"]["grant_secret"] = "leak"
+        rejected(lambda: verify_diagnostic(
+            {**active_diag, "support/reason-brief-receiver.json": tampered_receiver}, False))
+        (root / "diagnostics/active.json").write_text(json.dumps(active_diag), encoding="utf-8")
+        # Any leftover expired log dir, dropped unexpired log dir, missing recent events, or cleanup_failed must fail.
+        for bad_retention in (
+            {**retention_ok, "remaining_expired_logs": ["2025-01-01"]},
+            {**retention_ok, "kept_log_count": 269},
+            {**retention_ok, "kept_recent_events_ok": False},
+            {**retention_ok, "cleanup_failed_events": 1},
+        ):
+            (root / "support-before/retention-after.json").write_text(json.dumps(bad_retention), encoding="utf-8")
+            rejected(lambda: verify_support(root))
+        (root / "support-before/retention-after.json").write_text(json.dumps(retention_ok), encoding="utf-8")
+        verify_support(root)
 
 
 def test_post_screenshot_neutral_progress() -> None:
@@ -1038,6 +1105,142 @@ def test_readonly_status_overlap_preserves_business_gate() -> None:
         rejected(lambda: suite.wait_receipt("set_eye_care_policy", set()))
 
 
+def test_main_daily_summary_rollover_gates() -> None:
+    from tools.automation.eden_main_flow import MAIN_SCENARIOS, verify_main
+
+    def summary_row(day: int, minutes: int, *, latest_available: bool = True) -> str:
+        captured_at = 1577836800 + day * 86400 + 43200
+        return json.dumps({
+            "version": 2, "day_index": day, "captured_at": captured_at,
+            "rule_source": "weekly", "limited": True, "configured_minutes": 120,
+            "remaining_available": True, "remaining_minutes": 120 - minutes,
+            "consumed_available": True, "consumed_minutes": minutes, "granted_minutes": 0,
+            "consumption_source": "pctl_1952", "scope": "console_usable_time",
+            "coverage": "partial", "total_ns": str(minutes * 60_000_000_000),
+            "observed_at": captured_at, "latest_available": latest_available,
+        }, separators=(",", ":"))
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        today = 2500
+        archived_day = today - 3
+        rollover_day = today - 2
+        history_text = summary_row(archived_day, 25) + "\n" + summary_row(rollover_day, 40) + "\n"
+        current_text = summary_row(today, 30) + "\n"
+        reopen_current_text = summary_row(today, 34, latest_available=False) + "\n"
+        history_sha = hashlib.sha256(history_text.encode("utf-8")).hexdigest()
+        for name in MAIN_SCENARIOS:
+            extra = {}
+            if name == "plan_journey":
+                extra = {"weekday": 0, "summary_history_sha256": history_sha, "summary_today": today}
+            elif name == "business_reopen":
+                extra = {"ledger_sha256": hashlib.sha256(b"nonce\n").hexdigest(),
+                         "summary_history_sha256": history_sha, "reopen_status_id": "s2"}
+            elif name == "bedtime_journey":
+                extra = {"concurrent_daily_checked": False}
+            save(root / f"assertions/{name}.json", {"passed": True, "checks": ["fixture"], **extra})
+        week = [{"mode": "limit", "minutes": 120} for _ in range(7)]
+        week[0] = {"mode": "limit", "minutes": 180}
+        save(root / "app-final/rules.json", {
+            "week": week, "daily_buffer_minutes": 5, "eye_care_enabled": False,
+            "bedtime_enabled": False, "force_docked": False, "undocked_limit_enabled": False,
+        })
+        save(root / "app-final/state.json", {"buffer_claimed": True})
+        save(root / "app-final/config.json", {"theme": "dark", "ui_language": "en"})
+        (root / "app-final/ledger").mkdir(parents=True)
+        (root / "app-final/ledger/used_nonces.jsonl").write_bytes(b"nonce\n")
+        for cp_name, ui in {
+            "plan_journey": {"today_minutes": 180},
+            "priority_journey": {"today_minutes": 180},
+            "buffer_journey": {"today_minutes": 200, "daily_buffer_claimed": True, "daily_buffer_available": False},
+            "business_reopen": {"view": 0, "today_minutes": 180, "daily_buffer_claimed": True},
+            "daily-and-dock": {"daily_restriction_active": True, "dock_restriction_active": True, "restricted_now": 1},
+            "dock-on-unlimited": {"daily_restriction_active": False, "dock_restriction_active": True, "restricted_now": 1},
+            "dock-remains-after-daily-clear": {"daily_restriction_active": False, "dock_restriction_active": True, "restricted_now": 1},
+            "eye-natural-rest": {"eye_resting": True},
+            "eye-natural-recovery": {"eye_resting": False, "restricted_now": 0},
+        }.items():
+            save(root / f"checkpoints/{cp_name}.json", {"ui": ui})
+        for idx, kind in enumerate((
+            "set_weekly_template", "set_scheduled_override", "set_today_limit", "restore_today_policy",
+            "add_today_minutes", "set_autonomy_policy", "claim_daily_buffer", "set_eye_care_policy",
+            "set_bedtime_policy", "skip_bedtime", "set_dock_policy", "disable_today_limit",
+            "waive_dock_policy_today", "create_config_backup", "restore_config_backup", "set_holiday_policy",
+        )):
+            save(root / f"receipts/r{idx}.json", {"request_id": f"r{idx}", "type": kind, "status": "ok"})
+        save(root / "fixtures/daily-summary-seed.json", {
+            "archived_day": archived_day, "archived_minutes": 25,
+            "rollover_day": rollover_day, "rollover_minutes": 40,
+        })
+        (root / "stats-evidence").mkdir()
+        (root / "app-final/stats").mkdir(parents=True)
+        (root / "stats-evidence/after-rollover-history.jsonl").write_bytes(history_text.encode("utf-8"))
+        (root / "stats-evidence/after-rollover-current.jsonl").write_bytes(current_text.encode("utf-8"))
+        (root / "app-final/stats/daily-summaries.jsonl").write_bytes(history_text.encode("utf-8"))
+        (root / "app-final/stats/daily-summaries-current.jsonl").write_bytes(reopen_current_text.encode("utf-8"))
+        after_status_doc = {
+            "request_id": "s1", "type": "status", "status": "ok",
+            "state": {
+                "day_index": today,
+                "usage_summary": {
+                    "direct": {
+                        "source": "pctl_1952", "known_days_7": 3, "consumed_minutes_7": 95,
+                        "known_days_30": 3, "consumed_minutes_30": 95, "latest_available": True,
+                    },
+                },
+            },
+        }
+        reopen_status_doc = {
+            "request_id": "s2", "type": "status", "status": "ok",
+            "state": {
+                "day_index": today,
+                "usage_summary": {
+                    "direct": {
+                        "source": "pctl_1952", "known_days_7": 3, "consumed_minutes_7": 99,
+                        "known_days_30": 3, "consumed_minutes_30": 99, "latest_available": False,
+                    },
+                },
+            },
+        }
+        save(root / "stats-evidence/after-rollover-status.json", after_status_doc)
+        save(root / "stats-evidence/reopen-status.json", reopen_status_doc)
+        verify_main(root)
+        # Missing rollover line in archive must fail.
+        (root / "app-final/stats/daily-summaries.jsonl").write_bytes(
+            (summary_row(archived_day, 25) + "\n").encode("utf-8"))
+        rejected(lambda: verify_main(root))
+        # Leaking active-day row into archive must fail.
+        (root / "app-final/stats/daily-summaries.jsonl").write_bytes(
+            (history_text + summary_row(today, 30) + "\n").encode("utf-8"))
+        rejected(lambda: verify_main(root))
+        # Rewriting archive with an extra historical day after plan_journey must fail hash equality.
+        (root / "app-final/stats/daily-summaries.jsonl").write_bytes(
+            (history_text + summary_row(today - 4, 10) + "\n").encode("utf-8"))
+        rejected(lambda: verify_main(root))
+        (root / "app-final/stats/daily-summaries.jsonl").write_bytes(history_text.encode("utf-8"))
+        # Stale/wrong day in current file must fail.
+        (root / "app-final/stats/daily-summaries-current.jsonl").write_bytes(
+            (summary_row(rollover_day, 40) + "\n").encode("utf-8"))
+        rejected(lambda: verify_main(root))
+        (root / "app-final/stats/daily-summaries-current.jsonl").write_bytes(reopen_current_text.encode("utf-8"))
+        # Unmerged reader status (<3 days) and latest_available mismatch must fail.
+        bad_status = json.loads(json.dumps(reopen_status_doc))
+        bad_status["state"]["usage_summary"]["direct"]["known_days_7"] = 1
+        (root / "stats-evidence/reopen-status.json").write_text(json.dumps(bad_status), encoding="utf-8")
+        rejected(lambda: verify_main(root))
+        mismatch_reopen = json.loads(json.dumps(reopen_status_doc))
+        mismatch_reopen["state"]["usage_summary"]["direct"]["latest_available"] = True
+        (root / "stats-evidence/reopen-status.json").write_text(json.dumps(mismatch_reopen), encoding="utf-8")
+        rejected(lambda: verify_main(root))
+        (root / "stats-evidence/reopen-status.json").write_text(json.dumps(reopen_status_doc), encoding="utf-8")
+        bad_after = json.loads(json.dumps(after_status_doc))
+        bad_after["state"]["usage_summary"]["direct"]["latest_available"] = False
+        (root / "stats-evidence/after-rollover-status.json").write_text(json.dumps(bad_after), encoding="utf-8")
+        rejected(lambda: verify_main(root))
+        (root / "stats-evidence/after-rollover-status.json").write_text(json.dumps(after_status_doc), encoding="utf-8")
+        verify_main(root)
+
+
 def main() -> None:
     test_health_gates()
     test_ui_and_receipt_identity()
@@ -1072,6 +1275,7 @@ def main() -> None:
     test_action_across_independent_stream_timings()
     test_delayed_release_observation_keeps_one_up_and_down_sampling_bound()
     test_readonly_status_overlap_preserves_business_gate()
+    test_main_daily_summary_rollover_gates()
     print("PASS: Eden input/exit gates, stdio failures, identity and evidence roundtrip")
 
 
