@@ -80,18 +80,24 @@ bool dock_policy_enabled(const PtcRules *rules)
     return rules->dock_policy.force_docked || rules->dock_policy.undocked_limit_enabled;
 }
 
-bool dock_policy_blocks(PtcSysmodule *sysmodule, const PtcRules *rules,
-    const PtcRuntimeState *state, PtcClockSnapshot now)
+bool dock_policy_blocks_with_mode(const PtcRules *rules,
+    const PtcRuntimeState *state, PtcClockSnapshot now, PtcOperationModeStatus mode)
 {
-    PtcOperationModeStatus mode;
     if (!dock_policy_enabled(rules) ||
         (state->dock_waived && state->dock_waived_day_index == now.day_index)) return false;
-    mode = ptc_read_operation_mode(sysmodule);
     if (mode.mode == PTC_OPERATION_MODE_DOCKED) return false;
     if (mode.mode == PTC_OPERATION_MODE_UNKNOWN || rules->dock_policy.force_docked) return true;
     return rules->dock_policy.undocked_limit_enabled &&
         (state->dock_day_index != now.day_index || !state->dock_usage_known ||
          state->undocked_used_ns >= (uint64_t)rules->dock_policy.undocked_daily_minutes * DOCK_MINUTE_NS);
+}
+
+bool dock_policy_blocks(PtcSysmodule *sysmodule, const PtcRules *rules,
+    const PtcRuntimeState *state, PtcClockSnapshot now)
+{
+    if (!dock_policy_enabled(rules) ||
+        (state->dock_waived && state->dock_waived_day_index == now.day_index)) return false;
+    return dock_policy_blocks_with_mode(rules, state, now, ptc_read_operation_mode(sysmodule));
 }
 
 bool dock_blocks_grants(PtcSysmodule *sysmodule, PtcClockSnapshot now)
@@ -175,10 +181,18 @@ void dock_sample_usage(PtcSysmodule *sysmodule, const PtcRules *rules,
 void dock_sample_usage_observed(PtcSysmodule *sysmodule, const PtcRules *rules,
     PtcRuntimeState *state, PtcClockSnapshot now, PtcControlObservation *observation)
 {
-    PtcOperationModeStatus mode = ptc_read_operation_mode(sysmodule);
+    dock_sample_usage_observed_mode(sysmodule, rules, state, now, observation, NULL);
+}
+
+void dock_sample_usage_observed_mode(PtcSysmodule *sysmodule, const PtcRules *rules,
+    PtcRuntimeState *state, PtcClockSnapshot now, PtcControlObservation *observation,
+    PtcOperationModeStatus *mode_out)
+{
+    PtcOperationModeStatus mode = { PTC_OPERATION_MODE_UNKNOWN, false, false };
     uint64_t used;
     bool boot_gap = !sysmodule->dock_boot_sampled;
     bool rollover = false;
+    if (mode_out) *mode_out = mode;
     sysmodule->dock_boot_sampled = true;
     if (!dock_policy_enabled(rules)) {
         /* Disabling a policy never refunds today's accumulated usage. */
@@ -188,6 +202,8 @@ void dock_sample_usage_observed(PtcSysmodule *sysmodule, const PtcRules *rules,
         state->dock_usage_counter.known = false;
         return;
     }
+    mode = ptc_read_operation_mode(sysmodule);
+    if (mode_out) *mode_out = mode;
     PtcPctlStatus direct_status = {0};
     (void)read_control_observation(sysmodule, now, observation, &direct_status);
     if (direct_status.usage_supported || state->dock_usage_counter.source == PTC_USAGE_SOURCE_PCTL_1952) {

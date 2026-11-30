@@ -1919,19 +1919,32 @@ static void test_legacy_dock_migration_boundaries(void)
     free(f.mem);
 }
 
-static size_t read_usage_rows(Fixture *f, PtcDailySummaryRecord *records)
+static size_t read_usage_rows_from_file(Fixture *f, const char *path, size_t max_bytes,
+    PtcDailySummaryRecord *records, size_t capacity, size_t count)
 {
-    char *text = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
-    size_t count = 0;
-    expect(text && f->mem->storage.vtable->read_text(&f->mem->storage,
-        "app/stats/daily-summaries.jsonl", text, PTC_DAILY_SUMMARY_FILE_SIZE), "read usage rows");
+    char *text;
+    if (!f->mem->storage.vtable->exists(&f->mem->storage, path)) return count;
+    text = calloc(1, max_bytes);
+    expect(text && f->mem->storage.vtable->read_text(&f->mem->storage, path, text, max_bytes), "read usage rows");
     if (text) {
         char *line = text;
-        while (*line && count < PTC_DAILY_SUMMARY_MAX_RECORDS) {
+        while (*line) {
             char *end = strchr(line, '\n');
+            PtcDailySummaryRecord parsed;
+            size_t index;
             if (end) *end = '\0';
-            expect(ptc_daily_summary_parse_line(line, &records[count]), "parse stored usage row");
-            ++count;
+            if (*line) {
+                expect(ptc_daily_summary_parse_line(line, &parsed), "parse stored usage row");
+                for (index = 0; index < count; ++index) {
+                    if (records[index].day_index == parsed.day_index &&
+                        records[index].direct_source == parsed.direct_source) break;
+                }
+                if (index < count) ptc_daily_summary_merge(&records[index], &parsed);
+                else {
+                    expect(count < capacity, "usage row capacity sufficient");
+                    if (count < capacity) records[count++] = parsed;
+                }
+            }
             if (!end) break;
             line = end + 1;
         }
@@ -1940,10 +1953,18 @@ static size_t read_usage_rows(Fixture *f, PtcDailySummaryRecord *records)
     return count;
 }
 
+static size_t read_usage_rows(Fixture *f, PtcDailySummaryRecord *records)
+{
+    size_t count = read_usage_rows_from_file(f, "app/stats/daily-summaries.jsonl",
+        PTC_DAILY_SUMMARY_FILE_SIZE, records, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, 0);
+    return read_usage_rows_from_file(f, "app/stats/daily-summaries-current.jsonl",
+        2u * PTC_DAILY_SUMMARY_LINE_SIZE + 1u, records, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, count);
+}
+
 static void test_direct_usage_history(void)
 {
     Fixture f;
-    PtcDailySummaryRecord rows[PTC_DAILY_SUMMARY_MAX_RECORDS], saved, parsed, duplicate[3];
+    PtcDailySummaryRecord rows[PTC_DAILY_SUMMARY_MAX_RECORDS + 2u], saved, parsed, duplicate[3];
     PtcDailySummaryAggregate aggregate;
     char line[PTC_DAILY_SUMMARY_LINE_SIZE], json[8192];
     init_fixture(&f);
@@ -2041,12 +2062,19 @@ static void test_direct_usage_history(void)
         expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "bounded daily history retention writes");
     }
     size_t count = read_usage_rows(&f, rows);
-    expect(count == 60 && rows[0].day_index == saved.day_index + 1,
-        "31st date evicts both sources of the oldest day together");
+    expect(count == PTC_DAILY_SUMMARY_MAX_RECORDS + 2u && rows[0].day_index == saved.day_index,
+        "archive retains 30 prior dates while active day stays in current file");
     ptc_daily_summary_aggregate(rows, count, f.clock.snapshot.day_index, &aggregate);
     expect(aggregate.direct_days_30 == 30 && aggregate.direct_days_7 == 7 &&
         aggregate.direct_ns_30 / PTC_USAGE_MINUTE_NS == 29 && aggregate.known_days_30 == 30,
         "fractional days sum without per-day minute loss or combining old estimates");
+    ++f.clock.snapshot.day_index;
+    direct_sample(&f, UINT64_C(59000000000), 86400);
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "next day archives the 31st date");
+    count = read_usage_rows_from_file(&f, "app/stats/daily-summaries.jsonl",
+        PTC_DAILY_SUMMARY_FILE_SIZE, rows, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, 0);
+    expect(count == PTC_DAILY_SUMMARY_MAX_RECORDS && rows[0].day_index == saved.day_index + 1,
+        "31st archived date evicts both sources of the oldest day together");
     free(f.mem);
 }
 
@@ -2208,7 +2236,7 @@ static void test_scheduler_idle_probe(void)
     (void)ptc_sysmodule_scheduler_tick(&f.core, true);
     char summary[1024];
     expect(f.pctl.apply_target_calls == writes + 1 && f.pctl.read_status_calls >= 3 &&
-        f.mem->storage.vtable->read_text(&f.mem->storage, "app/stats/daily-summaries.jsonl", summary, sizeof(summary)) &&
+        f.mem->storage.vtable->read_text(&f.mem->storage, "app/stats/daily-summaries-current.jsonl", summary, sizeof(summary)) &&
         strstr(summary, "\"configured_minutes\":90"),
         "a target write and readback leave a fresh post-write daily summary");
 
@@ -2481,6 +2509,191 @@ static void test_sampled_state_boundaries(void)
     free(f.mem);
 }
 
+typedef struct {
+    const PtcStorageVTable *base;
+    unsigned archive_writes;
+    unsigned current_writes;
+    size_t last_current_bytes;
+} SummaryWriteCounter;
+
+static SummaryWriteCounter g_summary_write_counter;
+
+static bool count_summary_write(PtcStorage *storage, const char *path, const char *text)
+{
+    if (strstr(path, "stats/daily-summaries.jsonl")) ++g_summary_write_counter.archive_writes;
+    if (strstr(path, "stats/daily-summaries-current.jsonl")) {
+        ++g_summary_write_counter.current_writes;
+        g_summary_write_counter.last_current_bytes = strlen(text);
+    }
+    return g_summary_write_counter.base->write_text_atomic(storage, path, text);
+}
+
+static void test_daily_summary_split_and_archive(void)
+{
+    Fixture f;
+    PtcStorageVTable counted;
+    PtcDailySummaryRecord rows[PTC_DAILY_SUMMARY_MAX_RECORDS + 2u];
+    char json[8192];
+    char legacy_line[PTC_DAILY_SUMMARY_LINE_SIZE];
+    init_fixture(&f);
+    g_summary_write_counter.base = f.mem->storage.vtable;
+    g_summary_write_counter.archive_writes = 0;
+    g_summary_write_counter.current_writes = 0;
+    g_summary_write_counter.last_current_bytes = 0;
+    counted = *f.mem->storage.vtable;
+    counted.write_text_atomic = count_summary_write;
+    f.mem->storage.vtable = &counted;
+
+    for (unsigned minute = 0; minute < 60; ++minute) {
+        ++f.clock.snapshot.unix_seconds;
+        f.clock.snapshot.minute_of_day = (uint16_t)(720 + minute);
+        direct_sample(&f, (uint64_t)(minute + 1) * PTC_USAGE_MINUTE_NS, 1);
+        expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "minute summary updates active file");
+    }
+    expect(g_summary_write_counter.archive_writes == 0 && g_summary_write_counter.current_writes == 60 &&
+        g_summary_write_counter.last_current_bytes < 512,
+        "one hour of same-day summaries never rewrites archive and keeps active file small");
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1 &&
+        g_summary_write_counter.current_writes == 60,
+        "identical same-day summary content skips redundant write");
+    /* Same-day v1 + v2 coexistence in current file. */
+    f.pctl.status.usage_supported = false;
+    ++f.clock.snapshot.unix_seconds;
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1 &&
+        read_usage_rows(&f, rows) == 2 && rows[0].direct_source && !rows[1].direct_source,
+        "v1 and v2 rows coexist in active-day file");
+
+    /* read_failed (only_existing=true) on new day does not archive or invent a row. */
+    ++f.clock.snapshot.day_index;
+    f.clock.snapshot.unix_seconds += 60;
+    f.pctl.read_error = PTC_ERR_PCTL_READ_FAILED;
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 0 &&
+        g_summary_write_counter.archive_writes == 0,
+        "only_existing cross-day failure does not archive or fabricate next-day row");
+    f.pctl.read_error = PTC_ERR_OK;
+
+    /* Next day archives prior active day once and resets current file. */
+    direct_sample(&f, 5 * PTC_USAGE_MINUTE_NS, 1);
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1 &&
+        g_summary_write_counter.archive_writes == 1 && read_usage_rows(&f, rows) == 3,
+        "day rollover archives prior active day into daily-summaries.jsonl");
+
+    /* Simulated rollover crash: both archive and current contain overlapping same-day rows. */
+    expect(f.mem->storage.vtable->read_text(&f.mem->storage, "app/stats/daily-summaries-current.jsonl",
+        legacy_line, sizeof(legacy_line)), "read current row for duplicate-crash test");
+    {
+        char archive_text[2048];
+        expect(f.mem->storage.vtable->read_text(&f.mem->storage, "app/stats/daily-summaries.jsonl",
+            archive_text, sizeof(archive_text)), "read archive for duplicate-crash test");
+        strcat(archive_text, legacy_line);
+        expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/stats/daily-summaries.jsonl",
+            archive_text), "inject duplicate row from interrupted rollover");
+    }
+    direct_sample(&f, 8 * PTC_USAGE_MINUTE_NS, 1);
+    ++f.clock.snapshot.unix_seconds;
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "update active row after duplicate crash");
+    request(&f, "split-status", "status", "{}");
+    expect(f.mem->storage.vtable->read_text(&f.mem->storage, "app/results/split-status.json", json, sizeof(json)) &&
+        strstr(json, "\"usage_summary\":{\"available\":true,\"known_days_7\":1,") &&
+        strstr(json, "\"direct\":{\"source\":\"pctl_1952\",\"scope\":\"console_usable_time\",\"coverage\":\"partial\",\"known_days_7\":2,"),
+        "aggregate deduplicates overlapping archive and current files idempotently");
+
+    /* Clock move backward to an archived day loads its rows without losing current day. */
+    uint16_t newer_day = f.clock.snapshot.day_index;
+    --f.clock.snapshot.day_index;
+    ++f.clock.snapshot.unix_seconds;
+    direct_sample(&f, 65 * PTC_USAGE_MINUTE_NS, 1);
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1 && read_usage_rows(&f, rows) == 3,
+        "backward clock jump archives newer day and loads existing historical row");
+    (void)newer_day;
+
+    /* Legacy upgrade path: only daily-summaries.jsonl exists with current day's row. */
+    expect(f.mem->storage.vtable->remove_path(&f.mem->storage, "app/stats/daily-summaries-current.jsonl"),
+        "remove current file to simulate pre-split upgrade");
+    direct_sample(&f, 66 * PTC_USAGE_MINUTE_NS, 1);
+    ++f.clock.snapshot.unix_seconds;
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1 &&
+        f.mem->storage.vtable->exists(&f.mem->storage, "app/stats/daily-summaries-current.jsonl") &&
+        read_usage_rows(&f, rows) == 3,
+        "legacy single-file installation migrates current day seamlessly");
+    free(f.mem);
+}
+
+typedef struct {
+    PtcOperationModeStatus status;
+    unsigned reads;
+} CountedOperationMode;
+
+static PtcOperationModeStatus counted_operation_mode_read(void *ctx)
+{
+    CountedOperationMode *counted = (CountedOperationMode *)ctx;
+    ++counted->reads;
+    return counted->status;
+}
+
+static void test_dock_operation_mode_dedup(void)
+{
+    Fixture f;
+    PtcRules rules;
+    PtcRuntimeState state;
+    CountedOperationMode counted = {{PTC_OPERATION_MODE_UNDOCKED, true, true}, 0};
+    PtcOperationModeProvider provider = {counted_operation_mode_read, &counted};
+    uint64_t carry = 0;
+    char build[256];
+    const char *environment = "{\"read_ok\":true,\"hos\":\"22.5.0\","
+        "\"model\":\"mariko-oled\",\"firmware_hash\":\"fixture\","
+        "\"atmosphere\":true,\"atmosphere_version\":\"1.11.2\",\"release_id\":\"fixture\"}";
+
+    init_fixture(&f);
+    snprintf(build, sizeof(build), "{\"profile\":\"%s\",\"playwise_version\":\"%s\","
+        "\"release_id\":\"fixture\"}", PLAYWISE_PROFILE_NAME, PLAYWISE_VERSION);
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/build.json", build) &&
+        f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/environment.json", environment) &&
+        f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/compatibility.json", environment),
+        "seed runtime manifest for dock dedup test");
+    f.core.operation_mode_provider = &provider;
+    for (unsigned i = 0; i < 5; ++i) {
+        ++f.clock.snapshot.unix_seconds;
+        f.clock.snapshot.minute_of_day = (uint16_t)(720 + i + 1);
+        (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    }
+    expect(counted.reads == 0, "disabled television policy performs zero operation mode queries");
+    expect(f.core.dock_boot_sampled, "disabled policy still clears first-boot dock gap flag");
+
+    enable_dock_fixture(&f, false, 5);
+    counted.reads = 0;
+    (void)ptc_pctl_stub_advance_usage_ns(&f.pctl, 20000000000ULL, &carry);
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(counted.reads == 1 && load_state(&f.core, &state) && state.undocked_used_ns == 20000000000ULL,
+        "enabled television policy queries operation mode once per Enforce pass");
+
+    counted.status.mode = PTC_OPERATION_MODE_DOCKED;
+    counted.reads = 0;
+    (void)ptc_pctl_stub_advance_usage_ns(&f.pctl, 20000000000ULL, &carry);
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(counted.reads == 1 && load_state(&f.core, &state) && !state.dock_enforced,
+        "switching to TV mode without target write still uses one operation mode query per Enforce pass");
+
+    expect(load_rules(&f.core, &rules), "load rules for force_docked dedup check");
+    rules.dock_policy.force_docked = true;
+    expect(save_rules(&f.core, &rules), "enable force_docked");
+    counted.status.mode = PTC_OPERATION_MODE_UNDOCKED;
+    counted.reads = 0;
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(counted.reads == 1 && load_state(&f.core, &state) && state.dock_enforced &&
+        f.pctl.status.blocked_today, "force_docked blocks handheld with one query per pass");
+
+    counted.status.mode = PTC_OPERATION_MODE_DOCKED;
+    counted.reads = 0;
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(counted.reads == 2 && load_state(&f.core, &state) && !state.dock_enforced &&
+        !f.pctl.status.blocked_today, "target restore rebaseline retains its post-write mode boundary read");
+    counted.reads = 0;
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(counted.reads == 1, "steady-state docked pass queries operation mode once");
+    free(f.mem);
+}
+
 int ptc_test_control_safety(void)
 {
     failures = 0;
@@ -2508,6 +2721,8 @@ int ptc_test_control_safety(void)
     test_legacy_dock_migration_boundaries();
     test_usage_state_validation();
     test_direct_usage_history();
+    test_daily_summary_split_and_archive();
+    test_dock_operation_mode_dedup();
     test_dock_midnight_allowance_change();
     test_eden_timer_restart();
     test_eden_legacy_dock_switch();

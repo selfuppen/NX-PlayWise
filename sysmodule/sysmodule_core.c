@@ -193,8 +193,9 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
         &rules, now.day_index, ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
     bedtime_should_enforce = bedtime.active &&
         runtime_state.bedtime_skipped_instance_id != bedtime.window_instance_id;
+    PtcOperationModeStatus dock_mode = { PTC_OPERATION_MODE_UNKNOWN, false, false };
     previous_eye_state = runtime_state;
-    dock_sample_usage_observed(sysmodule, &rules, &runtime_state, now, &observation);
+    dock_sample_usage_observed_mode(sysmodule, &rules, &runtime_state, now, &observation, &dock_mode);
     /* Commit observed usage before taking a control transaction preimage: a
        failed restriction write must never roll back consumption already seen.
        Sampling-only progress may be coalesced; recovery_begin flushes it. */
@@ -203,7 +204,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
         write_disable_flag(sysmodule, "dock_usage_save_failed\n");
         return 0;
     }
-    dock_should_enforce = dock_policy_blocks(sysmodule, &rules, &runtime_state, now);
+    dock_should_enforce = dock_policy_blocks_with_mode(&rules, &runtime_state, now, dock_mode);
     base_mode = ptc_compose_base_target(active_rule, &base_minutes);
     memset(&eye_usage_status, 0, sizeof(eye_usage_status));
     if (rules.eye_care.enabled && !runtime_state.eye_care_resting && !bedtime_should_enforce)

@@ -264,93 +264,228 @@ bool clear_activity_history(PtcSysmodule *sysmodule)
 }
 
 #ifndef PLAYWISE_DEVICE_LAB
-static bool save_daily_summary(PtcSysmodule *sysmodule, const PtcDailySummaryRecord *record, bool only_existing)
+#define PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS 2u
+#define PTC_DAILY_SUMMARY_CURRENT_FILE_SIZE \
+    (PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS * PTC_DAILY_SUMMARY_LINE_SIZE + 1u)
+
+static bool parse_daily_summary_buffer(const char *text, PtcDailySummaryRecord *records,
+    size_t capacity, size_t *count)
 {
-    char path[320];
-    /* History grows to two source rows per date; keep file buffers off the
-       bounded main-thread stack. Failure remains a best-effort stats failure. */
-    char *existing = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
-    char *output = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
-    char formatted[PTC_DAILY_SUMMARY_LINE_SIZE];
-    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS];
-    char *cursor;
-    size_t count = 0;
-    size_t used = 0;
-    size_t index;
-    bool replaced = false;
-    bool ok = false;
-    if (!existing || !output) goto done;
-    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-summaries.jsonl");
-    if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
-        if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, existing, PTC_DAILY_SUMMARY_FILE_SIZE)) goto done;
-    } else existing[0] = '\0';
-    cursor = existing;
+    const char *cursor = text;
+    *count = 0;
     while (*cursor) {
-        char *newline = strchr(cursor, '\n');
+        const char *newline = strchr(cursor, '\n');
         size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
         char line[PTC_DAILY_SUMMARY_LINE_SIZE];
-        if (length == 0) { cursor = newline ? newline + 1 : cursor + length; continue; }
         PtcDailySummaryRecord parsed;
-        if (length >= sizeof(line)) goto done;
+        size_t index;
+        if (length == 0) {
+            cursor = newline ? newline + 1 : cursor + length;
+            continue;
+        }
+        if (length >= sizeof(line)) return false;
         memcpy(line, cursor, length);
         line[length] = '\0';
-        if (!ptc_daily_summary_parse_line(line, &parsed)) goto done;
-        for (index = 0; index < count; ++index)
-            if (records[index].day_index == parsed.day_index && records[index].direct_source == parsed.direct_source) break;
-        if (index < count) ptc_daily_summary_merge(&records[index], &parsed);
+        if (!ptc_daily_summary_parse_line(line, &parsed)) return false;
+        for (index = 0; index < *count; ++index)
+            if (records[index].day_index == parsed.day_index &&
+                records[index].direct_source == parsed.direct_source) break;
+        if (index < *count) ptc_daily_summary_merge(&records[index], &parsed);
         else {
-            if (count == PTC_DAILY_SUMMARY_MAX_RECORDS) goto done;
-            records[count++] = parsed;
+            if (*count == capacity) return false;
+            records[(*count)++] = parsed;
         }
         if (!newline) break;
         cursor = newline + 1;
     }
-    for (index = 0; index < count; ++index) {
-        if (records[index].day_index == record->day_index && records[index].direct_source == record->direct_source) {
-            ptc_daily_summary_merge(&records[index], record);
-            replaced = true;
-        }
-    }
-    /* Retain 30 distinct dates, including both old estimates and direct rows.
-       Removing a date removes both sources; never silently truncate a file. */
-    if (!replaced) {
-        if (only_existing) goto done;
-        size_t dates = 0;
-        uint16_t oldest = UINT16_MAX;
-        bool date_present = false;
-        for (index = 0; index < count; ++index) {
-            size_t prior;
-            if (records[index].day_index == record->day_index) date_present = true;
-            if (records[index].day_index < oldest) oldest = records[index].day_index;
-            for (prior = 0; prior < index; ++prior)
-                if (records[prior].day_index == records[index].day_index) break;
-            if (prior == index) ++dates;
-        }
-        if (!date_present && dates >= 30u) {
-            size_t kept = 0;
-            if (record->day_index <= oldest) { ok = true; goto done; }
-            for (index = 0; index < count; ++index)
-                if (records[index].day_index != oldest) records[kept++] = records[index];
-            count = kept;
-        }
-        if (count == PTC_DAILY_SUMMARY_MAX_RECORDS) goto done;
-        records[count++] = *record;
-    }
+    return true;
+}
+
+static bool format_daily_summary_buffer(const PtcDailySummaryRecord *records, size_t count,
+    char *out, size_t out_size)
+{
+    char formatted[PTC_DAILY_SUMMARY_LINE_SIZE];
+    size_t used = 0;
+    size_t index;
     for (index = 0; index < count; ++index) {
         size_t length;
-        if (!ptc_daily_summary_format_line(formatted, sizeof(formatted), &records[index])) goto done;
+        if (!ptc_daily_summary_format_line(formatted, sizeof(formatted), &records[index])) return false;
         length = strlen(formatted);
-        if (used + length + 2u > PTC_DAILY_SUMMARY_FILE_SIZE) goto done;
-        memcpy(output + used, formatted, length);
+        if (used + length + 2u > out_size) return false;
+        memcpy(out + used, formatted, length);
         used += length;
-        output[used++] = '\n';
+        out[used++] = '\n';
     }
-    output[used] = '\0';
+    out[used] = '\0';
+    return true;
+}
+
+static bool history_has_daily_summary_row(PtcSysmodule *sysmodule, uint16_t day_index, bool direct_source)
+{
+    char path[320];
+    char *existing = NULL;
+    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS];
+    size_t count = 0;
+    size_t index;
+    bool found = false;
+    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-summaries.jsonl");
+    if (!sysmodule->storage->vtable->exists(sysmodule->storage, path)) return false;
+    existing = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
+    if (!existing) return false;
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, existing, PTC_DAILY_SUMMARY_FILE_SIZE) ||
+        !parse_daily_summary_buffer(existing, records, PTC_DAILY_SUMMARY_MAX_RECORDS, &count)) goto done;
+    for (index = 0; index < count; ++index) {
+        if (records[index].day_index == day_index && records[index].direct_source == direct_source) {
+            found = true;
+            break;
+        }
+    }
+done:
+    free(existing);
+    return found;
+}
+
+static bool load_day_rows_from_history(PtcSysmodule *sysmodule, uint16_t day_index,
+    PtcDailySummaryRecord *out_rows, size_t capacity, size_t *out_count)
+{
+    char path[320];
+    char *existing = NULL;
+    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS];
+    size_t count = 0;
+    size_t index;
+    bool ok = false;
+    *out_count = 0;
+    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-summaries.jsonl");
+    if (!sysmodule->storage->vtable->exists(sysmodule->storage, path)) return true;
+    existing = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
+    if (!existing) return false;
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, existing, PTC_DAILY_SUMMARY_FILE_SIZE) ||
+        !parse_daily_summary_buffer(existing, records, PTC_DAILY_SUMMARY_MAX_RECORDS, &count)) goto done;
+    for (index = 0; index < count; ++index) {
+        if (records[index].day_index != day_index) continue;
+        if (*out_count == capacity) goto done;
+        out_rows[(*out_count)++] = records[index];
+    }
+    ok = true;
+done:
+    free(existing);
+    return ok;
+}
+
+static bool archive_daily_summaries(PtcSysmodule *sysmodule,
+    const PtcDailySummaryRecord *incoming, size_t incoming_count)
+{
+    char path[320];
+    /* History grows to two source rows per date; allocate full archive buffers
+       only when rolling over across days rather than every minute. */
+    char *existing = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
+    char *output = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
+    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS];
+    size_t count = 0;
+    size_t k;
+    bool modified = false;
+    bool ok = false;
+    if (!existing || !output) goto done;
+    if (incoming_count == 0) { ok = true; goto done; }
+    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-summaries.jsonl");
+    if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
+        if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, existing, PTC_DAILY_SUMMARY_FILE_SIZE)) goto done;
+    } else existing[0] = '\0';
+    if (!parse_daily_summary_buffer(existing, records, PTC_DAILY_SUMMARY_MAX_RECORDS, &count)) goto done;
+    for (k = 0; k < incoming_count; ++k) {
+        const PtcDailySummaryRecord *record = &incoming[k];
+        size_t index;
+        bool replaced = false;
+        for (index = 0; index < count; ++index) {
+            if (records[index].day_index == record->day_index && records[index].direct_source == record->direct_source) {
+                ptc_daily_summary_merge(&records[index], record);
+                replaced = true;
+                modified = true;
+            }
+        }
+        /* Retain 30 distinct dates, including both old estimates and direct rows.
+           Removing a date removes both sources; never silently truncate a file. */
+        if (!replaced) {
+            size_t dates = 0;
+            uint16_t oldest = UINT16_MAX;
+            bool date_present = false;
+            for (index = 0; index < count; ++index) {
+                size_t prior;
+                if (records[index].day_index == record->day_index) date_present = true;
+                if (records[index].day_index < oldest) oldest = records[index].day_index;
+                for (prior = 0; prior < index; ++prior)
+                    if (records[prior].day_index == records[index].day_index) break;
+                if (prior == index) ++dates;
+            }
+            if (!date_present && dates >= 30u) {
+                size_t kept = 0;
+                if (record->day_index <= oldest) continue;
+                for (index = 0; index < count; ++index)
+                    if (records[index].day_index != oldest) records[kept++] = records[index];
+                count = kept;
+            }
+            if (count == PTC_DAILY_SUMMARY_MAX_RECORDS) goto done;
+            records[count++] = *record;
+            modified = true;
+        }
+    }
+    if (!modified) { ok = true; goto done; }
+    if (!format_daily_summary_buffer(records, count, output, PTC_DAILY_SUMMARY_FILE_SIZE)) goto done;
     ok = sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, output);
 done:
     free(existing);
     free(output);
     return ok;
+}
+
+static bool save_daily_summary(PtcSysmodule *sysmodule, const PtcDailySummaryRecord *record, bool only_existing)
+{
+    char current_path[320];
+    char current_text[PTC_DAILY_SUMMARY_CURRENT_FILE_SIZE];
+    char output[PTC_DAILY_SUMMARY_CURRENT_FILE_SIZE];
+    PtcDailySummaryRecord current_rows[PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS];
+    size_t current_count = 0;
+    size_t index;
+    bool current_existed;
+    bool replaced = false;
+    join_path(current_path, sizeof(current_path), sysmodule->app_root, "stats/daily-summaries-current.jsonl");
+    current_existed = sysmodule->storage->vtable->exists(sysmodule->storage, current_path);
+    if (current_existed) {
+        if (!sysmodule->storage->vtable->read_text(
+                sysmodule->storage, current_path, current_text, sizeof(current_text))) return false;
+        if (!parse_daily_summary_buffer(
+                current_text, current_rows, PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS, &current_count)) return false;
+        for (index = 1; index < current_count; ++index) {
+            if (current_rows[index].day_index != current_rows[0].day_index) return false;
+        }
+    } else {
+        current_text[0] = '\0';
+    }
+    if (current_count > 0 && current_rows[0].day_index != record->day_index) {
+        if (only_existing && !history_has_daily_summary_row(sysmodule, record->day_index, record->direct_source)) {
+            return false;
+        }
+        if (!archive_daily_summaries(sysmodule, current_rows, current_count)) return false;
+        current_count = 0;
+    }
+    if (current_count == 0) {
+        if (!load_day_rows_from_history(sysmodule, record->day_index,
+                current_rows, PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS, &current_count)) return false;
+    }
+    for (index = 0; index < current_count; ++index) {
+        if (current_rows[index].day_index == record->day_index &&
+            current_rows[index].direct_source == record->direct_source) {
+            ptc_daily_summary_merge(&current_rows[index], record);
+            replaced = true;
+        }
+    }
+    if (!replaced) {
+        if (only_existing || current_count == PTC_DAILY_SUMMARY_CURRENT_MAX_RECORDS) return false;
+        current_rows[current_count++] = *record;
+    }
+    if (!format_daily_summary_buffer(current_rows, current_count, output, sizeof(output))) return false;
+    if (current_existed && strcmp(current_text, output) == 0) return true;
+    return sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, current_path, output);
 }
 #endif
 

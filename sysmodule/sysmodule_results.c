@@ -169,32 +169,63 @@ static bool write_result_with_setup(
     return write_result(sysmodule, request_id, json);
 }
 
-static bool load_daily_summary_aggregate(PtcSysmodule *sysmodule, uint16_t today,
-    PtcDailySummaryAggregate *aggregate)
+static bool append_summary_file_records(PtcSysmodule *sysmodule, const char *rel_path,
+    size_t max_file_size, PtcDailySummaryRecord *records, size_t capacity, size_t *count, bool *existed)
 {
     char path[320];
-    char *text = calloc(1, PTC_DAILY_SUMMARY_FILE_SIZE);
-    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS];
+    char *text;
     char *cursor;
-    size_t count = 0;
     bool ok = false;
+    *existed = false;
+    join_path(path, sizeof(path), sysmodule->app_root, rel_path);
+    if (!sysmodule->storage->vtable->exists(sysmodule->storage, path)) return true;
+    *existed = true;
+    text = calloc(1, max_file_size);
     if (!text) return false;
-    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-summaries.jsonl");
-    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, PTC_DAILY_SUMMARY_FILE_SIZE)) goto done;
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, max_file_size)) goto done;
     cursor = text;
     while (*cursor) {
         char *newline = strchr(cursor, '\n');
+        PtcDailySummaryRecord parsed;
+        size_t index;
         if (newline) *newline = '\0';
-        if (*cursor && (count == PTC_DAILY_SUMMARY_MAX_RECORDS ||
-            !ptc_daily_summary_parse_line(cursor, &records[count++]))) goto done;
+        if (*cursor) {
+            if (!ptc_daily_summary_parse_line(cursor, &parsed)) goto done;
+            for (index = 0; index < *count; ++index) {
+                if (records[index].day_index == parsed.day_index &&
+                    records[index].direct_source == parsed.direct_source) break;
+            }
+            if (index < *count) ptc_daily_summary_merge(&records[index], &parsed);
+            else {
+                if (*count == capacity) goto done;
+                records[(*count)++] = parsed;
+            }
+        }
         if (!newline) break;
         cursor = newline + 1;
     }
-    ptc_daily_summary_aggregate(records, count, today, aggregate);
     ok = true;
 done:
     free(text);
     return ok;
+}
+
+static bool load_daily_summary_aggregate(PtcSysmodule *sysmodule, uint16_t today,
+    PtcDailySummaryAggregate *aggregate)
+{
+    PtcDailySummaryRecord records[PTC_DAILY_SUMMARY_MAX_RECORDS + 2u];
+    size_t count = 0;
+    bool history_exists = false;
+    bool current_exists = false;
+    if (!append_summary_file_records(sysmodule, "stats/daily-summaries.jsonl",
+            PTC_DAILY_SUMMARY_FILE_SIZE, records, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, &count, &history_exists) ||
+        !append_summary_file_records(sysmodule, "stats/daily-summaries-current.jsonl",
+            2u * PTC_DAILY_SUMMARY_LINE_SIZE + 1u, records, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, &count, &current_exists)) {
+        return false;
+    }
+    if (!history_exists && !current_exists) return false;
+    ptc_daily_summary_aggregate(records, count, today, aggregate);
+    return true;
 }
 
 bool bedtime_overlay_verified(PtcSysmodule *sysmodule)

@@ -124,7 +124,9 @@ sdmc:/switch/playwise/
 ├── ledger/used_nonces.jsonl
 ├── ledger/redemption-history.jsonl
 ├── activity/history.jsonl (Up to 200 sanitized family activity records)
-├── stats/daily-summaries.jsonl (Up to 30 on-console daily summary records)
+├── stats/
+│   ├── daily-summaries.jsonl (Up to 30 archived on-console daily summary records)
+│   └── daily-summaries-current.jsonl (Active-day summary rows, up to 2 lines)
 ├── backups/install_pctl_snapshot.json
 ├── recovery/active/
 ├── handover/
@@ -487,7 +489,7 @@ The background service maintains `support/recent-events.jsonl` atomically, retai
 
 Family activity logs reside in `activity/history.jsonl`, keeping up to 200 entries (oldest evicted). Actions are restricted to stable enums: daily rules, schedules, bedtime skips/clears (`bedtime_skip_cleared`), buffer policies, offline grants, buffer claims, protection events, and clears, storing timestamps, local day index, requested minutes, and effective minutes; PINs, keys, codes, nonces, and payloads are omitted. Rule, grant, and buffer transactions mandate logging activity entries prior to commits, rolling back on failure without consuming grant nonces. Protection logging operates best-effort without blocking safety recovery. `clear_activity_history` restores prior entries if results fail to commit.
 
-`stats/daily-summaries.jsonl` retains up to 30 on-console summaries, logging rule sources, limit rules, reliable remaining minutes, cumulative grants, and consumed estimates. Save failures do not impact PCTL control. 7/30-day aggregations evaluate only unique dates with `consumed_available:true`, omitting interpolation or predictions; duplicate dates select newer `captured_at` records. UI labels this "Allowance Consumption Estimate" and scopes it to "Console Usage", never attributing it to specific user accounts.
+`stats/daily-summaries.jsonl` retains up to 30 archived on-console dates, logging rule sources, limit rules, reliable remaining minutes, cumulative grants, and consumed estimates; active-day updates write only `stats/daily-summaries-current.jsonl` (up to 2 rows) and archive into `stats/daily-summaries.jsonl` on day rollover, while readers merge both files idempotently by `(day_index, direct_source)`. Save failures do not impact PCTL control. 7/30-day aggregations evaluate only unique dates with `consumed_available:true`, omitting interpolation or predictions; duplicate dates select newer `captured_at` records. UI labels this "Allowance Consumption Estimate" and scopes it to "Console Usage", never attributing it to specific user accounts.
 
 Per-title playtime statistics utilize the read-only `platform/usage_stats.h` interface without introducing PDM or title logic into `platform/pctl.h`. The release adapter reports unavailable until PDM hardware verification passes, omitting Top 3 output and retaining "Game Breakdown Unavailable". It never calls PCTL `1952`.
 
