@@ -7,22 +7,75 @@ static size_t day_base(uint8_t weekday)
     return PTC_PLAY_TIMER_HEADER_WORDS + ((size_t)weekday * PTC_PLAY_TIMER_DAY_WORDS);
 }
 
+static uint8_t day_bedtime_enabled(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) - 1U] & 0xffU);
+}
+
+static uint8_t day_bedtime_start_hour(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) - 1U] >> 8);
+}
+
+static uint8_t day_bedtime_start_minute(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) + PTC_PLAY_TIMER_DAY_FLAG_WORD] & 0xffU);
+}
+
+static uint8_t day_bedtime_reset_hour(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) + PTC_PLAY_TIMER_DAY_FLAG_WORD] >> 8);
+}
+
+static uint8_t day_bedtime_reset_minute(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) + PTC_PLAY_TIMER_DAY_ENABLE_WORD] & 0xffU);
+}
+
+static uint8_t day_limit_enabled(const uint16_t *words, uint8_t weekday)
+{
+    return (uint8_t)(words[day_base(weekday) + PTC_PLAY_TIMER_DAY_ENABLE_WORD] >> 8);
+}
+
 bool ptc_play_timer_settings_valid(const uint16_t *words, size_t word_count)
 {
     unsigned int day;
+    uint8_t enabled_header;
+    uint8_t timer_mode;
+    uint8_t reserved;
     if (!words || word_count != PTC_PLAY_TIMER_SETTINGS_WORDS) {
         return false;
     }
+    enabled_header = (uint8_t)(words[0] & 0xffU);
+    timer_mode = (uint8_t)(words[1] & 0xffU);
+    reserved = (uint8_t)(words[1] >> 8);
+    if (timer_mode > 1U || reserved != 0U) {
+        return false;
+    }
+    /* Reject active DAILY mode (enabled==1, timerMode==0 with non-zero daily
+       block at 0x04..0x0B): PlayWise manages weekly[0..6] and must not misread
+       a DAILY allowance as unconfigured. */
+    if (enabled_header == 1U && timer_mode == 0U &&
+        (words[2] != 0U || words[3] != 0U || words[4] != 0U || words[5] != 0U)) {
+        return false;
+    }
     for (day = 0; day < PTC_PLAY_TIMER_DAY_COUNT; ++day) {
-        size_t base = day_base((uint8_t)day);
-        uint16_t flag = words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD];
-        uint16_t enabled = words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD];
+        uint8_t d = (uint8_t)day;
+        size_t base = day_base(d);
+        uint8_t bed_en = day_bedtime_enabled(words, d);
+        uint8_t bed_start_h = day_bedtime_start_hour(words, d);
+        uint8_t bed_start_m = day_bedtime_start_minute(words, d);
+        uint8_t bed_reset_h = day_bedtime_reset_hour(words, d);
+        uint8_t bed_reset_m = day_bedtime_reset_minute(words, d);
+        uint8_t lim_en = day_limit_enabled(words, d);
         uint16_t minutes = words[base + PTC_PLAY_TIMER_DAY_MINUTES_WORD];
-        if ((flag != 0U && flag != PTC_PLAY_TIMER_DAY_CONFIGURED) ||
-            (enabled != 0U && enabled != PTC_PLAY_TIMER_DAY_RESTRICTED)) {
+        if (bed_en > 1U || bed_start_h > 23U || bed_start_m > 59U ||
+            bed_reset_h > 23U || bed_reset_m > 59U || lim_en > 1U) {
             return false;
         }
-        if (minutes > PTC_PLAY_TIMER_MAX_LIMIT_MINUTES && minutes != PTC_PLAY_TIMER_UNLIMITED) {
+        /* Active limits must be within 0..1440. Disabled slots (lim_en==0) are
+           ignored by HOS and may carry residual bytes after firmware upgrades. */
+        if (lim_en == 1U && minutes > PTC_PLAY_TIMER_MAX_LIMIT_MINUTES) {
             return false;
         }
     }
@@ -52,8 +105,7 @@ bool ptc_play_timer_settings_get_day(
         return false;
     }
     base = day_base(weekday);
-    *restricted = words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] == PTC_PLAY_TIMER_DAY_CONFIGURED &&
-        words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] == PTC_PLAY_TIMER_DAY_RESTRICTED;
+    *restricted = day_limit_enabled(words, weekday) == 1U;
     *minutes = words[base + PTC_PLAY_TIMER_DAY_MINUTES_WORD];
     return true;
 }
@@ -94,8 +146,7 @@ bool ptc_play_timer_settings_day_is_unconfigured(
         return false;
     }
     base = day_base(weekday);
-    return words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] == 0U &&
-        words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] == 0U &&
+    return day_limit_enabled(words, weekday) == 0U &&
         words[base + PTC_PLAY_TIMER_DAY_MINUTES_WORD] == 0U;
 }
 
@@ -107,6 +158,7 @@ bool ptc_play_timer_settings_set_day(
     uint16_t minutes)
 {
     size_t base;
+    bool preserve_bedtime;
     if (weekday >= PTC_PLAY_TIMER_DAY_COUNT ||
         !ptc_play_timer_settings_valid(words, word_count) ||
         (restricted && minutes > PTC_PLAY_TIMER_MAX_LIMIT_MINUTES) ||
@@ -114,14 +166,26 @@ bool ptc_play_timer_settings_set_day(
         return false;
     }
     base = day_base(weekday);
+    preserve_bedtime = day_bedtime_enabled(words, weekday) == 1U;
     if (restricted) {
         words[0] = 0x0101U;
         words[1] = 0x0001U;
-        words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] = PTC_PLAY_TIMER_DAY_CONFIGURED;
-        words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] = PTC_PLAY_TIMER_DAY_RESTRICTED;
+        if (preserve_bedtime) {
+            words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] =
+                (uint16_t)((words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] & 0x00ffU) |
+                           PTC_PLAY_TIMER_DAY_RESTRICTED);
+        } else {
+            words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] = PTC_PLAY_TIMER_DAY_CONFIGURED;
+            words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] = PTC_PLAY_TIMER_DAY_RESTRICTED;
+        }
     } else {
-        words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] = 0U;
-        words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] = 0U;
+        if (preserve_bedtime) {
+            words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] =
+                (uint16_t)(words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] & 0x00ffU);
+        } else {
+            words[base + PTC_PLAY_TIMER_DAY_FLAG_WORD] = 0U;
+            words[base + PTC_PLAY_TIMER_DAY_ENABLE_WORD] = 0U;
+        }
     }
     words[base + PTC_PLAY_TIMER_DAY_MINUTES_WORD] = minutes;
     return true;

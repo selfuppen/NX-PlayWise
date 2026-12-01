@@ -82,6 +82,8 @@ Enforce、跨日、启动恢复、未来规则修改和今日规则未变化都�
 > [!NOTE]
 > **固件与大气层最低版本边界**：`platform/switch/pctl_adapter.c` 固定使用 `145601` / `195101` 与 `0x44`（68 字节）布局，无旧版 `1456`/`1951` 或 `0x36` 字节回退路径；该 `0x44` 结构对应 **HOS `21.0.0+`**（匹配 **Atmosphère `1.10.0+`**，同时也是热加载 `pm:shell` cmd `12` 的最低版本）。低于 HOS `21.0.0` 的固件无法通过 `snapshot_settings` 与布局预检并会停留在只读 `protection` 态。详细逐层核查见[系统与大气层最低版本依赖调研](../调研/系统与大气层最低版本依赖调研.md)；该源码分析不替代非参考固件的真机资格验证。
 
+`0x44` 布局校验（`platform/switch/play_timer_settings_layout.c`）按 HOS `21.0.0+` 字节字段语义验证头部与 7 个周日~周六 8 字节日块（`bedtimeEnabled`、就寝起止时分、`limitTimeEnabled`、活动限额 `0..1440`），仅依据 `limitTimeEnabled` 判定当日是否启用时长限制，不再把就寝重置小时硬编码为 `6`；同时拒绝活跃 `DAILY` 模式（`enabled=1, timerMode=0` 且 `0x04..0x0B` 非零），避免把每日统一配额误读为未配置周槽位。对于 `limitTimeEnabled=0` 的非生效日块，允许系统跨版本升级残留的非零 `limitTime` 通过结构校验，但在模式分类与未配置判定上仍不猜测为不限时，保证接管安全边界不变；写入限额时若该日已开启原生就寝提醒，保留原就寝时间字节。
+
 2026-08-30 对本地 Atmosphère checkout `8e96a489033b8597ec76c0055373642848d93af0`（`1.11.2-1-g8e96a4890`）的已跟踪源码复核显示：boot2 在普通和维护模式启动列表中把 `SystemProgramId::Pctl`（`0x010000000000002E`）作为常规系统程序启动；`stratosphere/` 没有 PCTL sysmodule 重实现，`ams_mitm` 的模块注册表没有 PCTL MITM，`libstratosphere` 也没有 PCTL IPC 接口目录。用于复核的直接入口是 `libraries/libstratosphere/source/boot2/boot2_api.board.nintendo_nx.cpp`、`stratosphere/ams_mitm/source/amsmitm_module_management.cpp` 和 `libraries/libstratosphere/include/stratosphere/ncm/ncm_system_content_meta_id.hpp`。
 
 该源码复核表明上述 Atmosphère commit 未在 CFW 层替换或拦截 PCTL；PCTL 私有命令签名、参数单位、0x44 布局与计时语义仍以仓库协议、确定性测试和绑定环境的真机 A/B 证据为准。

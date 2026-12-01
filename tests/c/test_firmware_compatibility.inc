@@ -45,7 +45,7 @@ static void test_firmware_compatibility(void)
         if (sample == 5) pctl.read_status_fail_on_call = 1;
         if (sample == 6) {
             pctl.raw_settings_override_enabled = true;
-            pctl.raw_settings[PTC_PLAY_TIMER_HEADER_WORDS * 2] = 1; /* Invalid day flag. */
+            pctl.raw_settings[PTC_PLAY_TIMER_HEADER_WORDS * 2 + 3] = 2; /* Invalid limitTimeEnabled flag (>1). */
         }
         if (sample == 7) mem.fail_write_path_contains = "compatibility.json";
         if (sample == 9) check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/build.json",

@@ -488,3 +488,5 @@ PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_TEMP_UNLOCK_PROBLEM, "Official Parental Contr
 PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_TEMP_UNLOCK_NEXT, "No repair needed: press Power to sleep briefly, then wake")
 PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_CHECKING_BG_HINT, "Checking updates in background")
 PTC_UI_TEXT_VALUE(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK, "Stopping background check to exit...")
+PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_PROBLEM, "Native Parental Controls layout mismatch or incompatible HOS")
+PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT, "Reset Parental Controls in Settings, then retry or export diagnostics")

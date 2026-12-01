@@ -262,10 +262,13 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
         draw_wrapped_text(pixels, stride, banner.x + 12, banner.y + 52, ptc_ui_support_problem(model),
                           14, banner.width - 24, 18, 2, UI_INK);
+        bool layout_mismatch = ptc_ui_support_layout_mismatch(model);
         const char *next = recommended == 0 ? (reconfirm ? ptc_ui_text(PTC_UI_T_RECOMMENDATION_RECHECK_AND_ENABLE)
                                                : (model->disable_flag_present ? ptc_ui_text(PTC_UI_T_RECOMMENDATION_UNDEACTIVATE_AND_RE_ENABLE)
                                                                               : ptc_ui_text(PTC_UI_T_RECOMMENDATION_RECHECK_AND_ENABLE))) :
-                           recommended == 1 ? ptc_ui_text(PTC_UI_T_SUGGESTION_SELECT_RETRY_REPAIR) :
+                           recommended == 1 ? ptc_ui_text(layout_mismatch
+                               ? PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT
+                               : PTC_UI_T_SUGGESTION_SELECT_RETRY_REPAIR) :
                            recommended == 4 ? ptc_ui_text(PTC_UI_T_SUGGESTION_EXPORT_DIAGNOSTIC_PACKAGE_AND_KEEP_PROBLEM) :
                            (model->waiting || model->apply_pending_confirmation || ptc_ui_setup_activating_grace(model)
                                ? ptc_ui_text(PTC_UI_T_PLEASE_WAIT_FOR_THE_RESULT_AND_THEN)

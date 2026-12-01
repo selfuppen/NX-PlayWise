@@ -3617,6 +3617,23 @@ static void test_support_next_step(void)
     model.disable_flag_present = true;
     check_true(strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_CONTROL_IS_DISABLED)) == 0,
                "disable flag takes priority over temporary unlock in support summary");
+    model.temporary_unlocked = false;
+    model.disable_flag_present = false;
+    snprintf(model.setup_phase, sizeof(model.setup_phase), "protection");
+    snprintf(model.setup_last_error, sizeof(model.setup_last_error), "pctl_layout_mismatch");
+    check_true(ptc_ui_support_layout_mismatch(&model),
+               "protection with pctl_layout_mismatch is identified explicitly");
+    check_true(strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_PROBLEM)) == 0,
+               "layout mismatch reports dedicated problem text instead of generic check failure");
+    check_true(strcmp(ptc_ui_safety_action_hint(&model, 1), ptc_ui_text(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT)) == 0,
+               "layout mismatch repair hint guides resetting native Parental Controls or exporting diagnostics");
+    check_int(ptc_ui_support_recommended_action(&model), 1,
+              "layout mismatch keeps retry repair available after resetting native settings");
+    snprintf(model.setup_last_error, sizeof(model.setup_last_error), "pctl_backup_failed");
+    check_true(!ptc_ui_support_layout_mismatch(&model),
+               "other protection errors are not misclassified as layout mismatch");
+    check_true(strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_SECURITY_CHECK_FAILED_CONTROL_NEEDS_TO_BE)) == 0,
+               "other protection errors retain generic security-check summary");
 }
 
 static void test_time_menu_modal_touch_guards(void)

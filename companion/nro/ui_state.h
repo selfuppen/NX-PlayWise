@@ -232,6 +232,7 @@ const char *ptc_ui_effective_rule_label(PtcRuleSource source);
 void ptc_ui_format_plan_impact(const PtcUiModel *model, PtcUiPlanKind kind,
                              int64_t now, char *out, size_t out_size);
 int ptc_ui_support_recommended_action(const PtcUiModel *model);
+bool ptc_ui_support_layout_mismatch(const PtcUiModel *model);
 const char *ptc_ui_support_problem(const PtcUiModel *model);
 PtcUiOperation ptc_ui_take_confirmed_operation(PtcUiModel *model);
 bool ptc_ui_apply_result_json(PtcUiModel *model, const char *text);

@@ -3141,8 +3141,97 @@ static void test_play_timer_layout(void)
     words[25] = 60U;
     check_true(!ptc_play_timer_settings_get_mode(words, PTC_PLAY_TIMER_SETTINGS_WORDS, 4, &mode, &minutes),
         "ambiguous disabled-day layout is not guessed as unlimited");
+    check_true(!ptc_play_timer_settings_day_is_unconfigured(words, PTC_PLAY_TIMER_SETTINGS_WORDS, 4),
+        "disabled day with residual minutes is not classified as unconfigured");
+    words[24] = PTC_PLAY_TIMER_DAY_RESTRICTED;
     words[25] = 1500;
-    check_true(!ptc_play_timer_settings_valid(words, PTC_PLAY_TIMER_SETTINGS_WORDS), "invalid PCTL layout rejected");
+    check_true(!ptc_play_timer_settings_valid(words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+        "active day with out-of-range minutes rejected");
+    words[24] = 0x0200U;
+    words[25] = 60U;
+    check_true(!ptc_play_timer_settings_valid(words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+        "invalid limitTimeEnabled byte rejected");
+    words[24] = PTC_PLAY_TIMER_DAY_RESTRICTED;
+    words[23] = 60U; /* bedStartMin == 60 invalid */
+    check_true(!ptc_play_timer_settings_valid(words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+        "out-of-range bedtime minute rejected");
+    words[23] = (uint16_t)(24U << 8); /* bedResetHour == 24 invalid */
+    check_true(!ptc_play_timer_settings_valid(words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+        "out-of-range bedtime reset hour rejected");
+
+    /* Real-device upgraded HOS 22.5.0 fixture: residual bytes in disabled Sun/Mon
+       slots and Tue active limit with bedResetHour==0 (bedStartHour==6). */
+    {
+        uint16_t upgraded[PTC_PLAY_TIMER_SETTINGS_WORDS] = {
+            0x0101U, 0x0001U, 0U, 0U, 0U, 0U, 0U,
+            0x0000U, 0x0000U, 0x0600U, 0x0100U,
+            0x003bU, 0x0000U, 0x0000U, 0x0600U,
+            0x0000U, 0x0100U, 0x003cU, 0x0000U,
+            0U, 0U, 0U, 0U,
+            0U, 0U, 0U, 0U,
+            0U, 0U, 0U, 0U,
+            0U, 0U, 0U
+        };
+        check_true(ptc_play_timer_settings_valid(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS),
+            "upgraded HOS 22.5.0 0x44 layout with disabled residual bytes accepted");
+        check_true(ptc_play_timer_settings_get_mode(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 2, &mode, &minutes) &&
+            mode == PTC_PLAY_TIMER_DAY_MODE_LIMIT && minutes == 60U,
+            "active Tuesday limit with bedResetHour==0 decoded accurately");
+        check_true(ptc_play_timer_settings_day_is_unconfigured(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 1),
+            "Monday with limitTimeEnabled==0 and limitTime==0 classified as unconfigured");
+        check_true(!ptc_play_timer_settings_get_mode(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 0, &mode, &minutes) &&
+            !ptc_play_timer_settings_day_is_unconfigured(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 0),
+            "Sunday disabled slot with residual limitTime==1536 is neither unlimited nor unconfigured");
+        check_true(ptc_play_timer_settings_set_day(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 2, true, 90U) &&
+            ptc_play_timer_settings_get_mode(upgraded, PTC_PLAY_TIMER_SETTINGS_WORDS, 2, &mode, &minutes) &&
+            mode == PTC_PLAY_TIMER_DAY_MODE_LIMIT && minutes == 90U,
+            "upgraded layout remains writable on active day");
+    }
+
+    /* Official bedtime (21:30 -> 07:30) with active play-time limit is accepted
+       and preserved when PlayWise updates the day's play-time limit. */
+    {
+        uint16_t bedtime_words[PTC_PLAY_TIMER_SETTINGS_WORDS] = {0};
+        bedtime_words[0] = 0x0101U;
+        bedtime_words[1] = 0x0001U;
+        /* Day 3 (Wed): base=19; words[18]=bedEn(1)|bedStartH(21<<8),
+           words[19]=bedStartM(30)|bedResetH(7<<8), words[20]=bedResetM(30)|limEn(1<<8), words[21]=60 */
+        bedtime_words[18] = (uint16_t)(1U | (21U << 8));
+        bedtime_words[19] = (uint16_t)(30U | (7U << 8));
+        bedtime_words[20] = (uint16_t)(30U | (1U << 8));
+        bedtime_words[21] = 60U;
+        check_true(ptc_play_timer_settings_valid(bedtime_words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+            "official bedtime fields accepted by 0x44 layout validator");
+        check_true(ptc_play_timer_settings_get_mode(bedtime_words, PTC_PLAY_TIMER_SETTINGS_WORDS, 3, &mode, &minutes) &&
+            mode == PTC_PLAY_TIMER_DAY_MODE_LIMIT && minutes == 60U,
+            "day with custom bedtime parses play-time limit");
+        check_true(ptc_play_timer_settings_set_day(bedtime_words, PTC_PLAY_TIMER_SETTINGS_WORDS, 3, true, 90U) &&
+            bedtime_words[18] == (uint16_t)(1U | (21U << 8)) &&
+            bedtime_words[19] == (uint16_t)(30U | (7U << 8)) &&
+            bedtime_words[20] == (uint16_t)(30U | (1U << 8)) &&
+            bedtime_words[21] == 90U,
+            "updating limited day preserves active native bedtime fields");
+        check_true(ptc_play_timer_settings_set_day(bedtime_words, PTC_PLAY_TIMER_SETTINGS_WORDS, 3, false,
+                PTC_PLAY_TIMER_UNLIMITED) &&
+            bedtime_words[19] == (uint16_t)(30U | (7U << 8)) &&
+            bedtime_words[20] == 30U &&
+            bedtime_words[21] == PTC_PLAY_TIMER_UNLIMITED &&
+            ptc_play_timer_settings_get_mode(bedtime_words, PTC_PLAY_TIMER_SETTINGS_WORDS, 3, &mode, &minutes) &&
+            mode == PTC_PLAY_TIMER_DAY_MODE_UNLIMITED,
+            "clearing limit on bedtime day preserves native bedtime fields");
+    }
+
+    /* Active DAILY mode (enabled==1, timerMode==0, non-zero daily block) is rejected
+       so PlayWise never misreads daily settings as unconfigured weekly slots. */
+    {
+        uint16_t daily_words[PTC_PLAY_TIMER_SETTINGS_WORDS] = {0};
+        daily_words[0] = 0x0101U;
+        daily_words[1] = 0x0000U;
+        daily_words[4] = PTC_PLAY_TIMER_DAY_RESTRICTED;
+        daily_words[5] = 60U;
+        check_true(!ptc_play_timer_settings_valid(daily_words, PTC_PLAY_TIMER_SETTINGS_WORDS),
+            "active DAILY timerMode layout rejected");
+    }
 }
 
 static void test_credential_policy(void)

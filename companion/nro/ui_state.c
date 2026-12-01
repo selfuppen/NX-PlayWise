@@ -540,12 +540,21 @@ void ptc_ui_set_execution(PtcUiModel *model, const char *command_name, const cha
         transport_copy);
 }
 
+bool ptc_ui_support_layout_mismatch(const PtcUiModel *model)
+{
+    return model &&
+        (strcmp(model->setup_phase, "protection") == 0 || strcmp(model->setup_phase, "failed") == 0) &&
+        strcmp(model->setup_last_error, "pctl_layout_mismatch") == 0;
+}
+
 const char *ptc_ui_support_problem(const PtcUiModel *model)
 {
     if (model->parent_support_only) return ptc_ui_text(PTC_UI_T_SETUP_READ_ONLY_SUPPORT);
     if (model->waiting || model->apply_pending_confirmation) return ptc_ui_text(PTC_UI_T_CONFIRMING_CURRENT_OPERATION);
     if (model->recovery_active) return ptc_ui_text(PTC_UI_T_THERE_ARE_UNFINISHED_RESTORES_THAT_NEED_TO);
     if (ptc_ui_runtime_fingerprint_reconfirmation_needed(model)) return ptc_ui_text(PTC_UI_T_RECONFIRM_SUPPORT_PROBLEM);
+    if (ptc_ui_support_layout_mismatch(model))
+        return ptc_ui_text(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_PROBLEM);
     if (strcmp(model->setup_phase, "protection") == 0 || strcmp(model->setup_phase, "failed") == 0)
         return ptc_ui_text(PTC_UI_T_SECURITY_CHECK_FAILED_CONTROL_NEEDS_TO_BE);
     if (model->disable_flag_present) return ptc_ui_text(PTC_UI_T_CONTROL_IS_DISABLED);
@@ -619,6 +628,9 @@ const char *ptc_ui_safety_action_hint(const PtcUiModel *model, int index)
     case 0:
         return strcmp(model->setup_phase, "active") == 0 ? ptc_ui_text(PTC_UI_T_QUOTA_MANAGEMENT_IS_ENABLED) : ptc_ui_text(PTC_UI_T_AFTER_PASSING_THE_CHECK_SAVE_THE_PRE);
     case 1:
+        if (ptc_ui_support_layout_mismatch(model)) {
+            return ptc_ui_text(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT);
+        }
         return strcmp(model->setup_phase, "active") == 0
             ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_FUNCTIONING_NORMALLY_AND_NO_REPAIR)
             : ptc_ui_text(PTC_UI_T_RECHECK_SYSTEM_COMPATIBILITY_PRE_INSTALLATION_SETUP_AND);
