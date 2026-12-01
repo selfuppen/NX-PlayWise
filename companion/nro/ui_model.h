@@ -92,8 +92,18 @@ typedef enum {
 typedef enum {
     PTC_UI_BEDTIME_WEEKLY = 0,
     PTC_UI_BEDTIME_CALENDAR = 1,
-    PTC_UI_BEDTIME_SCHEDULED = 2
+    PTC_UI_BEDTIME_SCHEDULED = 2,
+    PTC_UI_BEDTIME_SCHOOL = 3
 } PtcUiBedtimeSection;
+
+typedef enum {
+    PTC_UI_SCHOOL_DAY_FIRST = 0, PTC_UI_SCHOOL_DAY_LAST = 6,
+    PTC_UI_SCHOOL_ENABLE, PTC_UI_SCHOOL_HOLIDAYS, PTC_UI_SCHOOL_DATE_MODE,
+    PTC_UI_SCHOOL_DATE_START, PTC_UI_SCHOOL_DATE_LENGTH, PTC_UI_SCHOOL_EDIT_DATE,
+    PTC_UI_SCHOOL_COPY, PTC_UI_SCHOOL_TIME_FIRST, PTC_UI_SCHOOL_TIME_LAST = PTC_UI_SCHOOL_TIME_FIRST + 8,
+    PTC_UI_SCHOOL_SKIP, PTC_UI_SCHOOL_UNSKIP, PTC_UI_SCHOOL_DISCARD, PTC_UI_SCHOOL_SAVE,
+    PTC_UI_SCHOOL_FIELD_COUNT
+} PtcUiSchoolField;
 
 typedef enum {
     PTC_UI_OVERLAY_NONE = 0,
@@ -226,7 +236,8 @@ typedef enum {
     PTC_UI_NUMPAD_BEDTIME_TIME = 8,
     PTC_UI_NUMPAD_EYE_CARE_PLAY = 9,
     PTC_UI_NUMPAD_EYE_CARE_REST = 10,
-    PTC_UI_NUMPAD_DOCK_MINUTES = 11
+    PTC_UI_NUMPAD_DOCK_MINUTES = 11,
+    PTC_UI_NUMPAD_SCHOOL_TIME = 12
 } PtcUiNumpadPurpose;
 
 typedef enum {
@@ -325,7 +336,10 @@ typedef enum {
     PTC_UI_OPERATION_ONLINE_UPDATE = 38,
     PTC_UI_OPERATION_UPDATE_RECOVER = 39,
     PTC_UI_OPERATION_UPDATE_CLEANUP = 40,
-    PTC_UI_OPERATION_SAVE_PAIRING_URL = 41
+    PTC_UI_OPERATION_SAVE_PAIRING_URL = 41,
+    PTC_UI_OPERATION_SAVE_SCHOOL = 42,
+    PTC_UI_OPERATION_SKIP_SCHOOL = 43,
+    PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP = 44
 } PtcUiOperation;
 
 typedef struct {
@@ -368,7 +382,8 @@ typedef enum {
 
 enum {
     PTC_UI_STOP_DAILY = 1, PTC_UI_STOP_BEDTIME = 2,
-    PTC_UI_STOP_EYE = 4, PTC_UI_STOP_DOCK = 8, PTC_UI_STOP_DAY_END = 16
+    PTC_UI_STOP_EYE = 4, PTC_UI_STOP_DOCK = 8, PTC_UI_STOP_DAY_END = 16,
+    PTC_UI_STOP_SCHOOL = 32
 };
 
 typedef struct {
@@ -524,6 +539,17 @@ typedef struct {
     bool daily_restriction_active;
     PtcBedtimePolicy bedtime_policy;
     PtcBedtimePolicy draft_bedtime_policy;
+    PtcSchoolPolicy school_policy;
+    PtcSchoolPolicy draft_school_policy;
+    PtcSchoolStatus school_status;
+    bool config_school_available;
+    bool school_dirty;
+    bool school_edit_date;
+    bool school_copy_active;
+    uint8_t school_copy_days;
+    int school_editor_day;
+    int school_editor_field;
+    PtcScheduleWindow school_pending_window;
     bool bedtime_status_available;
     bool bedtime_status_enabled;
     bool bedtime_active;

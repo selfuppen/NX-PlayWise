@@ -93,9 +93,10 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
     if (disable_flag) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
     }
-    if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES && bedtime_blocks_grants(sysmodule, now)) {
-        return finish_with_error(sysmodule, request, "release", true,
-            PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+    if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES) {
+        PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
+        if (schedule_error != PTC_ERR_OK)
+            return finish_with_error(sysmodule, request, "release", true, schedule_error, now.day_index);
     }
     if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES && dock_blocks_grants(sysmodule, now))
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
@@ -141,9 +142,8 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
             return finish_with_error(sysmodule, request, "release", false, err, now.day_index);
         }
         if (request->type == PTC_REQUEST_SET_BEDTIME_POLICY && runtime_state.bedtime_enforced) {
-            PtcBedtimeEvaluation bedtime_now = ptc_bedtime_evaluate(
-                &rules, now.day_index, ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
-            if (!bedtime_now.active || runtime_state.bedtime_skipped_instance_id == bedtime_now.window_instance_id) {
+            PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
+            if (!schedule.bedtime.active && !schedule.school.active) {
                 err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now);
                 if (err != PTC_ERR_OK) {
                     write_disable_flag(sysmodule, "bedtime_restore_failed\n");
@@ -168,6 +168,16 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
             active_rule = ptc_rules_today_rule(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
             uint16_t request_minutes;
             PtcPctlTargetMode request_target = ptc_compose_base_target(active_rule, &request_minutes);
+            PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
+            if (!runtime_state.bedtime_enforced && schedule.school.active) {
+                if (!ptc_sysmodule_enforce_request(sysmodule, request) ||
+                    !load_state(sysmodule, &runtime_state) || runtime_state.apply_pending_confirmation) {
+                    if (recovery_owned_by(sysmodule, request) && !recovery_rollback(sysmodule))
+                        write_disable_flag(sysmodule, "schedule_rule_restore_failed\n");
+                    return finish_with_error(sysmodule, request, "release", false,
+                        PTC_ERR_PCTL_EFFECT_NOT_OBSERVED, now.day_index);
+                }
+            }
             if (runtime_state.bedtime_enforced || runtime_state.eye_care_resting || dock_policy_blocks(sysmodule, &rules, &runtime_state, now)) {
                 request_target = PTC_PCTL_TARGET_BLOCKED;
                 request_minutes = 0u;
@@ -265,7 +275,7 @@ static bool process_eye_care_skip(PtcSysmodule *sysmodule, const PtcRequest *req
     if (!rules.eye_care.enabled || !state.eye_care_resting ||
         state.eye_care_break_id != request->eye_care_break_id ||
         (!disabled && state.eye_care_rest_deadline <= now.unix_seconds) ||
-        bedtime_blocks_grants(sysmodule, now))
+        schedule_grant_error(sysmodule, now) != PTC_ERR_OK)
         return finish_with_error(sysmodule, request, "release", false,
             PTC_ERR_EYE_CARE_BREAK_NOT_ACTIVE, now.day_index);
     day_rule = ptc_rules_today_rule(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
@@ -334,6 +344,7 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
     if (ptc_update_fs_busy(sysmodule->storage, sysmodule->app_root, false) &&
         request.type != PTC_REQUEST_STATUS && request.type != PTC_REQUEST_OVERLAY_READY &&
         request.type != PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT && request.type != PTC_REQUEST_SKIP_BEDTIME &&
+        request.type != PTC_REQUEST_SKIP_SCHOOL &&
         request.type != PTC_REQUEST_DISABLE_BEDTIME && request.type != PTC_REQUEST_SKIP_EYE_CARE_BREAK &&
         request.type != PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY) {
         (void)finish_with_error(sysmodule, &request, "release", true, PTC_ERR_CONTROL_BUSY, now.day_index);
@@ -342,7 +353,8 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
     if (recovery_path_exists(sysmodule) && !recovery_owned_by(sysmodule, &request) &&
         request.type != PTC_REQUEST_STATUS && request.type != PTC_REQUEST_OVERLAY_READY) {
         bool recovery_action = request.type == PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT ||
-            request.type == PTC_REQUEST_SKIP_BEDTIME || request.type == PTC_REQUEST_DISABLE_BEDTIME ||
+            request.type == PTC_REQUEST_SKIP_BEDTIME || request.type == PTC_REQUEST_SKIP_SCHOOL ||
+            request.type == PTC_REQUEST_DISABLE_BEDTIME ||
             request.type == PTC_REQUEST_SKIP_EYE_CARE_BREAK ||
             request.type == PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY;
         if (!recovery_action) {
@@ -372,6 +384,7 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
         request.type != PTC_REQUEST_RETRY_SETUP_RELEASE &&
         request.type != PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT &&
         request.type != PTC_REQUEST_SKIP_BEDTIME &&
+        request.type != PTC_REQUEST_SKIP_SCHOOL &&
         request.type != PTC_REQUEST_DISABLE_BEDTIME &&
         request.type != PTC_REQUEST_SKIP_EYE_CARE_BREAK &&
         request.type != PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY &&

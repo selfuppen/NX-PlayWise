@@ -76,6 +76,10 @@ PtcCompanionStatus ptc_companion_transport_submit_skip_eye_care_break(PtcCompani
     const char *request_id, int64_t created_at, uint64_t break_id);
 PtcCompanionStatus ptc_companion_transport_submit_set_bedtime_policy(PtcCompanionTransportClient *client,
     const char *request_id, int64_t created_at, const PtcBedtimePolicy *policy, bool apply_immediately);
+PtcCompanionStatus ptc_companion_transport_submit_set_school_policy(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const PtcSchoolPolicy *policy);
+PtcCompanionStatus ptc_companion_transport_submit_school_skip(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint64_t window_instance_id, bool clear);
 PtcCompanionStatus ptc_companion_transport_submit_skip_bedtime(PtcCompanionTransportClient *client,
     const char *request_id, int64_t created_at, uint64_t window_instance_id);
 PtcCompanionStatus ptc_companion_transport_submit_clear_bedtime_skip(PtcCompanionTransportClient *client,

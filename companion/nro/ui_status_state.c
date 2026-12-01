@@ -273,6 +273,10 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
             bedtime_second = today_min(bedtime_second, start < second_of_day ? second_of_day : start);
     }
     if (!out->fresh) return;
+    int school_second = 86400;
+    if (model->school_status.next.active && model->school_status.next.start_day_index == local_day_index)
+        school_second = model->school_status.next.start_minute * 60;
+    const int schedule_second = today_min(bedtime_second, school_second);
     /* Forecast carries today's allowance even while the system timer is capped
        by a health rule or temporarily unlocked. Neither changes that allowance. */
     out->total_unlimited = model->forecast_available && model->forecast[0].day_index == local_day_index &&
@@ -295,13 +299,14 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     if (model->daily_restriction_active || (out->total_known && !out->total_unlimited && out->total_remaining == 0))
         out->active_reasons |= PTC_UI_STOP_DAILY;
     if (model->bedtime_active && !model->bedtime_skipped) out->active_reasons |= PTC_UI_STOP_BEDTIME;
+    if (model->school_status.current.active) out->active_reasons |= PTC_UI_STOP_SCHOOL;
     if (rules.eye_care.enabled && strcmp(model->eye_care_phase, "resting") == 0)
         out->active_reasons |= PTC_UI_STOP_EYE;
     if (model->dock_restriction_active) out->active_reasons |= PTC_UI_STOP_DOCK;
     out->conditions[0] = out->active_reasons & PTC_UI_STOP_DAILY ? PTC_UI_CONDITION_BLOCK :
         !out->total_known ? PTC_UI_CONDITION_UNKNOWN : out->total_unlimited ? PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
-    out->conditions[1] = !rules.bedtime.enabled ? PTC_UI_CONDITION_OFF :
-        out->active_reasons & PTC_UI_STOP_BEDTIME ? PTC_UI_CONDITION_BLOCK :
+    out->conditions[1] = !rules.bedtime.enabled && !rules.school.enabled ? PTC_UI_CONDITION_OFF :
+        out->active_reasons & (PTC_UI_STOP_BEDTIME | PTC_UI_STOP_SCHOOL) ? PTC_UI_CONDITION_BLOCK :
         model->bedtime_skipped ? PTC_UI_CONDITION_WAIVED : PTC_UI_CONDITION_PASS;
     out->conditions[2] = !rules.eye_care.enabled ? PTC_UI_CONDITION_OFF :
         out->active_reasons & PTC_UI_STOP_EYE ? PTC_UI_CONDITION_BLOCK :
@@ -348,7 +353,7 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     cursor = second_of_day;
     out->simulation_available = true;
     if (first_rest) {
-        int end = today_min(cursor + first_rest, bedtime_second);
+        int end = today_min(cursor + first_rest, schedule_second);
         today_segment(out, cursor, end, true);
         cursor = end;
     }
@@ -356,8 +361,9 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
         if (total == 0) out->stop_reasons |= PTC_UI_STOP_DAILY;
         if (dock == 0) out->stop_reasons |= PTC_UI_STOP_DOCK;
         if (cursor >= bedtime_second && bedtime_second < 86400) out->stop_reasons |= PTC_UI_STOP_BEDTIME;
+        if (cursor >= school_second && school_second < 86400) out->stop_reasons |= PTC_UI_STOP_SCHOOL;
         if (out->stop_reasons) break;
-        int duration = today_min(today_min(total, dock), today_min(eye, bedtime_second - cursor));
+        int duration = today_min(today_min(total, dock), today_min(eye, schedule_second - cursor));
         duration = today_min(duration, 86400 - cursor);
         if (out->continuous_seconds < 0) out->continuous_seconds = duration;
         today_segment(out, cursor, cursor + duration, false);
@@ -368,9 +374,10 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
         if (!total) out->stop_reasons |= PTC_UI_STOP_DAILY;
         if (!dock) out->stop_reasons |= PTC_UI_STOP_DOCK;
         if (cursor >= bedtime_second && bedtime_second < 86400) out->stop_reasons |= PTC_UI_STOP_BEDTIME;
+        if (cursor >= school_second && school_second < 86400) out->stop_reasons |= PTC_UI_STOP_SCHOOL;
         if (out->stop_reasons || cursor == 86400) break;
         if (eye == 0) {
-            int end = today_min(cursor + rules.eye_care.rest_minutes * 60, bedtime_second);
+            int end = today_min(cursor + rules.eye_care.rest_minutes * 60, schedule_second);
             end = today_min(end, 86400);
             if (end == cursor) { out->simulation_available = false; break; }
             today_segment(out, cursor, end, true);
@@ -434,7 +441,7 @@ void ptc_ui_project_overview(const PtcUiModel *model, int64_t now,
     }
     if (out->blocked) {
         unsigned count = 0;
-        for (unsigned bit = 1; bit <= PTC_UI_STOP_DOCK; bit <<= 1) if (p.active_reasons & bit) ++count;
+        for (unsigned bit = 1; bit <= PTC_UI_STOP_SCHOOL; bit <<= 1) if (p.active_reasons & bit) ++count;
         out->state = p.active_reasons == PTC_UI_STOP_EYE ? PTC_POLICY_WAITING : PTC_POLICY_ACTIVE;
         if (count > 1) {
             snprintf(out->title, sizeof(out->title), ptc_ui_text(PTC_UI_T_OVERVIEW_MULTI), count);
@@ -442,6 +449,7 @@ void ptc_ui_project_overview(const PtcUiModel *model, int64_t now,
         } else {
             PtcUiTextId title = p.active_reasons & PTC_UI_STOP_EYE ? PTC_UI_T_OVERVIEW_REST :
                 p.active_reasons & PTC_UI_STOP_BEDTIME ? PTC_UI_T_BEDTIME_ACTIVE :
+                p.active_reasons & PTC_UI_STOP_SCHOOL ? PTC_UI_T_SCHOOL_ACTIVE :
                 p.active_reasons & PTC_UI_STOP_DOCK ? PTC_UI_T_DOCK_BLOCKED : PTC_UI_T_DETAIL_STOP_DAILY;
             snprintf(out->title, sizeof(out->title), "%s", ptc_ui_text(title));
             snprintf(out->value, sizeof(out->value), "%s", ptc_ui_text(PTC_UI_T_DETAIL_BLOCKED));
@@ -557,7 +565,7 @@ const char *ptc_ui_today_action_unavailable_reason(const PtcUiModel *model,
         if (model->eye_care_break_id == 0 ||
             (!model->disable_flag_present && (int64_t)model->eye_care_rest_remaining_seconds <= age))
             return ptc_ui_text(PTC_UI_T_EYE_CARE_CYCLE_REFRESH);
-        if ((model->bedtime_active && !model->bedtime_skipped) ||
+        if ((model->bedtime_active && !model->bedtime_skipped) || model->school_status.current.active ||
             model->daily_restriction_active)
             return ptc_ui_text(PTC_UI_T_EYE_CARE_LIMIT_PRIORITY);
         return NULL;
@@ -565,9 +573,13 @@ const char *ptc_ui_today_action_unavailable_reason(const PtcUiModel *model,
     if (!ptc_ui_status_is_fresh(model, now)) return NULL;
     if ((index == 1 || index == 2) && model->dock_restriction_active)
         return ptc_ui_text(PTC_UI_T_DOCK_CONNECT);
+    if ((index == 1 || index == 2) && model->school_status.current.active)
+        return ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
     if (index == 1 && model->unrestricted_today == 1)
         return ptc_ui_text(PTC_UI_T_NO_TIME_LIMIT_TODAY_NO_GRANT_REQUIRED);
     if (index != 4) return NULL;
+    bool clear;
+    if (model->parent_page == PTC_UI_PARENT_TODAY && ptc_ui_today_school_action(model, &clear).active) return NULL;
     if (!model->bedtime_policy.enabled)
         return ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE_IS_TURNED_OFF_NO_SKIP);
     if (model->bedtime_active) {
@@ -584,6 +596,25 @@ const char *ptc_ui_today_action_unavailable_reason(const PtcUiModel *model,
     if (ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy))
         return ptc_ui_text(PTC_UI_T_THIS_BEDTIME_HAS_BEEN_SKIPPED);
     return ptc_ui_text(PTC_UI_T_THERE_ARE_CURRENTLY_NO_SKIPPABLE_BEDTIME_PERIODS);
+}
+
+PtcScheduleWindow ptc_ui_today_school_action(const PtcUiModel *model, bool *clear)
+{
+    const PtcSchoolStatus *school = &model->school_status;
+    *clear = false;
+    if (school->current.active) return school->current;
+    if (model->bedtime_active && !model->bedtime_skipped) return (PtcScheduleWindow){0};
+    if (school->skipped.active && school->skipped.start_day_index == model->day_index &&
+        (!school->next.active || school->skipped.start_day_index < school->next.start_day_index ||
+         school->skipped.start_minute < school->next.start_minute)) {
+        *clear = true;
+        return school->skipped;
+    }
+    if (school->next.active && (!model->bedtime_next_available ||
+        school->next.start_day_index < model->bedtime_next_start_day_index ||
+        (school->next.start_day_index == model->bedtime_next_start_day_index &&
+         school->next.start_minute < model->bedtime_next_start_minute))) return school->next;
+    return (PtcScheduleWindow){0};
 }
 
 void ptc_ui_quota_recheck_snapshot(const PtcUiModel *model,
@@ -681,6 +712,7 @@ const char *ptc_ui_runtime_notice_summary(const PtcUiModel *model)
     if (model->apply_pending_confirmation) return ptc_ui_text(PTC_UI_T_THE_SETTING_IS_WAITING_FOR_CONFIRMATION_TO);
     if (model->eye_care_policy.enabled && strcmp(model->eye_care_phase, "resting") == 0)
         return ptc_ui_text(PTC_UI_T_EYE_CARE_RESTING);
+    if (model->school_status.current.active) return ptc_ui_text(PTC_UI_T_SCHOOL_GRANTS_BLOCKED);
     if (model->dock_restriction_active) return ptc_ui_text(PTC_UI_T_DOCK_BLOCKED);
     if (model->restricted_now == 1) return ptc_ui_text(PTC_UI_T_HAS_ENTERED_THE_TIME_LIMIT_YOU_CAN);
     if (model->remaining_available && model->remaining_minutes == 0 && model->unrestricted_today != 1)
@@ -894,6 +926,12 @@ void ptc_ui_project_time_status(const PtcUiModel *model, int64_t now, PtcUiTimeP
         out->progress_available = false;
         out->state = PTC_UI_TIME_DANGER;
     }
+    if (ptc_ui_status_is_fresh(model, now) && model->school_status.current.active &&
+        !(model->bedtime_active && !model->bedtime_skipped)) {
+        snprintf(out->remaining_text, sizeof(out->remaining_text), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
+        out->progress_available = false;
+        out->state = PTC_UI_TIME_DANGER;
+    }
 
     /* Operational exceptions are badges over the last authoritative quota;
        they never manufacture a countdown or a zero value. */
@@ -947,6 +985,8 @@ const char *ptc_ui_code_failure_guidance(int error_code)
         return ptc_ui_text(PTC_UI_T_THIS_CODE_HAS_BEEN_USED_PLEASE_GENERATE);
     case PTC_ERR_DOCK_ACTIVE:
         return ptc_ui_text(PTC_UI_T_DOCK_CONNECT);
+    case PTC_ERR_SCHOOL_ACTIVE:
+        return ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
     case PTC_ERR_WRONG_DATE:
         return ptc_ui_text(PTC_UI_T_THE_CODE_DATE_IS_INCONSISTENT_WITH_THE);
     case PTC_ERR_BAD_CLOCK:

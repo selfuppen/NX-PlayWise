@@ -728,6 +728,80 @@ static void test_sleep_without_scheduler_ticks(void)
     free(f.mem);
 }
 
+static void school_test_time(Fixture *f, uint16_t minute)
+{
+    f->clock.snapshot.unix_seconds += ((int64_t)minute - f->clock.snapshot.minute_of_day) * 60;
+    f->clock.snapshot.minute_of_day = minute;
+}
+
+static void test_school_schedule_and_recovery(void)
+{
+    Fixture f;
+    PtcRules rules;
+    PtcRuntimeState state;
+    init_fixture(&f);
+    expect(load_rules(&f.core, &rules) && !rules.school.enabled, "school rules default to off");
+    uint16_t day = f.clock.snapshot.day_index;
+    uint8_t weekday = ptc_weekday_from_day_index(day);
+    rules.school.enabled = true;
+    rules.school.week[weekday] = (PtcSchoolDay){3, {{480, 720}, {840, 960}, {960, 1080}}};
+    expect(save_rules(&f.core, &rules), "write three school periods");
+    school_test_time(&f, 480);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.blocked_today,
+        "school enters on the inclusive start");
+    request(&f, "school-am-buffer", "claim_daily_buffer", "{}");
+    expect(result_has(&f, "school-am-buffer", "school_active") &&
+        load_state(&f.core, &state) && !state.buffer_claimed, "school rejects buffer before consuming it");
+    request(&f, "school-am-limit", "set_today_limit", "{\"minutes\":75}");
+    expect(result_has(&f, "school-am-limit", "\"status\":\"ok\"") && f.pctl.status.blocked_today,
+        "changing the daily quota during class keeps it blocked");
+    school_test_time(&f, 720);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.limited_today &&
+        f.pctl.configured_minutes == 75 && f.pctl.played_minutes_today == 20 && f.pctl.start_timer_calls == 0,
+        "school expiry restores latest quota and preserves prior usage without 1451");
+    school_test_time(&f, 840);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.blocked_today, "school re-enters after lunch");
+    unsigned applies = f.pctl.apply_target_calls;
+    school_test_time(&f, 960);
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(f.pctl.status.blocked_today && f.pctl.apply_target_calls == applies,
+        "adjacent school periods never restore the base between them");
+    PtcScheduleEvaluation block = ptc_schedule_evaluate(&rules, day, weekday, 960, 0, NULL);
+    char payload[96];
+    snprintf(payload, sizeof(payload), "{\"window_instance_id\":%llu}", (unsigned long long)block.school.window_instance_id);
+    f.mem->fail_write_path_contains_once = "/results/";
+    request(&f, "school-skip-fail", "skip_school", payload);
+    expect(load_state(&f.core, &state) && !ptc_school_is_skipped(&state.school_skips, block.school.window_instance_id) &&
+        f.pctl.status.blocked_today, "failed skip result restores schedule state and block");
+    request(&f, "school-skip-ok", "skip_school", payload);
+    expect(result_has(&f, "school-skip-ok", "\"status\":\"ok\"") && f.pctl.status.limited_today &&
+        load_state(&f.core, &state) && ptc_school_is_skipped(&state.school_skips, block.school.window_instance_id),
+        "skipping a single school period persists and releases it");
+    request(&f, "school-skip-clear", "clear_school_skip", payload);
+    expect(result_has(&f, "school-skip-clear", "\"status\":\"ok\"") && f.pctl.status.blocked_today,
+        "clearing the exact active skip reasserts the school block");
+    rules.bedtime.enabled = true;
+    rules.bedtime.calendar_enabled = false;
+    for (unsigned i = 0; i < 7; ++i) rules.bedtime.week[i] = (PtcBedtimeWindow){true, 1020, 360};
+    PtcRules latest;
+    expect(load_rules(&f.core, &latest), "read applied quota and school configuration");
+    latest.bedtime = rules.bedtime;
+    expect(save_rules(&f.core, &latest), "add overlapping bedtime to school schedule");
+    applies = f.pctl.apply_target_calls;
+    school_test_time(&f, 1020);
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    school_test_time(&f, 1080);
+    (void)ptc_sysmodule_enforce_tick(&f.core);
+    expect(f.pctl.status.blocked_today && f.pctl.apply_target_calls == applies,
+        "a school period covering the start of bedtime hands off without a PCTL write");
+    snprintf(payload, sizeof(payload), "{\"window_instance_id\":%llu}",
+        (unsigned long long)ptc_bedtime_window_instance_id(day, 1020));
+    request(&f, "school-bedtime-skip", "skip_bedtime", payload);
+    expect(result_has(&f, "school-bedtime-skip", "\"status\":\"ok\"") && f.pctl.status.limited_today &&
+        f.pctl.configured_minutes == 75, "bedtime skip after handoff uses the latest quota");
+    free(f.mem);
+}
+
 static void test_bedtime_result_rollback(void)
 {
     Fixture f;
@@ -2920,6 +2994,7 @@ int ptc_test_control_safety(void)
     test_bedtime_result_rollback();
     test_cross_night_bedtime_does_not_start_timer();
     test_same_day_bedtime_timer_recovery();
+    test_school_schedule_and_recovery();
     test_no_blocked_activation_and_recovery_ui();
     return failures;
 }

@@ -254,7 +254,7 @@ class PlanFlow(MainFlow):
         self.action(button="R")
         self.wait_ui(overlay=33)
         self.action(button="X")
-        self.wait_ui(overlay=0, bedtime_section=(section + 1) % 3, bedtime_dirty=False)
+        self.wait_ui(overlay=0, bedtime_section=section + 1, bedtime_dirty=False)
         save(self.output / f"plan-evidence/{name}-navigation.json", {"rules_before": before, "rules_after_cancel": cancelled,
              "rules_after_discard": read(self.app / "rules.json"), "write_ids_before": ids, "write_ids_after": self.write_ids()})
         require(read(self.app / "rules.json") == cancelled == before and self.write_ids() == ids, "navigation saved a draft")
@@ -277,7 +277,7 @@ class PlanFlow(MainFlow):
         else:
             self.action(button="Plus")
         self.submitted("set_bedtime_policy", before_ids)
-        self.wait_ui(overlay=0, bedtime_dirty=False, bedtime_section=0 if section == 2 else section)
+        self.wait_ui(overlay=0, bedtime_dirty=False, bedtime_section=3 if section == 2 else section)
         after = read(self.app / "rules.json")
         verify_partition(before, after, section)
         save(self.output / f"plan-evidence/{name}-saved.json", after)

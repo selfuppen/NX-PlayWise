@@ -623,6 +623,8 @@ enum class OverlayRequestKind {
     ClearBedtimeSkip,
     DisableBedtime,
     RestoreInstallSnapshot,
+    SkipSchool,
+    ClearSchoolSkip,
 };
 
 enum class ParentView {

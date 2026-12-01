@@ -98,6 +98,8 @@ typedef enum {
     AUTH_RETRY_CLEAR_ACTIVITY_HISTORY,
     AUTH_RETRY_SKIP_BEDTIME,
     AUTH_RETRY_CLEAR_BEDTIME_SKIP,
+    AUTH_RETRY_SCHOOL_SKIP,
+    AUTH_RETRY_SCHOOL_UNSKIP,
     AUTH_RETRY_SKIP_EYE_CARE,
     AUTH_RETRY_WAIVE_DOCK
 } AuthRetryAction;
@@ -323,6 +325,11 @@ void submit_eye_care_policy(UiState *ui);
 void submit_eye_care_skip(UiState *ui);
 void submit_bedtime_confirmation(UiState *ui);
 void submit_bedtime_policy(UiState *ui);
+void submit_school_policy(UiState *ui);
+void submit_school_skip(UiState *ui, bool clear);
+void request_school_skip(UiState *ui, bool clear, bool retry);
+void school_page_action(UiState *ui, int field);
+void school_accept_time(UiState *ui, uint16_t minute);
 void submit_bedtime_skip(UiState *ui);
 void submit_clear_bedtime_skip(UiState *ui);
 void request_clear_bedtime_skip(UiState *ui);

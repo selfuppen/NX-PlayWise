@@ -154,7 +154,7 @@ void ptc_reason_notification_request_wake_recheck(PtcReasonNotification *n)
 
 static bool observation_same_day(const PtcReasonObservation *s, int64_t wall)
 {
-    if (!s->reliable || !s->restricted || s->reason <= PTC_REASON_NONE || s->reason > PTC_REASON_DOCK ||
+    if (!s->reliable || !s->restricted || s->reason <= PTC_REASON_NONE || s->reason > PTC_REASON_SCHOOL ||
         s->captured_at <= 0 || wall < s->captured_at) return false;
     uint64_t age = (uint64_t)wall - (uint64_t)s->captured_at;
     return !s->local_clock_available ||
@@ -170,7 +170,7 @@ bool ptc_reason_notification_body(const PtcReasonObservation *s, int64_t wall,
     PtcUiLanguagePreference lang, const char *shortcut, char *out, size_t size)
 {
     static const PtcUiTextId reasons[] = {PTC_UI_T_NOTIFY_DAILY, PTC_UI_T_NOTIFY_DAILY,
-        PTC_UI_T_NOTIFY_BEDTIME, PTC_UI_T_NOTIFY_EYE, PTC_UI_T_NOTIFY_DOCK};
+        PTC_UI_T_NOTIFY_BEDTIME, PTC_UI_T_NOTIFY_EYE, PTC_UI_T_NOTIFY_DOCK, PTC_UI_T_NOTIFY_SCHOOL};
     char time[256], duration[96];
     if (!size) return false;
     out[0] = '\0';
@@ -184,7 +184,7 @@ bool ptc_reason_notification_body(const PtcReasonObservation *s, int64_t wall,
     }
     uint32_t age = (uint32_t)(wall - s->captured_at);
     uint32_t max_seconds = s->reason == PTC_REASON_EYE ? 3600 : 86400;
-    if ((s->reason == PTC_REASON_EYE || s->reason == PTC_REASON_BEDTIME) &&
+    if ((s->reason == PTC_REASON_EYE || s->reason == PTC_REASON_BEDTIME || s->reason == PTC_REASON_SCHOOL) &&
         s->time_kind == PTC_REASON_TIME_REMAINING && s->remaining_seconds > age &&
         s->remaining_seconds <= max_seconds) {
         uint32_t seconds = s->remaining_seconds - age;
@@ -194,7 +194,8 @@ bool ptc_reason_notification_body(const PtcReasonObservation *s, int64_t wall,
         else if (minutes % 60) snprintf(duration, sizeof(duration), ptc_notification_text(PTC_UI_T_NOTIFY_HOURS_MINUTES, lang), minutes / 60, minutes % 60);
         else snprintf(duration, sizeof(duration), ptc_notification_text(PTC_UI_T_NOTIFY_HOURS, lang), minutes / 60);
         snprintf(time, sizeof(time), ptc_notification_text(s->reason == PTC_REASON_EYE ?
-            PTC_UI_T_NOTIFY_REST_TIME : PTC_UI_T_NOTIFY_BED_TIME, lang), duration);
+            PTC_UI_T_NOTIFY_REST_TIME : s->reason == PTC_REASON_SCHOOL ?
+            PTC_UI_T_NOTIFY_SCHOOL_TIME : PTC_UI_T_NOTIFY_BED_TIME, lang), duration);
     } else snprintf(time, sizeof(time), "%s", ptc_notification_text(time_id, lang));
     const char *hint = ptc_notification_text(shortcut[0] ? PTC_UI_T_NOTIFY_SHORTCUT : PTC_UI_T_NOTIFY_OPEN, lang);
     int length = snprintf(out, size, "%s\n%s\n%s%s", ptc_notification_text(reasons[s->reason], lang), time, shortcut, hint);

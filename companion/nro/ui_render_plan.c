@@ -814,11 +814,12 @@ static void draw_bedtime_window_value(char *out, size_t out_size, const PtcBedti
 
 static void draw_bedtime_sections(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    const char *SECTIONS[] = {ptc_ui_text(PTC_UI_T_WEEKLY_2), ptc_ui_text(PTC_UI_T_HOLIDAYS), ptc_ui_text(PTC_UI_T_GO_TO_BED_ON_THE_SPECIFIED_DATE)};
+    const char *SECTIONS[] = {ptc_ui_text(PTC_UI_T_WEEKLY_BEDTIME), ptc_ui_text(PTC_UI_T_HOLIDAYS),
+        ptc_ui_text(PTC_UI_T_GO_TO_BED_ON_THE_SPECIFIED_DATE), ptc_ui_text(PTC_UI_T_SCHOOL_TITLE)};
     UiRect track = {630, 168, 596, 48};
     fill_round_rect(pixels, stride, track, 14, UI_RAISED);
     draw_rect_outline(pixels, stride, track, 14, 1, UI_BORDER);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i <= PTC_UI_BEDTIME_SCHOOL; ++i) {
         UiRect rect = to_uirect(ptc_ui_bedtime_section_rect(i));
         bool selected = model->bedtime_section == (PtcUiBedtimeSection)i;
         bool sec_focused = selected && model->bedtime_section_focused && !model->parent_footer_focused;
@@ -1461,6 +1462,93 @@ static void draw_bedtime_scheduled_section(uint32_t *pixels, uint32_t stride, co
         !model->bedtime_dirty || model->disable_flag_present || model->waiting);
 }
 
+static void school_button(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+                          int index, const char *label, bool active, bool disabled)
+{
+    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_SCHOOL, index),
+        label, active ? UI_ACCENT_SOFT : UI_RAISED, active ? UI_ACCENT : UI_INK,
+        model->selected_index == index, disabled);
+}
+
+static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    const PtcSchoolPolicy *policy = &model->draft_school_policy;
+    const PtcSchoolDay *day = model->school_edit_date ? &policy->date_windows : &policy->week[model->school_editor_day];
+    char label[112];
+    bool disabled = model->disable_flag_present || model->waiting;
+    snprintf(label, sizeof(label), "%s / %s", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE),
+        ptc_ui_text(policy->enabled ? PTC_UI_T_ON : PTC_UI_T_OFF));
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_ENABLE, label, policy->enabled, disabled);
+    for (int i = 0; i < 7; ++i) {
+        snprintf(label, sizeof(label), "%s / %u", ptc_ui_weekday_label(i), policy->week[i].count);
+        school_button(pixels, stride, model, i, label, model->school_copy_active ?
+            (model->school_copy_days & (1u << i)) != 0 : i == model->school_editor_day && !model->school_edit_date, disabled);
+    }
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_COPY, ptc_ui_text(model->school_copy_active ?
+        PTC_UI_T_SCHOOL_COPY_APPLY : PTC_UI_T_SCHOOL_COPY), model->school_copy_active, disabled || model->school_edit_date);
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_EDIT_DATE, ptc_ui_text(model->school_edit_date ?
+        PTC_UI_T_SCHOOL_EDIT_WEEK : PTC_UI_T_SCHOOL_EDIT_DATES), model->school_edit_date,
+        disabled || policy->date_mode != PTC_BEDTIME_OVERRIDE_CUSTOM);
+    for (unsigned i = 0; i <= day->count && i < PTC_SCHOOL_WINDOWS_PER_DAY; ++i) {
+        int field = PTC_UI_SCHOOL_TIME_FIRST + (int)i * 3;
+        if (i == day->count) {
+            school_button(pixels, stride, model, field, ptc_ui_text(PTC_UI_T_SCHOOL_ADD), false, disabled);
+            continue;
+        }
+        PtcSchoolWindow span = day->windows[i];
+        snprintf(label, sizeof(label), "%s %02u:%02u", ptc_ui_text(PTC_UI_T_SCHOOL_START),
+            span.start_minute / 60u, span.start_minute % 60u);
+        school_button(pixels, stride, model, field, label, false, disabled);
+        snprintf(label, sizeof(label), "%s %02u:%02u", ptc_ui_text(PTC_UI_T_SCHOOL_STOP),
+            span.end_minute / 60u, span.end_minute % 60u);
+        school_button(pixels, stride, model, field + 1, label, false, disabled);
+        school_button(pixels, stride, model, field + 2, ptc_ui_text(PTC_UI_T_SCHOOL_REMOVE), false, disabled);
+    }
+    UiRect timeline = {54, 534, 768, 22};
+    fill_round_rect(pixels, stride, timeline, 8, UI_RAISED);
+    for (unsigned i = 0; i < day->count; ++i) {
+        PtcSchoolWindow span = day->windows[i];
+        int from = timeline.width * span.start_minute / 1440;
+        int to = timeline.width * span.end_minute / 1440;
+        if (to > from) fill_round_rect(pixels, stride,
+            (UiRect){timeline.x + from, timeline.y, to - from, timeline.height}, 4, UI_ACCENT);
+    }
+    draw_text(pixels, stride, timeline.x, 578, "00:00", 14, UI_MUTED);
+    draw_text_center(pixels, stride, (UiRect){timeline.x, 562, timeline.width, 20}, "12:00", 14, UI_MUTED);
+    draw_text(pixels, stride, timeline.x + timeline.width - measure_text("24:00", 14), 578, "24:00", 14, UI_MUTED);
+    if (model->school_copy_active) draw_text(pixels, stride, timeline.x, 608,
+        ptc_ui_text(PTC_UI_T_SCHOOL_COPY_HINT), 15, UI_ACCENT);
+    snprintf(label, sizeof(label), "%s / %s", ptc_ui_text(PTC_UI_T_SCHOOL_HOLIDAY_PAUSE),
+        ptc_ui_text(policy->pause_on_holidays ? PTC_UI_T_ON : PTC_UI_T_OFF));
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_HOLIDAYS, label, policy->pause_on_holidays, disabled);
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_DATE_MODE, ptc_ui_text(policy->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM ?
+        PTC_UI_T_SCHOOL_DATE_REPLACE : policy->date_mode == PTC_BEDTIME_OVERRIDE_DISABLED ? PTC_UI_T_SCHOOL_DATE_PAUSE :
+        PTC_UI_T_SCHOOL_DATE_NONE), policy->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT, disabled);
+    if (policy->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT) {
+        uint16_t year;
+        uint8_t month, date;
+        if (ptc_date_from_day_index(policy->date_start, &year, &month, &date)) {
+            snprintf(label, sizeof(label), "%04u-%02u-%02u", year, month, date);
+            school_button(pixels, stride, model, PTC_UI_SCHOOL_DATE_START, label, false, disabled);
+        }
+        snprintf(label, sizeof(label), "%s / %u", ptc_ui_text(PTC_UI_T_DAY),
+            (unsigned)policy->date_end - policy->date_start + 1u);
+        school_button(pixels, stride, model, PTC_UI_SCHOOL_DATE_LENGTH, label, false, disabled);
+    }
+    bool fresh = ptc_ui_status_is_fresh(model, ptc_ui_render_now());
+    if (fresh && model->school_status.current.active) {
+        unsigned end = model->school_status.current.end_minute;
+        snprintf(label, sizeof(label), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
+        draw_text(pixels, stride, 850, 467, label, 17, UI_DANGER);
+    }
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_SKIP, ptc_ui_text(PTC_UI_T_SCHOOL_SKIP), false,
+        !fresh || (!model->school_status.current.active && !model->school_status.next.active));
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_UNSKIP, ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP), false,
+        disabled || !fresh || !model->school_status.skipped.active);
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_DISCARD, ptc_ui_text(PTC_UI_T_SCHOOL_DISCARD), false, !model->school_dirty);
+    school_button(pixels, stride, model, PTC_UI_SCHOOL_SAVE, ptc_ui_text(PTC_UI_T_SAVE_PAGE), true, disabled || !model->school_dirty);
+}
+
 static void draw_bedtime_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     bool is_en = (ptc_ui_language_get_resolved() == PTC_UI_LANGUAGE_ENGLISH);
@@ -1468,6 +1556,10 @@ static void draw_bedtime_page(uint32_t *pixels, uint32_t stride, const PtcUiMode
     int64_t raw_now = ptc_ui_render_now();
     uint16_t minute_of_day = ptc_ui_render_minute_of_day(raw_now);
     draw_bedtime_sections(pixels, stride, model);
+    if (model->bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
+        draw_school_page(pixels, stride, model);
+        return;
+    }
 
     bool bedtime_enforcing = model->bedtime_active && !model->bedtime_skipped;
     PtcUiBedtimeImpact bedtime_impact = ptc_ui_bedtime_save_impact(model,
@@ -1607,15 +1699,23 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
 
         /* 4. 就寝窗口 */
         int bt_x = row.x + (is_en ? 240 : 246);
+        bool school = model->school_status.available && model->school_status.forecast_count[index] > 0;
+        int bedtime_y = row.y + (school ? 18 : 27);
         if (!model->bedtime_policy.enabled || !bedtime.window.enabled) {
-            draw_text(pixels, stride, bt_x, row.y + 27, ptc_ui_text(PTC_UI_T_NO_BEDTIME), 13, UI_MUTED);
+            if (!school) draw_text(pixels, stride, bt_x, bedtime_y, ptc_ui_text(PTC_UI_T_NO_BEDTIME), 13, UI_MUTED);
         } else {
             char bt_buf[32];
             snprintf(bt_buf, sizeof(bt_buf), "%02u:%02u (%s)",
                      (unsigned int)(bedtime.window.start_minute / 60),
                      (unsigned int)(bedtime.window.start_minute % 60),
                      bedtime_source_short(bedtime.source));
-            draw_text(pixels, stride, bt_x, row.y + 27, bt_buf, 13, UI_MUTED);
+            draw_text(pixels, stride, bt_x, bedtime_y, bt_buf, 13, UI_MUTED);
+        }
+        if (school) {
+            char label[64], fitted[64];
+            snprintf(label, sizeof(label), ptc_ui_text(PTC_UI_T_SCHOOL_COUNT), model->school_status.forecast_count[index]);
+            fit_text(fitted, sizeof(fitted), label, 12, row.x + row.width - 24 - bt_x);
+            draw_text(pixels, stride, bt_x, row.y + 35, fitted, 12, UI_ACCENT);
         }
 
         /* 5. 右侧微指示符 */

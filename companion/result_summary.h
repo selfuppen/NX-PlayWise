@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "../common/rules/rules.h"
 
 /* Small, UI-safe projection of the result contract. It intentionally omits
    request payloads, secrets, paths and diagnostic evidence. */
@@ -61,6 +62,7 @@ typedef struct {
     char bedtime_skipped_source[32];
     bool bedtime_official_setting_confirmed;
     bool bedtime_overlay_verified;
+    PtcSchoolStatus school;
     bool daily_restriction_active;
     bool disable_flag_present;
     bool eye_care_available;

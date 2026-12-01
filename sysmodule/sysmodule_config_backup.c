@@ -72,7 +72,7 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
     PtcPctlStatus status;
     PtcErrorCode error = PTC_ERR_CONFIG_BACKUP_INVALID;
     unsigned groups = request->config_groups;
-    bool control = (groups & 255u) != 0;
+    bool control = (groups & (255u | PTC_CONFIG_SCHOOL)) != 0;
     PtcSetupState setup;
     if (control && disabled) return PTC_ERR_DISABLED;
     if (control && (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active"))) return PTC_ERR_SETUP_PENDING;
@@ -115,7 +115,7 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
             if (!mode.dock_supported_available || !mode.dock_supported) { ok = false; error = PTC_ERR_DOCK_UNSUPPORTED; }
         }
 #ifndef PLAYWISE_EDEN
-        if (ok && (restored.bedtime.enabled || restored.eye_care.enabled || dock_policy_enabled(&restored))) {
+        if (ok && (restored.bedtime.enabled || restored.school.enabled || restored.eye_care.enabled || dock_policy_enabled(&restored))) {
             char fingerprint[65];
             if (!previous.bedtime.confirmation_version || previous.bedtime.official_setting_confirmed_at <= 0 ||
                 !sysmodule_environment_fingerprint(sysmodule, fingerprint) || strcmp(previous.bedtime.confirmed_environment, fingerprint) ||
@@ -168,6 +168,12 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
     if (!ok) return error;
     invalidate_all_caches(sysmodule);
     if (control) {
+        uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
+        for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
+            uint64_t id = state.school_skips.ids[i];
+            if (id && !ptc_school_find_window(&restored, now.day_index, weekday, now.minute_of_day, id).active)
+                state.school_skips.ids[i] = 0;
+        }
         state.last_enforced_mode = 0; /* Force validation of the newly composed target. */
         if (!save_state(sysmodule, &state, now.unix_seconds)) return PTC_ERR_STORAGE_WRITE_FAILED;
         if (!ptc_sysmodule_enforce_request(sysmodule, request) || !recovery_owned_by(sysmodule, request) ||

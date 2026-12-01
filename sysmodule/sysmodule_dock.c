@@ -356,7 +356,7 @@ bool process_dock_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             PtcPctlStatus status;
             PtcDayRule base = ptc_rules_today_rule(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
             bool blocked = dock_policy_blocks(sysmodule, &rules, &state, now) ||
-                bedtime_blocks_grants(sysmodule, now) || state.eye_care_resting;
+                schedule_grant_error(sysmodule, now) != PTC_ERR_OK || state.eye_care_resting;
             uint16_t minutes;
             PtcPctlTargetMode target = ptc_compose_base_target(base, &minutes);
             if (blocked) { target = PTC_PCTL_TARGET_BLOCKED; minutes = 0; }
@@ -371,7 +371,7 @@ bool process_dock_request(PtcSysmodule *sysmodule, const PtcRequest *request,
         PtcPctlStatus observed;
         uint16_t minutes;
         PtcPctlTargetMode target = ptc_compose_base_target(base, &minutes);
-        if (bedtime_blocks_grants(sysmodule, now) || state.eye_care_resting) {
+        if (schedule_grant_error(sysmodule, now) != PTC_ERR_OK || state.eye_care_resting) {
             target = PTC_PCTL_TARGET_BLOCKED; minutes = 0;
         }
         err = sysmodule->pctl->vtable->read_status(sysmodule->pctl,

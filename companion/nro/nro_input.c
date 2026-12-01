@@ -389,7 +389,7 @@ void handle_overlay_input(UiState *ui, u64 down)
             start_quota_recheck(ui, true);
         } else if (down & HidNpadButton_B) {
             ui->quota_recheck_ready = false;
-            if (ui->model.operation == PTC_UI_OPERATION_SAVE_BEDTIME)
+            if (ui->model.operation == PTC_UI_OPERATION_SAVE_BEDTIME || ui->model.operation == PTC_UI_OPERATION_SAVE_SCHOOL)
                 cancel_bedtime_navigation(ui);
             if (ui->model.operation == PTC_UI_OPERATION_SAVE_WEEKLY) {
                 ui->pending_parent_page = -1;

@@ -18,7 +18,7 @@ static void format_decision_rule(const PtcUiDecisionStep *step, char *out, size_
 
 
 static const PtcUiTextId DETAIL_CONDITION_TITLES[] = {
-    PTC_UI_T_TOTAL_DAILY_ALLOWANCE, PTC_UI_T_BEDTIME_SCHEDULE,
+    PTC_UI_T_TOTAL_DAILY_ALLOWANCE, PTC_UI_T_PLAY_BLOCK_SCHEDULE,
     PTC_UI_T_DETAIL_REST, PTC_UI_T_DETAIL_RULES_GATE_DOCK_TITLE
 };
 
@@ -42,9 +42,9 @@ static const char *detail_condition_label(PtcUiCondition condition)
         condition == PTC_UI_CONDITION_WAIVED ? PTC_UI_T_DETAIL_WAIVED : PTC_UI_T_DETAIL_OFF);
 }
 
-static const unsigned DETAIL_REASON_PRIORITY[] = {PTC_UI_STOP_BEDTIME, PTC_UI_STOP_EYE,
+static const unsigned DETAIL_REASON_PRIORITY[] = {PTC_UI_STOP_BEDTIME, PTC_UI_STOP_SCHOOL, PTC_UI_STOP_EYE,
     PTC_UI_STOP_DOCK, PTC_UI_STOP_DAILY, PTC_UI_STOP_DAY_END};
-static const PtcUiTextId DETAIL_REASON_LABELS[] = {PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_DETAIL_REST,
+static const PtcUiTextId DETAIL_REASON_LABELS[] = {PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_SCHOOL_TITLE, PTC_UI_T_DETAIL_REST,
     PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_DAY_END};
 
 static void detail_reasons(unsigned reasons, char *out, size_t size)
@@ -1545,7 +1545,8 @@ static void draw_forecast_day_details(uint32_t *pixels, uint32_t stride, const P
     } else {
         conditions[0] = (!fresh) ? PTC_UI_CONDITION_UNKNOWN :
             (total_unlimited || target_minutes > 0 ? PTC_UI_CONDITION_PASS : PTC_UI_CONDITION_BLOCK);
-        conditions[1] = !model->bedtime_policy.enabled ? PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
+        conditions[1] = !model->bedtime_policy.enabled && !model->school_policy.enabled ?
+            PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
         conditions[2] = !model->eye_care_policy.enabled ? PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
         conditions[3] = (!model->dock_policy.undocked_limit_enabled && !model->dock_policy.force_docked)
             ? PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
@@ -1597,7 +1598,47 @@ static void draw_forecast_day_details(uint32_t *pixels, uint32_t stride, const P
     draw_text(pixels, stride, cal_card.x + 36, cal_card.y + 20, ptc_ui_text(PTC_UI_T_CALENDAR_EXPLAIN_TITLE), 11, UI_INK);
     draw_line(pixels, stride, cal_card.x + 130, cal_card.y + 5, cal_card.x + 130, cal_card.y + 27, 1, UI_BORDER);
     snprintf(cal_desc, sizeof(cal_desc), ptc_ui_text(PTC_UI_T_CALENDAR_EXPLAIN_DESC), date_buf, type_label);
-    draw_text(pixels, stride, cal_card.x + 144, cal_card.y + 20, cal_desc, 11, UI_INK);
+    PtcRules timeline_rules;
+    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &timeline_rules);
+    PtcBedtimeSource school_source;
+    const PtcSchoolDay *school_day = ptc_school_resolve_day(&timeline_rules, target_day_index, weekday, &school_source);
+    if (school_day && school_day->count) {
+        char school_info[128];
+        int written = snprintf(school_info, sizeof(school_info), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+        size_t used = written > 0 && (size_t)written < sizeof(school_info) ? (size_t)written : 0;
+        for (unsigned i = 0; i < school_day->count && used < sizeof(school_info); ++i) {
+            PtcSchoolWindow span = school_day->windows[i];
+            written = snprintf(school_info + used, sizeof(school_info) - used, "  %02u:%02u-%02u:%02u",
+                span.start_minute / 60u, span.start_minute % 60u, span.end_minute / 60u, span.end_minute % 60u);
+            if (written < 0 || (size_t)written >= sizeof(school_info) - used) break;
+            used += (size_t)written;
+        }
+        int right = cal_card.x + cal_card.width - 14;
+        int info_width = measure_text(school_info, 11);
+        int timeline_width = 190;
+        int timeline_x = right - timeline_width;
+        int text_x = timeline_x - 12 - info_width;
+        char fitted[256];
+        fit_text(fitted, sizeof(fitted), cal_desc, 11, text_x - (cal_card.x + 156));
+        draw_text(pixels, stride, cal_card.x + 144, cal_card.y + 20, fitted, 11, UI_INK);
+        draw_text(pixels, stride, text_x, cal_card.y + 20, school_info, 11, UI_ACCENT);
+        fill_round_rect(pixels, stride, (UiRect){timeline_x, cal_card.y + 7, timeline_width, 18}, 4, UI_SURFACE);
+        PtcEffectiveBedtime bedtime = ptc_bedtime_resolve_start_day(&timeline_rules, target_day_index, weekday);
+        if (timeline_rules.bedtime.enabled && bedtime.window.enabled) {
+            int from = timeline_width * bedtime.window.start_minute / 1440;
+            fill_rect(pixels, stride, (UiRect){timeline_x + from, cal_card.y + 7, timeline_width - from, 8}, UI_NIGHT);
+        }
+        if (timeline_rules.bedtime.enabled && target_day_index > 0) {
+            bedtime = ptc_bedtime_resolve_start_day(&timeline_rules, (uint16_t)(target_day_index - 1), (uint8_t)((weekday + 6u) % 7u));
+            if (bedtime.window.enabled) fill_rect(pixels, stride,
+                (UiRect){timeline_x, cal_card.y + 7, timeline_width * bedtime.window.end_minute / 1440, 8}, UI_NIGHT);
+        }
+        for (unsigned i = 0; i < school_day->count; ++i) {
+            int from = timeline_width * school_day->windows[i].start_minute / 1440;
+            int to = timeline_width * school_day->windows[i].end_minute / 1440;
+            fill_rect(pixels, stride, (UiRect){timeline_x + from, cal_card.y + 16, to > from ? to - from : 1, 8}, UI_ACCENT);
+        }
+    } else draw_text(pixels, stride, cal_card.x + 144, cal_card.y + 20, cal_desc, 11, UI_INK);
 
     /* 8. 底部导航与按钮 (y = 618) */
     draw_text(pixels, stride, 114, 630, ptc_ui_text(PTC_UI_T_DAY_DECISION_SWITCH_HINT), 11, UI_MUTED);

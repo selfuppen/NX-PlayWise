@@ -507,7 +507,7 @@ void draw_minute_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUiMo
                    model->numpad_purpose == PTC_UI_NUMPAD_MAKEUP_MINUTES;
     bool scheduled = model->numpad_purpose == PTC_UI_NUMPAD_SCHEDULED_MINUTES;
     bool grant = model->numpad_purpose == PTC_UI_NUMPAD_GRANT_MINUTES;
-    bool clock = model->numpad_purpose == PTC_UI_NUMPAD_BEDTIME_TIME;
+    bool clock = model->numpad_purpose == PTC_UI_NUMPAD_BEDTIME_TIME || model->numpad_purpose == PTC_UI_NUMPAD_SCHOOL_TIME;
     bool entered_valid = ptc_ui_duration_value(model, &entered);
     bool today_mode = model->numpad_purpose == PTC_UI_NUMPAD_MINUTES &&
         model->operation == PTC_UI_OPERATION_SET_TODAY_LIMIT;

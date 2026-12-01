@@ -31,9 +31,10 @@ static bool process_disable_today_limit(
     if (disable_flag) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
     }
-    if (bedtime_blocks_grants(sysmodule, now)) {
+    PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
+    if (schedule_error != PTC_ERR_OK) {
         return finish_with_error(sysmodule, request, "release", true,
-            PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+            schedule_error, now.day_index);
     }
     if (dock_blocks_grants(sysmodule, now)) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
@@ -163,7 +164,7 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
         err = observe_target_with_optional_activation(sysmodule, request, now, "release",
             PTC_PCTL_TARGET_BLOCKED, 0, "bedtime_other_restriction", &observed);
         if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
-    } else if (now.day_index == runtime_state->bedtime_start_day_index &&
+    } else if (!runtime_state->schedule_recompose && now.day_index == runtime_state->bedtime_start_day_index &&
         load_bedtime_snapshot(sysmodule, &snapshot, &snapshot_instance, &snapshot_start_day) &&
         snapshot_instance == runtime_state->bedtime_window_instance_id &&
         snapshot_start_day == runtime_state->bedtime_start_day_index) {
@@ -183,7 +184,8 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
         err = apply_target(sysmodule, request, now, "release",
             base_mode, base_minutes);
         if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
-        err = observe_target_with_optional_activation(sysmodule, request, now,
+        err = observe_target_with_optional_activation(sysmodule,
+            runtime_state->schedule_recompose ? NULL : request, now,
             "release", base_mode, base_minutes,
             "bedtime_restore_base", &observed);
         if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
@@ -191,6 +193,7 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
     runtime_state->bedtime_enforced = false;
     runtime_state->bedtime_window_instance_id = 0;
     runtime_state->bedtime_start_day_index = 0;
+    runtime_state->schedule_recompose = false;
     runtime_state->last_enforced_day_index = 0;
     runtime_state->last_enforced_mode = 0;
     runtime_state->last_enforced_minutes = 0;
@@ -246,6 +249,7 @@ static bool process_bedtime_recovery_request(PtcSysmodule *sysmodule, const PtcR
                 PTC_ERR_PCTL_BACKUP_FAILED, now.day_index);
         }
         state.bedtime_skipped_instance_id = 0;
+        if (active_window) state.last_enforced_mode = 0;
         if (!save_state(sysmodule, &state, now.unix_seconds)) {
             if (active_window) recovery_clear(sysmodule);
             return finish_with_error(sysmodule, request, "release", false,
@@ -254,12 +258,10 @@ static bool process_bedtime_recovery_request(PtcSysmodule *sysmodule, const PtcR
         if (active_window) {
             int applied = ptc_sysmodule_enforce_request(sysmodule, request);
             bool confirmed = applied > 0 && load_state(sysmodule, &enforced) &&
-                enforced.bedtime_enforced && !enforced.apply_pending_confirmation &&
-                enforced.bedtime_window_instance_id == request->bedtime_window_instance_id;
+                enforced.bedtime_enforced && !enforced.apply_pending_confirmation;
             if (!confirmed) {
                 /* Enforce may already have rolled back and cleared the transaction. */
                 bool rolled_back = !recovery_path_exists(sysmodule) || recovery_rollback(sysmodule);
-                if (rolled_back) clear_bedtime_snapshot(sysmodule);
                 if (!rolled_back || !save_state(sysmodule, &before, now.unix_seconds))
                     write_disable_flag(sysmodule, "bedtime_skip_restore_failed\n");
                 return finish_with_error(sysmodule, request, "release", false,
@@ -285,7 +287,9 @@ static bool process_bedtime_recovery_request(PtcSysmodule *sysmodule, const PtcR
     } else {
         rules.bedtime.enabled = false;
     }
-    if (current.active && state.bedtime_enforced &&
+    PtcScheduleEvaluation remaining = schedule_at(&rules, &state, now);
+    if (remaining.school.active && state.bedtime_enforced) state.schedule_recompose = true;
+    if (!remaining.school.active && current.active && state.bedtime_enforced &&
         (request->type == PTC_REQUEST_DISABLE_BEDTIME ||
          request->bedtime_window_instance_id == current.window_instance_id)) {
         err = restore_bedtime_base(sysmodule, request, &rules, &state, now);
@@ -308,6 +312,105 @@ static bool process_bedtime_recovery_request(PtcSysmodule *sysmodule, const PtcR
             write_disable_flag(sysmodule, "bedtime_restore_failed\n");
         return committed;
     }
+}
+
+static PtcErrorCode update_school_skip(const PtcRules *rules, PtcRuntimeState *state,
+    const PtcRequest *request, PtcClockSnapshot now)
+{
+    uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
+    uint64_t id = request->bedtime_window_instance_id;
+    if (!ptc_school_find_window(rules, now.day_index, weekday, now.minute_of_day, id).active)
+        return PTC_ERR_SCHOOL_INSTANCE_NOT_ACTIVE;
+
+    uint64_t *empty = NULL;
+    for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
+        uint64_t *slot = &state->school_skips.ids[i];
+        if (*slot == id) {
+            if (request->type == PTC_REQUEST_CLEAR_SCHOOL_SKIP) *slot = 0;
+            return PTC_ERR_OK;
+        }
+        if (*slot && !ptc_school_find_window(rules, now.day_index, weekday, now.minute_of_day, *slot).active)
+            *slot = 0;
+        if (!*slot && !empty) empty = slot;
+    }
+    if (request->type == PTC_REQUEST_CLEAR_SCHOOL_SKIP) return PTC_ERR_SCHOOL_INSTANCE_NOT_ACTIVE;
+    if (!empty) return PTC_ERR_SCHOOL_SKIP_LIMIT;
+    *empty = id;
+    return PTC_ERR_OK;
+}
+
+static PtcErrorCode school_requirements(PtcSysmodule *sysmodule, const PtcRules *rules)
+{
+#ifdef PLAYWISE_EDEN
+    (void)sysmodule;
+    (void)rules;
+#else
+    char fingerprint[65];
+    if (!rules->bedtime.confirmation_version || rules->bedtime.official_setting_confirmed_at <= 0 ||
+        !sysmodule_environment_fingerprint(sysmodule, fingerprint) ||
+        strcmp(rules->bedtime.confirmed_environment, fingerprint) != 0)
+        return PTC_ERR_BEDTIME_CONFIRMATION_REQUIRED;
+    if (!rules->school.enabled && !bedtime_overlay_verified(sysmodule) &&
+        !rules->bedtime.unverified_overlay_risk_accepted) return PTC_ERR_OVERLAY_UNVERIFIED;
+#endif
+    return PTC_ERR_OK;
+}
+
+static bool process_school_request(PtcSysmodule *sysmodule, const PtcRequest *request,
+    bool disabled, PtcClockSnapshot now)
+{
+    bool save_policy = request->type == PTC_REQUEST_SET_SCHOOL_POLICY;
+    PtcErrorCode err = PTC_ERR_OK;
+    PtcRules rules;
+    PtcRuntimeState state;
+    if (disabled && request->type != PTC_REQUEST_SKIP_SCHOOL)
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
+    if (!load_rules_for_day(sysmodule, now.day_index, &rules) || !load_state(sysmodule, &state))
+        return finish_with_error(sysmodule, request, "release", false, PTC_ERR_RULES_INVALID, now.day_index);
+    PtcScheduleEvaluation before = schedule_at(&rules, &state, now);
+    if (save_policy) {
+        if (request->school_policy.enabled) err = school_requirements(sysmodule, &rules);
+        rules.school = request->school_policy;
+        uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
+        for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
+            uint64_t id = state.school_skips.ids[i];
+            if (id && !ptc_school_find_window(&rules, now.day_index, weekday, now.minute_of_day, id).active)
+                state.school_skips.ids[i] = 0;
+        }
+    } else {
+        err = update_school_skip(&rules, &state, request, now);
+    }
+    if (err != PTC_ERR_OK)
+        return finish_with_error(sysmodule, request, "release", false, err, now.day_index);
+    PtcScheduleEvaluation after = schedule_at(&rules, &state, now);
+    bool changed_now = before.school.active != after.school.active ||
+        (before.school.active && before.school.window_instance_id != after.school.window_instance_id);
+    if (!recovery_begin(sysmodule, request, now))
+        return finish_with_error(sysmodule, request, "release", false, PTC_ERR_PCTL_BACKUP_FAILED, now.day_index);
+    if (changed_now && !disabled) state.last_enforced_mode = 0;
+    if (state.bedtime_enforced && (before.school.active || after.school.active))
+        state.schedule_recompose = true;
+    if ((save_policy && !save_rules(sysmodule, &rules)) || !save_state(sysmodule, &state, now.unix_seconds)) {
+        err = PTC_ERR_STORAGE_WRITE_FAILED;
+    } else if (changed_now && disabled && state.bedtime_enforced && !after.bedtime.active && !after.school.active) {
+        err = restore_bedtime_base(sysmodule, request, &rules, &state, now);
+    } else if (changed_now && !disabled &&
+        (!ptc_sysmodule_enforce_request(sysmodule, request) || !load_state(sysmodule, &state) ||
+         state.apply_pending_confirmation)) {
+        err = PTC_ERR_PCTL_EFFECT_NOT_OBSERVED;
+    }
+    if (err == PTC_ERR_OK && !record_activity(sysmodule, request, now, 0, 0))
+        err = PTC_ERR_STORAGE_WRITE_FAILED;
+    if (err == PTC_ERR_OK && write_current_status_result(sysmodule, request, "release", false, now, true)) {
+        recovery_clear(sysmodule);
+        return true;
+    }
+    if (recovery_owned_by(sysmodule, request) && !recovery_rollback(sysmodule)) {
+        write_disable_flag(sysmodule, "school_transaction_restore_failed\n");
+        err = PTC_ERR_RECOVERY_FAILED;
+    }
+    return finish_with_error(sysmodule, request, "release", false,
+        err == PTC_ERR_OK ? PTC_ERR_STORAGE_WRITE_FAILED : err, now.day_index);
 }
 
 static bool process_overlay_ready(PtcSysmodule *sysmodule, const PtcRequest *request,
@@ -351,6 +454,11 @@ bool process_recovery_request_surface(
     switch (request->type) {
     case PTC_REQUEST_DISABLE_TODAY_LIMIT:
         (void)process_disable_today_limit(sysmodule, request, disable_flag, now);
+        return true;
+    case PTC_REQUEST_SET_SCHOOL_POLICY:
+    case PTC_REQUEST_SKIP_SCHOOL:
+    case PTC_REQUEST_CLEAR_SCHOOL_SKIP:
+        (void)process_school_request(sysmodule, request, disable_flag, now);
         return true;
     case PTC_REQUEST_SKIP_BEDTIME:
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP:

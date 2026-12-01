@@ -431,6 +431,9 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
 
 const char *activity_label(const char *action)
 {
+    if (action && !strcmp(action, "school_update")) return ptc_ui_text(PTC_UI_T_SCHOOL_TITLE);
+    if (action && !strcmp(action, "school_skip")) return ptc_ui_text(PTC_UI_T_SCHOOL_SKIP);
+    if (action && !strcmp(action, "school_skip_cleared")) return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP);
     if (strcmp(action, "today_limit") == 0) return ptc_ui_text(PTC_UI_T_MODIFY_TODAY_S_TOTAL_QUOTA);
     if (strcmp(action, "today_add") == 0) return ptc_ui_text(PTC_UI_T_TEMPORARY_EXTRA_TIME_FOR_PARENTS);
     if (strcmp(action, "today_unlimited") == 0) return ptc_ui_text(PTC_UI_T_CHANGED_TO_UNLIMITED_TIME_TODAY);

@@ -13,6 +13,7 @@ static unsigned available_groups(const PtcUiModel *model)
     unsigned groups = PTC_CONFIG_BACKUP_ALL;
     if (!model->config_today_available) groups &= ~PTC_CONFIG_TODAY;
     if (!model->config_pin_available) groups &= ~PTC_CONFIG_PIN;
+    if (!model->config_school_available) groups &= ~PTC_CONFIG_SCHOOL;
     return groups;
 }
 
@@ -23,7 +24,7 @@ void config_backup_preview(UiState *ui)
     ui->model.config_needs_confirmation = false;
     if (!ui->model.config_backup_ready || !ptc_config_stage_path(stage, sizeof(stage), APP_ROOT, ui->config_stage_id)) return;
     if (!(ui->model.config_groups & (PTC_CONFIG_WEEK | PTC_CONFIG_SCHEDULED | PTC_CONFIG_TODAY |
-            PTC_CONFIG_BUFFER | PTC_CONFIG_HOLIDAY | PTC_CONFIG_BEDTIME | PTC_CONFIG_EYE | PTC_CONFIG_DOCK))) {
+            PTC_CONFIG_BUFFER | PTC_CONFIG_HOLIDAY | PTC_CONFIG_BEDTIME | PTC_CONFIG_EYE | PTC_CONFIG_DOCK | PTC_CONFIG_SCHOOL))) {
         snprintf(ui->model.config_preview, sizeof(ui->model.config_preview), "%s",
             ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_NON_POLICY));
         if (ui->model.config_groups & PTC_CONFIG_PAIRING) {
@@ -46,7 +47,10 @@ void config_backup_preview(UiState *ui)
         time_t now = time(NULL); struct tm local = {0}; localtime_r(&now, &local);
         PtcBedtimeEvaluation bedtime = ptc_bedtime_evaluate(&rules, ui->model.day_index,
             ptc_weekday_from_day_index(ui->model.day_index), (uint16_t)(local.tm_hour * 60 + local.tm_min));
+        PtcScheduleEvaluation schedule = ptc_schedule_evaluate(&rules, ui->model.day_index,
+            ptc_weekday_from_day_index(ui->model.day_index), (uint16_t)(local.tm_hour * 60 + local.tm_min), 0, NULL);
         bool blocked = (bedtime.active && ui->model.bedtime_skipped_window_instance_id != bedtime.window_instance_id) ||
+            (schedule.school.active && ui->model.school_status.skipped.window_instance_id != schedule.school.window_instance_id) ||
             (rules.eye_care.enabled && !strcmp(ui->model.eye_care_phase, "resting")) ||
             (!ui->model.dock_waived_today && (rules.dock_policy.force_docked || rules.dock_policy.undocked_limit_enabled) &&
              (strcmp(ui->model.operation_mode, "docked") && (rules.dock_policy.force_docked ||
@@ -65,7 +69,7 @@ void config_backup_preview(UiState *ui)
             snprintf(ui->model.config_preview + n, sizeof(ui->model.config_preview) - n, ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_USAGE),
                 (unsigned)ui->model.played_minutes, remaining);
         }
-        ui->model.config_needs_confirmation = (rules.bedtime.enabled || rules.eye_care.enabled ||
+        ui->model.config_needs_confirmation = (rules.bedtime.enabled || rules.school.enabled || rules.eye_care.enabled ||
             rules.dock_policy.force_docked || rules.dock_policy.undocked_limit_enabled) && !ui->model.bedtime_official_setting_confirmed;
     } else snprintf(ui->model.config_preview, sizeof(ui->model.config_preview), "%s", ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_INVALID));
     if (ui->model.config_groups & PTC_CONFIG_PAIRING) {
@@ -100,6 +104,7 @@ void open_config_backup(UiState *ui)
     }
     cJSON *manifest = ptc_config_read_json(ui->client.storage, stage, "manifest.json", PTC_CONFIG_BACKUP_MANIFEST_SIZE);
     cJSON *rules = ptc_config_read_json(ui->client.storage, stage, "rules.json", 6144);
+    ui->model.config_school_available = cJSON_HasObjectItem(rules, "school");
     cJSON *pin = ptc_config_read_json(ui->client.storage, stage, "auth.json", 1024);
     const cJSON *date = cJSON_GetObjectItemCaseSensitive(rules, "today_override_day_index");
     const char *hash = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pin, "pin_hash"));
@@ -187,12 +192,14 @@ void config_backup_action(UiState *ui, int index)
         ui->config_stage_id[0] = '\0';
         ptc_ui_cancel_overlay(&ui->model); return;
     }
-    if (index < 11 && index >= 0 && ui->model.config_backup_ready && (available_groups(&ui->model) & (1u << index)))
+    if (index == 20 && ui->model.config_backup_ready && ui->model.config_school_available)
+        ui->model.config_groups ^= PTC_CONFIG_SCHOOL;
+    else if (index < 11 && index >= 0 && ui->model.config_backup_ready && (available_groups(&ui->model) & (1u << index)))
         ui->model.config_groups ^= (1u << index);
     else if (index == 19 && ui->model.config_backup_ready) {
         ui->model.config_groups = (PTC_CONFIG_WEEK | PTC_CONFIG_SCHEDULED | PTC_CONFIG_TODAY |
             PTC_CONFIG_BUFFER | PTC_CONFIG_HOLIDAY | PTC_CONFIG_BEDTIME | PTC_CONFIG_EYE |
-            PTC_CONFIG_DOCK) & available_groups(&ui->model);
+            PTC_CONFIG_DOCK | PTC_CONFIG_SCHOOL) & available_groups(&ui->model);
     } else if (index == 11 && ui->model.config_backup_ready) ui->model.config_groups = available_groups(&ui->model);
     else if (index == 12) ui->model.config_groups = 0;
     else if (index == 14) { request_config_restore(ui); return; }

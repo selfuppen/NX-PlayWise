@@ -94,6 +94,35 @@ void submit_bedtime_policy(UiState *ui)
     if (status == PTC_COMPANION_OK) begin_wait(ui, "set_bedtime_policy", ptc_ui_text(PTC_UI_T_SAVING_THE_CURRENT_BEDTIME_SUBPAGE));
     else set_message(ui, ptc_ui_text(PTC_UI_T_BEDTIME_PLAN_SUBMISSION_FAILED), status);
 }
+
+void submit_school_policy(UiState *ui)
+{
+    if (ui->waiting || ui->model.disable_flag_present || !ui->model.school_dirty ||
+        !ptc_school_policy_is_valid(&ui->model.draft_school_policy)) return;
+    make_next_request_id(ui->active_request_id, sizeof(ui->active_request_id));
+    PtcCompanionStatus status = ptc_companion_transport_submit_set_school_policy(&ui->transport,
+        ui->active_request_id, time(NULL), &ui->model.draft_school_policy);
+    set_command_name(ui, "set_school_policy");
+    sync_transport_label(ui);
+    if (status == PTC_COMPANION_OK) begin_wait(ui, "set_school_policy", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+    else set_message(ui, ptc_ui_text(PTC_UI_T_SCHOOL_TITLE), status);
+}
+
+void submit_school_skip(UiState *ui, bool clear)
+{
+    uint64_t id = ui->model.school_pending_window.window_instance_id;
+    if (ui->waiting || !id || (clear && ui->model.disable_flag_present)) return;
+    ui->model.school_pending_window = (PtcScheduleWindow){0};
+    make_next_request_id(ui->active_request_id, sizeof(ui->active_request_id));
+    PtcCompanionStatus status = ptc_companion_transport_submit_school_skip(&ui->transport,
+        ui->active_request_id, time(NULL), id, clear);
+    const char *type = clear ? "clear_school_skip" : "skip_school";
+    const char *label = ptc_ui_text(clear ? PTC_UI_T_SCHOOL_UNSKIP : PTC_UI_T_SCHOOL_SKIP);
+    set_command_name(ui, type);
+    sync_transport_label(ui);
+    if (status == PTC_COMPANION_OK) begin_wait(ui, type, label);
+    else set_message(ui, label, status);
+}
 void submit_bedtime_skip(UiState *ui)
 {
     PtcCompanionStatus status;

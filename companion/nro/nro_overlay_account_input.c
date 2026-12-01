@@ -40,7 +40,8 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 7) ui->model.overlay_selection = 5;
             else if (sel == 8) ui->model.overlay_selection = 6;
             else if (sel == 9) ui->model.overlay_selection = 8;
-            else if (sel == 10) ui->model.overlay_selection = 7;
+            else if (sel == 10) ui->model.overlay_selection = 20;
+            else if (sel == 20) ui->model.overlay_selection = 7;
             else if (sel == 11) ui->model.overlay_selection = 9;
             else if (sel == 12) ui->model.overlay_selection = 10;
             else if (sel == 14) ui->model.overlay_selection = 11;
@@ -64,7 +65,8 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 4) ui->model.overlay_selection = 6;
             else if (sel == 5) ui->model.overlay_selection = 7;
             else if (sel == 6) ui->model.overlay_selection = 8;
-            else if (sel == 7) ui->model.overlay_selection = 10;
+            else if (sel == 7) ui->model.overlay_selection = 20;
+            else if (sel == 20) ui->model.overlay_selection = 10;
             else if (sel == 8) ui->model.overlay_selection = 9;
             else if (sel == 9) ui->model.overlay_selection = 11;
             else if (sel == 10) ui->model.overlay_selection = 12;
@@ -82,6 +84,7 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 3) ui->model.overlay_selection = 2;
             else if (sel == 5) ui->model.overlay_selection = 4;
             else if (sel == 7) ui->model.overlay_selection = 6;
+            else if (sel == 20) ui->model.overlay_selection = 8;
             else if (sel == 10) ui->model.overlay_selection = 9;
             else if (sel == 12) ui->model.overlay_selection = 11;
             else if (sel == 14) ui->model.overlay_selection = 10;
@@ -95,6 +98,7 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 2) ui->model.overlay_selection = 3;
             else if (sel == 4) ui->model.overlay_selection = 5;
             else if (sel == 6) ui->model.overlay_selection = 7;
+            else if (sel == 8) ui->model.overlay_selection = 20;
             else if (sel == 9) ui->model.overlay_selection = 10;
             else if (sel == 11) ui->model.overlay_selection = 12;
             else if (sel == 1 || sel == 3 || sel == 5 || sel == 7 || sel == 8 || sel == 10 || sel == 12) ui->model.overlay_selection = 14;

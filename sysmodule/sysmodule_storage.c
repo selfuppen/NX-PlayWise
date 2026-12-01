@@ -1,4 +1,5 @@
 #include "sysmodule_internal.h"
+#include "../platform/config_backup.h"
 #include <errno.h>
 
 #ifdef PTC_RESOURCE_TEST
@@ -984,6 +985,13 @@ static bool parse_rules_text(const char *text, PtcRules *rules)
         (void)json_bool_value(text, "bedtime_overlay_risk_accepted", &rules->bedtime.unverified_overlay_risk_accepted);
         if (!ptc_bedtime_policy_is_valid(&rules->bedtime)) return false;
     }
+    if (find_key(text, "school")) {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        bool ok = json && ptc_config_json_valid(json, 0) &&
+            ptc_school_policy_decode(cJSON_GetObjectItemCaseSensitive(json, "school"), &rules->school);
+        cJSON_Delete(json);
+        if (!ok) return false;
+    }
     return true;
 }
 
@@ -1079,7 +1087,7 @@ bool save_rules(PtcSysmodule *sysmodule, const PtcRules *rules)
             rules->bedtime.week[i].start_minute, rules->bedtime.week[i].end_minute);
     }
     used = strlen(text);
-    snprintf(text + used, sizeof(text) - used,
+    int written = snprintf(text + used, sizeof(text) - used,
         "],\"bedtime_calendar_enabled\":%s,"
         "\"bedtime_holiday_mode\":\"%s\",\"bedtime_holiday_enabled\":%s,"
         "\"bedtime_holiday_start_minute\":%u,\"bedtime_holiday_end_minute\":%u,"
@@ -1090,7 +1098,7 @@ bool save_rules(PtcSysmodule *sysmodule, const PtcRules *rules)
         "\"bedtime_scheduled_enabled\":%s,\"bedtime_scheduled_start_minute\":%u,"
         "\"bedtime_scheduled_end_minute\":%u,\"bedtime_confirmation_version\":%u,"
         "\"bedtime_official_setting_confirmed_at\":%lld,\"bedtime_confirmed_environment\":\"%s\","
-        "\"bedtime_overlay_risk_accepted\":%s}\n",
+        "\"bedtime_overlay_risk_accepted\":%s",
         rules->bedtime.calendar_enabled ? "true" : "false",
         bedtime_mode_name(rules->bedtime.holiday_rule.mode),
         rules->bedtime.holiday_rule.window.enabled ? "true" : "false",
@@ -1107,6 +1115,15 @@ bool save_rules(PtcSysmodule *sysmodule, const PtcRules *rules)
         rules->bedtime.confirmation_version, (long long)rules->bedtime.official_setting_confirmed_at,
         rules->bedtime.confirmed_environment,
         rules->bedtime.unverified_overlay_risk_accepted ? "true" : "false");
+    if (written < 0 || (size_t)written >= sizeof(text) - used) return false;
+    used += (size_t)written;
+    cJSON *school = ptc_school_policy_encode(&rules->school);
+    char *school_text = school ? cJSON_PrintUnformatted(school) : NULL;
+    cJSON_Delete(school);
+    if (!school_text) return false;
+    written = snprintf(text + used, sizeof(text) - used, ",\"school\":%s}\n", school_text);
+    cJSON_free(school_text);
+    if (written < 0 || (size_t)written >= sizeof(text) - used) return false;
     if (!sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, text)) return false;
     sysmodule->rules_cache_valid = parse_rules_text(text, &sysmodule->rules_cache) &&
         sysmodule->storage->vtable->metadata &&
@@ -1210,6 +1227,14 @@ static bool parse_state_text(const char *text, PtcRuntimeState *state)
     (void)json_u64(text, "bedtime_window_instance_id", &state->bedtime_window_instance_id);
     (void)json_u16(text, "bedtime_start_day_index", &state->bedtime_start_day_index);
     (void)json_u64(text, "bedtime_skipped_instance_id", &state->bedtime_skipped_instance_id);
+    if (find_key(text, "schedule_recompose") &&
+        !usage_bool(text, "schedule_recompose", &state->schedule_recompose)) return false;
+    for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
+        char key[24];
+        snprintf(key, sizeof(key), "school_skip_%u", i);
+        if (find_key(text, key) && (!usage_u64(text, key, (UINT64_C(1) << 39) - 1u,
+                &state->school_skips.ids[i]) || !ptc_schedule_id_is_school(state->school_skips.ids[i]))) return false;
+    }
     (void)json_u16(text, "eye_care_day_index", &state->eye_care_day_index);
     (void)json_u16(text, "eye_care_accumulated_minutes", &state->eye_care_accumulated_minutes);
     (void)json_u16(text, "eye_care_last_used_minutes", &state->eye_care_last_used_minutes);
@@ -1341,7 +1366,7 @@ bool save_state(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t u
         "\"dock_waived\":%s,\"dock_enforced\":%s,"
         "\"dock_counter_source\":%u,\"dock_counter_known\":%s,\"dock_counter_day_index\":%u,"
         "\"dock_counter_total_ns\":%llu,\"dock_counter_captured_at\":%lld,"
-        "\"dock_usage_incomplete\":%s,\"updated_at\":%lld}\n",
+        "\"dock_usage_incomplete\":%s,\"updated_at\":%lld,\"schedule_recompose\":%s",
         state->last_enforced_day_index,
         (unsigned int)state->last_enforced_mode,
         state->last_enforced_minutes,
@@ -1384,8 +1409,18 @@ bool save_state(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t u
         state->dock_usage_counter.source, state->dock_usage_counter.known ? "true" : "false",
         state->dock_usage_counter.day_index, (unsigned long long)state->dock_usage_counter.total_ns,
         (long long)state->dock_usage_counter.captured_at, state->dock_usage_incomplete ? "true" : "false",
-        (long long)updated_at);
+        (long long)updated_at, state->schedule_recompose ? "true" : "false");
     if (written < 0 || (size_t)written >= sizeof(text)) return false;
+    size_t used = (size_t)written;
+    for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
+        if (!state->school_skips.ids[i]) continue;
+        written = snprintf(text + used, sizeof(text) - used, ",\"school_skip_%u\":%llu", i,
+            (unsigned long long)state->school_skips.ids[i]);
+        if (written < 0 || (size_t)written >= sizeof(text) - used) return false;
+        used += (size_t)written;
+    }
+    if (sizeof(text) - used < 3u) return false;
+    memcpy(text + used, "}\n", 3);
     if (!sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, text)) return false;
     sysmodule->state_cache_valid = parse_state_text(text, &sysmodule->state_cache) &&
         sysmodule->storage->vtable->metadata &&

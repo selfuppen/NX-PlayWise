@@ -159,14 +159,14 @@ static void child_format_hhmm(int seconds, char *out, size_t size)
 static void child_format_stop_reasons(unsigned reasons, char *out, size_t size)
 {
     static const unsigned bits[] = {
-        PTC_UI_STOP_DAILY, PTC_UI_STOP_BEDTIME, PTC_UI_STOP_EYE, PTC_UI_STOP_DOCK, PTC_UI_STOP_DAY_END
+        PTC_UI_STOP_DAILY, PTC_UI_STOP_BEDTIME, PTC_UI_STOP_EYE, PTC_UI_STOP_DOCK, PTC_UI_STOP_DAY_END, PTC_UI_STOP_SCHOOL
     };
     static const PtcUiTextId labels[] = {
         PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_STOP_BEDTIME,
-        PTC_UI_T_DETAIL_REST, PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_DAY_END
+        PTC_UI_T_DETAIL_REST, PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_DAY_END, PTC_UI_T_SCHOOL_TITLE
     };
     out[0] = '\0';
-    for (int i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < sizeof(bits) / sizeof(bits[0]); ++i) {
         if (reasons & bits[i]) {
             size_t used = strlen(out);
             if (used < size) {
@@ -795,6 +795,7 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
 
         const char *headline = overview->title;
         const char *subtext = overview->hint;
+        char school_hint[192];
         if (hot_reload_recovery) {
             headline = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_HOT_RELOAD_RECOVERY_TITLE);
             subtext = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_HOT_RELOAD_RECOVERY_SUB);
@@ -824,6 +825,13 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
             if (overview->reasons == PTC_UI_STOP_DAILY) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DAILY_SUB);
             else if (overview->reasons == PTC_UI_STOP_DOCK) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DOCK_SUB);
             else if (overview->reasons == PTC_UI_STOP_BEDTIME) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_BED_SUB);
+            else if (overview->reasons & PTC_UI_STOP_SCHOOL) {
+                unsigned end = model->school_status.current.end_minute;
+                int length = snprintf(school_hint, sizeof(school_hint), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
+                if (overview->reasons != PTC_UI_STOP_SCHOOL && length > 0 && (size_t)length < sizeof(school_hint))
+                    snprintf(school_hint + length, sizeof(school_hint) - (size_t)length, "\n%s", ptc_ui_text(PTC_UI_T_SCHOOL_EFFECT));
+                subtext = school_hint;
+            }
         } else if (p->pending_reason == PTC_UI_ESTIMATE_TEMPORARY_UNLOCK) {
             headline = ptc_ui_text(PTC_UI_T_OVERVIEW_TEMP_UNLOCK_TITLE);
             subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_TEMP_UNLOCK_SUB);

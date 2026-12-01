@@ -14,9 +14,9 @@ static bool process_claim_daily_buffer(PtcSysmodule *sysmodule, const PtcRequest
     PtcGrantPlan plan;
     if (disable_flag) return finish_with_error(sysmodule, request, "release",
         true, PTC_ERR_DISABLED, now.day_index);
-    if (bedtime_blocks_grants(sysmodule, now)) return finish_with_error(
-        sysmodule, request, "release", true,
-        PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+    PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
+    if (schedule_error != PTC_ERR_OK) return finish_with_error(
+        sysmodule, request, "release", true, schedule_error, now.day_index);
     if (dock_blocks_grants(sysmodule, now)) return finish_with_error(
         sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
     if (eye_care_blocks_grants(sysmodule)) return finish_with_error(
@@ -211,9 +211,9 @@ static bool process_preview_offline_code(
     PtcGrantPlan plan;
     char json[6144];
 
-    if (bedtime_blocks_grants(sysmodule, now)) return finish_with_error(
-        sysmodule, request, "release", true,
-        PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+    PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
+    if (schedule_error != PTC_ERR_OK) return finish_with_error(
+        sysmodule, request, "release", true, schedule_error, now.day_index);
     if (dock_blocks_grants(sysmodule, now)) return finish_with_error(
         sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
     if (eye_care_blocks_grants(sysmodule)) return finish_with_error(
@@ -292,9 +292,9 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
         memset(&active_config, 0, sizeof(active_config));
     }
 
-    if (bedtime_blocks_grants(sysmodule, now)) return finish_with_error(
-        sysmodule, request, "release", true,
-        PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+    PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
+    if (schedule_error != PTC_ERR_OK) return finish_with_error(
+        sysmodule, request, "release", true, schedule_error, now.day_index);
     if (dock_blocks_grants(sysmodule, now)) return finish_with_error(
         sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
     if (eye_care_blocks_grants(sysmodule)) return finish_with_error(

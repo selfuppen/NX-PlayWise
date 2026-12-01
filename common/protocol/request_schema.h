@@ -7,6 +7,7 @@
 #include "../rules/rules.h"
 #include "error_code.h"
 #include "request_type.h"
+#include "../../third_party/cjson/cJSON.h"
 
 typedef struct {
     PtcRequestType type;
@@ -29,6 +30,7 @@ typedef struct {
     uint16_t dock_expected_day_index;
     uint64_t eye_care_break_id;
     PtcBedtimePolicy bedtime_policy;
+    PtcSchoolPolicy school_policy;
     uint64_t bedtime_window_instance_id;
     bool bedtime_apply_immediately;
     bool bedtime_official_setting_confirmed;
@@ -61,5 +63,7 @@ typedef struct {
 
 PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out);
 bool ptc_request_id_is_valid(const char *request_id);
+bool ptc_school_policy_decode(const cJSON *json, PtcSchoolPolicy *out);
+cJSON *ptc_school_policy_encode(const PtcSchoolPolicy *policy);
 
 #endif

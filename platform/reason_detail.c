@@ -61,7 +61,7 @@ bool ptc_reason_detail_read(PtcStorage *s, const char *root, const char *kind, P
         number(j, "ui_instance", &out->ui_instance) && out->ui_instance &&
         number(j, "sequence", &out->sequence) && number(j, "issued_ms", &out->issued_ms) &&
         number(j, "expires_ms", &out->expires_ms) && number(j, "instance", &out->instance) &&
-        number(j, "day", &day) && day <= UINT16_MAX && number(j, "reason", &reason) && reason <= PTC_REASON_DOCK &&
+        number(j, "day", &day) && day <= UINT16_MAX && number(j, "reason", &reason) && reason <= PTC_REASON_SCHOOL &&
         (!stage || (number(j, "stage_ms", &out->stage_ms) && out->stage_ms));
     if (ok) {
         snprintf(out->release, sizeof(out->release), "%s", string(j, "release"));

@@ -340,6 +340,7 @@ PtcUiRect ptc_ui_quick_add_option_rect(int index);
 uint16_t ptc_ui_quick_add_option_minutes(int index);
 PtcUiRect ptc_ui_bedtime_section_rect(int index);
 PtcUiRect ptc_ui_bedtime_field_rect(int section, int index);
+bool ptc_ui_school_field_visible(const PtcUiModel *model, int field);
 PtcUiRect ptc_ui_bedtime_master_switch_rect(void);
 PtcUiRect ptc_ui_bedtime_manage_rect(int index);
 PtcUiRect ptc_ui_bedtime_overlay_field_rect(PtcUiOverlay overlay, int index);

@@ -4,6 +4,7 @@
 #include "../platform/pctl.h"
 #include "../platform/operation_mode.h"
 #include "../common/usage/usage_counter.h"
+#include "../common/rules/rules.h"
 
 typedef struct {
     uint16_t last_enforced_day_index;
@@ -24,6 +25,8 @@ typedef struct {
     uint64_t bedtime_window_instance_id;
     uint16_t bedtime_start_day_index;
     uint64_t bedtime_skipped_instance_id;
+    PtcSchoolSkips school_skips;
+    bool schedule_recompose;
     uint16_t eye_care_day_index;
     uint16_t eye_care_accumulated_minutes;
     uint16_t eye_care_last_used_minutes;

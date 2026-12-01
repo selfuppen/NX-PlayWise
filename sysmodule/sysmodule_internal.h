@@ -220,7 +220,13 @@ PtcErrorCode plan_grant(const PtcRules *rules, PtcClockSnapshot now,
 uint16_t accumulate_today_limit(PtcRules *rules, uint16_t day_index, uint8_t weekday, uint16_t add_minutes, uint16_t played_minutes);
 PtcErrorCode update_rules_for_request(PtcSysmodule *sysmodule, const PtcRequest *request, PtcRules *rules, PtcRuntimeState *runtime_state, PtcClockSnapshot now, uint16_t played_minutes);
 void effect_wait(PtcSysmodule *sysmodule, uint32_t milliseconds);
-bool bedtime_blocks_grants(PtcSysmodule *sysmodule, PtcClockSnapshot now);
+static inline PtcScheduleEvaluation schedule_at(const PtcRules *rules,
+    const PtcRuntimeState *state, PtcClockSnapshot now)
+{
+    return ptc_schedule_evaluate(rules, now.day_index, ptc_weekday_from_day_index(now.day_index),
+        now.minute_of_day, state->bedtime_skipped_instance_id, &state->school_skips);
+}
+PtcErrorCode schedule_grant_error(PtcSysmodule *sysmodule, PtcClockSnapshot now);
 bool eye_care_blocks_grants(PtcSysmodule *sysmodule);
 bool target_settings_observed(
     PtcPctlTargetMode mode,

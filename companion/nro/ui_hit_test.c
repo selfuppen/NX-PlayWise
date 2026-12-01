@@ -112,7 +112,7 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
     if (model->overlay == PTC_UI_OVERLAY_CONFIG_BACKUP) {
         if (ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y))
             return make_hit(PTC_UI_HIT_CONFIG_BACKUP_FIELD, 15);
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i <= 20; ++i) {
             if (model->config_backup_tab == 0) {
                 if (i != 16 && i != 17 && i != 13 && i != 15 && i != 18) continue;
             } else {
@@ -785,6 +785,17 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) {
+        for (i = 0; i <= PTC_UI_BEDTIME_SCHOOL; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_bedtime_section_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i);
+        }
+        if (model->bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
+            for (i = 0; i < PTC_UI_SCHOOL_FIELD_COUNT; ++i)
+                if (ptc_ui_school_field_visible(model, i) &&
+                    ptc_ui_rect_contains(ptc_ui_bedtime_field_rect(model->bedtime_section, i), x, y))
+                    return make_hit(PTC_UI_HIT_BEDTIME_FIELD, i);
+            return make_hit(PTC_UI_HIT_NONE, 0);
+        }
         for (int i = 0; i < 2; ++i)
             if (ptc_ui_rect_contains(ptc_ui_bedtime_manage_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_BEDTIME_MANAGE, i);
@@ -793,11 +804,6 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         }
         int fields = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 19 :
             (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? 5 : 6);
-        for (i = 0; i < 3; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_bedtime_section_rect(i), x, y)) {
-                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i);
-            }
-        }
         for (i = 0; i < fields; ++i) {
             if (ptc_ui_rect_contains(ptc_ui_bedtime_field_rect(model->bedtime_section, i), x, y)) {
                 return make_hit(PTC_UI_HIT_BEDTIME_FIELD, i);

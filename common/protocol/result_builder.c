@@ -90,6 +90,33 @@ static const char *json_bool(bool value)
     return value ? "true" : "false";
 }
 
+static void append_school_window(char *out, size_t size, const char *key, PtcScheduleWindow window)
+{
+    if (!window.active) {
+        (void)snprintf(out, size, ",\"%s\":null", key);
+        return;
+    }
+    (void)snprintf(out, size, ",\"%s\":{\"id\":%llu,\"day\":%u,\"start\":%u,\"end\":%u}",
+        key, (unsigned long long)window.window_instance_id, window.start_day_index,
+        window.start_minute, window.end_minute);
+}
+
+static void append_school(char *out, size_t size, const PtcSchoolStatus *school)
+{
+    size_t used = strlen(out);
+    (void)snprintf(out + used, size - used, "\"school\":{\"enabled\":%s,\"forecast\":[%u,%u,%u,%u,%u,%u,%u]",
+        json_bool(school->enabled), school->forecast_count[0], school->forecast_count[1], school->forecast_count[2],
+        school->forecast_count[3], school->forecast_count[4], school->forecast_count[5], school->forecast_count[6]);
+    used = strlen(out);
+    append_school_window(out + used, size - used, "current", school->current);
+    used = strlen(out);
+    append_school_window(out + used, size - used, "next", school->next);
+    used = strlen(out);
+    append_school_window(out + used, size - used, "skipped", school->skipped);
+    used = strlen(out);
+    (void)snprintf(out + used, size - used, "},");
+}
+
 static void append_state(char *out, size_t out_size, const PtcResultState *state)
 {
     size_t used = 0;
@@ -168,6 +195,8 @@ static void append_state(char *out, size_t out_size, const PtcResultState *state
             json_bool(state->signed_remaining_ns_available), (long long)state->signed_remaining_ns);
         used = strlen(out);
     }
+    if (state->school.available) append_school(out, out_size, &state->school);
+    used = strlen(out);
     (void)snprintf(out + used, out_size > used ? out_size - used : 0, "\"forecast\":[");
     for (i = 0; i < PTC_RESULT_FORECAST_DAYS; ++i) {
         used = strlen(out);
@@ -202,7 +231,7 @@ static void append_state(char *out, size_t out_size, const PtcResultState *state
         "\"undocked_daily_minutes\":%u,\"operation_mode\":\"%s\","
         "\"dock_supported_available\":%s,\"dock_supported\":%s,\"usage_available\":%s,"
         "\"used_minutes\":%u,\"remaining_minutes\":%u,\"waived_today\":%s,\"unlimited_capped\":%s%s},"
-        "\"restriction_reasons\":{\"bedtime\":%s,\"daily_allowance\":%s,\"eye_care\":%s,\"dock\":%s}}",
+        "\"restriction_reasons\":{\"bedtime\":%s,\"daily_allowance\":%s,\"eye_care\":%s,\"dock\":%s,\"school\":%s}}",
         state->daily_buffer_minutes,
         json_bool(state->daily_buffer_claimed),
         json_bool(state->daily_buffer_available),
@@ -245,7 +274,7 @@ static void append_state(char *out, size_t out_size, const PtcResultState *state
         json_bool(state->bedtime_active && !state->bedtime_skipped),
         json_bool(state->daily_restriction_active),
         json_bool(state->eye_care_enabled && state->eye_care_phase && strcmp(state->eye_care_phase, "resting") == 0),
-        json_bool(state->dock_restriction_active));
+        json_bool(state->dock_restriction_active), json_bool(state->school.current.active));
 }
 
 void ptc_result_state_default(PtcResultState *state, uint16_t day_index)
@@ -323,6 +352,7 @@ void ptc_result_state_default(PtcResultState *state, uint16_t day_index)
     state->bedtime_official_setting_confirmed = false;
     state->bedtime_overlay_verified = false;
     state->bedtime_recovery_phase = "idle";
+    state->school = (PtcSchoolStatus){0};
     state->daily_restriction_active = false;
     state->eye_care_enabled = false;
     state->eye_care_play_minutes = 40;

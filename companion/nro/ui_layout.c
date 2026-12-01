@@ -735,8 +735,8 @@ PtcUiRect ptc_ui_forecast_day_row_rect(int index)
 
 PtcUiRect ptc_ui_bedtime_section_rect(int index)
 {
-    if (index < 0 || index >= 3) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){634 + index * 197, 172, 193, 40};
+    if (index < 0 || index > PTC_UI_BEDTIME_SCHOOL) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){634 + index * 148, 172, 144, 40};
 }
 
 PtcUiRect ptc_ui_bedtime_inline_editor_rect(void)
@@ -749,8 +749,42 @@ PtcUiRect ptc_ui_bedtime_inline_timeline_rect(void)
     return (PtcUiRect){70, 416, 736, 30};
 }
 
+bool ptc_ui_school_field_visible(const PtcUiModel *model, int field)
+{
+    if (field == PTC_UI_SCHOOL_DATE_START || field == PTC_UI_SCHOOL_DATE_LENGTH)
+        return model->draft_school_policy.date_mode != PTC_BEDTIME_OVERRIDE_INHERIT;
+    if (field < PTC_UI_SCHOOL_TIME_FIRST || field > PTC_UI_SCHOOL_TIME_LAST)
+        return field >= 0 && field < PTC_UI_SCHOOL_FIELD_COUNT;
+    unsigned weekday = (unsigned)model->school_editor_day % 7u;
+    const PtcSchoolDay *day = model->school_edit_date ? &model->draft_school_policy.date_windows :
+        &model->draft_school_policy.week[weekday];
+    unsigned part = (unsigned)(field - PTC_UI_SCHOOL_TIME_FIRST);
+    return part / 3u < day->count || (part / 3u == day->count && part % 3u == 0);
+}
+
 PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
 {
+    if (section == PTC_UI_BEDTIME_SCHOOL) {
+        if (index >= 0 && index <= PTC_UI_SCHOOL_DAY_LAST) return (PtcUiRect){54 + index * 111, 228, 102, 44};
+        if (index >= PTC_UI_SCHOOL_TIME_FIRST && index <= PTC_UI_SCHOOL_TIME_LAST) {
+            int field = index - PTC_UI_SCHOOL_TIME_FIRST;
+            return (PtcUiRect){54 + (field % 3) * 259, 348 + (field / 3) * 57, 250, 48};
+        }
+        switch (index) {
+        case PTC_UI_SCHOOL_ENABLE: return (PtcUiRect){54, 168, 560, 48};
+        case PTC_UI_SCHOOL_COPY: return (PtcUiRect){54, 284, 382, 48};
+        case PTC_UI_SCHOOL_EDIT_DATE: return (PtcUiRect){441, 284, 381, 48};
+        case PTC_UI_SCHOOL_HOLIDAYS: return (PtcUiRect){838, 228, 388, 44};
+        case PTC_UI_SCHOOL_DATE_MODE: return (PtcUiRect){838, 284, 388, 48};
+        case PTC_UI_SCHOOL_DATE_START: return (PtcUiRect){838, 343, 388, 36};
+        case PTC_UI_SCHOOL_DATE_LENGTH: return (PtcUiRect){838, 390, 388, 36};
+        case PTC_UI_SCHOOL_SKIP: return (PtcUiRect){838, 490, 388, 37};
+        case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){838, 533, 388, 37};
+        case PTC_UI_SCHOOL_DISCARD: return (PtcUiRect){838, 578, 180, 54};
+        case PTC_UI_SCHOOL_SAVE: return (PtcUiRect){1030, 578, 196, 54};
+        default: return (PtcUiRect){0, 0, 0, 0};
+        }
+    }
     if (section == PTC_UI_BEDTIME_WEEKLY) {
         if (index >= 0 && index < 7) return (PtcUiRect){54 + index * 111, 228, 102, 114};
         if (index == 11) return (PtcUiRect){420, 366, 112, 36};
@@ -1944,6 +1978,7 @@ PtcUiRect ptc_ui_config_backup_field_rect(int index)
     if (index == 18) return (PtcUiRect){840, 548, 370, 52};
     if (index >= 0 && index < 4) return (PtcUiRect){70 + (index % 2) * 364, 210 + (index / 2) * 44, 348, 38};
     if (index >= 4 && index < 9) return (PtcUiRect){70 + ((index - 4) % 2) * 364, 354 + ((index - 4) / 2) * 44, 348, 38};
+    if (index == 20) return (PtcUiRect){434, 442, 348, 38};
     if (index == 9 || index == 10) return (PtcUiRect){70 + (index - 9) * 364, 542, 348, 38};
     if (index == 19) return (PtcUiRect){54, 602, 170, 38};
     if (index == 11) return (PtcUiRect){236, 602, 170, 38};

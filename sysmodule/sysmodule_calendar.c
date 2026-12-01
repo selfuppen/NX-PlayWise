@@ -85,6 +85,19 @@ static bool process_calendar_activation(PtcSysmodule *sysmodule, const PtcReques
         !load_rules(sysmodule, &after_rules)) {
         error = PTC_ERR_STORAGE_WRITE_FAILED; goto done;
     }
+    if (after_rules.school.enabled || state.schedule_recompose) {
+        state.last_enforced_mode = 0;
+        if (!save_state(sysmodule, &state, now.unix_seconds)) {
+            error = PTC_ERR_STORAGE_WRITE_FAILED;
+            goto done;
+        }
+        if (!ptc_sysmodule_enforce_request(sysmodule, request) || !load_state(sysmodule, &state) ||
+            state.apply_pending_confirmation) {
+            error = PTC_ERR_PCTL_EFFECT_NOT_OBSERVED;
+            goto done;
+        }
+        goto commit;
+    }
     bedtime = ptc_bedtime_evaluate(&after_rules, now.day_index,
         ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
     bedtime_active = bedtime.active && after_rules.bedtime.enabled &&
@@ -114,15 +127,19 @@ static bool process_calendar_activation(PtcSysmodule *sysmodule, const PtcReques
     state.last_enforced_day_index = now.day_index;
     state.last_enforced_mode = target;
     state.last_enforced_minutes = minutes;
-    if (!save_state(sysmodule, &state, now.unix_seconds) ||
-        !record_activity(sysmodule, request, now, 0u, 0u)) {
+    if (!save_state(sysmodule, &state, now.unix_seconds)) {
         error = PTC_ERR_STORAGE_WRITE_FAILED; goto done;
+    }
+commit:
+    if (!record_activity(sysmodule, request, now, 0u, 0u)) {
+        error = PTC_ERR_STORAGE_WRITE_FAILED;
+        goto done;
     }
     if (!write_current_status_result(sysmodule, request, "release", false, now, true)) {
         error = PTC_ERR_STORAGE_WRITE_FAILED;
         goto done;
     }
-    if (!bedtime_active) clear_bedtime_snapshot(sysmodule);
+    if (!state.bedtime_enforced) clear_bedtime_snapshot(sysmodule);
     recovery_clear(sysmodule);
     ok = true;
 done:

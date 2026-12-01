@@ -176,6 +176,9 @@ PtcCompanionStatus ptc_overlay_bridge_skip_bedtime(PtcOverlayBridge *bridge,
 {
     if (window_instance_id == 0 || !prepare_request(bridge, created_at, random16))
         return PTC_COMPANION_BAD_ARGUMENT;
+    if (ptc_schedule_id_is_school(window_instance_id)) return begin_request(bridge,
+        ptc_companion_transport_submit_school_skip(&bridge->transport, bridge->request_id,
+            created_at, window_instance_id, false));
     return begin_request(bridge,
         ptc_companion_transport_submit_skip_bedtime(&bridge->transport, bridge->request_id,
             created_at, window_instance_id));
@@ -204,6 +207,9 @@ PtcCompanionStatus ptc_overlay_bridge_clear_bedtime_skip(PtcOverlayBridge *bridg
 {
     if (window_instance_id == 0 || !prepare_request(bridge, created_at, random16))
         return PTC_COMPANION_BAD_ARGUMENT;
+    if (ptc_schedule_id_is_school(window_instance_id)) return begin_request(bridge,
+        ptc_companion_transport_submit_school_skip(&bridge->transport, bridge->request_id,
+            created_at, window_instance_id, true));
     return begin_request(bridge,
         ptc_companion_transport_submit_clear_bedtime_skip(&bridge->transport, bridge->request_id,
             created_at, window_instance_id));
@@ -415,6 +421,12 @@ uint64_t ptc_overlay_parent_skip_instance_id(const PtcCompanionResultSummary *su
     if (!summary || !summary->valid) return 0;
     if (summary->bedtime_active && !summary->bedtime_skipped)
         return summary->bedtime_window_instance_id;
+    if (summary->school.current.active) return summary->school.current.window_instance_id;
+    if (summary->school.next.active && (!summary->bedtime_next_available ||
+        summary->school.next.start_day_index < summary->bedtime_next_start_day_index ||
+        (summary->school.next.start_day_index == summary->bedtime_next_start_day_index &&
+         summary->school.next.start_minute < summary->bedtime_next_start_minute)))
+        return summary->school.next.window_instance_id;
     if (summary->bedtime_next_available)
         return summary->bedtime_next_window_instance_id;
     return 0;
@@ -428,6 +440,7 @@ const char *ptc_overlay_parent_action_unavailable_reason(
     switch (action) {
     case PTC_OVERLAY_PARENT_ADD_MINUTES:
     case PTC_OVERLAY_PARENT_UNLIMITED:
+        if (summary->school.current.active) return ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
         if (summary->dock_restriction_active) return ptc_ui_text(PTC_UI_T_DOCK_CONNECT);
         if (summary->eye_care_enabled && strcmp(summary->eye_care_phase, "resting") == 0)
             return ptc_ui_text(PTC_UI_T_EYE_CARE_RESTING);
@@ -439,6 +452,7 @@ const char *ptc_overlay_parent_action_unavailable_reason(
     case PTC_OVERLAY_PARENT_SKIP_BEDTIME:
         return ptc_overlay_parent_skip_instance_id(summary) ? NULL : ptc_ui_text(PTC_UI_T_NO_SKIPPABLE_BEDTIME_WINDOW);
     case PTC_OVERLAY_PARENT_SKIP_EYE_CARE:
+        if (summary->school.current.active) return ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
         if (!summary->eye_care_enabled)
             return ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP_OFF);
         if (summary->bedtime_active && !summary->bedtime_skipped)
@@ -454,7 +468,8 @@ const char *ptc_overlay_parent_action_unavailable_reason(
         if (summary->dock_waived_today) return ptc_ui_text(PTC_UI_T_DOCK_WAIVED);
         return summary->force_docked || summary->undocked_limit_enabled ? NULL : ptc_ui_text(PTC_UI_T_DOCK_OFF);
     case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP:
-        return summary->bedtime_skipped_window_available ? NULL : ptc_ui_text(PTC_UI_T_THIS_BEDTIME_WAS_NOT_SKIPPED);
+        return summary->school.skipped.active || summary->bedtime_skipped_window_available ?
+            NULL : ptc_ui_text(PTC_UI_T_THIS_BEDTIME_WAS_NOT_SKIPPED);
     case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
         return summary->bedtime_enabled ? NULL : ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE_IS_NOT_ENABLED);
     default:
@@ -469,6 +484,11 @@ void ptc_overlay_format_child_restriction_guidance(
     if (!out || out_size == 0) return;
     if (!summary || !summary->valid) {
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_OBTAINING_QUOTA_AND_RESTRICTION_INFORMATION));
+        return;
+    }
+    if (summary->school.current.active && !(summary->bedtime_active && !summary->bedtime_skipped)) {
+        unsigned end = summary->school.current.end_minute;
+        snprintf(out, out_size, ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
         return;
     }
     if (summary->bedtime_active && !summary->bedtime_skipped) {

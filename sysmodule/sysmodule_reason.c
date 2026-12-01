@@ -4,8 +4,8 @@ void ptc_sysmodule_note_reason(PtcSysmodule *sysmodule, const PtcRules *rules,
     const PtcRuntimeState *state, const PtcPctlStatus *status, PtcClockSnapshot now)
 {
     PtcReasonObservation *out = &sysmodule->reason_observation;
-    PtcBedtimeEvaluation bed = ptc_bedtime_evaluate(rules, now.day_index,
-        ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
+    PtcScheduleEvaluation schedule = schedule_at(rules, state, now);
+    PtcScheduleWindow window = schedule.bedtime.active ? schedule.bedtime : schedule.school;
     PtcClockSnapshot after = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
     out->reliable = false;
     /* No extra PCTL session/read: these are the successful pass's own fields.
@@ -27,16 +27,14 @@ void ptc_sysmodule_note_reason(PtcSysmodule *sysmodule, const PtcRules *rules,
     if (out->restricted) {
         /* Match the existing status projection: daily is masked during rest
            and bedtime; show one major reason, never invent a concurrent list. */
-        if (bed.active && state->bedtime_enforced &&
-            state->bedtime_window_instance_id == bed.window_instance_id &&
-            state->bedtime_skipped_instance_id != bed.window_instance_id) {
-            out->reason = PTC_REASON_BEDTIME;
-            out->instance = bed.window_instance_id;
+        if (window.active && state->bedtime_enforced) {
+            out->reason = schedule.bedtime.active ? PTC_REASON_BEDTIME : PTC_REASON_SCHOOL;
+            out->instance = window.window_instance_id;
             /* The evaluated instance owns the end date, including after midnight.
                Do not infer an end from today's independently resolved plan. */
-            int64_t end_day = (int64_t)bed.start_day_index + (bed.end_minute <= bed.start_minute);
+            int64_t end_day = (int64_t)window.start_day_index + (window.end_minute <= window.start_minute);
             int64_t seconds = (end_day - now.day_index) * 86400 +
-                (int64_t)bed.end_minute * 60 - out->local_second_of_day;
+                (int64_t)window.end_minute * 60 - out->local_second_of_day;
             if (out->local_clock_available && seconds > 0 && seconds <= 86400) {
                 out->time_kind = PTC_REASON_TIME_REMAINING;
                 out->remaining_seconds = (uint32_t)seconds;

@@ -197,19 +197,20 @@ static void draw_config_backup(uint32_t *pixels, uint32_t stride, const PtcUiMod
         }
 
         /* 渲染复选框控件 (0..10) 与三枚快捷按钮 (19 仅规则 / 11 全选 / 12 清空) */
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i <= 20; ++i) {
             if (i == 13 || i == 14 || i == 15 || i == 16 || i == 17 || i == 18) continue;
             UiRect rect = to_uirect(ptc_ui_config_backup_field_rect(i));
             bool disabled = model->waiting || (i < 11 && (!model->config_backup_ready ||
                 (i == 2 && !model->config_today_available) || (i == 9 && !model->config_pin_available))) ||
+                (i == 20 && (!model->config_backup_ready || !model->config_school_available)) ||
                 ((i == 11 || i == 19) && !model->config_backup_ready);
             bool focused = (model->overlay_selection == i);
-            const char *label = i < 11 ? ptc_ui_text(GROUPS[i]) :
+            const char *label = i == 20 ? ptc_ui_text(PTC_UI_T_SCHOOL_TITLE) : i < 11 ? ptc_ui_text(GROUPS[i]) :
                 ptc_ui_text(i == 19 ? PTC_UI_T_CONFIG_BACKUP_RULES_ONLY :
                             (i == 11 ? PTC_UI_T_CONFIG_BACKUP_ALL : PTC_UI_T_CONFIG_BACKUP_NONE));
 
-            if (i < 11) {
-                bool checked = (model->config_groups & (1u << i)) != 0;
+            if (i < 11 || i == 20) {
+                bool checked = (model->config_groups & (1u << (i == 20 ? 11 : i))) != 0;
                 fill_round_rect(pixels, stride, rect, 8, focused ? UI_ACCENT_SOFT : UI_RGB(UI_BLENDED(surface_raised)));
                 draw_rect_outline(pixels, stride, rect, 8, 1, focused ? UI_ACCENT : UI_BORDER);
                 if (focused) draw_focus_ring(pixels, stride, rect, 8);
@@ -237,7 +238,7 @@ static void draw_config_backup(uint32_t *pixels, uint32_t stride, const PtcUiMod
         draw_plan_card(pixels, stride, info, false);
 
         unsigned int count = 0;
-        for (int i = 0; i < 11; ++i) if (model->config_groups & (1u << i)) ++count;
+        for (int i = 0; i < 12; ++i) if (model->config_groups & (1u << i)) ++count;
         char selected[128];
         PtcUiTextArg args[] = {PTC_UI_TEXT_NUMBER("count", count)};
         (void)ptc_ui_text_format(PTC_UI_T_RESTORE_SELECTED_NAMED, selected, sizeof(selected), args, 1);
@@ -254,7 +255,7 @@ static void draw_config_backup(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
         /* Before -> After Impact Strip distinguishing Preferences vs Rules */
         {
-            bool has_rules = (model->config_groups & 0xFFu) != 0;
+            bool has_rules = (model->config_groups & 0x8FFu) != 0;
             UiRect cmp_box = {info.x + 18, info.y + 52, info.width - 36, 52};
             if (count == 0 || !model->config_backup_ready) {
                 fill_round_rect(pixels, stride, cmp_box, 10, UI_PAGE);

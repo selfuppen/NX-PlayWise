@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "error_code.h"
+#include "../rules/rules.h"
 
 #define PTC_RESULT_FORECAST_DAYS 7u
 
@@ -87,6 +88,7 @@ typedef struct {
     bool bedtime_official_setting_confirmed;
     bool bedtime_overlay_verified;
     const char *bedtime_recovery_phase;
+    PtcSchoolStatus school;
     bool daily_restriction_active;
     bool eye_care_enabled;
     uint16_t eye_care_play_minutes;

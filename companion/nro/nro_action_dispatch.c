@@ -67,12 +67,51 @@ void request_clear_bedtime_skip(UiState *ui)
 }
 
 
+void request_school_skip(UiState *ui, bool clear, bool retry)
+{
+    PtcUiModel *model = &ui->model;
+    if (ui->waiting || (clear && model->disable_flag_present)) return;
+    if (!ptc_ui_status_is_fresh(model, (int64_t)time(NULL)) || !model->school_status.available) {
+        if (!retry) submit_status(ui);
+        snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_CHANGED));
+        return;
+    }
+    PtcScheduleWindow window = clear ? model->school_status.skipped :
+        (model->school_status.current.active ? model->school_status.current : model->school_status.next);
+    if (!window.active || (retry && window.window_instance_id != model->school_pending_window.window_instance_id)) {
+        snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_CHANGED));
+        return;
+    }
+    model->school_pending_window = window;
+    ui->auth_retry_action = clear ? AUTH_RETRY_SCHOOL_UNSKIP : AUTH_RETRY_SCHOOL_SKIP;
+    const char *title = ptc_ui_text(clear ? PTC_UI_T_SCHOOL_UNSKIP : PTC_UI_T_SCHOOL_SKIP);
+    if (!verify_sensitive_pin(ui, title)) return;
+    uint16_t year;
+    uint8_t month, day;
+    if (!ptc_date_from_day_index(window.start_day_index, &year, &month, &day)) return;
+    char range[96], body[240];
+    snprintf(range, sizeof(range), ptc_ui_text(PTC_UI_T_SCHOOL_CONFIRM_WINDOW),
+        year, month, day, window.start_minute / 60u, window.start_minute % 60u,
+        window.end_minute / 60u, window.end_minute % 60u);
+    snprintf(body, sizeof(body), "%s\n%s", range, ptc_ui_text(PTC_UI_T_SCHOOL_EFFECT));
+    if (clear && window.start_day_index == model->day_index)
+        open_danger_confirm_overlay(ui, PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP, title, body);
+    else open_confirm_overlay(ui, clear ? PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP : PTC_UI_OPERATION_SKIP_SCHOOL,
+        title, body);
+}
+
 void handle_today_action_ready(UiState *ui, int index)
 {
     char date[64];
     char body[320];
     char played[32];
     char remaining[32];
+    bool clear_school;
+    if (index == PTC_UI_OPERATION_SKIP_BEDTIME && ui->model.parent_page == PTC_UI_PARENT_TODAY &&
+        ptc_ui_today_school_action(&ui->model, &clear_school).active) {
+        request_school_skip(ui, clear_school, false);
+        return;
+    }
     const char *unavailable = ptc_ui_today_action_unavailable_reason(
         &ui->model, index == PTC_UI_OPERATION_ADD_TODAY_MINUTES ? 1 :
         (index == PTC_UI_OPERATION_SKIP_BEDTIME ? 4 :
@@ -745,6 +784,13 @@ void confirm_operation(UiState *ui)
     case PTC_UI_OPERATION_SKIP_BEDTIME:
         submit_bedtime_skip(ui);
         break;
+    case PTC_UI_OPERATION_SAVE_SCHOOL:
+        submit_school_policy(ui);
+        break;
+    case PTC_UI_OPERATION_SKIP_SCHOOL:
+    case PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP:
+        submit_school_skip(ui, operation == PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP);
+        break;
     case PTC_UI_OPERATION_CREATE_CONFIG_BACKUP: submit_config_backup(ui, false); break;
     case PTC_UI_OPERATION_RESTORE_CONFIG_BACKUP: submit_config_backup(ui, true); break;
     case PTC_UI_OPERATION_CONFIG_REQUIREMENTS:
@@ -878,6 +924,8 @@ void accept_numpad(UiState *ui)
     } else if (purpose == PTC_UI_NUMPAD_EYE_CARE_REST) {
         ui->model.draft_eye_care_policy.rest_minutes = value > 60 ? 60 : (value < 1 ? 1 : value);
         ui->model.eye_care_dirty = ptc_ui_eye_care_dirty(&ui->model);
+    } else if (purpose == PTC_UI_NUMPAD_SCHOOL_TIME) {
+        school_accept_time(ui, value);
     } else if (purpose == PTC_UI_NUMPAD_BEDTIME_TIME) {
         PtcBedtimeWindow *window;
         if (ui->model.numpad_return_overlay == PTC_UI_OVERLAY_BEDTIME_WINDOW ||

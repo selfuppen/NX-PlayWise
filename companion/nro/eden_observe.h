@@ -13,7 +13,8 @@
 static inline bool ptc_eden_plan_request_recordable(PtcRequestType type)
 {
     return type == PTC_REQUEST_IMPORT_HOLIDAY_CALENDAR ||
-        type == PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR || type == PTC_REQUEST_SET_BEDTIME_POLICY;
+        type == PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR || type == PTC_REQUEST_SET_BEDTIME_POLICY ||
+        type == PTC_REQUEST_SET_SCHOOL_POLICY || type == PTC_REQUEST_SKIP_SCHOOL || type == PTC_REQUEST_CLEAR_SCHOOL_SKIP;
 }
 
 typedef struct {
@@ -225,7 +226,13 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         if (n < 0 || (size_t)n >= size - used) goto fail;
         used += (size_t)n;
     }
-    n = snprintf(out + used, size - used, "],\"forecast\":[");
+    n = snprintf(out + used, size - used,
+        "],\"school_dirty\":%s,\"school_editor_day\":%d,\"school_editor_count\":%u,"
+        "\"school_enabled\":%s,\"school_active\":%s,\"school_skipped_id\":%llu,\"school_date_mode\":%d,\"forecast\":[",
+        m->school_dirty ? "true" : "false", m->school_editor_day,
+        m->school_edit_date ? m->draft_school_policy.date_windows.count : m->draft_school_policy.week[m->school_editor_day].count,
+        m->school_status.enabled ? "true" : "false", m->school_status.current.active ? "true" : "false",
+        (unsigned long long)m->school_status.skipped.window_instance_id, (int)m->draft_school_policy.date_mode);
     if (n < 0 || (size_t)n >= size - used) goto fail;
     used += (size_t)n;
     for (unsigned i = 0; i < PTC_RESULT_FORECAST_DAYS; ++i) {
@@ -244,6 +251,13 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         char key[24];
         snprintf(key, sizeof(key), "bedtime_field_%d", i);
         if (!ptc_eden_target(out, size, &used, key, ptc_ui_bedtime_field_rect(m->bedtime_section, i))) goto fail;
+    }
+    if (m->bedtime_section == PTC_UI_BEDTIME_SCHOOL && m->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) {
+        for (int i = 0; i < PTC_UI_SCHOOL_FIELD_COUNT; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "school_field_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_bedtime_field_rect(m->bedtime_section, i))) goto fail;
+        }
     }
     for (int i = 0; i < 5; ++i) {
         char key[24];

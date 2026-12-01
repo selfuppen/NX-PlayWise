@@ -310,6 +310,37 @@ PtcCompanionStatus ptc_companion_transport_submit_set_bedtime_policy(PtcCompanio
     return ptc_companion_transport_submit_json(client, request_id, json);
 }
 
+PtcCompanionStatus ptc_companion_transport_submit_set_school_policy(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const PtcSchoolPolicy *policy)
+{
+    if (!ptc_request_id_is_valid(request_id)) return PTC_COMPANION_BAD_ARGUMENT;
+    cJSON *school = ptc_school_policy_encode(policy);
+    char *school_json = school ? cJSON_PrintUnformatted(school) : NULL;
+    cJSON_Delete(school);
+    if (!school_json) return PTC_COMPANION_BAD_ARGUMENT;
+    char json[1024];
+    int written = snprintf(json, sizeof(json),
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"set_school_policy\",\"created_at\":%lld,\"payload\":{\"school\":%s}}",
+        request_id, (long long)created_at, school_json);
+    cJSON_free(school_json);
+    if (written < 0 || (size_t)written >= sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
+PtcCompanionStatus ptc_companion_transport_submit_school_skip(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint64_t window_instance_id, bool clear)
+{
+    char json[256];
+    if (!ptc_request_id_is_valid(request_id) || !ptc_schedule_id_is_school(window_instance_id))
+        return PTC_COMPANION_BAD_ARGUMENT;
+    int written = snprintf(json, sizeof(json),
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"%s\",\"created_at\":%lld,\"payload\":{\"window_instance_id\":%llu}}",
+        request_id, clear ? "clear_school_skip" : "skip_school", (long long)created_at,
+        (unsigned long long)window_instance_id);
+    if (written < 0 || (size_t)written >= sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
 PtcCompanionStatus ptc_companion_transport_submit_skip_bedtime(PtcCompanionTransportClient *client,
     const char *request_id, int64_t created_at, uint64_t window_instance_id)
 {

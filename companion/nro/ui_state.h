@@ -155,6 +155,7 @@ typedef struct {
 } PtcUiOverview;
 void ptc_ui_project_overview(const PtcUiModel *model, int64_t now,
     uint16_t day, int second, PtcUiOverview *out);
+PtcScheduleWindow ptc_ui_today_school_action(const PtcUiModel *model, bool *clear);
 void ptc_ui_quota_recheck_snapshot(const PtcUiModel *model,
     PtcUiQuotaRecheckSnapshot *out);
 PtcUiQuotaRecheckDecision ptc_ui_quota_recheck_decide(

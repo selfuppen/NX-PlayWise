@@ -744,6 +744,7 @@ public:
             kind == OverlayRequestKind::AddTodayMinutes ||
             kind == OverlayRequestKind::DisableTodayLimit ||
             kind == OverlayRequestKind::SkipBedtime ||
+            kind == OverlayRequestKind::SkipSchool || kind == OverlayRequestKind::ClearSchoolSkip ||
             kind == OverlayRequestKind::SkipEyeCare || kind == OverlayRequestKind::WaiveDock ||
             kind == OverlayRequestKind::ClearBedtimeSkip ||
             kind == OverlayRequestKind::DisableBedtime ||
@@ -800,6 +801,14 @@ public:
         if (!bridge_ || bridge_->waiting || !parent_authorized_) return false;
         const auto action = static_cast<PtcOverlayParentAction>(parent_action_);
         if (parent_action_reason(action)) return false;
+        if (parent_view_ == ParentView::Confirm && parent_school_window_.active &&
+            school_action_window(parent_action_).window_instance_id != parent_school_window_.window_instance_id) {
+            parent_school_window_ = {};
+            parent_authorized_ = false;
+            parent_view_ = ParentView::Child;
+            (void)begin_status_refresh();
+            return false;
+        }
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
         request_started_tick_ = armGetSystemTick();
         PtcCompanionStatus status = PTC_COMPANION_BAD_ARGUMENT;
@@ -816,9 +825,10 @@ public:
             status = ptc_overlay_bridge_disable_today_limit(bridge_, now, ++request_nonce_);
             break;
         case PTC_OVERLAY_PARENT_SKIP_BEDTIME:
-            kind = OverlayRequestKind::SkipBedtime;
+            kind = parent_school_window_.active ? OverlayRequestKind::SkipSchool : OverlayRequestKind::SkipBedtime;
             status = ptc_overlay_bridge_skip_bedtime(bridge_, now, ++request_nonce_,
-                ptc_overlay_parent_skip_instance_id(&displayed_summary_));
+                parent_school_window_.active ? parent_school_window_.window_instance_id :
+                    ptc_overlay_parent_skip_instance_id(&displayed_summary_));
             break;
         case PTC_OVERLAY_PARENT_WAIVE_DOCK:
             kind = OverlayRequestKind::WaiveDock;
@@ -831,9 +841,10 @@ public:
                 displayed_summary_.eye_care_break_id);
             break;
         case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP:
-            kind = OverlayRequestKind::ClearBedtimeSkip;
+            kind = parent_school_window_.active ? OverlayRequestKind::ClearSchoolSkip : OverlayRequestKind::ClearBedtimeSkip;
             status = ptc_overlay_bridge_clear_bedtime_skip(bridge_, now, ++request_nonce_,
-                displayed_summary_.bedtime_skipped_window_instance_id);
+                parent_school_window_.active ? parent_school_window_.window_instance_id :
+                    displayed_summary_.bedtime_skipped_window_instance_id);
             break;
         case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
             kind = OverlayRequestKind::DisableBedtime;
@@ -1067,6 +1078,7 @@ public:
                     const auto reason = child_home_reason();
                     const auto priority = reason == PTC_REASON_BEDTIME ? PTC_OVERLAY_PARENT_SKIP_BEDTIME :
                         reason == PTC_REASON_EYE ? PTC_OVERLAY_PARENT_SKIP_EYE_CARE :
+                        reason == PTC_REASON_SCHOOL ? PTC_OVERLAY_PARENT_SKIP_BEDTIME :
                         reason == PTC_REASON_DOCK ? PTC_OVERLAY_PARENT_WAIVE_DOCK : PTC_OVERLAY_PARENT_ADD_MINUTES;
                     // Freeze the order during this parent session so a refresh cannot move a focused action.
                     promoted_parent_action_ = priority != PTC_OVERLAY_PARENT_ADD_MINUTES && !parent_action_reason(priority)
@@ -1208,7 +1220,8 @@ public:
             } else if (!parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) &&
                        !parent_action_requires_hold(static_cast<PtcOverlayParentAction>(parent_action_)) &&
                        (keysDown & HidNpadButton_A)) {
-                if (parent_action_ == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
+                parent_school_window_ = school_action_window(parent_action_);
+                if (parent_school_window_.active || parent_action_ == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
                     parent_action_ == PTC_OVERLAY_PARENT_WAIVE_DOCK) {
                     parent_view_ = ParentView::Confirm;
                     confirm_focus_ = 1;
@@ -1228,8 +1241,7 @@ public:
             return true;
         }
         if (parent_view_ == ParentView::Confirm) {
-            const bool immediate = parent_action_ != PTC_OVERLAY_PARENT_WAIVE_DOCK && displayed_summary_.bedtime_active &&
-                displayed_summary_.bedtime_skipped;
+            const bool immediate = parent_confirm_immediate();
             if (!(keysHeld & HidNpadButton_A)) parent_confirm_armed_ = true;
             if (touch_pressed) {
                 if (page_hit(page_layout_.secondary, tx, ty)) {
@@ -1245,9 +1257,11 @@ public:
             }
             if (keysDown & HidNpadButton_B) {
                 parent_view_ = ParentView::Actions;
+                parent_school_window_ = {};
                 ptc_overlay_hold_reset(&confirm_hold_);
             } else if ((keysDown & HidNpadButton_A) && confirm_focus_ == 0) {
                 parent_view_ = ParentView::Actions;
+                parent_school_window_ = {};
                 ptc_overlay_hold_reset(&confirm_hold_);
             } else if (!parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) &&
                        !immediate && parent_confirm_armed_ && (keysDown & HidNpadButton_A) && confirm_focus_ == 1) {
@@ -1302,7 +1316,7 @@ public:
     bool begin_code_preview()
     {
         char code[32];
-        if (bedtime_restricted() || eye_care_restricted() || displayed_summary_.dock_restriction_active) return false;
+        if (bedtime_restricted() || school_restricted() || eye_care_restricted() || displayed_summary_.dock_restriction_active) return false;
         if (has_status_snapshot_ && !status_is_stale() &&
             (displayed_summary_.unrestricted_today == 1 ||
              (displayed_summary_.eye_care_unlimited_capped || displayed_summary_.dock_unlimited_capped))) return false;
@@ -1350,7 +1364,7 @@ public:
     bool begin_actual_code_submit()
     {
         if (!bridge_ || bridge_->waiting || pending_code_[0] == '\0' ||
-            bedtime_restricted()) return false;
+            bedtime_restricted() || school_restricted()) return false;
         request_started_tick_ = armGetSystemTick();
         PtcCompanionStatus status = ptc_overlay_bridge_submit(
             bridge_, pending_code_, static_cast<int64_t>(std::time(nullptr)), ++request_nonce_,
@@ -1445,6 +1459,7 @@ private:
     ParentView parent_view_ = ParentView::Child;
     bool parent_authorized_ = false;
     bool parent_confirm_armed_ = false;
+    PtcScheduleWindow parent_school_window_{};
     bool parent_action_succeeded_ = false;
     int parent_action_ = 0;
     int daily_add_minutes_ = 15;

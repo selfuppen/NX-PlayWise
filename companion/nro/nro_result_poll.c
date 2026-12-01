@@ -460,11 +460,13 @@ void poll_result(UiState *ui, bool force)
                 ui->pending_leave_parent = false;
                 snprintf(ui->model.message, sizeof(ui->model.message),
                          "%s", ptc_ui_text(PTC_UI_T_WEEKLY_PLAN_SAVING_IS_NOT_COMPLETED_MODIFICATIONS));
-            } else if (strcmp(ui->model.result_type, "set_bedtime_policy") == 0 &&
+            } else if ((strcmp(ui->model.result_type, "set_bedtime_policy") == 0 ||
+                       strcmp(ui->model.result_type, "set_school_policy") == 0) &&
                        strcmp(ui->model.result_status, "ok") == 0) {
                 ui->model.bedtime_dirty = false;
                 finish_bedtime_navigation(ui);
-            } else if (strcmp(ui->model.result_type, "set_bedtime_policy") == 0) {
+            } else if (strcmp(ui->model.result_type, "set_bedtime_policy") == 0 ||
+                       strcmp(ui->model.result_type, "set_school_policy") == 0) {
                 cancel_bedtime_navigation(ui);
                 snprintf(ui->model.message, sizeof(ui->model.message),
                          "%s", ptc_ui_text(PTC_UI_T_THE_CURRENT_BEDTIME_SUBPAGE_HAS_NOT_BEEN));
@@ -476,6 +478,17 @@ void poll_result(UiState *ui, bool force)
             int section = ui->bedtime_saved_section;
             snprintf(ui->model.message, sizeof(ui->model.message), ptc_ui_text(PTC_UI_T_S_SAVED_AND_APPLIED),
                 section >= 0 && section < 3 ? NAMES[section] : ptc_ui_text(PTC_UI_T_BEDTIME));
+        }
+        if (strcmp(ui->model.result_type, "set_school_policy") == 0 &&
+            strcmp(ui->model.result_status, "ok") == 0) {
+            update_bedtime_dirty(ui);
+            snprintf(ui->model.message, sizeof(ui->model.message), ptc_ui_text(PTC_UI_T_S_SAVED_AND_APPLIED),
+                ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+        }
+        if (ui->model.error_code == PTC_ERR_SCHOOL_INSTANCE_NOT_ACTIVE &&
+            (!strcmp(ui->model.result_type, "skip_school") || !strcmp(ui->model.result_type, "clear_school_skip"))) {
+            submit_status(ui);
+            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_CHANGED));
         }
         if (strcmp(ui->model.result_type, "confirm_bedtime_requirements") == 0) {
             if (ui->pending_config_restore) {

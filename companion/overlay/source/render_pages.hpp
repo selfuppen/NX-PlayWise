@@ -94,6 +94,7 @@
         if (status_expanded_) return 4;
         const auto reason = child_home_reason();
         if (reason == PTC_REASON_BEDTIME) return 20;
+        if (reason == PTC_REASON_SCHOOL) return 20;
         if (reason == PTC_REASON_EYE) return 21;
         if (reason == PTC_REASON_DOCK) return 22;
         if (is_keypad_mode()) return 5;
@@ -1187,7 +1188,7 @@
         }
         if (parent_view_ == ParentView::Confirm) {
             const bool waive = parent_action_ == PTC_OVERLAY_PARENT_WAIVE_DOCK;
-            const bool immediate = !waive && displayed_summary_.bedtime_active && displayed_summary_.bedtime_skipped;
+            const bool immediate = parent_confirm_immediate();
             const auto action = static_cast<PtcOverlayParentAction>(parent_action_);
             // Confirm answers three questions in order: what will change, what
             // still applies, and (only when relevant) why it is risky. The
@@ -1195,10 +1196,21 @@
             // can contradict the warning (e.g. bedtime already skipped).
             dashboard_panel(renderer, {{ptc_ui_text(parent_action_label_id(parent_action_)),
                 PTC_OVERLAY_FONT_TITLE, immediate ? pal.danger : pal.accent},
-                {ptc_ui_text(waive ? PTC_UI_T_DOCK_WAIVE_BODY : immediate ?
+                {ptc_ui_text(parent_school_window_.active ? PTC_UI_T_SCHOOL_EFFECT : waive ? PTC_UI_T_DOCK_WAIVE_BODY : immediate ?
                     PTC_UI_T_CURRENTLY_DURING_BEDTIME_CONFIRMING_WILL_RESTRICT_USE : PTC_UI_T_SKIP_WILL_BE_CLEARED_BEDTIME_RESTRICTIONS_WILL),
                 PTC_OVERLAY_FONT_BODY_LG, immediate ? pal.danger : pal.text_primary}},
                 immediate ? pal.danger : pal.accent);
+            if (parent_school_window_.active) {
+                const auto &span = parent_school_window_;
+                uint16_t year = 0;
+                uint8_t month = 0, day = 0;
+                if (ptc_date_from_day_index(span.start_day_index, &year, &month, &day)) {
+                    std::snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_SCHOOL_CONFIRM_WINDOW),
+                        year, month, day, span.start_minute / 60u, span.start_minute % 60u,
+                        span.end_minute / 60u, span.end_minute % 60u);
+                    flow_text(renderer, line, PTC_OVERLAY_FONT_BODY, pal.text_secondary);
+                }
+            }
             const char *reason = parent_action_reason(action);
             if (reason) flow_text(renderer, reason, PTC_OVERLAY_FONT_BODY, pal.warning);
             end_page(renderer);
@@ -1230,7 +1242,8 @@
             } else if (last_request_kind_ == OverlayRequestKind::SkipEyeCare)
                 flow_text(renderer, ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP_CONFIRM_BODY), PTC_OVERLAY_FONT_BODY, pal.text_secondary);
             flow_text(renderer, ptc_ui_text(!displayed_summary_.access_recovery_required ? PTC_UI_T_PCTL_RELOADED_RESTRICTIONS_CLEARED :
-                bedtime_restricted() ? PTC_UI_T_STILL_RESTRICTED_BY_BEDTIME : displayed_summary_.daily_restriction_active ?
+                bedtime_restricted() ? PTC_UI_T_STILL_RESTRICTED_BY_BEDTIME : school_restricted() ? PTC_UI_T_SCHOOL_ACTIVE :
+                displayed_summary_.daily_restriction_active ?
                 PTC_UI_T_STILL_RESTRICTED_BY_DAILY_LIMIT : PTC_UI_T_PLEASE_CHECK_CURRENT_RESTRICTION_STATUS),
                 PTC_OVERLAY_FONT_BODY, displayed_summary_.access_recovery_required ? pal.warning : pal.success);
         } else if (!bridge_->waiting) {
@@ -1794,9 +1807,10 @@
         char line[384], number[48], window[160];
         const auto reason = child_home_reason();
         const bool bedtime = reason == PTC_REASON_BEDTIME;
+        const bool school = reason == PTC_REASON_SCHOOL;
         const bool eye_restricted = reason == PTC_REASON_EYE;
         const bool dock_restricted = reason == PTC_REASON_DOCK;
-        const bool restricted = bedtime || eye_restricted || dock_restricted;
+        const bool restricted = bedtime || school || eye_restricted || dock_restricted;
         int day, second;
         const bool confirmed = child_status_fresh(summary, day, second) && !bridge_->waiting;
         const auto eye = child_eye_care_status(summary);
@@ -1822,6 +1836,14 @@
                     summary.bedtime_end_minute / 60, summary.bedtime_end_minute % 60);
                 note = window;
             }
+        } else if (school) {
+            head = ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
+            tone = pal.danger;
+            unsigned end = summary.school.current.end_minute;
+            std::snprintf(window, sizeof(window), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
+            sub = confirmed ? window : ptc_ui_text(PTC_UI_T_STATUS_PENDING_REFRESH);
+            if (summary.dock_restriction_active || summary.daily_restriction_active)
+                note = ptc_ui_text(PTC_UI_T_SCHOOL_EFFECT);
         } else if (eye_restricted) {
             head = ptc_ui_text(PTC_UI_T_OVERLAY_EYE_CHILD_TITLE); tone = pal.warning;
             if (eye.rest_seconds >= 0) {

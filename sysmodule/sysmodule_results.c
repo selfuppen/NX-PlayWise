@@ -377,6 +377,27 @@ void fill_extended_result_state(PtcSysmodule *sysmodule, PtcResultState *state,
         state->usage_latest_available = aggregate.latest_available;
     }
     fill_bedtime_result_state(sysmodule, state, rules, runtime_state, pctl_status, now);
+    uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
+    state->school.available = true;
+    state->school.enabled = rules->school.enabled;
+    state->school.current = schedule_at(rules, runtime_state, now).school;
+    if (rules->school.enabled) {
+        state->school.next = ptc_school_next_window(rules, now.day_index, weekday,
+            now.minute_of_day, &runtime_state->school_skips, false);
+        state->school.skipped = ptc_school_next_window(rules, now.day_index, weekday,
+            now.minute_of_day, &runtime_state->school_skips, true);
+        for (unsigned offset = 0; offset < PTC_RESULT_FORECAST_DAYS && now.day_index + offset <= UINT16_MAX; ++offset) {
+            PtcBedtimeSource source;
+            const PtcSchoolDay *school = ptc_school_resolve_day(rules, (uint16_t)(now.day_index + offset),
+                (uint8_t)((weekday + offset) % 7u), &source);
+            if (school) state->school.forecast_count[offset] = school->count;
+        }
+    }
+    if (state->school.current.active) {
+        state->daily_restriction_active = false;
+        state->daily_buffer_available = false;
+        state->daily_buffer_reason = "school_active";
+    }
     {
         PtcOperationModeStatus mode = ptc_read_operation_mode(sysmodule);
         PtcRuntimeState projected = *runtime_state;
@@ -407,7 +428,7 @@ void fill_extended_result_state(PtcSysmodule *sysmodule, PtcResultState *state,
         state->dock_restriction_active = dock_policy_blocks(sysmodule, rules, dock_view, now);
         state->dock_unlimited_capped = false;
         if (runtime_state->dock_enforced || runtime_state->eye_care_resting ||
-            (state->bedtime_active && !state->bedtime_skipped)) {
+            (state->bedtime_active && !state->bedtime_skipped) || state->school.current.active) {
             PtcDayRule base = ptc_rules_today_rule(rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
             if (direct || runtime_state->eye_usage_counter.source == PTC_USAGE_SOURCE_PCTL_1952) {
                 PtcUsageCounter total;
@@ -442,7 +463,8 @@ void fill_extended_result_state(PtcSysmodule *sysmodule, PtcResultState *state,
         ? runtime_state->eye_care_rest_deadline - now.unix_seconds : 0;
     if (!rules->eye_care.enabled) state->eye_care_phase = "off";
     else if (runtime_state->eye_care_resting) state->eye_care_phase = "resting";
-    else if (state->bedtime_active && !state->bedtime_skipped) state->eye_care_phase = "paused";
+    else if ((state->bedtime_active && !state->bedtime_skipped) || state->school.current.active)
+        state->eye_care_phase = "paused";
     else {
         PtcDayRule day_rule = ptc_rules_today_rule(rules, now.day_index,
             ptc_weekday_from_day_index(now.day_index));
@@ -526,7 +548,8 @@ bool write_current_status_result(
     state.calendar_covered = effective.calendar_covered;
     state.calendar_option_id = sysmodule->calendar_runtime.option_id;
     state.calendar_source = sysmodule->calendar_runtime.builtin ? "builtin" : "user_import";
-    if (rules.holiday_enabled || (rules.bedtime.enabled && rules.bedtime.calendar_enabled)) {
+    if (rules.holiday_enabled || (rules.bedtime.enabled && rules.bedtime.calendar_enabled) ||
+        (rules.school.enabled && rules.school.pause_on_holidays)) {
         for (check_day = now.day_index; check_day <= (uint32_t)now.day_index + 30u &&
              check_day <= UINT16_MAX; ++check_day) {
             bool covered = false;

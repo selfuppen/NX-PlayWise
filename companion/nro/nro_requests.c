@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "nro_app_internal.h"
+#include "../../common/protocol/request_schema.h"
 
 void begin_wait(UiState *ui, const char *type, const char *message)
 {
@@ -289,6 +290,8 @@ void load_rule_drafts(UiState *ui)
     if (!ui->model.dock_dirty) ui->model.draft_dock_policy = rules.dock_policy;
     ui->model.bedtime_policy = rules.bedtime;
     ui->model.draft_bedtime_policy = rules.bedtime;
+    ui->model.school_policy = rules.school;
+    if (!ui->model.school_dirty) ui->model.draft_school_policy = rules.school;
     if (!ui->client.storage->vtable->read_text(ui->client.storage, RULES_PATH, text, sizeof(text))) {
         return;
     }
@@ -439,6 +442,10 @@ void load_rule_drafts(UiState *ui)
     if (!ui->model.dock_dirty) ui->model.draft_dock_policy = rules.dock_policy;
     ui->model.bedtime_policy = rules.bedtime;
     ui->model.draft_bedtime_policy = rules.bedtime;
+    const cJSON *school = cJSON_GetObjectItemCaseSensitive(root, "school");
+    if (school) (void)ptc_school_policy_decode(school, &rules.school);
+    ui->model.school_policy = rules.school;
+    if (!ui->model.school_dirty) ui->model.draft_school_policy = rules.school;
     ui->model.holiday_dirty = false;
     cJSON_Delete(root);
 }

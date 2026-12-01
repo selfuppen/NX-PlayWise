@@ -417,15 +417,16 @@ static bool target_status_observed(
         (!ptc_pctl_remaining_exhausted(status) && status->play_timer_enabled_available && status->play_timer_enabled);
 }
 
-bool bedtime_blocks_grants(PtcSysmodule *sysmodule, PtcClockSnapshot now)
+PtcErrorCode schedule_grant_error(PtcSysmodule *sysmodule, PtcClockSnapshot now)
 {
     PtcRules rules;
     PtcRuntimeState state;
-    PtcBedtimeEvaluation evaluation;
-    if (!load_rules(sysmodule, &rules) || !load_state(sysmodule, &state)) return false;
-    evaluation = ptc_bedtime_evaluate(
-        &rules, now.day_index, ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
-    return evaluation.active && state.bedtime_skipped_instance_id != evaluation.window_instance_id;
+    if (!load_rules_for_day(sysmodule, now.day_index, &rules) || !load_state(sysmodule, &state))
+        return PTC_ERR_RULES_INVALID;
+    PtcScheduleEvaluation schedule = schedule_at(&rules, &state, now);
+    if (schedule.bedtime.active) return PTC_ERR_BEDTIME_ACTIVE;
+    if (schedule.school.active) return PTC_ERR_SCHOOL_ACTIVE;
+    return PTC_ERR_OK;
 }
 
 bool eye_care_blocks_grants(PtcSysmodule *sysmodule)
@@ -437,7 +438,7 @@ bool eye_care_blocks_grants(PtcSysmodule *sysmodule)
         !rules.eye_care.enabled || !state.eye_care_resting) {
         return false;
     }
-    /* Re-evaluate the rest deadline live, like bedtime_blocks_grants and
+    /* Re-evaluate the rest deadline live, like schedule_grant_error and
        process_eye_care_skip: a stale resting flag whose deadline has already
        passed must not keep rejecting parent grants until the next enforce
        tick clears it. */

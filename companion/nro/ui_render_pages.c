@@ -16,7 +16,7 @@ static const UiAction PLAN_ACTIONS[] = {
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_SPECIFIED_DATE_QUOTA), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_ACCENT, UI_ACTION_ICON_CALENDAR_RANGE, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_HOLIDAY_QUOTA), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_SUCCESS, UI_ACTION_ICON_HOLIDAY, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_WEEKLY_QUOTA), PTC_UI_TEXT_REFERENCE(PTC_UI_T_ACTIVE_2), UI_ACCENT, UI_ACTION_ICON_WEEKLY, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_BEDTIME), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_WARNING, UI_ACTION_ICON_MOON, UI_ACTION_VISUAL_NONE},
+    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_PLAY_BLOCK_SCHEDULE), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_WARNING, UI_ACTION_ICON_MOON, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_EYE_CARE), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_WARNING, UI_ACTION_ICON_CLOCK, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_DOCK_TITLE), "", UI_ACCENT, UI_ACTION_ICON_CONSOLE, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_AUTONOMY_BUFFER_2), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_SUCCESS, UI_ACTION_ICON_BUFFER, UI_ACTION_VISUAL_NONE},
@@ -151,7 +151,8 @@ static void draw_tabs(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page != PTC_UI_PLAN_PAGE_ROOT) {
         const char *name = model->plan_page == PTC_UI_PLAN_PAGE_WEEKLY ? (ptc_ui_text(PTC_UI_T_WEEKLY_PLAN)) :
             (model->plan_page == PTC_UI_PLAN_PAGE_HOLIDAY ? (ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAYS)) :
-            (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME ? (ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE)) :
+            (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME ? ptc_ui_text(model->bedtime_section == PTC_UI_BEDTIME_SCHOOL ?
+                PTC_UI_T_SCHOOL_TITLE : PTC_UI_T_BEDTIME_SCHEDULE) :
             (model->plan_page == PTC_UI_PLAN_PAGE_DOCK ? ptc_ui_text(PTC_UI_T_DOCK_TITLE) : ptc_ui_text(PTC_UI_T_EYE_CARE))));
         {
             char path[96];
@@ -422,7 +423,14 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
                 ? (ptc_ui_text(PTC_UI_T_CLEARED_IN_SESSION_LOWER_RULE_APPLIES))
                 : (ptc_ui_text(PTC_UI_T_NO_TODAY_LIMIT_SET));
         } else if (index == 4) {
-            if (unavailable) {
+            bool clear_school;
+            PtcScheduleWindow school = ptc_ui_today_school_action(model, &clear_school);
+            if (fresh && school.active) {
+                title = ptc_ui_text(clear_school ? PTC_UI_T_SCHOOL_UNSKIP : PTC_UI_T_SCHOOL_SKIP);
+                snprintf(dynamic, sizeof(dynamic), "%02u:%02u - %02u:%02u", school.start_minute / 60u,
+                    school.start_minute % 60u, school.end_minute / 60u, school.end_minute % 60u);
+                subtitle = dynamic;
+            } else if (unavailable) {
                 subtitle = unavailable;
             } else if (!fresh) {
                 subtitle = ptc_ui_text(PTC_UI_T_REFRESH_TO_SHOW_NEXT_WINDOW);
@@ -637,7 +645,7 @@ static void draw_parent_header(uint32_t *pixels, uint32_t stride, const PtcUiMod
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page != PTC_UI_PLAN_PAGE_ROOT) {
         if (model->plan_page == PTC_UI_PLAN_PAGE_WEEKLY) title = ptc_ui_text(PTC_UI_T_WEEKLY_PLAN);
         else if (model->plan_page == PTC_UI_PLAN_PAGE_HOLIDAY) title = ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAYS);
-        else if (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) title = ptc_ui_text(PTC_UI_T_BEDTIME);
+        else if (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) title = ptc_ui_text(PTC_UI_T_PLAY_BLOCK_SCHEDULE);
         else if (model->plan_page == PTC_UI_PLAN_PAGE_DOCK) title = ptc_ui_text(PTC_UI_T_DOCK_TITLE);
         else if (model->plan_page == PTC_UI_PLAN_PAGE_EYE_CARE) title = ptc_ui_text(PTC_UI_T_EYE_CARE);
     } else {
@@ -670,7 +678,7 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
                                strcmp(model->rule_source, "makeup_workday") == 0);
         bool today_active = (strcmp(model->rule_source, "today_override") == 0);
         bool weekly_active = !scheduled_active && !holiday_active && !today_active;
-        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
+        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped) || model->school_status.current.active;
         bool is_active_rule = (index == 0 && scheduled_active) ||
                               (index == 1 && holiday_active) ||
                               (index == 2 && weekly_active) ||
@@ -690,7 +698,7 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
             index == 2 ? (weekly_active ? ptc_ui_text(PTC_UI_T_ACTIVE_2) : ptc_ui_text(PTC_UI_T_NOT_ACTIVE)) :
             index == 3 ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_RESTRICTED) :
                           (ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy) ? ptc_ui_text(PTC_UI_T_SKIPPED) :
-                           (model->bedtime_policy.enabled ? ptc_ui_text(PTC_UI_T_ENABLED) : ptc_ui_text(PTC_UI_T_DISABLED_2)))) :
+                           (model->bedtime_policy.enabled || model->school_policy.enabled ? ptc_ui_text(PTC_UI_T_ENABLED) : ptc_ui_text(PTC_UI_T_DISABLED_2)))) :
             index == 4 ? ptc_ui_eye_care_plan_badge_label(model) :
             index == 5 ? (model->dock_restriction_active ? ptc_ui_text(PTC_UI_T_RESTRICTED) :
                 model->dock_waived_today ? ptc_ui_text(PTC_UI_T_SKIPPED) :
@@ -881,8 +889,8 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 3) {
         dynamic_action = *action;
-        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        dynamic_action.subtitle = model->bedtime_policy.enabled
+        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped) || model->school_status.current.active;
+        dynamic_action.subtitle = model->bedtime_policy.enabled || model->school_policy.enabled
             ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_THE_CURRENT_RESTRICTION_IS_IN_EFFECT) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_OPEN_WAITING_FOR_THE_NEXT))
             : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED);
         action = &dynamic_action;

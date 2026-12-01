@@ -6,6 +6,100 @@
 
 #include "schema_version.h"
 
+static const cJSON *school_field(const cJSON *object, const char *key)
+{
+    if (!cJSON_IsObject(object)) return NULL;
+    const cJSON *match = NULL;
+    for (const cJSON *item = object->child; item; item = item->next) {
+        if (strcmp(item->string, key) != 0) continue;
+        if (match) return NULL;
+        match = item;
+    }
+    return match;
+}
+
+static bool school_number(const cJSON *item, uint16_t *out)
+{
+    if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > UINT16_MAX ||
+        item->valuedouble != item->valueint) return false;
+    *out = (uint16_t)item->valueint;
+    return true;
+}
+
+static bool decode_school_day(const cJSON *array, PtcSchoolDay *out)
+{
+    if (!cJSON_IsArray(array)) return false;
+    for (const cJSON *item = array->child; item; item = item->next) {
+        if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) != 2 ||
+            out->count >= PTC_SCHOOL_WINDOWS_PER_DAY) return false;
+        PtcSchoolWindow *span = &out->windows[out->count++];
+        if (!school_number(item->child, &span->start_minute) ||
+            !school_number(item->child->next, &span->end_minute)) return false;
+    }
+    return true;
+}
+
+bool ptc_school_policy_decode(const cJSON *json, PtcSchoolPolicy *out)
+{
+    const cJSON *enabled = school_field(json, "enabled");
+    const cJSON *holiday = school_field(json, "pause_on_holidays");
+    const cJSON *week = school_field(json, "days");
+    const cJSON *date = school_field(json, "date");
+    PtcSchoolPolicy policy = {0};
+    uint16_t mode;
+    if (!cJSON_IsBool(enabled) || !cJSON_IsBool(holiday) || !cJSON_IsArray(week) ||
+        cJSON_GetArraySize(week) != 7 || !school_number(school_field(date, "mode"), &mode) ||
+        mode > PTC_BEDTIME_OVERRIDE_CUSTOM ||
+        !school_number(school_field(date, "start"), &policy.date_start) ||
+        !school_number(school_field(date, "end"), &policy.date_end) ||
+        !decode_school_day(school_field(date, "windows"), &policy.date_windows)) return false;
+    policy.enabled = cJSON_IsTrue(enabled);
+    policy.pause_on_holidays = cJSON_IsTrue(holiday);
+    policy.date_mode = (PtcBedtimeOverrideMode)mode;
+    for (int day = 0; day < 7; ++day)
+        if (!decode_school_day(cJSON_GetArrayItem(week, day), &policy.week[day])) return false;
+    if (!ptc_school_policy_is_valid(&policy)) return false;
+    *out = policy;
+    return true;
+}
+
+static bool encode_school_day(cJSON *parent, const char *key, const PtcSchoolDay *day)
+{
+    cJSON *array = cJSON_CreateArray();
+    if (!(key ? cJSON_AddItemToObject(parent, key, array) : cJSON_AddItemToArray(parent, array))) {
+        cJSON_Delete(array);
+        return false;
+    }
+    for (unsigned i = 0; i < day->count; ++i) {
+        const int span[] = {day->windows[i].start_minute, day->windows[i].end_minute};
+        cJSON *item = cJSON_CreateIntArray(span, 2);
+        if (!cJSON_AddItemToArray(array, item)) {
+            cJSON_Delete(item);
+            return false;
+        }
+    }
+    return true;
+}
+
+cJSON *ptc_school_policy_encode(const PtcSchoolPolicy *policy)
+{
+    if (!ptc_school_policy_is_valid(policy)) return NULL;
+    cJSON *json = cJSON_CreateObject();
+    cJSON *week = cJSON_AddArrayToObject(json, "days");
+    cJSON *date = cJSON_AddObjectToObject(json, "date");
+    bool ok = week && date && cJSON_AddBoolToObject(json, "enabled", policy->enabled) &&
+        cJSON_AddBoolToObject(json, "pause_on_holidays", policy->pause_on_holidays) &&
+        cJSON_AddNumberToObject(date, "mode", policy->date_mode) &&
+        cJSON_AddNumberToObject(date, "start", policy->date_start) &&
+        cJSON_AddNumberToObject(date, "end", policy->date_end) &&
+        encode_school_day(date, "windows", &policy->date_windows);
+    for (unsigned day = 0; ok && day < 7; ++day)
+        ok = encode_school_day(week, NULL, &policy->week[day]);
+    if (ok) return json;
+    cJSON_Delete(json);
+    return NULL;
+}
+
 bool ptc_request_id_is_valid(const char *request_id)
 {
     size_t len;
@@ -441,6 +535,9 @@ PtcRequestType ptc_request_type_from_string(const char *value)
         return PTC_REQUEST_CLEAR_ACTIVITY_HISTORY;
     }
     if (strcmp(value, "set_bedtime_policy") == 0) return PTC_REQUEST_SET_BEDTIME_POLICY;
+    if (strcmp(value, "set_school_policy") == 0) return PTC_REQUEST_SET_SCHOOL_POLICY;
+    if (strcmp(value, "skip_school") == 0) return PTC_REQUEST_SKIP_SCHOOL;
+    if (strcmp(value, "clear_school_skip") == 0) return PTC_REQUEST_CLEAR_SCHOOL_SKIP;
     if (strcmp(value, "skip_bedtime") == 0) return PTC_REQUEST_SKIP_BEDTIME;
     if (strcmp(value, "clear_bedtime_skip") == 0) return PTC_REQUEST_CLEAR_BEDTIME_SKIP;
     if (strcmp(value, "disable_bedtime") == 0) return PTC_REQUEST_DISABLE_BEDTIME;
@@ -511,6 +608,9 @@ const char *ptc_request_type_name(PtcRequestType type)
     case PTC_REQUEST_CLEAR_ACTIVITY_HISTORY:
         return "clear_activity_history";
     case PTC_REQUEST_SET_BEDTIME_POLICY: return "set_bedtime_policy";
+    case PTC_REQUEST_SET_SCHOOL_POLICY: return "set_school_policy";
+    case PTC_REQUEST_SKIP_SCHOOL: return "skip_school";
+    case PTC_REQUEST_CLEAR_SCHOOL_SKIP: return "clear_school_skip";
     case PTC_REQUEST_SKIP_BEDTIME: return "skip_bedtime";
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP: return "clear_bedtime_skip";
     case PTC_REQUEST_DISABLE_BEDTIME: return "disable_bedtime";
@@ -631,7 +731,7 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
     case PTC_REQUEST_CREATE_CONFIG_BACKUP:
         return PTC_ERR_OK;
     case PTC_REQUEST_RESTORE_CONFIG_BACKUP:
-        return json_u16(text, "groups", &out->config_groups) && out->config_groups > 0 && out->config_groups <= 2047 &&
+        return json_u16(text, "groups", &out->config_groups) && out->config_groups > 0 && out->config_groups <= 4095 &&
             json_string(text, "stage_id", out->config_stage_id, sizeof(out->config_stage_id)) &&
             ptc_request_id_is_valid(out->config_stage_id) &&
             json_string(text, "sha256", out->config_sha256, sizeof(out->config_sha256)) && strlen(out->config_sha256) == 64
@@ -666,6 +766,25 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP:
         return json_u64(text, "window_instance_id", &out->bedtime_window_instance_id)
             ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    case PTC_REQUEST_SET_SCHOOL_POLICY: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *payload = school_field(json, "payload");
+        bool ok = ptc_school_policy_decode(school_field(payload, "school"), &out->school_policy);
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
+    case PTC_REQUEST_SKIP_SCHOOL:
+    case PTC_REQUEST_CLEAR_SCHOOL_SKIP: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *window = school_field(school_field(json, "payload"), "window_instance_id");
+        bool ok = cJSON_IsNumber(window) && window->valuedouble >= 0 &&
+            window->valuedouble < (double)(UINT64_C(1) << 39) &&
+            window->valuedouble == (double)(uint64_t)window->valuedouble &&
+            ptc_schedule_id_is_school((uint64_t)window->valuedouble);
+        if (ok) out->bedtime_window_instance_id = (uint64_t)window->valuedouble;
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
     case PTC_REQUEST_DISABLE_BEDTIME:
         return PTC_ERR_OK;
     case PTC_REQUEST_CONFIRM_BEDTIME_REQUIREMENTS:

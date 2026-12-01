@@ -403,6 +403,8 @@ bool ptc_ui_apply_result_json(PtcUiModel *model, const char *text)
         model->play_timer_enabled = summary.play_timer_enabled;
         model->restricted_now = summary.restricted_now;
         model->bedtime_status_available = summary.bedtime_available;
+        model->school_status = summary.school;
+        if (summary.ok && strcmp(summary.type, "set_school_policy") == 0) model->school_dirty = false;
         model->bedtime_status_enabled = summary.bedtime_enabled;
         model->bedtime_active = summary.bedtime_active;
         model->bedtime_skipped = summary.bedtime_skipped;

@@ -495,6 +495,11 @@
             !displayed_summary_.bedtime_skipped;
     }
 
+    bool school_restricted() const
+    {
+        return displayed_summary_.valid && displayed_summary_.school.current.active;
+    }
+
     bool eye_care_restricted() const
     {
         return displayed_summary_.valid && displayed_summary_.eye_care_enabled &&
@@ -532,6 +537,7 @@
         }
         if (stale) return {ptc_ui_text(PTC_UI_T_STATUS_PENDING_REFRESH), pal.warning, false};
         if (bedtime_restricted()) return {ptc_ui_text(PTC_UI_T_BEDTIME_ACTIVE_3), pal.danger, false};
+        if (school_restricted()) return {ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE), pal.danger, false};
         if (eye_care_restricted()) return {ptc_ui_text(PTC_UI_T_EYE_CARE_RESTING), pal.warning, false};
         if (displayed_summary_.dock_restriction_active) return {ptc_ui_text(PTC_UI_T_DOCK_TITLE), pal.danger, false};
         if (displayed_summary_.daily_restriction_active)
@@ -539,19 +545,38 @@
         return {ptc_ui_text(PTC_UI_T_NORMAL_PLAY_AVAILABLE), pal.success, true};
     }
 
-    static PtcUiTextId parent_action_label_id(int action)
+    PtcUiTextId parent_action_label_id(int action) const
     {
         switch (action) {
         case PTC_OVERLAY_PARENT_ADD_MINUTES: return PTC_UI_T_QUICK_GRANT;
         case PTC_OVERLAY_PARENT_UNLIMITED: return PTC_UI_T_NO_LIMIT_TODAY;
-        case PTC_OVERLAY_PARENT_SKIP_BEDTIME: return PTC_UI_T_SKIP_BEDTIME;
+        case PTC_OVERLAY_PARENT_SKIP_BEDTIME: return ptc_schedule_id_is_school(
+            ptc_overlay_parent_skip_instance_id(&displayed_summary_)) ? PTC_UI_T_SCHOOL_SKIP : PTC_UI_T_SKIP_BEDTIME;
         case PTC_OVERLAY_PARENT_SKIP_EYE_CARE: return PTC_UI_T_EYE_CARE_SKIP;
-        case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP: return PTC_UI_T_RESTORE_THIS_BEDTIME;
+        case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP: return displayed_summary_.school.skipped.active ?
+            PTC_UI_T_SCHOOL_UNSKIP : PTC_UI_T_RESTORE_THIS_BEDTIME;
         case PTC_OVERLAY_PARENT_DISABLE_BEDTIME: return PTC_UI_T_TURN_OFF_BEDTIME_PLAN;
         case PTC_OVERLAY_PARENT_WAIVE_DOCK: return PTC_UI_T_DOCK_WAIVE;
         case PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT: return PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE;
         default: return PTC_UI_T_ACTION_NOT_AVAILABLE;
         }
+    }
+
+    PtcScheduleWindow school_action_window(int action) const
+    {
+        const auto &school = displayed_summary_.school;
+        if (action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return school.skipped;
+        if (action == PTC_OVERLAY_PARENT_SKIP_BEDTIME &&
+            ptc_schedule_id_is_school(ptc_overlay_parent_skip_instance_id(&displayed_summary_)))
+            return school.current.active ? school.current : school.next;
+        return {};
+    }
+
+    bool parent_confirm_immediate() const
+    {
+        if (parent_action_ != PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return false;
+        if (parent_school_window_.active) return parent_school_window_.start_day_index == displayed_summary_.day_index;
+        return displayed_summary_.bedtime_active && displayed_summary_.bedtime_skipped;
     }
 
     bool is_keypad_mode() const
@@ -588,9 +613,11 @@
         case OverlayRequestKind::AddTodayMinutes: return ptc_ui_text(PTC_UI_T_QUICK_GRANT);
         case OverlayRequestKind::DisableTodayLimit: return ptc_ui_text(PTC_UI_T_NO_LIMIT_TODAY);
         case OverlayRequestKind::SkipBedtime: return ptc_ui_text(PTC_UI_T_SKIP_BEDTIME);
+        case OverlayRequestKind::SkipSchool: return ptc_ui_text(PTC_UI_T_SCHOOL_SKIP);
         case OverlayRequestKind::SkipEyeCare: return ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP);
         case OverlayRequestKind::WaiveDock: return ptc_ui_text(PTC_UI_T_DOCK_WAIVE);
         case OverlayRequestKind::ClearBedtimeSkip: return ptc_ui_text(PTC_UI_T_RESTORE_THIS_BEDTIME);
+        case OverlayRequestKind::ClearSchoolSkip: return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP);
         case OverlayRequestKind::DisableBedtime: return ptc_ui_text(PTC_UI_T_TURN_OFF_BEDTIME_PLAN);
         case OverlayRequestKind::RestoreInstallSnapshot:
             return ptc_ui_text(PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE);

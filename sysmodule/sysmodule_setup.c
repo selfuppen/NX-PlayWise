@@ -453,6 +453,8 @@ static PtcErrorCode restore_install_snapshot_now(PtcSysmodule *sysmodule, PtcSet
     runtime_state.bedtime_window_instance_id = 0;
     runtime_state.bedtime_start_day_index = 0;
     runtime_state.bedtime_skipped_instance_id = 0;
+    runtime_state.school_skips = (PtcSchoolSkips){0};
+    runtime_state.schedule_recompose = false;
     runtime_state.apply_pending_confirmation = false;
     runtime_state.apply_confirmation_deadline = 0;
     runtime_state.pending_mode = 0;

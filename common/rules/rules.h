@@ -102,7 +102,50 @@ typedef struct {
     uint16_t end_minute;
     uint64_t window_instance_id;
     PtcBedtimeSource source;
-} PtcBedtimeEvaluation;
+} PtcScheduleWindow;
+
+typedef PtcScheduleWindow PtcBedtimeEvaluation;
+
+#define PTC_SCHOOL_WINDOWS_PER_DAY 3u
+#define PTC_SCHOOL_SKIP_CAPACITY 8u
+
+typedef struct {
+    uint16_t start_minute;
+    uint16_t end_minute;
+} PtcSchoolWindow;
+
+typedef struct {
+    uint8_t count;
+    PtcSchoolWindow windows[PTC_SCHOOL_WINDOWS_PER_DAY];
+} PtcSchoolDay;
+
+typedef struct {
+    bool enabled;
+    bool pause_on_holidays;
+    PtcSchoolDay week[7];
+    PtcBedtimeOverrideMode date_mode;
+    uint16_t date_start;
+    uint16_t date_end;
+    PtcSchoolDay date_windows;
+} PtcSchoolPolicy;
+
+typedef struct {
+    uint64_t ids[PTC_SCHOOL_SKIP_CAPACITY];
+} PtcSchoolSkips;
+
+typedef struct {
+    PtcScheduleWindow bedtime;
+    PtcScheduleWindow school;
+} PtcScheduleEvaluation;
+
+typedef struct {
+    bool available;
+    bool enabled;
+    PtcScheduleWindow current;
+    PtcScheduleWindow next;
+    PtcScheduleWindow skipped;
+    uint8_t forecast_count[7];
+} PtcSchoolStatus;
 
 typedef struct {
     PtcDayRule week[7];
@@ -115,6 +158,7 @@ typedef struct {
     PtcDayRule holiday_rule;
     PtcDayRule makeup_workday_rule;
     PtcBedtimePolicy bedtime;
+    PtcSchoolPolicy school;
     const PtcHolidayCalendarSet *calendar;
 } PtcRules;
 
@@ -152,5 +196,20 @@ PtcBedtimeEvaluation ptc_bedtime_evaluate(
     uint16_t minute_of_day);
 uint64_t ptc_bedtime_window_instance_id(uint16_t start_day_index, uint16_t start_minute);
 const char *ptc_bedtime_source_name(PtcBedtimeSource source);
+void ptc_school_policy_default(PtcSchoolPolicy *policy);
+bool ptc_school_policy_is_valid(const PtcSchoolPolicy *policy);
+const PtcSchoolDay *ptc_school_resolve_day(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, PtcBedtimeSource *source);
+static inline bool ptc_schedule_id_is_school(uint64_t id)
+{
+    return (id >> 38) == 1u;
+}
+bool ptc_school_is_skipped(const PtcSchoolSkips *skips, uint64_t id);
+PtcScheduleWindow ptc_school_find_window(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, uint16_t minute_of_day, uint64_t id);
+PtcScheduleEvaluation ptc_schedule_evaluate(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, uint16_t minute_of_day, uint64_t bedtime_skip, const PtcSchoolSkips *school_skips);
+PtcScheduleWindow ptc_school_next_window(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, uint16_t minute_of_day, const PtcSchoolSkips *skips, bool skipped_only);
 
 #endif

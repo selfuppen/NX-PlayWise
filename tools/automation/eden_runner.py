@@ -26,12 +26,15 @@ from tools.lib.ptc_token_v2 import encode_token, tier_for_minutes
 ROOT = Path(__file__).resolve().parents[2]
 APP = Path("sdmc/switch/playwise-eden")
 SCENARIOS = ("setup", "reopen", "pin_cancel", "pin_wrong", "pin_correct", "code_success", "code_replay")
-SUITES = ("smoke", "main", "support", "web", "plans", "input", "input-hold", "dock",
+SUITES = ("smoke", "main", "support", "web", "plans", "school", "input", "input-hold", "dock",
           "notifications", "safeguards", "refresh")
 
 
 def scenario_names(suite: str) -> tuple[str, ...]:
     require(suite in SUITES, "unknown suite")
+    if suite == "school":
+        from tools.automation.eden_school_flow import SCHOOL_SCENARIOS
+        return SCHOOL_SCENARIOS
     if suite == "refresh":
         from tools.automation.eden_refresh_flow import REFRESH_SCENARIOS
         return REFRESH_SCENARIOS
@@ -556,7 +559,7 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
     if args.suite == "notifications":
         for name in ("eden_main_flow.py", "eden_notification_flow.py"):
             shutil.copy2(Path(__file__).with_name(name), artifacts / name)
-    if args.suite in ("main", "support", "web", "plans", "input", "input-hold", "dock", "safeguards", "refresh"):
+    if args.suite in ("main", "support", "web", "plans", "school", "input", "input-hold", "dock", "safeguards", "refresh"):
         shutil.copy2(Path(__file__).with_name("eden_main_flow.py"), artifacts / "eden_main_flow.py")
     if args.suite == "refresh":
         shutil.copy2(Path(__file__).with_name("eden_refresh_flow.py"), artifacts / "eden_refresh_flow.py")
@@ -568,6 +571,8 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         shutil.copy2(Path(__file__).with_name("eden_support_flow.py"), artifacts / "eden_support_flow.py")
     if args.suite in ("plans", "input", "input-hold"):
         shutil.copy2(Path(__file__).with_name("eden_plan_flow.py"), artifacts / "eden_plan_flow.py")
+    if args.suite == "school":
+        shutil.copy2(Path(__file__).with_name("eden_school_flow.py"), artifacts / "eden_school_flow.py")
     if args.suite in ("input", "input-hold"):
         shutil.copy2(Path(__file__).with_name("eden_input_flow.py"), artifacts / "eden_input_flow.py")
     if args.suite == "web":
@@ -1185,6 +1190,10 @@ def verify(output: Path) -> dict:
             from tools.automation.eden_plan_flow import verify_plans
             verify_plans(output)
             return summary
+        if summary.get("suite") == "school":
+            from tools.automation.eden_school_flow import verify_school
+            verify_school(output)
+            return summary
         if summary.get("suite") in ("input", "input-hold"):
             from tools.automation.eden_input_flow import verify_input
             verify_input(output, include_matrix=summary["suite"] == "input")
@@ -1398,6 +1407,11 @@ def run(args: argparse.Namespace) -> int:
             class PlanSuite(PlanFlow, Suite):
                 pass
             suite_class = PlanSuite
+        elif args.suite == "school":
+            from tools.automation.eden_school_flow import SchoolFlow
+            class SchoolSuite(SchoolFlow, Suite):
+                pass
+            suite_class = SchoolSuite
         elif args.suite in ("input", "input-hold"):
             from tools.automation.eden_input_flow import InputFlow, InputHoldFlow
             flow = InputHoldFlow if args.suite == "input-hold" else InputFlow
@@ -1441,7 +1455,7 @@ def run(args: argparse.Namespace) -> int:
     if (app / "auth.json").is_file():
         auth = read(app / "auth.json")
         save(output / "app-final/auth-counters.json", {key: auth[key] for key in ("failed_attempts", "cooldown_until")})
-    if args.suite in ("plans", "input", "input-hold"):
+    if args.suite in ("plans", "school", "input", "input-hold"):
         for name in ("calendars", "calendar-import", "inbox"):
             if (app / name).is_dir():
                 shutil.copytree(app / name, output / "app-final" / name)

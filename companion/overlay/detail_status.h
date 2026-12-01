@@ -13,6 +13,7 @@ static inline PtcRestrictionReason ptc_overlay_detail_reason(const PtcCompanionR
         !s->temporary_unlocked_available || s->temporary_unlocked) return PTC_REASON_NONE;
     if (s->bedtime_available && s->bedtime_active && !s->bedtime_skipped)
         return PTC_REASON_BEDTIME;
+    if (s->school.current.active) return PTC_REASON_SCHOOL;
     if (s->eye_care_available && !strcmp(s->eye_care_phase, "resting"))
         return PTC_REASON_EYE;
     if (s->dock_available && s->dock_restriction_active)
@@ -25,6 +26,7 @@ static inline bool ptc_overlay_detail_matches(const PtcReasonDetail *d, const Pt
     PtcRestrictionReason reason = ptc_overlay_detail_reason(s);
     if (reason == PTC_REASON_NONE || s->day_index != d->day || d->reason != reason) return false;
     if (reason == PTC_REASON_BEDTIME) return d->instance == s->bedtime_window_instance_id;
+    if (reason == PTC_REASON_SCHOOL) return d->instance == s->school.current.window_instance_id;
     if (reason == PTC_REASON_EYE) return d->instance == s->eye_care_break_id;
     return d->instance == (uint64_t)d->day + 1;
 }

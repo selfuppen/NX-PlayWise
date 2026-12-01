@@ -148,14 +148,19 @@ void discard_holiday_draft(UiState *ui)
 void update_bedtime_dirty(UiState *ui)
 {
     if (!ui) return;
-    ui->model.bedtime_dirty = ptc_ui_bedtime_section_dirty(&ui->model,
-        ui->model.bedtime_section);
+    ui->model.bedtime_dirty = ui->model.bedtime_section == PTC_UI_BEDTIME_SCHOOL ? ui->model.school_dirty :
+        ptc_ui_bedtime_section_dirty(&ui->model, ui->model.bedtime_section);
 }
 
 void discard_bedtime_draft(UiState *ui)
 {
     if (!ui) return;
-    ptc_ui_bedtime_discard_section(&ui->model, ui->model.bedtime_section);
+    if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
+        ui->model.draft_school_policy = ui->model.school_policy;
+        ui->model.school_dirty = false;
+        ui->model.school_copy_active = false;
+        ui->model.school_edit_date = false;
+    } else ptc_ui_bedtime_discard_section(&ui->model, ui->model.bedtime_section);
     update_bedtime_dirty(ui);
     snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_MODIFICATION_OF_THE_CURRENT_BEDTIME_SUBPAGE));
 }
@@ -166,6 +171,7 @@ static const char *bedtime_section_name(PtcUiBedtimeSection section)
     case PTC_UI_BEDTIME_WEEKLY: return ptc_ui_text(PTC_UI_T_WEEKLY_BEDTIME);
     case PTC_UI_BEDTIME_CALENDAR: return ptc_ui_text(PTC_UI_T_GOING_TO_BED_ON_HOLIDAYS);
     case PTC_UI_BEDTIME_SCHEDULED: return ptc_ui_text(PTC_UI_T_GO_TO_BED_ON_THE_SPECIFIED_DATE);
+    case PTC_UI_BEDTIME_SCHOOL: return ptc_ui_text(PTC_UI_T_SCHOOL_TITLE);
     default: return ptc_ui_text(PTC_UI_T_BEDTIME);
     }
 }
@@ -186,7 +192,7 @@ void finish_bedtime_navigation(UiState *ui)
     section = ui->pending_bedtime_section;
     ui->pending_bedtime_section = -1;
     ui->model.bedtime_switch_pending = false;
-    if (section >= PTC_UI_BEDTIME_WEEKLY && section <= PTC_UI_BEDTIME_SCHEDULED) {
+    if (section >= PTC_UI_BEDTIME_WEEKLY && section <= PTC_UI_BEDTIME_SCHOOL) {
         ui->model.bedtime_section = (PtcUiBedtimeSection)section;
         ui->model.selected_index = 0;
         ui->model.bedtime_section_focused = false;
@@ -197,6 +203,37 @@ void finish_bedtime_navigation(UiState *ui)
     }
 }
 
+static void save_school_from_page(UiState *ui)
+{
+    PtcUiModel *model = &ui->model;
+    if (!model->school_dirty) return;
+    if (!ptc_school_policy_is_valid(&model->draft_school_policy)) {
+        snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_INVALID));
+        return;
+    }
+#ifndef PLAYWISE_EDEN
+    if (model->draft_school_policy.enabled && !model->bedtime_official_setting_confirmed) {
+        submit_bedtime_confirmation(ui);
+        return;
+    }
+#endif
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    PtcRules rules = {0};
+    rules.school = model->draft_school_policy;
+    rules.calendar = model->calendar;
+    bool needs_hold = rules.school.enabled && !model->school_status.current.active;
+    if (needs_hold && ptc_ui_status_is_fresh(model, (int64_t)now) && local) {
+        PtcScheduleEvaluation schedule = ptc_schedule_evaluate(&rules, model->day_index,
+            ptc_weekday_from_day_index(model->day_index), (uint16_t)(local->tm_hour * 60 + local->tm_min), 0, NULL);
+        needs_hold = schedule.school.active;
+    }
+    if (needs_hold) {
+        open_danger_confirm_overlay(ui, PTC_UI_OPERATION_SAVE_SCHOOL,
+            ptc_ui_text(PTC_UI_T_SCHOOL_SAVE_DANGER), ptc_ui_text(PTC_UI_T_SAVE_WILL_IMMEDIATELY_PAUSE_THE_GAME_AND));
+    } else submit_school_policy(ui);
+}
+
 void save_bedtime_from_page(UiState *ui)
 {
     PtcBedtimePolicy draft;
@@ -204,6 +241,10 @@ void save_bedtime_from_page(UiState *ui)
     if (!ui || ui->waiting) return;
     if (ui->model.disable_flag_present) {
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_IN_EMERGENCY_DEACTIVATION_THE_BEDTIME_SETTING_IS));
+        return;
+    }
+    if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
+        save_school_from_page(ui);
         return;
     }
     if (!ui->model.bedtime_dirty) {
@@ -241,8 +282,8 @@ void select_bedtime_section(UiState *ui, int section)
 {
     if (!ui) return;
     ui->model.bedtime_master_focused = false;
-    if (section < PTC_UI_BEDTIME_WEEKLY) section = PTC_UI_BEDTIME_SCHEDULED;
-    if (section > PTC_UI_BEDTIME_SCHEDULED) section = PTC_UI_BEDTIME_WEEKLY;
+    if (section < PTC_UI_BEDTIME_WEEKLY) section = PTC_UI_BEDTIME_SCHOOL;
+    if (section > PTC_UI_BEDTIME_SCHOOL) section = PTC_UI_BEDTIME_WEEKLY;
     if (section == (int)ui->model.bedtime_section) return;
     update_bedtime_dirty(ui);
     if (ui->model.bedtime_dirty) {
@@ -261,6 +302,119 @@ void select_bedtime_section(UiState *ui, int section)
     ui->model.bedtime_section_focused = false;
     ui->model.parent_footer_focused = false;
     update_bedtime_dirty(ui);
+}
+
+static PtcSchoolDay *school_editor_day(PtcUiModel *model)
+{
+    return model->school_edit_date ? &model->draft_school_policy.date_windows :
+        &model->draft_school_policy.week[model->school_editor_day];
+}
+
+static void school_mark_dirty(UiState *ui)
+{
+    ui->model.school_dirty = true;
+    update_bedtime_dirty(ui);
+}
+
+void school_accept_time(UiState *ui, uint16_t minute)
+{
+    PtcUiModel *model = &ui->model;
+    int part = model->school_editor_field;
+    unsigned index = (unsigned)(part / 3);
+    PtcSchoolDay *day = school_editor_day(model);
+    if (index >= PTC_SCHOOL_WINDOWS_PER_DAY || index > day->count) return;
+    PtcSchoolWindow *span = &day->windows[index];
+    if (index == day->count) {
+        if (part % 3 != 0 || minute >= 1440u) return;
+        *span = (PtcSchoolWindow){minute, (uint16_t)(minute <= 1380u ? minute + 60u : 1440u)};
+        ++day->count;
+    } else if (part % 3 == 0) span->start_minute = minute;
+    else span->end_minute = minute;
+    school_mark_dirty(ui);
+}
+
+void school_page_action(UiState *ui, int field)
+{
+    PtcUiModel *model = &ui->model;
+    PtcSchoolPolicy *draft = &model->draft_school_policy;
+    if (ui->waiting || field < 0 || field >= PTC_UI_SCHOOL_FIELD_COUNT) return;
+    model->selected_index = field;
+    if (field == PTC_UI_SCHOOL_SKIP || field == PTC_UI_SCHOOL_UNSKIP) {
+        request_school_skip(ui, field == PTC_UI_SCHOOL_UNSKIP, false);
+        return;
+    }
+    if (field == PTC_UI_SCHOOL_DISCARD) {
+        discard_bedtime_draft(ui);
+        return;
+    }
+    if (model->disable_flag_present) return;
+    if (field <= PTC_UI_SCHOOL_DAY_LAST) {
+        if (model->school_copy_active) {
+            if (field != model->school_editor_day) model->school_copy_days ^= (uint8_t)(1u << field);
+        } else {
+            model->school_edit_date = false;
+            model->school_editor_day = field;
+        }
+        return;
+    }
+    switch (field) {
+    case PTC_UI_SCHOOL_SAVE: save_bedtime_from_page(ui); return;
+    case PTC_UI_SCHOOL_ENABLE: draft->enabled = !draft->enabled; break;
+    case PTC_UI_SCHOOL_HOLIDAYS: draft->pause_on_holidays = !draft->pause_on_holidays; break;
+    case PTC_UI_SCHOOL_DATE_MODE:
+        draft->date_mode = (PtcBedtimeOverrideMode)((draft->date_mode + 1) % 3);
+        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_CUSTOM) model->school_edit_date = false;
+        if (draft->date_end < model->day_index) draft->date_start = draft->date_end = model->day_index;
+        if (draft->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM && !draft->date_windows.count) {
+            draft->date_windows = draft->week[model->school_editor_day];
+            if (!draft->date_windows.count) draft->date_windows = (PtcSchoolDay){1, {{480, 720}}};
+        }
+        break;
+    case PTC_UI_SCHOOL_DATE_START:
+        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
+            edit_date_range_start(ui, &draft->date_start, &draft->date_end)) school_mark_dirty(ui);
+        return;
+    case PTC_UI_SCHOOL_DATE_LENGTH:
+        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
+            edit_date_range_span(ui, draft->date_start, &draft->date_end)) school_mark_dirty(ui);
+        return;
+    case PTC_UI_SCHOOL_EDIT_DATE:
+        if (draft->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM) model->school_edit_date = !model->school_edit_date;
+        model->school_copy_active = false;
+        return;
+    case PTC_UI_SCHOOL_COPY:
+        if (model->school_edit_date) return;
+        if (model->school_copy_active && model->school_copy_days) {
+            for (unsigned day = 0; day < 7; ++day)
+                if (model->school_copy_days & (1u << day)) draft->week[day] = draft->week[model->school_editor_day];
+            school_mark_dirty(ui);
+        }
+        model->school_copy_active = !model->school_copy_active;
+        model->school_copy_days = 0;
+        return;
+    default: {
+        int part = field - PTC_UI_SCHOOL_TIME_FIRST;
+        unsigned index = (unsigned)(part / 3);
+        PtcSchoolDay *day = school_editor_day(model);
+        if (index > day->count || (index == day->count && part % 3 != 0)) return;
+        if (part % 3 == 2) {
+            for (unsigned i = index + 1; i < day->count; ++i) day->windows[i - 1] = day->windows[i];
+            day->windows[--day->count] = (PtcSchoolWindow){0};
+            model->selected_index = field - 2;
+            break;
+        }
+        bool start = part % 3 == 0;
+        uint16_t initial = index == day->count ? (index ? day->windows[index - 1].end_minute : 480u) :
+            (start ? day->windows[index].start_minute : day->windows[index].end_minute);
+        model->school_editor_field = part;
+        ptc_ui_numpad_open(model, PTC_UI_NUMPAD_SCHOOL_TIME, PTC_UI_OVERLAY_NONE,
+            ptc_ui_text(start ? PTC_UI_T_SCHOOL_START : PTC_UI_T_SCHOOL_STOP),
+            ptc_ui_text(PTC_UI_T_SELECT_HOURS_OR_MINUTES_ADJUST_THE_RIGHT), 4, 0, start ? 1439 : 1440,
+            initial < 1440u || !start ? initial : 1439u);
+        return;
+    }
+    }
+    school_mark_dirty(ui);
 }
 
 void open_bedtime_window_editor(UiState *ui, int weekday)

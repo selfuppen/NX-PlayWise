@@ -83,6 +83,7 @@ unsigned ptc_config_rule_group(const char *k)
     if (!strcmp(k, "daily_buffer_minutes")) return PTC_CONFIG_BUFFER;
     if (!strncmp(k, "holiday_", 8) || !strncmp(k, "makeup_workday_", 15)) return PTC_CONFIG_HOLIDAY;
     if (!strncmp(k, "bedtime_", 8)) return PTC_CONFIG_BEDTIME;
+    if (!strcmp(k, "school")) return PTC_CONFIG_SCHOOL;
     if (!strncmp(k, "eye_care_", 9)) return PTC_CONFIG_EYE;
     if (!strcmp(k, "force_docked") || !strncmp(k, "undocked_", 9)) return PTC_CONFIG_DOCK;
     return 0;
@@ -172,6 +173,8 @@ bool ptc_config_rules_decode(const cJSON *o, PtcRules *r)
     r->bedtime.scheduled_override.start_day_index = u16(o, "bedtime_scheduled_start_day_index", 0);
     r->bedtime.scheduled_override.end_day_index = u16(o, "bedtime_scheduled_end_day_index", 0);
     decode_special(o, "bedtime_scheduled_", &r->bedtime.scheduled_override.rule);
+    const cJSON *school = cJSON_GetObjectItemCaseSensitive(o, "school");
+    if (school && !ptc_school_policy_decode(school, &r->school)) return false;
     return ptc_scheduled_override_is_valid(&r->scheduled_override) && ptc_autonomy_policy_is_valid(&r->autonomy_policy) &&
         ptc_eye_care_policy_is_valid(&r->eye_care) && ptc_bedtime_policy_is_valid(&r->bedtime);
 }
@@ -217,6 +220,9 @@ bool ptc_config_rules_valid(const cJSON *o)
          !rule_mode(cJSON_GetObjectItemCaseSensitive(o, "bedtime_holiday_mode"), true) ||
          !rule_mode(cJSON_GetObjectItemCaseSensitive(o, "bedtime_makeup_mode"), true) ||
          !cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(o, "bedtime_scheduled_present")))) return false;
+    const cJSON *school = cJSON_GetObjectItemCaseSensitive(o, "school");
+    PtcSchoolPolicy policy;
+    if (school && !ptc_school_policy_decode(school, &policy)) return false;
     return true;
 }
 
@@ -503,6 +509,7 @@ bool ptc_config_archive_load(PtcStorage *s, const char *path, const char *stage,
 cJSON *ptc_config_merge_rules(const cJSON *current, const cJSON *source, unsigned groups, uint16_t day)
 {
     if (!ptc_config_rules_valid(current) || !ptc_config_rules_valid(source)) return NULL;
+    if (!cJSON_HasObjectItem(source, "school")) groups &= ~PTC_CONFIG_SCHOOL;
     const cJSON *date = cJSON_GetObjectItemCaseSensitive(source, "today_override_day_index");
     if ((groups & PTC_CONFIG_TODAY) && (!date || date->valueint != day)) return NULL;
     cJSON *out = cJSON_Duplicate(current, true);

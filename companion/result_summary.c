@@ -35,6 +35,47 @@ static unsigned long long u64_value(const cJSON *object, const char *key)
         ? (unsigned long long)item->valuedouble : 0ULL;
 }
 
+static bool parse_school_window(const cJSON *object, const char *key, PtcScheduleWindow *out)
+{
+    const cJSON *window = cJSON_GetObjectItemCaseSensitive(object, key);
+    if (cJSON_IsNull(window)) return true;
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(window, "id");
+    if (!cJSON_IsNumber(id) || id->valuedouble < (double)(UINT64_C(1) << 38) ||
+        id->valuedouble >= (double)(UINT64_C(1) << 39)) return false;
+    uint64_t exact_id = (uint64_t)id->valuedouble;
+    int day = number_value(window, "day", -1);
+    int start = number_value(window, "start", -1);
+    int end = number_value(window, "end", -1);
+    if (id->valuedouble != (double)exact_id || day < 0 || day > UINT16_MAX ||
+        start < 0 || end <= start || end > 1440 || (uint16_t)(exact_id >> 22) != day ||
+        ((exact_id >> 11) & 2047u) != (unsigned)start || (exact_id & 2047u) != (unsigned)end) return false;
+    *out = (PtcScheduleWindow){true, (uint16_t)day, (uint16_t)start, (uint16_t)end, exact_id,
+        PTC_BEDTIME_SOURCE_WEEKLY};
+    return true;
+}
+
+static PtcSchoolStatus parse_school_status(const cJSON *state)
+{
+    PtcSchoolStatus school = {0};
+    const cJSON *object = cJSON_GetObjectItemCaseSensitive(state, "school");
+    const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(object, "enabled");
+    const cJSON *forecast = cJSON_GetObjectItemCaseSensitive(object, "forecast");
+    if (!cJSON_IsBool(enabled) || !cJSON_IsArray(forecast) || cJSON_GetArraySize(forecast) != 7 ||
+        !parse_school_window(object, "current", &school.current) ||
+        !parse_school_window(object, "next", &school.next) ||
+        !parse_school_window(object, "skipped", &school.skipped)) return (PtcSchoolStatus){0};
+    for (int day = 0; day < 7; ++day) {
+        const cJSON *count = cJSON_GetArrayItem(forecast, day);
+        if (!cJSON_IsNumber(count) || count->valuedouble != count->valueint ||
+            count->valueint < 0 || count->valueint > (int)PTC_SCHOOL_WINDOWS_PER_DAY)
+            return (PtcSchoolStatus){0};
+        school.forecast_count[day] = (uint8_t)count->valueint;
+    }
+    school.available = true;
+    school.enabled = cJSON_IsTrue(enabled);
+    return school;
+}
+
 bool ptc_companion_result_summary_parse(const char *result_json, PtcCompanionResultSummary *out)
 {
     return ptc_companion_result_summary_parse_document(result_json, out, NULL);
@@ -177,6 +218,7 @@ bool ptc_companion_result_summary_parse_document(const char *result_json,
     }
     out->bedtime_official_setting_confirmed = bool_value(bedtime, "official_setting_confirmed", false);
     out->bedtime_overlay_verified = bool_value(bedtime, "overlay_verified", false);
+    out->school = parse_school_status(state);
     snprintf(out->bedtime_source, sizeof(out->bedtime_source), "%s", string_value(bedtime, "source"));
     snprintf(out->bedtime_recovery_phase, sizeof(out->bedtime_recovery_phase), "%s",
         string_value(bedtime, "recovery_phase"));
@@ -200,7 +242,7 @@ bool ptc_companion_result_summary_parse_document(const char *result_json,
     out->eye_care_unlimited_capped = bool_value(eye_care, "unlimited_capped", false);
     snprintf(out->eye_care_phase, sizeof(out->eye_care_phase), "%s", string_value(eye_care, "phase"));
     out->access_recovery_required =
-        (out->daily_restriction_active || (out->bedtime_active && !out->bedtime_skipped) ||
+        (out->daily_restriction_active || (out->bedtime_active && !out->bedtime_skipped) || out->school.current.active ||
          strcmp(out->eye_care_phase, "resting") == 0) &&
         !(out->temporary_unlocked_available && out->temporary_unlocked);
     {

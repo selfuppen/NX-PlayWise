@@ -2,7 +2,7 @@
   "schema_version": 2,
   "reviewed_date": "2026-11-12",
   "scope": "playwise/tools",
-  "script_count": 78,
+  "script_count": 79,
   "scripts": [
     {
       "path": "build/runtime_resource_report.py",
@@ -327,6 +327,11 @@
       "path": "automation/eden_plan_flow.py",
       "category": "automation",
       "purpose": "X01日历导入应用与X04就寝分区草稿、重开持久化"
+    },
+    {
+      "path": "automation/eden_school_flow.py",
+      "category": "automation",
+      "purpose": "上课时段编辑、单次跳过、同日到期与重开回归"
     },
     {
       "path": "automation/sys_botbase_client.py",

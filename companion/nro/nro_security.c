@@ -129,6 +129,10 @@ void dispatch_auth_retry(UiState *ui, AuthRetryAction action)
     case AUTH_RETRY_CLEAR_BEDTIME_SKIP:
         request_clear_bedtime_skip(ui);
         break;
+    case AUTH_RETRY_SCHOOL_SKIP:
+    case AUTH_RETRY_SCHOOL_UNSKIP:
+        request_school_skip(ui, action == AUTH_RETRY_SCHOOL_UNSKIP, true);
+        break;
     case AUTH_RETRY_NONE:
     default:
         break;

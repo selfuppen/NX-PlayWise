@@ -502,6 +502,9 @@ static const char *activity_action_for_request(PtcRequestType type)
     case PTC_REQUEST_SET_SCHEDULED_OVERRIDE: return "scheduled_update";
     case PTC_REQUEST_SET_AUTONOMY_POLICY: return "autonomy_update";
     case PTC_REQUEST_SET_BEDTIME_POLICY: return "bedtime_update";
+    case PTC_REQUEST_SET_SCHOOL_POLICY: return "school_update";
+    case PTC_REQUEST_SKIP_SCHOOL: return "school_skip";
+    case PTC_REQUEST_CLEAR_SCHOOL_SKIP: return "school_skip_cleared";
     case PTC_REQUEST_SET_EYE_CARE_POLICY: return "eye_care_update";
     case PTC_REQUEST_SKIP_EYE_CARE_BREAK: return "eye_care_skip";
     case PTC_REQUEST_CONFIRM_BEDTIME_REQUIREMENTS: return "bedtime_confirm";

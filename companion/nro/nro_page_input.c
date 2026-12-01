@@ -136,6 +136,40 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
     }
 }
 
+static bool handle_school_page_input(UiState *ui, u64 down)
+{
+    PtcUiModel *model = &ui->model;
+    if (model->bedtime_section != PTC_UI_BEDTIME_SCHOOL ||
+        (down & (HidNpadButton_B | HidNpadButton_L | HidNpadButton_R))) return false;
+    if (down & HidNpadButton_A) school_page_action(ui, model->selected_index);
+    else if (down & HidNpadButton_Plus) school_page_action(ui, PTC_UI_SCHOOL_SAVE);
+    else if (down & HidNpadButton_Minus) school_page_action(ui, PTC_UI_SCHOOL_ENABLE);
+    else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+    else if (down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right)) {
+        PtcUiRect from = ptc_ui_bedtime_field_rect(model->bedtime_section, model->selected_index);
+        int best = model->selected_index;
+        int best_distance = 1000000;
+        for (int index = 0; index < PTC_UI_SCHOOL_FIELD_COUNT; ++index) {
+            if (!ptc_ui_school_field_visible(model, index)) continue;
+            PtcUiRect candidate = ptc_ui_bedtime_field_rect(model->bedtime_section, index);
+            int dx = (candidate.x + candidate.w / 2) - (from.x + from.w / 2);
+            int dy = (candidate.y + candidate.h / 2) - (from.y + from.h / 2);
+            bool vertical = (down & (HidNpadButton_Up | HidNpadButton_Down)) != 0;
+            int advance = vertical ? dy : dx;
+            if (down & (HidNpadButton_Up | HidNpadButton_Left)) advance = -advance;
+            if (advance <= 0) continue;
+            int nearest = advance + 3 * abs(vertical ? dx : dy);
+            if (nearest < best_distance) {
+                best = index;
+                best_distance = nearest;
+            }
+        }
+        if (best != model->selected_index) ptc_audio_play(PTC_SE_FOCUS);
+        model->selected_index = best;
+    }
+    return true;
+}
+
 static void handle_bedtime_page_input(UiState *ui, u64 down)
 {
     PtcBedtimePolicy *draft = &ui->model.draft_bedtime_policy;
@@ -145,6 +179,8 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
             snprintf(ui->model.message, sizeof(ui->model.message),
                 "%s", ptc_ui_text(PTC_UI_T_PLEASE_WAIT_UNTIL_THE_BEDTIME_SETTINGS_ARE));
         }
+    } else if (handle_school_page_input(ui, down)) {
+        return;
     } else if (down & HidNpadButton_B) {
         ptc_audio_play(PTC_SE_CANCEL);
         request_bedtime_leave(ui, -1, true);

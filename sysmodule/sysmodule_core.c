@@ -189,10 +189,10 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
         }
     }
     active_rule = ptc_rules_today_rule(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
-    bedtime = ptc_bedtime_evaluate(
-        &rules, now.day_index, ptc_weekday_from_day_index(now.day_index), now.minute_of_day);
-    bedtime_should_enforce = bedtime.active &&
-        runtime_state.bedtime_skipped_instance_id != bedtime.window_instance_id;
+    PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
+    bedtime = schedule.bedtime.active ? schedule.bedtime : schedule.school;
+    bedtime_should_enforce = bedtime.active;
+    bool schedule_mode_changed = schedule.school.active && !runtime_state.schedule_recompose;
     PtcOperationModeStatus dock_mode = { PTC_OPERATION_MODE_UNKNOWN, false, false };
     previous_eye_state = runtime_state;
     dock_sample_usage_observed_mode(sysmodule, &rules, &runtime_state, now, &observation, &dock_mode);
@@ -335,22 +335,26 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             return 0;
         }
     }
-    if (eye_exit && bedtime_should_enforce) {
+    if (eye_exit && bedtime_should_enforce && !runtime_state.bedtime_enforced) {
         PtcPctlSettingsSnapshot eye_snapshot;
-        if (!load_eye_care_snapshot(sysmodule, &eye_snapshot) ||
+        if (!load_eye_care_snapshot(sysmodule, &eye_snapshot) || !recovery_begin(sysmodule, request, now) ||
             !save_bedtime_snapshot(sysmodule, &eye_snapshot, &bedtime, now.unix_seconds)) {
             append_event(sysmodule, NULL, "pctl_backup_failed", PTC_ERR_PCTL_BACKUP_FAILED,
                 "eye_care_bedtime_handover");
+            if (recovery_owned_by(sysmodule, request) && !recovery_rollback(sysmodule))
+                write_disable_flag(sysmodule, "schedule_snapshot_restore_failed\n");
             return 0;
         }
         bedtime_snapshot_transferred = true;
     }
-    bool restore_bedtime = runtime_state.bedtime_enforced &&
-        (!bedtime_should_enforce || runtime_state.bedtime_window_instance_id != bedtime.window_instance_id);
+    /* The snapshot belongs to the continuous block, not its displayed window. */
+    bool restore_bedtime = runtime_state.bedtime_enforced && !bedtime_should_enforce;
     if (restore_bedtime) {
         observation.sampled = false;
         err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now);
         if (err != PTC_ERR_OK) {
+            if (runtime_state.schedule_recompose && recovery_owned_by(sysmodule, request))
+                (void)recovery_rollback(sysmodule);
             write_disable_flag(sysmodule, "bedtime_restore_failed\n");
             append_event(sysmodule, NULL, "pctl_apply_failed", PTC_ERR_BEDTIME_RECOVERY_FAILED,
                 "bedtime_exit");
@@ -366,7 +370,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
         runtime_state.last_enforced_minutes == target_minutes &&
         runtime_state.bedtime_enforced == bedtime_should_enforce &&
         runtime_state.dock_enforced == dock_should_enforce &&
-        (!bedtime_should_enforce || runtime_state.bedtime_window_instance_id == bedtime.window_instance_id)) {
+        !schedule_mode_changed) {
         /* Fast path: the composed target is unchanged from the last tick. A
            transient read_status failure is treated as "assume still in effect"
            (do not act on unknown state); if PCTL had actually lost the setting
@@ -392,10 +396,12 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             ? load_dock_snapshot(sysmodule, &bedtime_snapshot)
             : sysmodule->pctl->vtable->snapshot_settings &&
                 sysmodule->pctl->vtable->snapshot_settings(sysmodule->pctl, &bedtime_snapshot) == PTC_ERR_OK;
-        if (!snapshot_ok ||
+        if (!snapshot_ok || !recovery_begin(sysmodule, request, now) ||
             !save_bedtime_snapshot(sysmodule, &bedtime_snapshot, &bedtime, now.unix_seconds)) {
             append_event(sysmodule, NULL, "pctl_backup_failed", PTC_ERR_PCTL_BACKUP_FAILED,
                 "bedtime_entry");
+            if (recovery_owned_by(sysmodule, request) && !recovery_rollback(sysmodule))
+                write_disable_flag(sysmodule, "schedule_snapshot_restore_failed\n");
             return 0;
         }
     }
@@ -452,9 +458,13 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     runtime_state.last_enforced_day_index = now.day_index;
     runtime_state.last_enforced_mode = target_mode;
     runtime_state.last_enforced_minutes = target_minutes;
+    if (bedtime_should_enforce && !runtime_state.bedtime_enforced) {
+        runtime_state.bedtime_window_instance_id = bedtime.window_instance_id;
+        runtime_state.bedtime_start_day_index = bedtime.start_day_index;
+    }
     runtime_state.bedtime_enforced = bedtime_should_enforce;
-    runtime_state.bedtime_window_instance_id = bedtime_should_enforce ? bedtime.window_instance_id : 0;
-    runtime_state.bedtime_start_day_index = bedtime_should_enforce ? bedtime.start_day_index : 0;
+    runtime_state.schedule_recompose = bedtime_should_enforce &&
+        (runtime_state.schedule_recompose || schedule.school.active);
     if (!eye_direct && eye_exit && !bedtime_should_enforce && !dock_should_enforce && err == PTC_ERR_OK &&
         observed_status.configured_minutes_available && observed_status.remaining_available &&
         observed_status.configured_minutes == base_minutes && observed_status.remaining_minutes <= base_minutes) {

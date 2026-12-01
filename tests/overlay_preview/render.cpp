@@ -51,6 +51,7 @@ public:
     int parent_pin_focus_ = 1;
     int preview_focus_ = 1;
     int confirm_focus_ = 1;
+    PtcScheduleWindow parent_school_window_{};
     int result_focus_ = 0;
     int keypad_nav_focus_ = -1;
     PtcOverlayCountdownWatch countdown_watch_{};

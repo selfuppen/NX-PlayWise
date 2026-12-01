@@ -681,6 +681,10 @@ void handle_touch(UiState *ui, int x, int y)
         }
         break;
     case PTC_UI_HIT_BEDTIME_FIELD:
+        if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
+            school_page_action(ui, hit.index);
+            break;
+        }
         ui->model.bedtime_master_focused = false;
         ui->model.bedtime_section_focused = false;
         ui->model.selected_index = hit.index;

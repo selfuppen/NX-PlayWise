@@ -64,6 +64,7 @@ void save_dock_from_page(UiState *ui) { (void)ui; }
 void request_dock_waiver(UiState *ui) { (void)ui; }
 void submit_bedtime_confirmation(UiState *ui) { (void)ui; }
 void submit_bedtime_policy(UiState *ui) { (void)ui; }
+void submit_school_policy(UiState *ui) { (void)ui; }
 void dock_page_action(UiState *ui, int action, int delta) { (void)ui; (void)action; (void)delta; }
 bool pin_input(UiState *ui, const char *title, const char *guide, char *out, size_t size)
 {

@@ -56,7 +56,7 @@ bool ptc_reason_event_update(PtcReasonEvent *e, const char *release, const char 
     }
     if (!clock_ok || !identity_ok || !s->reliable || s->captured_at <= 0 ||
         wall < s->captured_at || (s->restricted &&
-        (s->reason <= PTC_REASON_NONE || s->reason > PTC_REASON_DOCK || !s->instance))) {
+        (s->reason <= PTC_REASON_NONE || s->reason > PTC_REASON_SCHOOL || !s->instance))) {
         e->next_repeat_ms = repeat_deadline(ms);
         e->dirty = false;
         e->wake_recheck = false;
@@ -105,7 +105,7 @@ bool ptc_reason_event_update(PtcReasonEvent *e, const char *release, const char 
        Do not mark dirty while waiting: this minute timer must not speed up idle polling. */
     uint32_t max_seconds = s->reason == PTC_REASON_EYE ? 3600 : 86400;
     e->repeat = new_observation && e->handled_valid && same(s, &e->handled) &&
-        (s->reason == PTC_REASON_EYE || s->reason == PTC_REASON_BEDTIME) &&
+        (s->reason == PTC_REASON_EYE || s->reason == PTC_REASON_BEDTIME || s->reason == PTC_REASON_SCHOOL) &&
         s->time_kind == PTC_REASON_TIME_REMAINING &&
         s->remaining_seconds > (uint32_t)(wall - s->captured_at) &&
         s->remaining_seconds <= max_seconds && e->next_repeat_ms != 0 &&

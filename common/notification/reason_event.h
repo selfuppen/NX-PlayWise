@@ -9,7 +9,7 @@
 
 typedef enum {
     PTC_REASON_NONE, PTC_REASON_DAILY, PTC_REASON_BEDTIME,
-    PTC_REASON_EYE, PTC_REASON_DOCK
+    PTC_REASON_EYE, PTC_REASON_DOCK, PTC_REASON_SCHOOL
 } PtcRestrictionReason;
 
 typedef enum {

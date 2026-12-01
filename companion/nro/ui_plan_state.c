@@ -327,7 +327,9 @@ void ptc_ui_build_plan_rules(const PtcUiModel *model, PtcUiPlanKind kind, PtcRul
     rules->autonomy_policy = kind != PTC_UI_PLAN_SAVED && model->draft_autonomy_policy.daily_buffer_minutes > 0 ? model->draft_autonomy_policy : model->autonomy_policy;
     rules->dock_policy = kind != PTC_UI_PLAN_SAVED && model->dock_dirty ? model->draft_dock_policy : model->dock_policy;
     rules->eye_care = kind != PTC_UI_PLAN_SAVED && model->eye_care_dirty ? model->draft_eye_care_policy : model->eye_care_policy;
-    rules->bedtime = kind != PTC_UI_PLAN_SAVED && model->bedtime_dirty ? model->draft_bedtime_policy : model->bedtime_policy;
+    rules->bedtime = kind != PTC_UI_PLAN_SAVED && model->bedtime_dirty && model->bedtime_section != PTC_UI_BEDTIME_SCHOOL ?
+        model->draft_bedtime_policy : model->bedtime_policy;
+    rules->school = model->school_policy;
 }
 
 PtcEffectiveRule ptc_ui_plan_rule(const PtcUiModel *model, PtcUiPlanKind kind)
