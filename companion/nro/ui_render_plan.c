@@ -268,6 +268,40 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
                           12, conclusion.width, 16, 2, UI_RGB(UI_BLENDED(text_secondary)));
     }
 
+    if (kind == PTC_UI_PLAN_WEEKLY) {
+        int limited_days = 0, unlimited_days = 0, total_minutes = 0;
+        for (int d = 0; d < 7; ++d) {
+            if (model->draft_week[d].mode == PTC_RULE_MODE_LIMIT) {
+                ++limited_days;
+                total_minutes += (int)model->draft_week[d].minutes;
+            } else {
+                ++unlimited_days;
+            }
+        }
+        UiRect stats_box = {panel.x + 20, panel.y + 276, panel.width - 40, 58};
+        char mix_txt[64], sum_txt[128], fitted_stat[128];
+        fill_round_rect(pixels, stride, stats_box, 10, UI_PAGE);
+        draw_rect_outline(pixels, stride, stats_box, 10, 1, UI_BORDER);
+        snprintf(mix_txt, sizeof(mix_txt), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_MIX_FMT), limited_days, unlimited_days);
+        int mw = measure_text(mix_txt, 11);
+        fit_text(fitted_stat, sizeof(fitted_stat), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_TITLE), 12,
+                 stats_box.width - 24 - mw - 10);
+        draw_text_bold(pixels, stride, stats_box.x + 12, stats_box.y + 21, fitted_stat, 12, UI_INK);
+        draw_text_bold(pixels, stride, stats_box.x + stats_box.width - 12 - mw, stats_box.y + 21, mix_txt, 11,
+                       unlimited_days == 7 ? UI_SUCCESS : UI_ACCENT);
+        if (limited_days > 0) {
+            int avg = (total_minutes + limited_days / 2) / limited_days;
+            snprintf(sum_txt, sizeof(sum_txt), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_TOTAL_FMT),
+                     total_minutes / 60, total_minutes % 60, avg);
+            fit_text(fitted_stat, sizeof(fitted_stat), sum_txt, 12, stats_box.width - 24);
+            draw_text(pixels, stride, stats_box.x + 12, stats_box.y + 44, fitted_stat, 12, UI_MUTED);
+        } else {
+            fit_text(fitted_stat, sizeof(fitted_stat), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_ALL_UNLIMITED), 12,
+                     stats_box.width - 24);
+            draw_text(pixels, stride, stats_box.x + 12, stats_box.y + 44, fitted_stat, 12, UI_SUCCESS);
+        }
+    }
+
     if (bedtime_notice[0]) {
         draw_wrapped_text(pixels, stride, panel.x + 20, panel.y + panel.height - 34,
                           bedtime_notice, 12, panel.width - 40, 16, 2, UI_DANGER);
@@ -366,78 +400,192 @@ void draw_plan_impact_compact(uint32_t *pixels, uint32_t stride, const PtcUiMode
 
 static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    char text[192], fitted[192], saved[96];
+    char text[192], fitted[192], saved[64], draft_str[64];
     uint8_t weekday = ptc_weekday_from_day_index(model->day_index);
     bool disabled = model->disable_flag_present || model->waiting;
     int selected_day = model->editor_index >= 0 && model->editor_index < 7 ? model->editor_index : 0;
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_BASE_PLAN_CLICK_MODE_OR_QUOTA), 16,
-             ptc_ui_weekly_bulk_rect().x - 54 - 16);
-    draw_text(pixels, stride, 54, 194, fitted, 16, UI_MUTED);
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_bulk_rect(), ptc_ui_text(PTC_UI_T_BATCH_SETUP),
-                          UI_PAGE, UI_ACCENT, model->selected_index == 2, disabled);
+    bool focus_active = !model->parent_footer_focused;
+
+    /* 1. 7-Day Horizontal Strip (Y=176..328, aligned flush with right impact card) */
     for (int slot = 0; slot < 7; ++slot) {
         int day = ptc_ui_weekday_for_display_slot(slot);
         bool selected = slot == model->weekly_grid_slot;
+        bool card_focused = selected && focus_active && model->selected_index == 0;
         bool changed = ptc_ui_day_rule_effectively_changed(model->current_week[day], model->draft_week[day]);
-        UiRect card = to_uirect(ptc_ui_weekly_day_rect(slot));
+        bool is_today = model->status_loaded && day == weekday;
         bool limited = model->draft_week[day].mode == PTC_RULE_MODE_LIMIT;
-        draw_plan_card(pixels, stride, card, selected && model->selected_index == 0 && !model->parent_footer_focused);
-        if (selected && model->selected_index != 0) draw_rect_outline(pixels, stride, card, 10, 2, UI_ACCENT);
-        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 10, card.width - 12, 28},
-                         ptc_ui_weekday_label((unsigned)day), 19, selected ? UI_ACCENT : UI_INK);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(limited ? PTC_UI_T_LIMIT : PTC_UI_T_BASIS_UNLIMITED), 12, card.width - 16);
-        draw_text_center(pixels, stride, (UiRect){card.x + 8, card.y + 42, card.width - 16, 22}, fitted, 12,
+        UiRect card = to_uirect(ptc_ui_weekly_day_rect(slot));
+
+        if (!card_focused) draw_card_shadow(pixels, stride, card, 14);
+        fill_round_rect(pixels, stride, card, 14,
+                        card_focused ? UI_ACCENT_SOFT : (!limited ? UI_SUCCESS_SOFT : UI_SURFACE));
+        if (card_focused) {
+            draw_focus_ring(pixels, stride, card, 14);
+        } else if (selected) {
+            draw_rect_outline(pixels, stride, card, 14, 2, UI_ACCENT);
+        } else {
+            draw_rect_outline(pixels, stride, card, 14, 1, !limited ? UI_SUCCESS_BORDER : UI_BORDER);
+        }
+
+        if (changed) {
+            fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 13, card.y + 9, 6, 6}, 3, UI_WARNING);
+        }
+
+        fit_text(fitted, sizeof(fitted), ptc_ui_weekday_label((unsigned)day), 17, card.width - 14);
+        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 10, card.width - 12, 24},
+                         fitted, 17, selected ? UI_ACCENT : (limited ? UI_INK : UI_SUCCESS));
+
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(limited ? PTC_UI_T_LIMIT : PTC_UI_T_BASIS_UNLIMITED), 11,
+                 card.width - 14);
+        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 38, card.width - 12, 18}, fitted, 11,
                          limited ? UI_MUTED : UI_SUCCESS);
+
         if (limited) snprintf(text, sizeof(text), "%u", (unsigned)model->draft_week[day].minutes);
         else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_NO_LIMIT));
-        fit_text(fitted, sizeof(fitted), text, limited ? 30 : 18, card.width - 12);
-        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 66, card.width - 12, 40},
-                         fitted, limited ? 30 : 18, disabled ? UI_DISABLED : limited ? UI_ACCENT : UI_SUCCESS);
-        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 108, card.width - 12, 20},
-                         limited ? ptc_ui_text(PTC_UI_T_MIN) : "", 12, UI_MUTED);
-        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 132, card.width - 12, 18},
-                         model->status_loaded && day == weekday ? ptc_ui_text(PTC_UI_T_TODAY_3) : "", 12, UI_SUCCESS);
-        if (changed) fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 12, card.y + 10, 5, 5}, 2, UI_WARNING);
-        int fill = limited ? (int)((int64_t)(card.width - 24) * (model->draft_week[day].minutes > 180 ? 180 : model->draft_week[day].minutes) / 180)
-                           : card.width - 24;
-        fill_round_rect(pixels, stride, (UiRect){card.x + 12, card.y + card.height - 8, card.width - 24, 4}, 2, UI_BORDER);
-        if (fill > 0) fill_round_rect(pixels, stride, (UiRect){card.x + 12, card.y + card.height - 8, fill, 4}, 2,
-                                    disabled ? UI_DISABLED : limited ? UI_ACCENT : UI_SUCCESS);
+        fit_text(fitted, sizeof(fitted), text, limited ? 28 : 16, card.width - 12);
+        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 58, card.width - 12, 36},
+                         fitted, limited ? 28 : 16, disabled ? UI_DISABLED : (limited ? UI_ACCENT : UI_SUCCESS));
+
+        if (limited) {
+            draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 96, card.width - 12, 18},
+                             ptc_ui_text(PTC_UI_T_MIN), 12, UI_MUTED);
+        }
+
+        if (is_today) {
+            UiRect tpill = {card.x + 12, card.y + card.height - 26, card.width - 24, 18};
+            fill_round_rect(pixels, stride, tpill, 9, limited ? UI_ACCENT : UI_SUCCESS);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_TODAY_4), 10, tpill.width - 6);
+            draw_text_center(pixels, stride, tpill, fitted, 10, UI_ON_ACCENT);
+        } else {
+            int bar_w = card.width - 28;
+            int fill = limited ? (int)((int64_t)bar_w * (model->draft_week[day].minutes > 180 ? 180 : model->draft_week[day].minutes) / 180)
+                               : bar_w;
+            fill_round_rect(pixels, stride, (UiRect){card.x + 14, card.y + card.height - 14, bar_w, 5}, 2, UI_BORDER);
+            if (fill > 0) {
+                if (fill < 6) fill = 6;
+                fill_round_rect(pixels, stride, (UiRect){card.x + 14, card.y + card.height - 14, fill, 5}, 2,
+                                disabled ? UI_DISABLED : (limited ? UI_ACCENT : UI_SUCCESS));
+            }
+        }
     }
+
+    /* 2. Inline Selected-Day Editor Card (X=54..822, Y=344..628) */
     UiRect editor = to_uirect(ptc_ui_weekly_editor_rect());
     draw_plan_card(pixels, stride, editor, false);
-    snprintf(text, sizeof(text), "%s %s", ptc_ui_text(PTC_UI_T_DRAFT_PREVIEW), ptc_ui_weekday_label((unsigned)selected_day));
-    fit_text(fitted, sizeof(fitted), text, 19, editor.width - 40);
-    draw_text_bold(pixels, stride, editor.x + 20, editor.y + 30, fitted, 19, UI_INK);
+
     bool limited = model->draft_week[selected_day].mode == PTC_RULE_MODE_LIMIT;
+    bool day_changed = ptc_ui_day_rule_effectively_changed(model->current_week[selected_day],
+                                                           model->draft_week[selected_day]);
     PtcDayRule current = model->current_week[selected_day];
     if (current.mode == PTC_RULE_MODE_LIMIT) snprintf(saved, sizeof(saved), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)current.minutes);
     else snprintf(saved, sizeof(saved), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
-    snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_SAVED), saved);
-    fit_text(fitted, sizeof(fitted), text, 13, editor.width - 40);
-    draw_text(pixels, stride, editor.x + 20, editor.y + 54, fitted, 13, UI_MUTED);
-    UiRect mode = to_uirect(ptc_ui_weekly_page_mode_rect());
-    UiRect minutes = to_uirect(ptc_ui_weekly_page_minutes_rect());
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_X_TOGGLE_MODE), 16, mode.x - editor.x - 40);
-    draw_text(pixels, stride, editor.x + 20, mode.y + 34, fitted, 16, UI_INK);
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_page_mode_rect(),
-                          ptc_ui_text(limited ? PTC_UI_T_LIMIT : PTC_UI_T_BASIS_UNLIMITED), UI_PAGE, UI_ACCENT,
-                          model->selected_index == 1, disabled);
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_DAY_ALLOWANCE), 16, minutes.x - editor.x - 40);
-    draw_text(pixels, stride, editor.x + 20, minutes.y + 34, fitted, 16, UI_INK);
-    if (limited) snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)model->draft_week[selected_day].minutes);
-    else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_NOT_EDITABLE));
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_page_minutes_rect(), text, UI_PAGE, UI_ACCENT,
-                          model->selected_index == 5, disabled || !limited);
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATES_DRAFT_ON_INPUT_APPLIED_ONLY_AFTER), 13, editor.width - 40);
-    draw_text(pixels, stride, editor.x + 20, editor.y + editor.height - 18, fitted, 13, UI_MUTED);
-    draw_plan_impact(pixels, stride, model, PTC_UI_PLAN_WEEKLY, model->weekly_dirty, (UiRect){838, 176, 388, 372});
+    if (limited) snprintf(draft_str, sizeof(draft_str), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)model->draft_week[selected_day].minutes);
+    else snprintf(draft_str, sizeof(draft_str), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
+
+    /* Editor Header Row: Editing Day + Saved/Draft Pill + Bulk Button */
+    UiRect bulk_btn = to_uirect(ptc_ui_weekly_bulk_rect());
+    snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_EDITING_DAY_FMT), ptc_ui_weekday_label((unsigned)selected_day));
+    int title_max = bulk_btn.x - (editor.x + 20) - 12;
+    fit_text(fitted, sizeof(fitted), text, 19, title_max);
+    draw_text_bold(pixels, stride, editor.x + 20, editor.y + 37, fitted, 19, UI_INK);
+    int pill_x = editor.x + 20 + measure_text(fitted, 19) + 12;
+    if (day_changed) {
+        snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_DIFF_PILL_FMT), saved, draft_str);
+    } else {
+        snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_SAVED), saved);
+    }
+    int max_pill_w = bulk_btn.x - pill_x - 12;
+    if (max_pill_w > 72) {
+        fit_text(fitted, sizeof(fitted), text, 12, max_pill_w - 18);
+        int pw = measure_text(fitted, 12) + 20;
+        if (pw > max_pill_w) pw = max_pill_w;
+        UiRect dpill = {pill_x, editor.y + 18, pw, 26};
+        fill_round_rect(pixels, stride, dpill, 13, day_changed ? UI_WARNING_SOFT : UI_RAISED);
+        draw_rect_outline(pixels, stride, dpill, 13, 1, day_changed ? UI_WARNING_BORDER : UI_BORDER);
+        draw_text_center(pixels, stride, dpill, fitted, 12, day_changed ? UI_WARNING_TEXT : UI_MUTED);
+    }
+    draw_candidate_button(pixels, stride, ptc_ui_weekly_bulk_rect(), ptc_ui_text(PTC_UI_T_BATCH_SETUP),
+                          UI_PAGE, UI_ACCENT, focus_active && model->selected_index == 2, disabled);
+    draw_line(pixels, stride, editor.x + 20, editor.y + 58, editor.x + editor.width - 20, editor.y + 58, 1, UI_BORDER);
+
+    /* Row 1: Segmented Quota Mode (Limit | Unlimited) */
+    UiRect mode_track = to_uirect(ptc_ui_weekly_page_mode_rect());
+    bool mode_focused = focus_active && model->selected_index == 1;
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_MODE_LABEL), 16, mode_track.x - (editor.x + 20) - 96);
+    draw_text_bold(pixels, stride, editor.x + 20, mode_track.y + 25, fitted, 16, mode_focused ? UI_ACCENT : UI_INK);
+    {
+        const char *xhint = ptc_ui_text(PTC_UI_T_X_TOGGLE_MODE);
+        int hx = editor.x + 20 + measure_text(fitted, 16) + 12;
+        int hw = mode_track.x - hx - 12;
+        if (hw > 56) {
+            fit_text(fitted, sizeof(fitted), xhint, 12, hw);
+            draw_text(pixels, stride, hx, mode_track.y + 24, fitted, 12, UI_MUTED);
+        }
+    }
+    fill_round_rect(pixels, stride, mode_track, 10, UI_PAGE);
+    if (mode_focused) draw_focus_ring(pixels, stride, mode_track, 10);
+    else draw_rect_outline(pixels, stride, mode_track, 10, 1, UI_BORDER);
+    for (int s = 0; s < 2; ++s) {
+        UiRect seg = to_uirect(ptc_ui_weekly_page_mode_segment_rect(s));
+        bool seg_on = (s == 0) ? limited : !limited;
+        if (seg_on) {
+            fill_round_rect(pixels, stride, seg, 7, disabled ? UI_MUTED : (s == 0 ? UI_ACCENT : UI_SUCCESS));
+        }
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(s == 0 ? PTC_UI_T_LIMIT : PTC_UI_T_BASIS_UNLIMITED),
+                 13, seg.width - 10);
+        draw_text_center(pixels, stride, seg, fitted, 13,
+                         disabled ? UI_DISABLED : (seg_on ? UI_ON_ACCENT : UI_MUTED));
+    }
+
+    /* Row 2: Daily Quota Stepper (-15 / Value / +15) */
+    UiRect dec_btn = to_uirect(ptc_ui_weekly_step_rect(0));
+    UiRect val_btn = to_uirect(ptc_ui_weekly_page_minutes_rect());
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_DAY_ALLOWANCE), 16, dec_btn.x - (editor.x + 20) - 12);
+    draw_text_bold(pixels, stride, editor.x + 20, val_btn.y + 30, fitted, 16,
+                   (focus_active && (model->selected_index == 5 || model->selected_index == 11 || model->selected_index == 12))
+                       ? UI_ACCENT : UI_INK);
+    uint16_t cur_min = model->draft_week[selected_day].minutes;
+    draw_candidate_button(pixels, stride, ptc_ui_weekly_step_rect(0), "-15", UI_PAGE, UI_ACCENT,
+                          focus_active && model->selected_index == 11, disabled || !limited || cur_min <= 1u);
+    if (limited) {
+        snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_FINE_TUNE_FMT), (unsigned)cur_min);
+    } else {
+        snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_UNLIMITED_KEEP_FMT), (unsigned)cur_min);
+    }
+    draw_candidate_button(pixels, stride, ptc_ui_weekly_page_minutes_rect(), text,
+                          limited ? UI_ACCENT_SOFT : UI_RAISED, limited ? UI_ACCENT : UI_MUTED,
+                          focus_active && model->selected_index == 5, disabled || !limited);
+    draw_candidate_button(pixels, stride, ptc_ui_weekly_step_rect(1), "+15", UI_PAGE, UI_ACCENT,
+                          focus_active && model->selected_index == 12, disabled || !limited || cur_min >= 1440u);
+
+    /* Row 3: 5 Quick Duration Presets (30 / 60 / 90 / 120 / 180 min) */
+    for (int p = 0; p < 5; ++p) {
+        uint16_t preset = ptc_ui_weekly_preset_minutes(p);
+        UiRect chip = to_uirect(ptc_ui_weekly_preset_rect(p));
+        bool active = limited && cur_min == preset;
+        bool p_focused = focus_active && model->selected_index == 6 + p;
+        snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)preset);
+        fill_round_rect(pixels, stride, chip, 10,
+                        disabled ? UI_RAISED : (active ? UI_ACCENT : (p_focused ? UI_ACCENT_SOFT : UI_RAISED)));
+        if (p_focused) draw_focus_ring(pixels, stride, chip, 10);
+        else draw_rect_outline(pixels, stride, chip, 10, 1, active ? UI_ACCENT : UI_BORDER);
+        fit_text(fitted, sizeof(fitted), text, 14, chip.width - 12);
+        draw_text_center(pixels, stride, chip, fitted, 14,
+                         disabled ? UI_DISABLED : (active ? UI_ON_ACCENT : (p_focused ? UI_ACCENT : UI_INK)));
+    }
+
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATES_DRAFT_ON_INPUT_APPLIED_ONLY_AFTER), 12,
+             editor.width - 40);
+    draw_text(pixels, stride, editor.x + 20, editor.y + editor.height - 16, fitted, 12, UI_MUTED);
+
+    /* 3. Right Column: Impact & Weekly Overview Card + Discard / Save */
+    draw_plan_impact(pixels, stride, model, PTC_UI_PLAN_WEEKLY, model->weekly_dirty, (UiRect){838, 176, 388, 376});
     draw_candidate_button(pixels, stride, ptc_ui_weekly_discard_rect(), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
-                          UI_PAGE, UI_INK, model->selected_index == 3, !model->weekly_dirty || model->waiting);
+                          UI_PAGE, UI_INK, focus_active && model->selected_index == 3, !model->weekly_dirty || model->waiting);
     bool hold = model->weekly_dirty && ptc_ui_plan_save_requires_hold(model, PTC_UI_PLAN_WEEKLY, ptc_ui_render_now());
     draw_candidate_button(pixels, stride, ptc_ui_weekly_save_rect(), ptc_ui_text(model->disable_flag_present ? PTC_UI_T_READ_ONLY :
                           model->waiting ? PTC_UI_T_SAVING_2 : model->weekly_dirty ? (hold ? PTC_UI_T_SAVE_CONFIRM : PTC_UI_T_SAVE_DRAFT_2) : PTC_UI_T_SAVED),
-                          hold ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT, model->selected_index == 4, disabled || !model->weekly_dirty);
+                          hold ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT, focus_active && model->selected_index == 4, disabled || !model->weekly_dirty);
 }
 
 
@@ -1388,7 +1536,7 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
         UiRect row = to_uirect(ptc_ui_forecast_day_row_rect(index));
         bool is_today = (index == 0);
 
-        bool is_focused = (!model->parent_footer_focused && model->selected_index == index + 7);
+        bool is_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == index + 7);
 
         if (is_focused) {
             fill_round_rect(pixels, stride, row, 8, UI_ACCENT_SOFT);

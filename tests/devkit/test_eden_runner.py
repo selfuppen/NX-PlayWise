@@ -409,6 +409,24 @@ def test_support_suite_evidence_gates() -> None:
         rejected(lambda: verify_support(root))
         (root / "checkpoints/version-update-online.json").write_text(
             json.dumps({"ui": {"overlay": 46, "update_hub_tab": 0}}), encoding="utf-8")
+        # Also verify the unified single-page Version & Update + Project Repo QR modal assertions.
+        (root / "assertions/support_diagnostics.json").write_text(
+            json.dumps({"passed": True, "checks": ["fixture"], "version_update_unified": True}), encoding="utf-8")
+        for cp_name, ui in (
+            ("version-update-online", {"overlay": 46, "update_repo_qr_open": False}),
+            ("software-info-repo-gitee", {"overlay": 46, "update_repo_qr_open": True, "software_info_repo_source": 1}),
+            ("software-info-repo-github", {"overlay": 46, "update_repo_qr_open": True, "software_info_repo_source": 0}),
+            ("version-update-return-online", {"overlay": 46, "update_repo_qr_open": False}),
+        ):
+            (root / f"checkpoints/{cp_name}.json").write_text(json.dumps({"ui": ui}), encoding="utf-8")
+        verify_support(root)
+        (root / "checkpoints/software-info-repo-github.json").write_text(
+            json.dumps({"ui": {"overlay": 46, "update_repo_qr_open": False, "software_info_repo_source": 0}}),
+            encoding="utf-8")
+        rejected(lambda: verify_support(root))
+        (root / "checkpoints/software-info-repo-github.json").write_text(
+            json.dumps({"ui": {"overlay": 46, "update_repo_qr_open": True, "software_info_repo_source": 0}}),
+            encoding="utf-8")
         (root / "checkpoints/temp-unlock-support.json").write_text(
             json.dumps({"ui": {"view": 1, "parent_page": 4, "overlay": 0,
                                "temporary_unlocked": False, "parent_footer_status_visible": False}}),

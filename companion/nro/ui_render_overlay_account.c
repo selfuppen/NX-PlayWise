@@ -660,7 +660,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
     for (int m = 0; m < 3; ++m) {
         UiRect card = to_uirect(ptc_ui_grant_hub_mode_rect(m));
         bool active = (m == active_mode);
-        bool focused = (!model->parent_footer_focused && model->selected_index == m);
+        bool focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == m);
         draw_plan_card(pixels, stride, card, focused);
         if (active && !focused) {
             draw_rect_outline(pixels, stride, card, 16, 2, UI_ACCENT);
@@ -696,7 +696,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
     for (int a = 0; a < 2; ++a) {
         UiRect aux = to_uirect(ptc_ui_grant_aux_rect(a));
-        bool focused = (!model->parent_footer_focused && model->selected_index == 3 + a);
+        bool focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 3 + a);
         draw_plan_card(pixels, stride, aux, focused);
         if (a == 0) {
             bool fresh_hist = model->redemption_history_available && ptc_ui_status_is_fresh(model, now);
@@ -757,7 +757,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         UiRect warning = to_uirect(ptc_ui_qr_warning_rect());
         bool qr_visible = ptc_ui_pairing_qr_visible(model);
         int qr_size = qr_visible ? qrcodegen_getSize(model->qr_code) : 0;
-        bool btn_focused = (!model->parent_footer_focused && model->selected_index == 5);
+        bool btn_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5);
 
         const char *badge_txt = model->demo_secret_enabled
             ? ptc_ui_text(PTC_UI_T_GRANT_HUB_DEMO_BADGE)
@@ -847,9 +847,9 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                               qr_visible ? UI_INK : UI_ON_ACCENT,
                               btn_focused, false);
     } else if (active_mode == 1) {
-        /* Mode 1: PC / Phone Offline Single-File Flow */
+        /* Mode 1: PC / Phone Offline Single-File Flow + Scannable Offline HTML Download QR */
         const char *tag = ptc_ui_text(PTC_UI_T_GRANT_HUB_MODE_PC_TAG);
-        bool btn_focused = (!model->parent_footer_focused && model->selected_index == 5);
+        bool btn_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5);
         int bw = measure_text(tag, 12) + 22;
         if (bw > 180) bw = 180;
         UiRect bpill = {right.x + right.width - 24 - bw, right.y + 18, bw, 26};
@@ -861,45 +861,84 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         fit_text(fitted, sizeof(fitted), tag, 12, bpill.width - 12);
         draw_text_center(pixels, stride, bpill, fitted, 12, UI_SUCCESS);
 
+        /* Left Steps Column (W=434) beside Right Offline HTML QR Card (W=250) */
+        const int step_w = 434;
         /* Step 1 Card with embedded SD path chip */
-        UiRect s1 = {right.x + 24, right.y + 60, right.width - 48, 86};
+        UiRect s1 = {right.x + 24, right.y + 60, step_w, 84};
         fill_round_rect(pixels, stride, s1, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s1, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s1.x + 14, s1.y + 14, 26, 26}, 1);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP1_TITLE), 16, s1.width - 62);
-        draw_text_bold(pixels, stride, s1.x + 50, s1.y + 32, fitted, 16, UI_INK);
-        UiRect path_chip = {s1.x + 50, s1.y + 46, s1.width - 66, 28};
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s1.x + 12, s1.y + 12, 24, 24}, 1);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP1_TITLE), 15, s1.width - 54);
+        draw_text_bold(pixels, stride, s1.x + 44, s1.y + 29, fitted, 15, UI_INK);
+        UiRect path_chip = {s1.x + 44, s1.y + 42, s1.width - 56, 30};
         fill_round_rect(pixels, stride, path_chip, 8, UI_PAGE);
         draw_rect_outline(pixels, stride, path_chip, 8, 1, UI_BORDER);
-        draw_text(pixels, stride, path_chip.x + 12, path_chip.y + 19, PLAYWISE_SD_ROOT "/parent-import.json", 13, UI_ACCENT);
+        fit_text(fitted, sizeof(fitted), PLAYWISE_SD_ROOT "/parent-import.json", 12, path_chip.width - 16);
+        draw_text(pixels, stride, path_chip.x + 8, path_chip.y + 20, fitted, 12, UI_ACCENT);
 
         /* Step 2 Card */
-        UiRect s2 = {right.x + 24, right.y + 154, right.width - 48, 76};
+        UiRect s2 = {right.x + 24, right.y + 152, step_w, 72};
         fill_round_rect(pixels, stride, s2, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s2, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s2.x + 14, s2.y + 14, 26, 26}, 2);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP2_TITLE), 16, s2.width - 62);
-        draw_text_bold(pixels, stride, s2.x + 50, s2.y + 32, fitted, 16, UI_INK);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP2_DESC), 13, s2.width - 62);
-        draw_text(pixels, stride, s2.x + 50, s2.y + 58, fitted, 13, UI_MUTED);
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s2.x + 12, s2.y + 12, 24, 24}, 2);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP2_TITLE), 15, s2.width - 54);
+        draw_text_bold(pixels, stride, s2.x + 44, s2.y + 29, fitted, 15, UI_INK);
+        draw_wrapped_text(pixels, stride, s2.x + 44, s2.y + 49,
+                          ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_EXPORT_BOTH), 12, s2.width - 56, 16, 2, UI_MUTED);
 
         /* Step 3 Card */
-        UiRect s3 = {right.x + 24, right.y + 238, right.width - 48, 76};
+        UiRect s3 = {right.x + 24, right.y + 232, step_w, 72};
         fill_round_rect(pixels, stride, s3, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s3, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s3.x + 14, s3.y + 14, 26, 26}, 3);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_TITLE), 16, s3.width - 62);
-        draw_text_bold(pixels, stride, s3.x + 50, s3.y + 32, fitted, 16, UI_INK);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_DESC), 13, s3.width - 62);
-        draw_text(pixels, stride, s3.x + 50, s3.y + 58, fitted, 13, UI_SUCCESS);
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s3.x + 12, s3.y + 12, 24, 24}, 3);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_TITLE), 15, s3.width - 54);
+        draw_text_bold(pixels, stride, s3.x + 44, s3.y + 29, fitted, 15, UI_INK);
+        draw_wrapped_text(pixels, stride, s3.x + 44, s3.y + 49,
+                          ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_DESC), 12, s3.width - 56, 16, 2, UI_SUCCESS);
 
         /* Security Warning Strip */
-        UiRect warn = {right.x + 24, right.y + 322, right.width - 48, 52};
+        UiRect warn = {right.x + 24, right.y + 312, step_w, 62};
         fill_round_rect(pixels, stride, warn, 10, UI_DANGER_SOFT);
         draw_rect_outline(pixels, stride, warn, 10, 1, UI_DANGER_BORDER);
-        draw_wrapped_text(pixels, stride, warn.x + 14, warn.y + 22,
-                          ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_CONTAINS_A_TIME_CODED), 13,
-                          warn.width - 28, 17, 2, UI_DANGER);
+        draw_wrapped_text(pixels, stride, warn.x + 12, warn.y + 22,
+                          ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_CONTAINS_A_TIME_CODED), 12,
+                          warn.width - 24, 17, 2, UI_DANGER);
+
+        /* Right Subcard: Public Offline HTML Download QR (no secrets, no privacy mask needed) */
+        {
+            UiRect qr_card = to_uirect(ptc_ui_grant_offline_qr_card_rect());
+            UiRect qr_canvas = to_uirect(ptc_ui_grant_offline_qr_rect());
+            int src = ptc_ui_grant_offline_html_source(model);
+            const char *dl_url = ptc_ui_grant_offline_html_url(model);
+            static const char *SRC_LABELS[2] = {"GitHub", "Gitee"};
+
+            fill_round_rect(pixels, stride, qr_card, 12, UI_RAISED);
+            draw_rect_outline(pixels, stride, qr_card, 12, 1, UI_BORDER);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_TITLE), 14, qr_card.width - 24);
+            draw_text_bold(pixels, stride, qr_card.x + 14, qr_card.y + 24, fitted, 14, UI_INK);
+
+            UiRect src_track = {qr_card.x + 14, qr_card.y + 36, 222, 28};
+            fill_round_rect(pixels, stride, src_track, 8, UI_PAGE);
+            draw_rect_outline(pixels, stride, src_track, 8, 1, UI_BORDER);
+            for (int s = 0; s < 2; ++s) {
+                UiRect btn = to_uirect(ptc_ui_grant_offline_source_rect(s));
+                bool active = (src == s);
+                if (active) {
+                    fill_round_rect(pixels, stride, (UiRect){btn.x + 2, btn.y + 2, btn.width - 4, btn.height - 4},
+                                    6, UI_ACCENT);
+                }
+                draw_text_center(pixels, stride, btn, SRC_LABELS[s], 12, active ? UI_ON_ACCENT : UI_MUTED);
+            }
+
+            draw_url_qr_code(pixels, stride, qr_canvas, dl_url);
+
+            draw_wrapped_text_centered(pixels, stride, qr_card.x + qr_card.width / 2, qr_card.y + 256,
+                                       ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_DESC), 12,
+                                       qr_card.width - 20, 16, 2, UI_INK);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_SWITCH), 11, qr_card.width - 16);
+            draw_text_center(pixels, stride, (UiRect){qr_card.x + 8, qr_card.y + qr_card.height - 22, qr_card.width - 16, 18},
+                             fitted, 11, UI_ACCENT);
+        }
 
         draw_line(pixels, stride, right.x + 24, right.y + 384, right.x + right.width - 24, right.y + 384, 1, UI_BORDER);
         draw_wrapped_text(pixels, stride, right.x + 24, right.y + 412,
@@ -948,7 +987,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             uint16_t preset = ptc_ui_grant_preset_minutes(p);
             UiRect chip = to_uirect(ptc_ui_grant_preset_rect(p));
             bool active = (model->grant_minutes == preset);
-            bool chip_focused = (!model->parent_footer_focused && model->selected_index == 7 + p);
+            bool chip_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 7 + p);
             bool disabled = (model->grant_max_minutes > 0 && preset > model->grant_max_minutes);
             snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)preset);
             fill_round_rect(pixels, stride, chip, 9, active ? UI_ACCENT : UI_SURFACE);
@@ -965,7 +1004,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN_A_ENTER), (unsigned)model->grant_minutes);
         draw_candidate_button(pixels, stride, ptc_ui_grant_adjust_rect(0), buf,
                               UI_ACCENT_SOFT, UI_ACCENT,
-                              !model->parent_footer_focused && model->selected_index == 5, false);
+                              !model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5, false);
 
         /* Right-side preview inside cfg_box */
         UiRect est_box = {right.x + 422, cfg_box.y + 14, right.x + right.width - 38 - (right.x + 422), cfg_box.height - 28};
@@ -1045,7 +1084,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                               model->grant_has_code ? ptc_ui_text(PTC_UI_T_GENERATE_ANOTHER_ONE)
                                                     : ptc_ui_text(PTC_UI_T_GENERATE_EXTRA_TIME_CODE),
                               UI_ACCENT, UI_ON_ACCENT,
-                              !model->parent_footer_focused && model->selected_index == 6, model->waiting);
+                              !model->parent_footer_focused && !model->header_language_focused && model->selected_index == 6, model->waiting);
     }
 }
 
@@ -1055,16 +1094,23 @@ static void draw_parent_export_result_overlay(
     UiRect dialog;
     draw_dialog_shell(pixels, stride, model, &dialog, 800, 420);
     if (model->parent_export_succeeded) {
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 134,
-            ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_HAS_BEEN_WRITTEN_TO), 20, UI_SUCCESS);
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 176,
-            PLAYWISE_SD_ROOT "/parent-import.json", 19, UI_ACCENT);
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 220,
-            ptc_ui_text(PTC_UI_T_COPY_FROM_THE_SWITCH_PLAYWISE_DIRECTORY_OF), 17, UI_INK);
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 254,
-            ptc_ui_text(PTC_UI_T_SELECT_IMPORT_CONFIG_ON_THE_OFFLINE_PARENT), 17, UI_INK);
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 294,
-            ptc_ui_text(PTC_UI_T_FILE_CONTAINS_A_TIME_CODED_KEY_AND), 15, UI_DANGER);
+        draw_text(pixels, stride, dialog.x + 42, dialog.y + 124,
+            ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_HAS_BEEN_WRITTEN_TO), 19, UI_SUCCESS);
+        draw_text(pixels, stride, dialog.x + 42, dialog.y + 158,
+            PLAYWISE_SD_ROOT "/parent-import.json", 17, UI_ACCENT);
+        if (model->parent_export_html_written) {
+            draw_text(pixels, stride, dialog.x + 42, dialog.y + 190,
+                ptc_ui_text(PTC_UI_T_GRANT_EXPORT_HTML_INCLUDED), 15, UI_MUTED);
+            draw_text(pixels, stride, dialog.x + 42, dialog.y + 216,
+                PLAYWISE_SD_ROOT "/playwise-offline.html", 17, UI_SUCCESS);
+        }
+        int guide_y = model->parent_export_html_written ? (dialog.y + 248) : (dialog.y + 214);
+        draw_text(pixels, stride, dialog.x + 42, guide_y,
+            ptc_ui_text(PTC_UI_T_COPY_FROM_THE_SWITCH_PLAYWISE_DIRECTORY_OF), 16, UI_INK);
+        draw_text(pixels, stride, dialog.x + 42, guide_y + 30,
+            ptc_ui_text(PTC_UI_T_SELECT_IMPORT_CONFIG_ON_THE_OFFLINE_PARENT), 16, UI_INK);
+        draw_text(pixels, stride, dialog.x + 42, guide_y + 62,
+            ptc_ui_text(PTC_UI_T_FILE_CONTAINS_A_TIME_CODED_KEY_AND), 14, UI_DANGER);
     } else {
         draw_text(pixels, stride, dialog.x + 42, dialog.y + 150,
             ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_IS_NOT_EXPORTED), 22, UI_DANGER);

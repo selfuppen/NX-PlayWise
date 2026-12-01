@@ -592,6 +592,7 @@ typedef struct {
     bool setup_bedtime_enabled;
     PtcUiLanguagePreference language_preference;
     bool parent_export_succeeded;
+    bool parent_export_html_written;
     uint64_t custom_shortcut_mask;
     bool custom_shortcut_enabled;
     uint64_t shortcut_draft_mask;
@@ -765,6 +766,7 @@ typedef struct {
     char pending_pairing_base_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
     char pairing_url[768];
     int grant_hub_mode;
+    uint8_t grant_offline_html_source; /* 0 = auto by language, 1 = GitHub, 2 = Gitee */
     uint16_t grant_minutes;
     uint16_t grant_max_minutes;
     uint16_t grant_day_index;
@@ -814,7 +816,8 @@ typedef struct {
     char pwa_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
     int software_info_qr_tab;
     int software_info_repo_source; /* 0 = GitHub, 1 = Gitee */
-    int update_hub_tab; /* 0 = Online Updates, 1 = Version & QR */
+    int update_hub_tab; /* legacy compat; unified Version & Update page uses 0 */
+    bool update_repo_qr_open;
     unsigned update_progress_stage; /* 1=verify/extract, 2=prepare/backup, 3=install, 4=recover */
     unsigned update_progress_step;
     unsigned update_progress_total;

@@ -156,7 +156,13 @@ typedef enum {
     PTC_UI_HIT_UPDATE_TRACK_OPTION,
     PTC_UI_HIT_UPDATE_CHECK_REFRESH,
     PTC_UI_HIT_GRANT_AUX,
-    PTC_UI_HIT_QR_REVEAL
+    PTC_UI_HIT_QR_REVEAL,
+    PTC_UI_HIT_GRANT_OFFLINE_SOURCE,
+    PTC_UI_HIT_WEEKLY_MODE_SEG,
+    PTC_UI_HIT_WEEKLY_STEP,
+    PTC_UI_HIT_WEEKLY_PRESET,
+    PTC_UI_HIT_UPDATE_REPO_QR_OPEN,
+    PTC_UI_HIT_UPDATE_REPO_QR_CLOSE
 } PtcUiHitKind;
 
 typedef struct {
@@ -204,6 +210,7 @@ PtcUiRect ptc_ui_time_status_bar_rect(void);
 PtcUiRect ptc_ui_time_status_bar_for_model(const PtcUiModel *model);
 bool ptc_ui_time_status_compact(const PtcUiModel *model);
 PtcUiRect ptc_ui_header_language_rect(void);
+bool ptc_ui_header_language_visible(const PtcUiModel *model);
 PtcUiRect ptc_ui_parent_footer_details_rect(void);
 PtcUiRect ptc_ui_parent_footer_rules_rect(void);
 PtcUiRect ptc_ui_parent_footer_rect(int index);
@@ -233,8 +240,17 @@ PtcUiRect ptc_ui_update_track_rect(int index);
 PtcUiRect ptc_ui_version_about_reload_rect(void);
 PtcUiRect ptc_ui_version_about_go_update_rect(void);
 PtcUiRect ptc_ui_update_check_footer_rect(void);
+PtcUiRect ptc_ui_update_repo_qr_button_rect(void);
+PtcUiRect ptc_ui_update_repo_qr_dialog_rect(void);
+PtcUiRect ptc_ui_update_repo_qr_source_rect(int index);
+PtcUiRect ptc_ui_update_repo_qr_close_rect(void);
 PtcUiRect ptc_ui_qr_export_rect(void);
 PtcUiRect ptc_ui_qr_reveal_rect(void);
+PtcUiRect ptc_ui_grant_offline_qr_card_rect(void);
+PtcUiRect ptc_ui_grant_offline_qr_rect(void);
+PtcUiRect ptc_ui_grant_offline_source_rect(int index);
+int ptc_ui_grant_offline_html_source(const PtcUiModel *model);
+const char *ptc_ui_grant_offline_html_url(const PtcUiModel *model);
 PtcUiRect ptc_ui_qr_panel_rect(int index);
 PtcUiRect ptc_ui_qr_code_rect(void);
 PtcUiRect ptc_ui_qr_address_rect(void);
@@ -346,6 +362,10 @@ PtcUiRect ptc_ui_weekly_editor_rect(void);
 PtcUiRect ptc_ui_weekly_page_minutes_rect(void);
 PtcUiRect ptc_ui_weekly_mode_rect(void);
 PtcUiRect ptc_ui_weekly_page_mode_rect(void);
+PtcUiRect ptc_ui_weekly_page_mode_segment_rect(int index);
+PtcUiRect ptc_ui_weekly_step_rect(int index);
+PtcUiRect ptc_ui_weekly_preset_rect(int index);
+uint16_t ptc_ui_weekly_preset_minutes(int index);
 PtcUiRect ptc_ui_weekly_min_up_rect(void);
 PtcUiRect ptc_ui_weekly_min_down_rect(void);
 PtcUiRect ptc_ui_weekly_min_dec_rect(void);

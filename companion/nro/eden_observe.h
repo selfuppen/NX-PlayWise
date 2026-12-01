@@ -125,7 +125,8 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "\"restricted_now\":%d,\"unrestricted_today\":%d,\"today_minutes\":%u,"
         "\"disable_flag_present\":%s,\"recovery_active\":%s,\"diagnostic_status\":%d,"
         "\"temporary_unlocked\":%s,\"parent_footer_status_visible\":%s,"
-        "\"update_hub_tab\":%d,\"software_info_qr_tab\":%d,\"software_info_repo_source\":%d,",
+        "\"update_hub_tab\":%d,\"software_info_qr_tab\":%d,\"software_info_repo_source\":%d,"
+        "\"update_repo_qr_open\":%s,",
         (int)m->view, (int)m->parent_page, (int)m->overlay, m->setup_step,
         strcmp(m->setup_phase, "active") == 0 ? "true" : "false",
         m->waiting ? "true" : "false", m->status_loaded ? "true" : "false",
@@ -146,7 +147,8 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         (int)m->diagnostic_status,
         (m->temporary_unlocked_available && m->temporary_unlocked) ? "true" : "false",
         ptc_ui_parent_footer_status_visible(m) ? "true" : "false",
-        m->update_hub_tab, m->software_info_qr_tab, m->software_info_repo_source);
+        m->update_hub_tab, m->software_info_qr_tab, m->software_info_repo_source,
+        m->update_repo_qr_open ? "true" : "false");
     if (n < 0 || (size_t)n >= size) { out[0] = '\0'; return false; }
     used = (size_t)n;
     n = snprintf(out + used, size - used,
@@ -157,7 +159,8 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "\"notification_preview\":%d,\"reason_notifications_enabled\":%s,"
         "\"reason_external_notifications\":%d,\"reason_detail_ready\":%s,"
         "\"reason_overlay_installed\":%s,\"notification_feedback\":%d,"
-        "\"grant_hub_mode\":%d,\"grant_qr_visible\":%s,\"grant_has_code\":%s,",
+        "\"grant_hub_mode\":%d,\"grant_qr_visible\":%s,\"grant_has_code\":%s,"
+        "\"grant_offline_html_source\":%d,\"parent_export_html_written\":%s,",
         m->auth_cooldown_seconds, m->parent_support_only ? "true" : "false",
         m->quota_refresh_failed ? "true" : "false", (unsigned)m->confirm_hold_progress,
         m->overlay == PTC_UI_OVERLAY_CONFIRM && m->operation == PTC_UI_OPERATION_SET_TODAY_LIMIT
@@ -168,7 +171,8 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         m->reason_external_notifications, m->reason_detail_ready ? "true" : "false",
         m->reason_overlay_installed ? "true" : "false", ptc_eden_notification_feedback(m),
         ptc_ui_grant_hub_active_mode(m), ptc_ui_pairing_qr_visible(m) ? "true" : "false",
-        m->grant_has_code ? "true" : "false");
+        m->grant_has_code ? "true" : "false",
+        ptc_ui_grant_offline_html_source(m), m->parent_export_html_written ? "true" : "false");
     if (n < 0 || (size_t)n >= size - used) goto fail;
     used += (size_t)n;
     /* Only this non-secret editor value is observable; other numeric entry
@@ -311,6 +315,9 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
     }
     if (!ptc_eden_target(out, size, &used, "eye_master", ptc_ui_eye_care_page_master_rect()) ||
         !ptc_eden_target(out, size, &used, "bedtime_master", ptc_ui_bedtime_master_switch_rect())) goto fail;
+    if (m->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE || m->overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
+        if (!ptc_eden_target(out, size, &used, "update_repo_qr_btn", ptc_ui_update_repo_qr_button_rect())) goto fail;
+    }
     if (m->parent_page == PTC_UI_PARENT_GRANT) {
         for (int i = 0; i < 3; ++i) {
             char key[24];
@@ -321,6 +328,11 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
             char key[24];
             snprintf(key, sizeof(key), "grant_aux_%d", i);
             if (!ptc_eden_target(out, size, &used, key, ptc_ui_grant_aux_rect(i))) goto fail;
+        }
+        for (int i = 0; i < 2; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "grant_offline_src_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_grant_offline_source_rect(i))) goto fail;
         }
         if (!ptc_eden_target(out, size, &used, "grant_qr_reveal", ptc_ui_qr_reveal_rect()) ||
             !ptc_eden_target(out, size, &used, "grant_qr_export", ptc_ui_qr_export_rect()) ||

@@ -162,7 +162,19 @@ def verify_support(output: Path) -> None:
                 event["overlay"] == 17 and event["overlay_selection"] == len(events) - 1 and
                 guide["overlay"] == 43 and guide["selected_index"] == 6 + len(events),
                 "support event or guide UI evidence differs")
-    if diagnostics.get("version_update_hub") is True:
+    if diagnostics.get("version_update_unified") is True:
+        for cp_name, expected_fields in (
+            ("version-update-online", {"overlay": 46, "update_repo_qr_open": False}),
+            ("software-info-repo-gitee", {"overlay": 46, "update_repo_qr_open": True,
+                                          "software_info_repo_source": 1}),
+            ("software-info-repo-github", {"overlay": 46, "update_repo_qr_open": True,
+                                           "software_info_repo_source": 0}),
+            ("version-update-return-online", {"overlay": 46, "update_repo_qr_open": False}),
+        ):
+            cp = read(output / f"checkpoints/{cp_name}.json")["ui"]
+            require(all(cp.get(k) == v for k, v in expected_fields.items()),
+                    f"version update checkpoint differs: {cp_name}")
+    elif diagnostics.get("version_update_hub") is True:
         for cp_name, expected_fields in (
             ("version-update-online", {"overlay": 46, "update_hub_tab": 0}),
             ("version-update-info", {"overlay": 46, "update_hub_tab": 1, "software_info_qr_tab": 0}),
@@ -279,31 +291,24 @@ class SupportFlow(MainFlow):
         self.capture("support-guide")
         self.action(button="B")
         self.wait_ui(parent_page=4, overlay=0)
-        # Verify Version & Update two-tab shell (commit 45246f33): Online Updates -> Version & QR -> Gitee/GitHub -> back.
+        # Verify unified Version & Update single page + Project Repo QR modal (Minus -> Gitee -> GitHub -> B -> B).
         self.action(target="card_5")
-        self.wait_ui(overlay=46, update_hub_tab=0)
+        self.wait_ui(overlay=46, update_repo_qr_open=False)
         self.capture("version-update-online")
-        self.action(button="R")
-        self.wait_ui(overlay=46, update_hub_tab=1, software_info_qr_tab=0)
-        self.capture("version-update-info")
-        self.action(button="A")
-        self.wait_ui(overlay=46, update_hub_tab=0)
-        self.capture("version-update-return-online")
-        self.action(button="R")
-        self.wait_ui(overlay=46, update_hub_tab=1, software_info_qr_tab=0)
-        self.action(button="X")
-        self.wait_ui(overlay=46, update_hub_tab=1, software_info_qr_tab=1, software_info_repo_source=1)
+        self.action(button="Minus")
+        self.wait_ui(overlay=46, update_repo_qr_open=True, software_info_repo_source=1)
         self.capture("software-info-repo-gitee")
-        self.action(button="ZR")
-        self.wait_ui(overlay=46, update_hub_tab=1, software_info_qr_tab=1, software_info_repo_source=0)
+        self.action(button="R")
+        self.wait_ui(overlay=46, update_repo_qr_open=True, software_info_repo_source=0)
         self.capture("software-info-repo-github")
-        self.action(button="L")
-        self.wait_ui(overlay=46, update_hub_tab=0)
+        self.action(button="B")
+        self.wait_ui(overlay=46, update_repo_qr_open=False)
+        self.capture("version-update-return-online")
         self.action(button="B")
         self.wait_ui(parent_page=4, overlay=0)
         self.checked("support_diagnostics", ["normal support UI exports readable redacted JSON",
-                                             "latest event detail, official guide, and version/update two-tab hub with GitHub/Gitee QR return to support"],
-                     navigation_status_id=status["request_id"], version_update_hub=True)
+                                             "latest event detail, official guide, and unified version/update page with GitHub/Gitee repo QR modal return to support"],
+                     navigation_status_id=status["request_id"], version_update_unified=True)
 
     def support_temp_unlock(self) -> None:
         self.page(0)

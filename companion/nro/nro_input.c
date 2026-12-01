@@ -34,7 +34,9 @@ void handle_overlay_input(UiState *ui, u64 down)
         }
         return;
     }
-    if (ui->model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE || ui->model.overlay == PTC_UI_OVERLAY_UPDATE_BACKUPS) {
+    if (ui->model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE ||
+        ui->model.overlay == PTC_UI_OVERLAY_SOFTWARE_INFO ||
+        ui->model.overlay == PTC_UI_OVERLAY_UPDATE_BACKUPS) {
         handle_online_update_input(ui, down);
         return;
     }

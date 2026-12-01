@@ -51,6 +51,7 @@ OBJS := \
 	$(BUILD)/nro_setup_options.o \
 	$(BUILD)/nro_security.o \
 	$(BUILD)/nro_pairing.o \
+	$(BUILD)/offline_html_data.o \
 	$(BUILD)/nro_history.o \
 	$(BUILD)/nro_policy_requests.o \
 	$(BUILD)/nro_support.o \
@@ -220,7 +221,10 @@ $(BUILD)/nro_setup_options.o: nro_setup_options.c nro_app_internal.h | $(BUILD)
 $(BUILD)/nro_security.o: nro_security.c nro_app_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/nro_pairing.o: nro_pairing.c nro_app_internal.h | $(BUILD)
+$(BUILD)/nro_pairing.o: nro_pairing.c nro_app_internal.h offline_html_data.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/offline_html_data.o: offline_html_data.c offline_html_data.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/nro_history.o: nro_history.c nro_app_internal.h | $(BUILD)

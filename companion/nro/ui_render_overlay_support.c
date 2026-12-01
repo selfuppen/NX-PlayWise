@@ -17,7 +17,7 @@ static PtcUiTextId update_status_key(int status)
     return status >= 0 && (size_t)status < sizeof(keys) / sizeof(keys[0]) ? keys[status] : PTC_UI_T_UPDATE_FAILED;
 }
 
-static void draw_version_update_shell(uint32_t *pixels, uint32_t stride, const PtcUiModel *model, int active_tab)
+static void draw_version_update_shell(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     char fitted[128];
     fill_rect_packed(pixels, stride, (UiRect){0, 0, SCREEN_WIDTH, SCREEN_HEIGHT}, pack_rgb(UI_BLENDED(page_bg)));
@@ -26,21 +26,19 @@ static void draw_version_update_shell(uint32_t *pixels, uint32_t stride, const P
     draw_time_status_bar(pixels, stride, model);
 
     home_button(pixels, stride, ptc_ui_advanced_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK), false, false, false);
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_VERSION_UPDATE_PATH), 20, 536);
+    UiRect repo_btn = to_uirect(ptc_ui_update_repo_qr_button_rect());
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_VERSION_UPDATE_PATH), 20, repo_btn.x - 266 - 16);
     draw_text(pixels, stride, 266, 146, fitted, 20, UI_MUTED);
 
-    UiRect track = {830, 116, 400, 46};
-    fill_round_rect(pixels, stride, track, 23, UI_SURFACE);
-    draw_rect_outline(pixels, stride, track, 23, 1, UI_BORDER);
-    for (int t = 0; t < 2; ++t) {
-        UiRect tab = to_uirect(ptc_ui_version_update_tab_rect(t));
-        bool active = (active_tab == t);
-        fill_round_rect(pixels, stride, tab, 19, active ? UI_ACCENT : UI_SURFACE);
-        fit_text(fitted, sizeof(fitted),
-                 ptc_ui_text(t == 0 ? PTC_UI_T_UPDATE_TAB_ONLINE : PTC_UI_T_UPDATE_TAB_ABOUT),
-                 15, tab.width - 16);
-        draw_text_center(pixels, stride, tab, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
-    }
+    bool repo_focused = (model->overlay_selection == 4 && !model->update_repo_qr_open && !model->update_busy);
+    bool repo_disabled = model->update_busy;
+    if (!repo_disabled && !repo_focused) draw_card_shadow(pixels, stride, repo_btn, 19);
+    fill_round_rect(pixels, stride, repo_btn, 19,
+                    repo_disabled ? UI_RAISED : (repo_focused ? UI_ACCENT_SOFT : UI_SURFACE));
+    if (repo_focused) draw_focus_ring(pixels, stride, repo_btn, 19);
+    else draw_rect_outline(pixels, stride, repo_btn, 19, 1, repo_disabled ? UI_BORDER : UI_ACCENT);
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATE_REPO_QR_BTN), 14, repo_btn.width - 24);
+    draw_text_center(pixels, stride, repo_btn, fitted, 14, repo_disabled ? UI_DISABLED : UI_ACCENT);
 
     draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK));
     home_button(pixels, stride, ptc_ui_update_check_footer_rect(),
@@ -188,7 +186,67 @@ static void draw_update_busy_modal(uint32_t *pixels, uint32_t stride, const PtcU
     draw_text_center(pixels, stride, lock_pill, fitted, 16, UI_MUTED);
 }
 
-static void draw_software_info_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
+static void draw_update_repo_qr_modal(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    UiRect dialog = to_uirect(ptc_ui_update_repo_qr_dialog_rect());
+    char fitted[192];
+    static const char *SRC_LABELS[2] = {"GitHub", "Gitee"};
+    int repo_source = model->software_info_repo_source ? 1 : 0;
+    const char *repo_url = repo_source
+        ? (model->gitee_repository_url[0] ? model->gitee_repository_url : PLAYWISE_GITEE_REPOSITORY_URL)
+        : (model->repository_url[0] ? model->repository_url : PLAYWISE_REPOSITORY_URL);
+
+    /* Subtle dark scrim behind centered modal */
+    for (int y = 0; y < SCREEN_HEIGHT; ++y) {
+        uint32_t *row = pixels + (size_t)y * stride;
+        for (int x = 0; x < SCREEN_WIDTH; ++x) {
+            uint32_t px = row[x];
+            uint32_t r = ((px & 0xFFu) * 115u) >> 8;
+            uint32_t g = (((px >> 8) & 0xFFu) * 115u) >> 8;
+            uint32_t b = (((px >> 16) & 0xFFu) * 115u) >> 8;
+            row[x] = 0xFF000000u | (b << 16) | (g << 8) | r;
+        }
+    }
+
+    draw_card_shadow(pixels, stride, dialog, 18);
+    fill_round_rect(pixels, stride, dialog, 18, UI_SURFACE);
+    draw_rect_outline(pixels, stride, dialog, 18, 2, UI_ACCENT);
+
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATE_REPO_QR_TITLE), 22, dialog.width - 48);
+    draw_text_center(pixels, stride, (UiRect){dialog.x + 24, dialog.y + 18, dialog.width - 48, 34},
+                     fitted, 22, UI_INK);
+
+    UiRect src_track = {dialog.x + 174, dialog.y + 68, 312, 40};
+    fill_round_rect(pixels, stride, src_track, 10, UI_PAGE);
+    draw_rect_outline(pixels, stride, src_track, 10, 1, UI_BORDER);
+    for (int s = 0; s < 2; ++s) {
+        UiRect btn = to_uirect(ptc_ui_update_repo_qr_source_rect(s));
+        bool active = (repo_source == s);
+        if (active) {
+            fill_round_rect(pixels, stride, btn, 7, UI_ACCENT);
+        }
+        draw_text_center(pixels, stride, btn, SRC_LABELS[s], 14, active ? UI_ON_ACCENT : UI_MUTED);
+    }
+
+    UiRect qr_canvas = {dialog.x + (dialog.width - 188) / 2, dialog.y + 120, 188, 188};
+    draw_url_qr_code(pixels, stride, qr_canvas, repo_url);
+
+    draw_wrapped_text_centered(pixels, stride, dialog.x + dialog.width / 2, dialog.y + 328,
+                               ptc_ui_text(PTC_UI_T_SW_INFO_QR_REPO_DESC), 14, dialog.width - 64, 19, 2, UI_INK);
+
+    UiRect url_box = {dialog.x + 48, dialog.y + 354, dialog.width - 96, 36};
+    fill_round_rect(pixels, stride, url_box, 9, UI_PAGE);
+    draw_rect_outline(pixels, stride, url_box, 9, 1, UI_BORDER);
+    fit_text(fitted, sizeof(fitted), repo_url, 13, url_box.width - 20);
+    draw_text_center(pixels, stride, url_box, fitted, 13, UI_ACCENT);
+
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATE_REPO_QR_HINT), 12, dialog.width - 48);
+    draw_text_center(pixels, stride, (UiRect){dialog.x + 24, dialog.y + 394, dialog.width - 48, 18},
+                     fitted, 12, UI_MUTED);
+
+    draw_dialog_button(pixels, stride, ptc_ui_update_repo_qr_close_rect(),
+                       ptc_ui_text(PTC_UI_T_A_B_CLOSE), UI_RAISED, UI_INK, true);
+}
 
 static void draw_update_step_arrow(uint32_t *pixels, uint32_t stride, int x_start, int x_end, int cy, uint32_t color)
 {
@@ -604,13 +662,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
         return;
     }
 
-    if (m->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE && m->update_hub_tab == 1) {
-        draw_software_info_overlay(pixels, stride, m);
-        if (ptc_ui_online_update_blocks_input(m)) draw_update_busy_modal(pixels, stride, m);
-        return;
-    }
-
-    draw_version_update_shell(pixels, stride, m, 0);
+    draw_version_update_shell(pixels, stride, m);
 
     bool active_or_done = m->update_status == PTC_UPDATE_AVAILABLE ||
                           m->update_status == PTC_UPDATE_DOWNLOADING ||
@@ -624,7 +676,24 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                           m->update_status == PTC_UPDATE_COMPLETED;
     bool show_reboot_notice = active_or_done && (m->update_requires_reboot || m->update_overlay_changed);
 
-    /* Tier 1: Status & Version Comparison (left) + Release Notes / Download Progress (right) */
+    /* Backend hot-reload status badge projection (integrated from former Version & QR tab) */
+    const char *hr_label = ptc_ui_text(PTC_UI_T_STATUS_UNKNOWN);
+    uint32_t hr_fg = UI_MUTED, hr_bg = UI_RAISED, hr_bd = UI_BORDER;
+    if (m->hot_reload_status == PTC_UI_HOT_RELOAD_CURRENT || m->hot_reload_status == PTC_UI_HOT_RELOAD_SUCCESS) {
+        hr_label = ptc_ui_text(PTC_UI_T_LOADED);
+        hr_fg = UI_SUCCESS; hr_bg = UI_SUCCESS_SOFT; hr_bd = UI_SUCCESS_BORDER;
+    } else if (m->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING || m->hot_reload_status == PTC_UI_HOT_RELOAD_RUNNING) {
+        hr_label = ptc_ui_text(m->hot_reload_status == PTC_UI_HOT_RELOAD_RUNNING ? PTC_UI_T_IS_LOADING : PTC_UI_T_TO_BE_LOADED);
+        hr_fg = UI_WARNING_TEXT; hr_bg = UI_WARNING_SOFT; hr_bd = UI_WARNING_BORDER;
+    } else if (m->hot_reload_status == PTC_UI_HOT_RELOAD_INCOMPLETE || m->hot_reload_status == PTC_UI_HOT_RELOAD_RECOVERY_REQUIRED) {
+        hr_label = ptc_ui_text(m->hot_reload_status == PTC_UI_HOT_RELOAD_INCOMPLETE ? PTC_UI_T_INCOMPLETE_INSTALLATION : PTC_UI_T_REQUIRES_RECOVERY);
+        hr_fg = UI_DANGER; hr_bg = UI_DANGER_SOFT; hr_bd = UI_DANGER_BORDER;
+    } else if (m->hot_reload_status == PTC_UI_HOT_RELOAD_UNAVAILABLE) {
+        hr_label = ptc_ui_text(PTC_UI_T_THE_NEW_VERSION_CANNOT_BE_LOADED_YET);
+        hr_fg = UI_WARNING_TEXT; hr_bg = UI_WARNING_SOFT; hr_bd = UI_WARNING_BORDER;
+    }
+
+    /* Tier 1: Status, Version & Build Identity (left) + Release Notes / Download Progress (right) */
     draw_plan_card(pixels, stride, (UiRect){54, 170, 1172, 198}, false);
     {
         bool is_ok = m->update_status == PTC_UPDATE_COMPLETED || m->update_status == PTC_UPDATE_CURRENT ||
@@ -656,6 +725,17 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
             fit_text(text, sizeof(text), rp_txt, 12, rpill.width - 12);
             draw_text_center(pixels, stride, rpill, text, 12, UI_WARNING_TEXT);
             right_reserved += rpw + 12;
+        } else if (m->hot_reload_status != PTC_UI_HOT_RELOAD_UNKNOWN) {
+            char bg_pill_txt[96];
+            snprintf(bg_pill_txt, sizeof(bg_pill_txt), ptc_ui_text(PTC_UI_T_UPDATE_BACKEND_STATUS_FMT), hr_label);
+            int bpw = measure_text(bg_pill_txt, 12) + 20;
+            if (bpw > 220) bpw = 220;
+            UiRect bpill = {banner.x + banner.width - 14 - bpw, banner.y + 10, bpw, 24};
+            fill_round_rect(pixels, stride, bpill, 12, hr_bg);
+            draw_rect_outline(pixels, stride, bpill, 12, 1, hr_bd);
+            fit_text(text, sizeof(text), bg_pill_txt, 12, bpill.width - 12);
+            draw_text_center(pixels, stride, bpill, text, 12, hr_fg);
+            right_reserved += bpw + 12;
         }
         int status_max_w = banner.width - 44 - right_reserved;
         if (status_max_w < 120) status_max_w = 120;
@@ -664,7 +744,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
         const PtcUiTextId chip_labels[3] = {
             PTC_UI_T_UPDATE_CURRENT_APP_LABEL,
-            PTC_UI_T_UPDATE_INSTALLED_LABEL,
+            PTC_UI_T_UPDATE_CHIP_INSTALLED_BG,
             PTC_UI_T_UPDATE_ONLINE_LABEL
         };
         const char *chip_vals[3] = {
@@ -672,26 +752,42 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
             m->update_installed_version[0] ? m->update_installed_version : "?",
             m->update_version[0] ? m->update_version : "?"
         };
+        char chip_sub_buf[3][128];
+        snprintf(chip_sub_buf[0], sizeof(chip_sub_buf[0]), "%s",
+                 m->app_release_id[0] ? m->app_release_id : ptc_ui_text(PTC_UI_T_UNKNOWN_IDENTITY));
+        snprintf(chip_sub_buf[1], sizeof(chip_sub_buf[1]), "%s",
+                 m->backend_release_id[0] ? m->backend_release_id : hr_label);
+        if (m->update_size_kib) {
+            const char *src_name = m->update_source == 2 ? "GitHub" : (m->update_source == 1 ? "Gitee" : "Gitee / GitHub");
+            snprintf(chip_sub_buf[2], sizeof(chip_sub_buf[2]), "%s / %u KiB", src_name, m->update_size_kib);
+        } else {
+            snprintf(chip_sub_buf[2], sizeof(chip_sub_buf[2]), "%s", "Gitee / GitHub");
+        }
         bool avail = m->update_status == PTC_UPDATE_AVAILABLE && m->update_version[0];
         for (int c = 0; c < 3; ++c) {
-            UiRect chip = {74 + c * 224, 240, 210, 72};
+            UiRect chip = {74 + c * 224, 238, 210, 82};
             bool hl = (c == 2 && avail);
             fill_round_rect(pixels, stride, chip, 10, hl ? UI_ACCENT_SOFT : UI_PAGE);
             draw_rect_outline(pixels, stride, chip, 10, 1, hl ? UI_ACCENT : UI_BORDER);
-            fit_text(text, sizeof(text), ptc_ui_text(chip_labels[c]), 12, chip.width - 24);
-            draw_text(pixels, stride, chip.x + 12, chip.y + 24, text, 12, hl ? UI_ACCENT : UI_MUTED);
-            fit_text(text, sizeof(text), chip_vals[c], 16, chip.width - 24);
-            draw_text_bold(pixels, stride, chip.x + 12, chip.y + 52, text, 16, hl ? UI_ACCENT : UI_INK);
+            fit_text(text, sizeof(text), ptc_ui_text(chip_labels[c]), 11, chip.width - 20);
+            draw_text(pixels, stride, chip.x + 10, chip.y + 20, text, 11, hl ? UI_ACCENT : UI_MUTED);
+            fit_text(text, sizeof(text), chip_vals[c], 16, chip.width - 20);
+            draw_text_bold(pixels, stride, chip.x + 10, chip.y + 45, text, 16, hl ? UI_ACCENT : UI_INK);
+            fit_text(text, sizeof(text), chip_sub_buf[c], 11, chip.width - 20);
+            draw_text(pixels, stride, chip.x + 10, chip.y + 68, text, 11,
+                      c == 1 ? hr_fg : UI_MUTED);
         }
 
-        if (m->update_size_kib) {
+        if (m->hot_reload_detail[0]) {
+            snprintf(text, sizeof(text), "%s", m->hot_reload_detail);
+        } else if (m->update_size_kib) {
             const char *src_name = m->update_source == 2 ? "GitHub" : (m->update_source == 1 ? "Gitee" : "Gitee / GitHub");
             snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_UPDATE_SOURCE_USED_FMT), src_name, m->update_size_kib);
         } else {
             snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_UPDATE_SOURCE_AUTO));
         }
-        fit_text(text, sizeof(text), text, 13, 658);
-        draw_text(pixels, stride, 74, 342, text, 13, UI_MUTED);
+        fit_text(text, sizeof(text), text, 12, 658);
+        draw_text(pixels, stride, 74, 348, text, 12, UI_MUTED);
     }
 
     /* Right embedded summary / download progress box */
@@ -952,6 +1048,8 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
     if (ptc_ui_online_update_blocks_input(m)) {
         draw_update_busy_modal(pixels, stride, m);
+    } else if (m->update_repo_qr_open) {
+        draw_update_repo_qr_modal(pixels, stride, m);
     }
 }
 
@@ -1087,331 +1185,6 @@ static void draw_shortcut_manager_overlay(uint32_t *pixels, uint32_t stride, con
 
     home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
                 ptc_ui_text(PTC_UI_T_CONFIRM_TO_SAVE), true, false, model->waiting);
-}
-
-static void draw_software_info_qr(uint32_t *pixels, uint32_t stride, UiRect canvas, const char *url)
-{
-    static char cached_url[512] = "";
-    static uint8_t cached_qr[qrcodegen_BUFFER_LEN_MAX];
-    static bool cached_ok = false;
-
-    if (url && url[0] && strcmp(cached_url, url) != 0) {
-        static uint8_t temp_buf[qrcodegen_BUFFER_LEN_MAX];
-        snprintf(cached_url, sizeof(cached_url), "%.511s", url);
-        cached_ok = qrcodegen_encodeText(
-            url, temp_buf, cached_qr,
-            qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-            qrcodegen_Mask_AUTO, true);
-    }
-
-    /* Keep pure #000000 on #FFFFFF polarity across light and dark themes. */
-    fill_round_rect(pixels, stride, canvas, 6, pack_rgb(0xFFFFFF));
-    draw_rect_outline(pixels, stride, canvas, 6, 1, UI_BORDER);
-    if (url && url[0] && cached_ok) {
-        int qr_size = qrcodegen_getSize(cached_qr);
-        if (qr_size > 0) {
-            int quiet = 4;
-            int scale = canvas.width / (qr_size + quiet * 2);
-            if (scale < 2) scale = 2;
-            int total = (qr_size + quiet * 2) * scale;
-            int ox = canvas.x + (canvas.width - total) / 2;
-            int oy = canvas.y + (canvas.height - total) / 2;
-            for (int y = 0; y < qr_size; ++y) {
-                for (int x = 0; x < qr_size; ++x) {
-                    if (qrcodegen_getModule(cached_qr, x, y)) {
-                        fill_rect_packed(pixels, stride,
-                                         (UiRect){ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale},
-                                         pack_rgb(0x000000));
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void draw_software_info_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
-{
-    /* Scheme A: Left version & update workbench + Right switchable QR scan card. */
-    char buf[256];
-    char fitted[256];
-    const char *status = ptc_ui_text(PTC_UI_T_STATUS_UNKNOWN);
-    uint32_t status_color = UI_MUTED;
-    uint32_t status_soft = UI_RAISED;
-    uint32_t status_border = UI_BORDER;
-    bool pending = model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->parent_support_only;
-    bool update_available = (model->update_status == PTC_UPDATE_AVAILABLE && model->update_version[0]);
-
-    if (model->hot_reload_status == PTC_UI_HOT_RELOAD_CURRENT ||
-        model->hot_reload_status == PTC_UI_HOT_RELOAD_SUCCESS) {
-        status = ptc_ui_text(PTC_UI_T_LOADED);
-        status_color = UI_SUCCESS;
-        status_soft = UI_SUCCESS_SOFT;
-        status_border = UI_SUCCESS_BORDER;
-    } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING) {
-        status = ptc_ui_text(PTC_UI_T_TO_BE_LOADED);
-        status_color = UI_WARNING_TEXT;
-        status_soft = UI_WARNING_SOFT;
-        status_border = UI_WARNING_BORDER;
-    } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_INCOMPLETE) {
-        status = ptc_ui_text(PTC_UI_T_INCOMPLETE_INSTALLATION);
-        status_color = UI_DANGER;
-        status_soft = UI_DANGER_SOFT;
-        status_border = UI_DANGER_BORDER;
-    } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_RECOVERY_REQUIRED) {
-        status = ptc_ui_text(PTC_UI_T_REQUIRES_RECOVERY);
-        status_color = UI_DANGER;
-        status_soft = UI_DANGER_SOFT;
-        status_border = UI_DANGER_BORDER;
-    } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_RUNNING) {
-        status = ptc_ui_text(PTC_UI_T_IS_LOADING);
-        status_color = UI_WARNING_TEXT;
-        status_soft = UI_WARNING_SOFT;
-        status_border = UI_WARNING_BORDER;
-    } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_UNAVAILABLE) {
-        status = ptc_ui_text(PTC_UI_T_THE_NEW_VERSION_CANNOT_BE_LOADED_YET);
-        status_color = UI_WARNING_TEXT;
-        status_soft = UI_WARNING_SOFT;
-        status_border = UI_WARNING_BORDER;
-    }
-
-    draw_version_update_shell(pixels, stride, model, 1);
-
-    /* --- Left top card: Version hero + 3 component identity chips --- */
-    UiRect top_card = {54, 170, 730, 210};
-    draw_plan_card(pixels, stride, top_card, false);
-
-    bool is_up_to_date = (model->update_status == PTC_UPDATE_CURRENT ||
-                          model->update_status == PTC_UPDATE_LOCAL_NEWER ||
-                          model->update_status == PTC_UPDATE_COMPLETED);
-    bool is_upd_err = (model->update_status == PTC_UPDATE_FAILED ||
-                       model->update_status == PTC_UPDATE_RECOVERY_REQUIRED ||
-                       model->update_status == PTC_UPDATE_MANUAL_REQUIRED);
-    bool is_upd_pending = (model->update_status == PTC_UPDATE_AWAITING_REOPEN ||
-                           model->update_status == PTC_UPDATE_BACKEND_PENDING ||
-                           model->update_status == PTC_UPDATE_RECONFIRM ||
-                           model->update_status == PTC_UPDATE_BACKUP_UNKNOWN);
-    bool is_upd_checking = (model->update_status == PTC_UPDATE_CHECKING ||
-                            model->update_status == PTC_UPDATE_DOWNLOADING ||
-                            model->update_status == PTC_UPDATE_VERIFYING ||
-                            model->update_status == PTC_UPDATE_BACKUP_PENDING ||
-                            model->update_status == PTC_UPDATE_INSTALLING ||
-                            model->update_status == PTC_UPDATE_RECOVERING);
-
-    uint32_t pill_bg = UI_RAISED;
-    uint32_t pill_bd = UI_BORDER;
-    uint32_t pill_fg = UI_MUTED;
-    if (update_available) {
-        snprintf(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SW_INFO_NEW_VERSION), model->update_version);
-        pill_bg = UI_WARNING_SOFT; pill_bd = UI_WARNING_BORDER; pill_fg = UI_WARNING_TEXT;
-    } else if (model->update_status == PTC_UPDATE_AVAILABLE) {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_UPDATE_AVAILABLE));
-        pill_bg = UI_WARNING_SOFT; pill_bd = UI_WARNING_BORDER; pill_fg = UI_WARNING_TEXT;
-    } else if (is_up_to_date) {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_SW_INFO_UP_TO_DATE));
-        pill_bg = UI_SUCCESS_SOFT; pill_bd = UI_SUCCESS_BORDER; pill_fg = UI_SUCCESS;
-    } else if (is_upd_checking) {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(
-            model->update_status == PTC_UPDATE_CHECKING ? PTC_UI_T_UPDATE_CHECKING : PTC_UI_T_SW_INFO_UPDATING));
-        pill_bg = UI_ACCENT_SOFT; pill_bd = UI_ACCENT; pill_fg = UI_ACCENT;
-    } else if (is_upd_pending) {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_SW_INFO_UPDATE_PENDING));
-        pill_bg = UI_WARNING_SOFT; pill_bd = UI_WARNING_BORDER; pill_fg = UI_WARNING_TEXT;
-    } else if (is_upd_err) {
-        PtcUiTextId err_lbl = model->update_status == PTC_UPDATE_RECOVERY_REQUIRED
-            ? PTC_UI_T_REQUIRES_RECOVERY
-            : (model->update_status == PTC_UPDATE_MANUAL_REQUIRED
-                ? PTC_UI_T_SW_INFO_MANUAL_UPDATE : PTC_UI_T_SW_INFO_CHECK_FAILED);
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(err_lbl));
-        pill_bg = UI_DANGER_SOFT; pill_bd = UI_DANGER_BORDER; pill_fg = UI_DANGER;
-    } else if (model->update_status == PTC_UPDATE_CHANNEL_EXCLUDED) {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_SW_INFO_CHANNEL_EXCLUDED));
-    } else {
-        snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_UPDATE_IDLE));
-    }
-
-    snprintf(buf, sizeof(buf), "PlayWise  %s", model->software_version[0] ? model->software_version : "-");
-    int pill_w = measure_text(fitted, 13) + 26;
-    if (pill_w > 250) pill_w = 250;
-    UiRect ver_pill = {top_card.x + top_card.width - 22 - pill_w, top_card.y + 16, pill_w, 30};
-    fill_round_rect(pixels, stride, ver_pill, 15, pill_bg);
-    draw_rect_outline(pixels, stride, ver_pill, 15, 1, pill_bd);
-    {
-        char pill_fit[128];
-        fit_text(pill_fit, sizeof(pill_fit), fitted, 13, ver_pill.width - 14);
-        draw_text_center(pixels, stride, ver_pill, pill_fit, 13, pill_fg);
-    }
-    fit_text(fitted, sizeof(fitted), buf, 26, ver_pill.x - (top_card.x + 24) - 14);
-    draw_text_bold(pixels, stride, top_card.x + 24, top_card.y + 40, fitted, 26, UI_INK);
-
-    /* 3 Component chips: Host App, Background Service, Update Channel */
-    int chip_gap = 12;
-    int chip_w = (top_card.width - 48 - chip_gap * 2) / 3;
-    const char *chip_labels[3] = {
-        ptc_ui_text(PTC_UI_T_HOST_APPLICATION),
-        ptc_ui_text(PTC_UI_T_CURRENT_BACKGROUND),
-        ptc_ui_text(PTC_UI_T_SW_INFO_CHANNEL_LABEL)
-    };
-    const char *chip_values[3] = {
-        model->app_release_id[0] ? model->app_release_id : ptc_ui_text(PTC_UI_T_UNKNOWN_IDENTITY),
-        model->backend_release_id[0] ? model->backend_release_id : ptc_ui_text(PTC_UI_T_UNABLE_TO_TRUSTWORTHY_CONFIRMATION),
-        ptc_ui_text(model->update_stable_only ? PTC_UI_T_SW_INFO_CHANNEL_STABLE : PTC_UI_T_SW_INFO_CHANNEL_BETA)
-    };
-    uint32_t chip_colors[3] = {UI_ACCENT, status_color, UI_INK};
-    for (int i = 0; i < 3; ++i) {
-        UiRect chip = {top_card.x + 24 + i * (chip_w + chip_gap), top_card.y + 62, chip_w, 80};
-        fill_round_rect(pixels, stride, chip, 10, UI_PAGE);
-        draw_rect_outline(pixels, stride, chip, 10, 1, UI_BORDER);
-        fill_round_rect(pixels, stride, (UiRect){chip.x + 12, chip.y + 15, 8, 8}, 4, chip_colors[i]);
-        fit_text(fitted, sizeof(fitted), chip_labels[i], 12, chip.width - 36);
-        draw_text(pixels, stride, chip.x + 26, chip.y + 22, fitted, 12, UI_MUTED);
-        draw_wrapped_text(pixels, stride, chip.x + 12, chip.y + 44,
-                          chip_values[i], 14, chip.width - 24, 18, 2, chip_colors[i]);
-    }
-
-    /* Integrity note at bottom of top card */
-    draw_wrapped_text(pixels, stride, top_card.x + 24, top_card.y + 164,
-                      ptc_ui_text(PTC_UI_T_SW_INFO_INTEGRITY_NOTE), 13,
-                      top_card.width - 48, 18, 2, UI_MUTED);
-
-    /* --- Left middle card: Hot-reload & runtime status card --- */
-    UiRect reload_card = {54, 394, 730, 146};
-    draw_plan_card(pixels, stride, reload_card, false);
-    draw_text_bold(pixels, stride, reload_card.x + 24, reload_card.y + 30,
-                   ptc_ui_text(PTC_UI_T_LOADING_STATUS), 16, UI_INK);
-    int st_w = measure_text(status, 13) + 24;
-    if (st_w > 260) st_w = 260;
-    UiRect st_pill = {reload_card.x + reload_card.width - 24 - st_w, reload_card.y + 14, st_w, 26};
-    fill_round_rect(pixels, stride, st_pill, 13, status_soft);
-    draw_rect_outline(pixels, stride, st_pill, 13, 1, status_border);
-    fit_text(fitted, sizeof(fitted), status, 13, st_pill.width - 12);
-    draw_text_center(pixels, stride, st_pill, fitted, 13, status_color);
-
-    int detail_max_w = pending ? (ptc_ui_version_about_reload_rect().x - (reload_card.x + 24) - 16) : (reload_card.width - 48);
-    draw_wrapped_text(pixels, stride, reload_card.x + 24, reload_card.y + 58,
-                      model->hot_reload_detail[0] ? model->hot_reload_detail : ptc_ui_text(PTC_UI_T_THE_CURRENT_INSTALLED_VERSION_HAS_BEEN_LOADED),
-                      13, detail_max_w, 19, 3, UI_MUTED);
-    if (pending) {
-        UiRect reload_btn = to_uirect(ptc_ui_version_about_reload_rect());
-        home_button(pixels, stride, ptc_ui_version_about_reload_rect(),
-                    ptc_ui_text(model->hot_reload_capture_restart
-                        ? PTC_UI_T_CAPTURE_RESTART_BUTTON : PTC_UI_T_A_LOAD_NEW_VERSION),
-                    true, false, false);
-        (void)reload_btn;
-    }
-
-    /* --- Left bottom card: Quick link to Online Updates tab --- */
-    UiRect banner = to_uirect(ptc_ui_version_about_go_update_rect());
-    uint32_t banner_bar_color = update_available ? UI_ACCENT :
-        (is_up_to_date ? UI_SUCCESS : (is_upd_err ? UI_DANGER : (is_upd_pending ? UI_WARNING : UI_ACCENT)));
-    fill_round_rect(pixels, stride, banner, 14, update_available ? UI_ACCENT_SOFT : UI_RAISED);
-    draw_rect_outline(pixels, stride, banner, 14, update_available ? 2 : 1,
-                      update_available ? UI_ACCENT : UI_BORDER);
-    fill_round_rect(pixels, stride, (UiRect){banner.x + 12, banner.y + 16, 5, banner.height - 32},
-                    3, banner_bar_color);
-
-    const char *btn_lbl = ptc_ui_text(pending ? PTC_UI_T_UPDATE_TAB_ONLINE :
-        (update_available ? PTC_UI_T_UPDATE_NOW_ENTRY : PTC_UI_T_UPDATE_ENTRY));
-    int cta_w = measure_text(btn_lbl, 15) + 34;
-    if (cta_w < 166) cta_w = 166;
-    if (cta_w > 240) cta_w = 240;
-    UiRect cta = {banner.x + banner.width - 22 - cta_w, banner.y + (banner.height - 40) / 2, cta_w, 40};
-    fill_round_rect(pixels, stride, cta, 10, update_available ? UI_ACCENT : UI_SURFACE);
-    draw_rect_outline(pixels, stride, cta, 10, 1, update_available ? UI_ACCENT : UI_CONTROL);
-    fit_text(fitted, sizeof(fitted), btn_lbl, 15, cta.width - 16);
-    draw_text_center(pixels, stride, cta, fitted, 15, update_available ? UI_ON_ACCENT : UI_INK);
-
-    int banner_text_w = cta.x - (banner.x + 30) - 16;
-    if (update_available) {
-        snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_SW_INFO_BANNER_AVAIL), model->update_version);
-    } else {
-        snprintf(buf, sizeof(buf), "%s", ptc_ui_text(PTC_UI_T_SW_INFO_BANNER_IDLE));
-    }
-    fit_text(fitted, sizeof(fitted), buf, 19, banner_text_w);
-    draw_text_bold(pixels, stride, banner.x + 30, banner.y + 32, fitted, 19,
-                   update_available ? UI_ACCENT : UI_INK);
-    draw_wrapped_text(pixels, stride, banner.x + 30, banner.y + 55,
-                      ptc_ui_text(PTC_UI_T_SW_INFO_BANNER_DESC), 13,
-                      banner_text_w, 17, 2, UI_MUTED);
-
-    /* --- Right column: Switchable QR scan card --- */
-    UiRect qr_card = {802, 170, 424, 470};
-    draw_plan_card(pixels, stride, qr_card, false);
-    int qr_tab = model->software_info_qr_tab ? 1 : 0;
-
-    draw_text_bold(pixels, stride, qr_card.x + 24, qr_card.y + 36,
-                   ptc_ui_text(PTC_UI_T_SW_INFO_QR_TITLE), 18, UI_INK);
-    const char *sw_hint = ptc_ui_text(PTC_UI_T_SW_INFO_QR_SWITCH_HINT);
-    int sw_w = measure_text(sw_hint, 12);
-    draw_text(pixels, stride, qr_card.x + qr_card.width - 24 - sw_w, qr_card.y + 35, sw_hint, 12, UI_MUTED);
-
-    /* Segmented 2-tab switch */
-    UiRect tab_track = {826, 224, 376, 36};
-    fill_round_rect(pixels, stride, tab_track, 10, UI_PAGE);
-    draw_rect_outline(pixels, stride, tab_track, 10, 1, UI_BORDER);
-    for (int t = 0; t < 2; ++t) {
-        UiRect tab = to_uirect(ptc_ui_software_info_qr_tab_rect(t));
-        bool active = (qr_tab == t);
-        if (active) {
-            fill_round_rect(pixels, stride, (UiRect){tab.x + 2, tab.y + 2, tab.width - 4, tab.height - 4},
-                            8, UI_ACCENT);
-        }
-        fit_text(fitted, sizeof(fitted),
-                 ptc_ui_text(t == 0 ? PTC_UI_T_SW_INFO_QR_TAB_PWA : PTC_UI_T_SW_INFO_QR_TAB_REPO),
-                 14, tab.width - 12);
-        draw_text_center(pixels, stride, tab, fitted, 14, active ? UI_ON_ACCENT : UI_MUTED);
-    }
-
-    int repo_source = model->software_info_repo_source ? 1 : 0;
-    const char *repo_url = repo_source
-        ? (model->gitee_repository_url[0] ? model->gitee_repository_url : "https://gitee.com/selfuppen/nx-playwise")
-        : (model->repository_url[0] ? model->repository_url : "https://github.com/selfuppen/NX-PlayWise");
-    const char *active_url = (qr_tab == 0) ? model->pwa_url : repo_url;
-    if (qr_tab == 0) {
-        UiRect qr_canvas = {qr_card.x + (qr_card.width - 216) / 2, 276, 216, 216};
-        draw_software_info_qr(pixels, stride, qr_canvas, active_url);
-    } else {
-        UiRect qr_canvas = {qr_card.x + (qr_card.width - 188) / 2, 268, 188, 188};
-        draw_software_info_qr(pixels, stride, qr_canvas, active_url);
-
-        UiRect src_track = {826, 466, 250, 30};
-        fill_round_rect(pixels, stride, src_track, 8, UI_PAGE);
-        draw_rect_outline(pixels, stride, src_track, 8, 1, UI_BORDER);
-        static const char *SRC_LABELS[2] = {"GitHub", "Gitee"};
-        for (int s = 0; s < 2; ++s) {
-            UiRect btn = to_uirect(ptc_ui_software_info_repo_source_rect(s));
-            bool active = (repo_source == s);
-            if (active) {
-                fill_round_rect(pixels, stride, (UiRect){btn.x + 2, btn.y + 2, btn.width - 4, btn.height - 4},
-                                6, UI_ACCENT);
-            }
-            draw_text_center(pixels, stride, btn, SRC_LABELS[s], 13, active ? UI_ON_ACCENT : UI_MUTED);
-        }
-        const char *repo_hint = ptc_ui_text(PTC_UI_T_SW_INFO_REPO_SWITCH_HINT);
-        int repo_hint_w = measure_text(repo_hint, 12);
-        draw_text(pixels, stride, qr_card.x + qr_card.width - 24 - repo_hint_w, 486, repo_hint, 12, UI_MUTED);
-    }
-
-    draw_wrapped_text_centered(pixels, stride, qr_card.x + qr_card.width / 2, qr_tab == 0 ? 514 : 518,
-                               ptc_ui_text(qr_tab == 0 ? PTC_UI_T_SW_INFO_QR_PWA_DESC : PTC_UI_T_SW_INFO_QR_REPO_DESC),
-                               14, qr_card.width - 40, 19, 2, UI_INK);
-
-    UiRect url_box = {qr_card.x + 22, 558, qr_card.width - 44, 62};
-    fill_round_rect(pixels, stride, url_box, 10, UI_PAGE);
-    draw_rect_outline(pixels, stride, url_box, 10, 1, UI_BORDER);
-    draw_wrapped_text(pixels, stride, url_box.x + 12, url_box.y + 22,
-                      active_url[0] ? active_url : "-", 13, url_box.width - 24, 18, 2,
-                      qr_tab == 0 ? UI_SUCCESS : UI_ACCENT);
-
-    /* Footer actions */
-    if (pending) {
-        home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                    ptc_ui_text(model->hot_reload_capture_restart
-                        ? PTC_UI_T_CAPTURE_RESTART_BUTTON : PTC_UI_T_A_LOAD_NEW_VERSION),
-                    true, false, false);
-    }
-    if (ptc_ui_online_update_blocks_input(model)) {
-        draw_update_busy_modal(pixels, stride, model);
-    }
 }
 
 static void draw_album_flow_diagram(uint32_t *pixels, uint32_t stride, UiRect box, bool protected_mode)
@@ -1829,15 +1602,15 @@ static void draw_language_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         "English"
     };
     const char *DETAILS[4] = {
-        ptc_ui_text(PTC_UI_T_USE_SWITCH_SYSTEM_LANGUAGE),
-        ptc_ui_text(PTC_UI_T_ALWAYS_SHOW_SIMPLIFIED_CHINESE),
-        ptc_ui_text(PTC_UI_T_ALWAYS_SHOW_TRADITIONAL_CHINESE),
-        ptc_ui_text(PTC_UI_T_LANG_ALWAYS_ENGLISH)
+        ptc_ui_text(PTC_UI_T_LANG_AUTO_DESC_BILINGUAL),
+        ptc_ui_text_in_language(PTC_UI_T_ALWAYS_SHOW_SIMPLIFIED_CHINESE, PTC_UI_LANGUAGE_SIMPLIFIED),
+        ptc_ui_text_in_language(PTC_UI_T_ALWAYS_SHOW_TRADITIONAL_CHINESE, PTC_UI_LANGUAGE_TRADITIONAL),
+        ptc_ui_text_in_language(PTC_UI_T_LANG_ALWAYS_ENGLISH, PTC_UI_LANGUAGE_ENGLISH)
     };
     PtcUiLanguagePreference resolved_now = ptc_ui_language_get_resolved();
     char fitted[128];
 
-    draw_settings_page_shell(pixels, stride, model, ptc_ui_text(PTC_UI_T_UI_LANGUAGE),
+    draw_settings_page_shell(pixels, stride, model, ptc_ui_text(PTC_UI_T_UI_LANGUAGE_BILINGUAL),
                              ptc_ui_text(PTC_UI_T_LANG_SUBTITLE_B));
 
     for (int index = 0; index < 4; ++index) {
@@ -2941,8 +2714,6 @@ bool draw_support_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUi
         draw_shortcut_manager_overlay(pixels, stride, model);
         return true;
     case PTC_UI_OVERLAY_SOFTWARE_INFO:
-        draw_software_info_overlay(pixels, stride, model);
-        return true;
     case PTC_UI_OVERLAY_ONLINE_UPDATE:
     case PTC_UI_OVERLAY_UPDATE_BACKUPS:
         draw_online_update(pixels, stride, model);

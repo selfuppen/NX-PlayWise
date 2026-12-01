@@ -53,6 +53,19 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_CONFIRM);
         open_online_update_badge(ui);
         break;
+    case PTC_UI_HIT_UPDATE_REPO_QR_OPEN:
+        if (!ui->model.update_busy) {
+            ptc_audio_play(PTC_SE_POPUP);
+            ui->model.overlay_selection = 4;
+            ui->model.update_repo_qr_open = true;
+        } else {
+            ptc_audio_play(PTC_SE_ERROR);
+        }
+        break;
+    case PTC_UI_HIT_UPDATE_REPO_QR_CLOSE:
+        ptc_audio_play(PTC_SE_CANCEL);
+        ui->model.update_repo_qr_open = false;
+        break;
     case PTC_UI_HIT_VERSION_UPDATE_TAB:
         if (ui->model.update_busy) {
             ptc_audio_play(PTC_SE_ERROR);
@@ -76,10 +89,7 @@ void handle_touch(UiState *ui, int x, int y)
         online_update_refresh_check(ui);
         break;
     case PTC_UI_HIT_UPDATE_ACTION:
-        if (ui->model.overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
-            ptc_audio_play(PTC_SE_TAB);
-            open_version_update(ui, 0);
-        } else if (hit.index == 8) online_update_action(ui, 8);
+        if (hit.index == 8) online_update_action(ui, 8);
         else if (hit.index == 13) handle_online_update_input(ui, HidNpadButton_A);
         else if (hit.index >= 9) {
             u64 buttons[] = {HidNpadButton_L, HidNpadButton_R, HidNpadButton_X, HidNpadButton_B};
@@ -91,7 +101,8 @@ void handle_touch(UiState *ui, int x, int y)
             ui->model.overlay_selection = hit.index;
             ptc_audio_play(PTC_SE_FOCUS);
         }
-        else if (ui->model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE && ui->model.update_hub_tab == 0) {
+        else if (ui->model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE ||
+                 ui->model.overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
             if (hit.index >= 2 && hit.index <= 4) {
                 ui->model.overlay_selection = hit.index - 1;
             } else {
@@ -825,6 +836,57 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_CONFIRM);
         handle_overlay_input(ui, HidNpadButton_Y);
         break;
+    case PTC_UI_HIT_WEEKLY_MODE_SEG:
+        ui->model.selected_index = 1;
+        if (weekly_editing_blocked(ui)) {
+            ptc_audio_play(PTC_SE_ERROR);
+        } else {
+            PtcRuleMode want = (hit.index == 1) ? PTC_RULE_MODE_UNLIMITED : PTC_RULE_MODE_LIMIT;
+            PtcDayRule *day = &ui->model.draft_week[ui->model.editor_index];
+            if (day->mode != want) {
+                ptc_audio_play(PTC_SE_TOGGLE);
+                day->mode = want;
+                update_weekly_dirty(ui);
+                if (want == PTC_RULE_MODE_LIMIT) {
+                    snprintf(ui->model.message, sizeof(ui->model.message),
+                             ptc_ui_text(PTC_UI_T_PREVIOUS_DAILY_LIMIT_RESTORED_U_MIN), (unsigned int)day->minutes);
+                }
+            }
+        }
+        break;
+    case PTC_UI_HIT_WEEKLY_STEP:
+        ui->model.selected_index = (hit.index == 0) ? 11 : 12;
+        if (weekly_editing_blocked(ui)) {
+            ptc_audio_play(PTC_SE_ERROR);
+        } else if (ui->model.draft_week[ui->model.editor_index].mode == PTC_RULE_MODE_LIMIT) {
+            int delta = (hit.index == 0) ? -15 : 15;
+            uint16_t next = ptc_ui_adjust_minutes(ui->model.draft_week[ui->model.editor_index].minutes, delta, 1, 1440);
+            if (next != ui->model.draft_week[ui->model.editor_index].minutes) {
+                ptc_audio_play(PTC_SE_STEP);
+                ui->model.draft_week[ui->model.editor_index].minutes = next;
+                update_weekly_dirty(ui);
+            } else {
+                ptc_audio_play(PTC_SE_ERROR);
+            }
+        } else {
+            ptc_audio_play(PTC_SE_ERROR);
+            snprintf(ui->model.message, sizeof(ui->model.message),
+                     "%s", ptc_ui_text(PTC_UI_T_THIS_DAY_IS_UNLIMITED_SELECT_CHANGE_MODE));
+        }
+        break;
+    case PTC_UI_HIT_WEEKLY_PRESET:
+        if (hit.index >= 0 && hit.index < 5) {
+            ui->model.selected_index = 6 + hit.index;
+            if (weekly_editing_blocked(ui)) {
+                ptc_audio_play(PTC_SE_ERROR);
+            } else {
+                ptc_audio_play(PTC_SE_STEP);
+                ui->model.draft_week[ui->model.editor_index].mode = PTC_RULE_MODE_LIMIT;
+                ui->model.draft_week[ui->model.editor_index].minutes = ptc_ui_weekly_preset_minutes(hit.index);
+                update_weekly_dirty(ui);
+            }
+        }
+        break;
     case PTC_UI_HIT_WEEKLY_MODE:
         if (hit.index >= 0 && hit.index < 7) {
             ui->model.editor_index = hit.index;
@@ -1062,6 +1124,11 @@ void handle_touch(UiState *ui, int x, int y)
         ui->model.parent_footer_focused = false;
         ui->model.selected_index = 5;
         toggle_pairing_qr(ui);
+        break;
+    case PTC_UI_HIT_GRANT_OFFLINE_SOURCE:
+        ptc_audio_play(PTC_SE_TAB);
+        ui->model.header_language_focused = false;
+        ui->model.grant_offline_html_source = (hit.index == 1) ? 2u : 1u;
         break;
     case PTC_UI_HIT_GRANT_HUB_MODE:
         ptc_audio_play(PTC_SE_TAB);

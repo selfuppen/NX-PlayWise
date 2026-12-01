@@ -44,7 +44,7 @@ Eden 场景回归集中到发版前。固定候选 NRO／manifest 后，执行�
 
 护眼／就寝持续限制的分钟级简要提示由生产后台 `reason_notification_tick` 驱动，当前Eden没有实例化该发布器；Overlay到零复查也不在NRO中执行。不得通过延长Eden护眼场景声称已验证这些路径。60秒下界、新可靠观察、失效／抑制／失败与不重复详情由Host确定性回归覆盖，真实投递、焦点和生命周期另做真机批次。
 
-主流程已沿当前菜单从“支持与恢复”打开配置备份，从“安全与偏好”的外观卡打开主题，并先返回“今日安排”再从页头语言入口切换语言。该语言徽章仅在孩子首页／家长今日安排可见，观察器提供几何不代表其他页也可点击。核心 setup 完成后如出现补充引导，通过正常 X 跳过其余项目并核对逐项记录，重开不能重复引导。旧封存报告仍按旧观察字段核验，不改写旧 checkpoint。
+主流程已沿当前菜单从“支持与恢复”打开配置备份，从“安全与偏好”的外观卡打开主题，并先返回“今日安排”再从页头语言入口切换语言。该语言徽章在全部 6 个顶层主页面（孩子首页及家长 5 个根页签）可见，二级计划编辑页与全页弹层隐藏。核心 setup 完成后如出现补充引导，通过正常 X 跳过其余项目并核对逐项记录，重开不能重复引导。旧封存报告仍按旧观察字段核验，不改写旧 checkpoint。
 
 先经统一构建入口生成当前源码的 Eden NRO。C、NRO 或 package 改动的最终门禁仍为 `python tools/package_remote.py`，保留默认 Eden；`--only eden` 只用于可选迭代。
 
@@ -59,7 +59,7 @@ python -X utf8 tools/automation/eden_runner.py verify --run "device-reports/eden
 
 主流程在相同run命令追加`--suite main --timeout 1200`，仍使用全新输出目录；不要接着在原smoke目录补写新成绩。准备期在私有profile的`stats/daily-summaries.jsonl`（3天前）与`stats/daily-summaries-current.jsonl`（2天前）分别写入一条历史直采摘要，用于通过真实NRO主流程核对跨日归档合并、`stats/daily-summaries-current.jsonl`活动日拆分、同日多轮更新零重写30日历史文件及`status`合并读端；真实`omm`调用次数与真机物理底座仍由Host单元测试与真机验收覆盖。
 
-支持与恢复专项使用`--suite support --timeout 600`，单独创建隔离profile，依次执行首次设置、正常兑换前置、诊断/双页签版本更新页、模拟官方临时解除跳转与还原、紧急停用、完整安装恢复和恢复后重开，共7项。它复用正常输入/回执门禁，不重复PIN错误等入口烟测；不计入main的17项。准备期在私有profile同步预置`logs/`下超过256项的未过期目录（含268个字典序前置占位目录与2个近期日期目录）与超过单批64项的75个过期日期目录，以及脱敏的`support/reason-brief-receiver.json`遥测快照，核对流式分批清理完整清除过期项并保留全部未过期项、无`cleanup_failed`事件，以及诊断包白名单导出`support/reason-brief-receiver.json`及其`hidden_timing`通道回退遥测字段（Eden模拟SD不透传宿主旧`st_mtime`，按`mtime`过期的`results/`与`inbox/done/`清理继续由Host单元测试`test_cleanup_unbounded_retention`覆盖；`.ovl`隐藏态实时`pctc:u`订阅与1s–10s指数退避不由Eden实例化，仍由Host单测与真机验证）。其中`support_diagnostics`从`card_5`进入统一双页签全页`overlay=46`并验证`L/R`、项目码与Gitee/GitHub切换，`support_temp_unlock`通过私有用例标记切换模拟`temporary_unlocked`，核对今日安排、底栏状态条跳转支持与恢复、孩子首页及清除还原（仅覆盖模拟UI与状态投影，不代表真实Horizon官方临时解除或休眠恢复）。紧急停用是本地标记写入，须核对后台status已观察到该标记；完整恢复才以唯一`restore_install_snapshot`回执核对。专项要求两次健康进程退出，动作上限180，超时不重发。
+支持与恢复专项使用`--suite support --timeout 600`，单独创建隔离profile，依次执行首次设置、正常兑换前置、诊断/双页签版本更新页、模拟官方临时解除跳转与还原、紧急停用、完整安装恢复和恢复后重开，共7项。它复用正常输入/回执门禁，不重复PIN错误等入口烟测；不计入main的17项。准备期在私有profile同步预置`logs/`下超过256项的未过期目录（含268个字典序前置占位目录与2个近期日期目录）与超过单批64项的75个过期日期目录，以及脱敏的`support/reason-brief-receiver.json`遥测快照，核对流式分批清理完整清除过期项并保留全部未过期项、无`cleanup_failed`事件，以及诊断包白名单导出`support/reason-brief-receiver.json`及其`hidden_timing`通道回退遥测字段（Eden模拟SD不透传宿主旧`st_mtime`，按`mtime`过期的`results/`与`inbox/done/`清理继续由Host单元测试`test_cleanup_unbounded_retention`覆盖；`.ovl`隐藏态实时`pctc:u`订阅与1s–10s指数退避不由Eden实例化，仍由Host单测与真机验证）。其中`support_diagnostics`从`card_5`进入统一单页「版本与更新」`overlay=46`并验证`-`键弹出项目仓库二维码弹窗（`update_repo_qr_open=true`）、Gitee/GitHub切换与`B`收起返回，`support_temp_unlock`通过私有用例标记切换模拟`temporary_unlocked`，核对今日安排、底栏状态条跳转支持与恢复、孩子首页及清除还原（仅覆盖模拟UI与状态投影，不代表真实Horizon官方临时解除或休眠恢复）。紧急停用是本地标记写入，须核对后台status已观察到该标记；完整恢复才以唯一`restore_install_snapshot`回执核对。专项要求两次健康进程退出，动作上限180，超时不重发。
 
 正常兑换前置先经既有家长入口核对页面，再返回孩子页兑换。首次设置跳过补充引导后位于孩子页时，使用正常PIN进入家长区；兼容此前设置直接进入家长区的状态。未知页面在返回输入前停止，避免将孩子页的B退出误作返回操作。
 

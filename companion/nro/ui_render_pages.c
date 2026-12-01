@@ -332,7 +332,7 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 snprintf(latest, sizeof(latest), "%s  |  %s", model->recent_events[source_index], event_time);
                 UiRect ev_rect = to_uirect(ptc_ui_support_event_rect(event_index));
                 UiRect row_box = {ev_rect.x + 8, ev_rect.y, ev_rect.width - 16, ev_rect.height};
-                bool row_focused = event_index + 6 == model->selected_index && !model->parent_footer_focused;
+                bool row_focused = event_index + 6 == model->selected_index && !model->parent_footer_focused && !model->header_language_focused;
                 fill_round_rect(pixels, stride, row_box, 8, row_focused ? UI_ACCENT_SOFT : UI_SURFACE);
                 if (row_focused) draw_focus_ring(pixels, stride, row_box, 8);
                 else draw_rect_outline(pixels, stride, row_box, 8, 1, UI_BORDER);
@@ -352,7 +352,7 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
     }
 
     UiRect guide = to_uirect(ptc_ui_support_guide_rect());
-    bool guide_focused = model->selected_index == 6 + model->recent_event_count && !model->parent_footer_focused;
+    bool guide_focused = model->selected_index == 6 + model->recent_event_count && !model->parent_footer_focused && !model->header_language_focused;
     fill_round_rect(pixels, stride, guide, 10, guide_focused ? UI_ACCENT : UI_ACCENT_SOFT);
     if (guide_focused) draw_focus_ring(pixels, stride, guide, 10);
     else draw_rect_outline(pixels, stride, guide, 10, 1, UI_ACCENT);
@@ -647,14 +647,14 @@ static void draw_parent_header(uint32_t *pixels, uint32_t stride, const PtcUiMod
         subtitle = subtitle_buf;
     }
 
-    if (model->parent_page == PTC_UI_PARENT_TODAY) {
+    if (ptc_ui_header_language_visible(model)) {
         draw_header_limited(pixels, stride, title, subtitle, ptc_ui_header_language_rect().x - 124 - 16);
     } else {
         draw_header(pixels, stride, title, subtitle);
     }
     draw_time_status_bar(pixels, stride, model);
     draw_tabs(pixels, stride, model);
-    if (model->parent_page == PTC_UI_PARENT_TODAY) {
+    if (ptc_ui_header_language_visible(model)) {
         draw_language_switcher_badge(pixels, stride, to_uirect(ptc_ui_header_language_rect()),
                                      model->header_language_focused);
     }
@@ -677,7 +677,7 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
                               (index == 3 && bedtime_enforcing);
 
         /* 当前生效规则的高亮描边（非聚焦时呈现） */
-        if (paint && fresh && is_active_rule && !(index == model->selected_index && !model->parent_footer_focused)) {
+        if (paint && fresh && is_active_rule && !(index == model->selected_index && !model->parent_footer_focused && !model->header_language_focused)) {
             uint32_t active_border = (index == 3 ? UI_DANGER : (index == 1 ? UI_SUCCESS : UI_ACCENT));
             draw_rect_outline(pixels, stride, card, 16, 2, active_border);
         }
@@ -949,7 +949,7 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         action = &dynamic_action;
     }
     UiRect status_badge = parent_action_badge(pixels, stride, model, card, index, false);
-    draw_action_card(pixels, stride, card, action, index == model->selected_index && !model->parent_footer_focused, astate,
+    draw_action_card(pixels, stride, card, action, index == model->selected_index && !model->parent_footer_focused && !model->header_language_focused, astate,
                      0, status_badge);
     parent_action_badge(pixels, stride, model, card, index, true);
 }
@@ -958,7 +958,7 @@ static void draw_settings_grouped_card(uint32_t *pixels, uint32_t stride, const 
                                        const UiAction *actions, int index)
 {
     UiRect card = to_uirect(ptc_ui_settings_card_rect(index));
-    bool selected = (index == model->selected_index && !model->parent_footer_focused);
+    bool selected = (index == model->selected_index && !model->parent_footer_focused && !model->header_language_focused);
     const UiAction *action = &actions[index];
     const char *title = ptc_ui_text_resolve(action->title);
     const char *subtitle = ptc_ui_text_resolve(action->subtitle);
@@ -1093,7 +1093,7 @@ static void draw_settings_grouped_card(uint32_t *pixels, uint32_t stride, const 
 static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect strip = to_uirect(ptc_ui_settings_language_rect());
-    bool selected = (model->selected_index == 6 && !model->parent_footer_focused);
+    bool selected = (model->selected_index == 6 && !model->parent_footer_focused && !model->header_language_focused);
     char lang_buf[64], ver_buf[80], fitted[96];
     if (!selected) draw_card_shadow(pixels, stride, strip, 14);
     fill_round_rect(pixels, stride, strip, 14, selected ? UI_ACCENT_SOFT : UI_SURFACE);
@@ -1105,20 +1105,20 @@ static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, 
     draw_globe_icon(pixels, stride, icon_box.x + 18, icon_box.y + 18, 9,
                     selected ? UI_ON_ACCENT : UI_ACCENT);
 
-    const char *title = ptc_ui_text(PTC_UI_T_UI_LANGUAGE);
+    const char *title = ptc_ui_text(PTC_UI_T_UI_LANGUAGE_BILINGUAL);
     draw_text_bold(pixels, stride, strip.x + 58, strip.y + 36, title, 16,
                    selected ? UI_ACCENT : UI_INK);
-    int cur_x = strip.x + 58 + measure_text(title, 16) + 14;
+    int cur_x = strip.x + 58 + measure_text(title, 16) + 12;
 
     const char *hint = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_STRIP_HINT);
     int hint_w = measure_text(hint, 13);
     int hint_x = strip.x + strip.width - 16 - hint_w;
     draw_text_bold(pixels, stride, hint_x, strip.y + 35, hint, 13, UI_ACCENT);
 
-    /* Language status pill */
+    /* Universal cross-language chip (中 / EN or EN / 中) + current language pill */
     const char *lang_label = ptc_ui_localize(ptc_ui_language_preference_label(model->language_preference),
                                              lang_buf, sizeof(lang_buf));
-    fit_text(fitted, sizeof(fitted), lang_label, 12, 160);
+    fit_text(fitted, sizeof(fitted), lang_label, 12, 148);
     int lw = measure_text(fitted, 12) + 20;
     if (cur_x + lw + 8 < hint_x) {
         UiRect lpill = {cur_x, strip.y + 17, lw, 26};
@@ -1126,6 +1126,16 @@ static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, 
         draw_rect_outline(pixels, stride, lpill, 13, 1, UI_ACCENT);
         draw_text_center(pixels, stride, lpill, fitted, 12, UI_ACCENT);
         cur_x += lw + 10;
+    }
+
+    const char *badge_txt = ptc_ui_text(PTC_UI_T_LANG_BADGE);
+    int bw = measure_text(badge_txt, 11) + 16;
+    if (cur_x + bw + 12 < hint_x) {
+        UiRect bpill = {cur_x, strip.y + 18, bw, 24};
+        fill_round_rect(pixels, stride, bpill, 12, UI_RAISED);
+        draw_rect_outline(pixels, stride, bpill, 12, 1, UI_BORDER);
+        draw_text_center(pixels, stride, bpill, badge_txt, 11, UI_MUTED);
+        cur_x += bw + 10;
     }
 
     /* Version / update pill */
@@ -1497,7 +1507,7 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
         break;
     case 6:
         tag = ptc_ui_text(PTC_UI_T_SYSTEM_PREFERENCES);
-        title = ptc_ui_text(PTC_UI_T_UI_LANGUAGE);
+        title = ptc_ui_text(PTC_UI_T_UI_LANGUAGE_BILINGUAL);
         status_text = ptc_ui_localize(ptc_ui_language_preference_label(model->language_preference),
                                       lang_status, sizeof(lang_status));
         status_color = UI_ACCENT;

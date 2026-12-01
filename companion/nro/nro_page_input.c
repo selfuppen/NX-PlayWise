@@ -40,7 +40,8 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_FOCUS);
         int before = ui->model.selected_index;
         ptc_ui_move_weekly_focus(&ui->model, 0, 1);
-        if (ui->model.selected_index == before && (before == 5 || before == 3 || before == 4)) {
+        if (ui->model.selected_index == before &&
+            ((before >= 6 && before <= 10) || before == 3 || before == 4)) {
             ui->model.parent_content_selection = before;
             ui->model.parent_footer_focused = true;
             ui->model.parent_footer_selection =
@@ -85,6 +86,27 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
         } else if (ui->model.selected_index == 4) {
             ptc_audio_play(PTC_SE_CONFIRM);
             save_weekly_from_page(ui);
+        } else if (ui->model.selected_index >= 6 && ui->model.selected_index <= 10) {
+            ptc_audio_play(PTC_SE_STEP);
+            day->mode = PTC_RULE_MODE_LIMIT;
+            day->minutes = ptc_ui_weekly_preset_minutes(ui->model.selected_index - 6);
+            update_weekly_dirty(ui);
+        } else if (ui->model.selected_index == 11 || ui->model.selected_index == 12) {
+            if (day->mode == PTC_RULE_MODE_LIMIT) {
+                int delta = ui->model.selected_index == 11 ? -15 : 15;
+                uint16_t next = ptc_ui_adjust_minutes(day->minutes, delta, 1, 1440);
+                if (next != day->minutes) {
+                    ptc_audio_play(PTC_SE_STEP);
+                    day->minutes = next;
+                    update_weekly_dirty(ui);
+                } else {
+                    ptc_audio_play(PTC_SE_ERROR);
+                }
+            } else {
+                ptc_audio_play(PTC_SE_ERROR);
+                snprintf(ui->model.message, sizeof(ui->model.message),
+                         "%s", ptc_ui_text(PTC_UI_T_THIS_DAY_IS_UNLIMITED_SELECT_CHANGE_MODE));
+            }
         } else if (day->mode == PTC_RULE_MODE_LIMIT) {
             ptc_audio_play(PTC_SE_CONFIRM);
             edit_weekly_minutes(ui);
@@ -523,8 +545,7 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_POPUP);
         ptc_ui_open_home_details_page(&ui->model, 1);
     } else if ((down & (HidNpadButton_ZL | HidNpadButton_ZR)) &&
-               (ui->model.parent_page == PTC_UI_PARENT_TODAY ||
-                ui->model.parent_page == PTC_UI_PARENT_SETTINGS)) {
+               ptc_ui_header_language_visible(&ui->model)) {
         ptc_audio_play(PTC_SE_POPUP);
         open_language_overlay(ui);
     } else if (ui->model.parent_footer_focused) {
@@ -612,6 +633,12 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_CONFIRM);
         refresh_disable_flag(ui);
         submit_status(ui);
+    } else if (down & HidNpadButton_X && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 1 && !ui->model.parent_footer_focused &&
+               !ui->model.header_language_focused) {
+        ptc_audio_play(PTC_SE_TAB);
+        ui->model.grant_offline_html_source =
+            ptc_ui_grant_offline_html_source(&ui->model) == 1 ? 1u : 2u;
     } else if (down & HidNpadButton_X && ui->model.parent_page == PTC_UI_PARENT_SETTINGS &&
                ui->model.selected_index == 1 && !ui->model.parent_footer_focused) {
         ptc_audio_play(PTC_SE_TOGGLE);
@@ -649,7 +676,7 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ui->model.selected_index = 6;
         generate_local_grant_code(ui);
     } else if (down & HidNpadButton_A) {
-        if (ui->model.header_language_focused && ui->model.parent_page == PTC_UI_PARENT_TODAY) {
+        if (ui->model.header_language_focused && ptc_ui_header_language_visible(&ui->model)) {
             ptc_audio_play(PTC_SE_POPUP);
             open_language_overlay(ui);
         } else if (ui->waiting && !ptc_ui_parent_read_only_action(&ui->model, ui->model.selected_index)) {

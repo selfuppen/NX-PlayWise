@@ -1315,6 +1315,9 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             .day_index = model.day_index, .grant_minutes = 30, .effective_add_minutes = 30
         };
         failed |= save_preview(directory, "grant", "grant-entry", &model, dark);
+        model.grant_hub_mode = 1;
+        model.selected_index = 1;
+        failed |= save_preview(directory, "grant", "grant-file-pairing", &model, dark);
         model.grant_hub_mode = 2;
         model.selected_index = 6;
         model.grant_minutes = 20;
@@ -1871,6 +1874,9 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             settings_dlg.update_source = 1;
             snprintf(settings_dlg.update_notes, sizeof(settings_dlg.update_notes), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TRUST));
             failed |= save_preview(directory, "settings", "settings-online-update", &settings_dlg, dark);
+            settings_dlg.update_repo_qr_open = true;
+            failed |= save_preview(directory, "settings", "settings-update-repo-qr", &settings_dlg, dark);
+            settings_dlg.update_repo_qr_open = false;
             settings_dlg.update_requires_reboot = true;
             failed |= save_preview(directory, "settings", "settings-online-update-reboot", &settings_dlg, dark);
             settings_dlg.update_requires_reboot = false;
@@ -2243,7 +2249,10 @@ static int check_modal_action_text(UiRect dialog, const char *modal_title)
 {
     int start = -1;
     for (int i = 0; i < action_trace.count; ++i) {
-        if (strcmp(action_trace.text[i], modal_title) == 0) { start = i > 0 ? i - 1 : 0; break; }
+        if (strcmp(action_trace.text[i], modal_title) == 0) {
+            start = (i > 0 && action_trace.bounds[i - 1].y < action_trace.bounds[i].y) ? i - 1 : i;
+            break;
+        }
     }
     if (start > 0) {
         int keep = action_trace.count - start;
@@ -2283,6 +2292,11 @@ static int check_weekly_page_text(const PtcUiModel *baseline, bool dark, int sty
         action_trace.enabled = false;
         for (int slot = 0; slot < 7; ++slot) failed += check_action_text(to_uirect(ptc_ui_weekly_day_rect(slot)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_editor_rect()), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_weekly_page_mode_rect()), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_weekly_step_rect(0)), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_weekly_page_minutes_rect()), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_weekly_step_rect(1)), NULL);
+        for (int p = 0; p < 5; ++p) failed += check_action_text(to_uirect(ptc_ui_weekly_preset_rect(p)), NULL);
         failed += check_action_text((UiRect){838, 176, 388, 372}, NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_bulk_rect()), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_discard_rect()), NULL);
@@ -2600,6 +2614,11 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         for (int a = 0; a < 2; ++a)
             failed += check_action_text(to_uirect(ptc_ui_grant_aux_rect(a)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_qr_panel_rect(1)), NULL);
+        if (model.grant_hub_mode == 1) {
+            failed += check_action_text(to_uirect(ptc_ui_grant_offline_qr_card_rect()), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(0)), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(1)), NULL);
+        }
     }
 
     /* 4. Today Quota Editor (960x630) & Today Quota Confirm (860x476) */
@@ -2797,12 +2816,13 @@ static int check_batch8_pages_text(const PtcUiModel *baseline, int dark, int sty
         failed += check_action_text((UiRect){840, 174, 386, 454}, NULL);
     }
 
-    /* 1b. Header language switcher badge on Child Home & Parent Today (focused and unfocused) */
-    for (int is_parent = 0; is_parent < 2; ++is_parent) {
+    /* 1b. Header language switcher badge on Child Home & all 5 Parent root tabs */
+    for (int page = -1; page <= PTC_UI_PARENT_SUPPORT; ++page) {
         for (int focused = 0; focused < 2; ++focused) {
             PtcUiModel model = *baseline;
-            model.view = is_parent ? PTC_UI_PARENT : PTC_UI_CHILD;
-            model.parent_page = PTC_UI_PARENT_TODAY;
+            model.view = (page < 0) ? PTC_UI_CHILD : PTC_UI_PARENT;
+            model.parent_page = (page < 0) ? PTC_UI_PARENT_TODAY : page;
+            model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
             model.overlay = PTC_UI_OVERLAY_NONE;
             model.header_language_focused = focused != 0;
             memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
@@ -2829,64 +2849,69 @@ static int check_batch8_pages_text(const PtcUiModel *baseline, int dark, int sty
             failed += check_action_text(to_uirect(ptc_ui_language_option_rect(c)), NULL);
     }
 
-    /* 3. Version & QR tab: idle vs current vs available vs failed, QR tabs & repo source */
-    for (int qr_tab = 0; qr_tab < 2; ++qr_tab) {
-        int repo_sources = qr_tab == 1 ? 2 : 1;
-        for (int repo_src = 0; repo_src < repo_sources; ++repo_src) {
-            for (int scenario = 0; scenario < 4; ++scenario) {
-                PtcUiModel model = *baseline;
-                model.view = PTC_UI_PARENT;
-                model.parent_page = PTC_UI_PARENT_SETTINGS;
-                model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
-                model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
-                model.software_info_qr_tab = qr_tab;
-                model.software_info_repo_source = repo_src;
-                snprintf(model.repository_url, sizeof(model.repository_url), "https://github.com/selfuppen/NX-PlayWise");
-                snprintf(model.gitee_repository_url, sizeof(model.gitee_repository_url), "https://gitee.com/selfuppen/nx-playwise");
-                snprintf(model.pwa_url, sizeof(model.pwa_url), "https://selfuppen.github.io/NX-PlayWise/");
-                if (scenario == 0) {
-                    model.update_status = PTC_UPDATE_IDLE;
-                    model.update_check_on_startup = false;
-                    model.overlay_selection = 0;
-                } else if (scenario == 1) {
-                    model.update_status = PTC_UPDATE_CURRENT;
-                    model.update_check_on_startup = true;
-                    model.overlay_selection = 0;
-                } else if (scenario == 2) {
-                    model.update_status = PTC_UPDATE_AVAILABLE;
-                    model.update_check_on_startup = true;
-                    snprintf(model.update_version, sizeof(model.update_version), "0.3.0");
-                } else {
-                    model.update_status = PTC_UPDATE_FAILED;
-                    model.update_check_on_startup = false;
-                    model.overlay_selection = 0;
-                }
-                ptc_ui_graphics_draw(&model, &theme);
-                memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
-                draw_support_overlay_surface(preview_pixels, 1280, &model);
-                action_trace.enabled = false;
-                failed += check_action_text((UiRect){54, 170, 730, 470}, NULL);
-                failed += check_action_text((UiRect){802, 170, 424, 470}, NULL);
-                if (scenario == 0 && (action_trace_has_text(ptc_ui_text(PTC_UI_T_SW_INFO_UP_TO_DATE)) ||
-                                      !action_trace_has_text(ptc_ui_text(PTC_UI_T_UPDATE_IDLE)) ||
-                                      action_trace_has_text(ptc_ui_text(PTC_UI_T_MUTED)))) {
-                    fprintf(stderr, "FAIL: software info idle state text mismatch\n");
-                    ++failed;
-                }
-                if (action_trace_has_text(ptc_ui_text(PTC_UI_T_A_CLOSE))) {
-                    fprintf(stderr, "FAIL: software info must not show A Close button\n");
-                    ++failed;
-                }
-                if (scenario == 1 && !action_trace_has_text(ptc_ui_text(PTC_UI_T_SW_INFO_UP_TO_DATE))) {
-                    fprintf(stderr, "FAIL: software info current state text mismatch\n");
-                    ++failed;
-                }
-                if (scenario == 3 && !action_trace_has_text(ptc_ui_text(PTC_UI_T_SW_INFO_CHECK_FAILED))) {
-                    fprintf(stderr, "FAIL: software info failed state text mismatch\n");
-                    ++failed;
-                }
-            }
+    /* 3. Unified Version & Update page: idle/current/available/failed + Repo QR modal */
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_SETTINGS;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        snprintf(model.software_version, sizeof(model.software_version), "v0.9.0");
+        snprintf(model.app_release_id, sizeof(model.app_release_id), "playwise-0.9.0");
+        snprintf(model.backend_release_id, sizeof(model.backend_release_id), "playwise-0.9.0");
+        model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
+        snprintf(model.repository_url, sizeof(model.repository_url), "https://github.com/selfuppen/NX-PlayWise");
+        snprintf(model.gitee_repository_url, sizeof(model.gitee_repository_url), "https://gitee.com/selfuppen/nx-playwise");
+        if (scenario == 0) {
+            model.update_status = PTC_UPDATE_IDLE;
+            model.update_check_on_startup = false;
+            model.overlay_selection = 0;
+        } else if (scenario == 1) {
+            model.update_status = PTC_UPDATE_CURRENT;
+            model.update_check_on_startup = true;
+            model.overlay_selection = 0;
+        } else if (scenario == 2) {
+            model.update_status = PTC_UPDATE_AVAILABLE;
+            model.update_check_on_startup = true;
+            snprintf(model.update_version, sizeof(model.update_version), "0.3.0");
+        } else {
+            model.update_status = PTC_UPDATE_FAILED;
+            model.update_check_on_startup = false;
+            model.overlay_selection = 0;
         }
+        ptc_ui_graphics_draw(&model, &theme);
+        memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+        draw_support_overlay_surface(preview_pixels, 1280, &model);
+        action_trace.enabled = false;
+        failed += check_action_text(to_uirect(ptc_ui_update_repo_qr_button_rect()), NULL);
+        failed += check_action_text((UiRect){54, 170, 1172, 198}, NULL);
+        failed += check_action_text((UiRect){54, 380, 1172, 126}, NULL);
+        if (action_trace_has_text(ptc_ui_text(PTC_UI_T_A_CLOSE))) {
+            fprintf(stderr, "FAIL: unified version & update must not show A Close button\n");
+            ++failed;
+        }
+        if (scenario == 0 && (action_trace_has_text(ptc_ui_text(PTC_UI_T_SW_INFO_UP_TO_DATE)) ||
+                              action_trace_has_text(ptc_ui_text(PTC_UI_T_MUTED)))) {
+            fprintf(stderr, "FAIL: unified version & update idle state text mismatch\n");
+            ++failed;
+        }
+    }
+    for (int repo_src = 0; repo_src < 2; ++repo_src) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_SETTINGS;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        model.update_repo_qr_open = true;
+        model.software_info_repo_source = repo_src;
+        snprintf(model.repository_url, sizeof(model.repository_url), "https://github.com/selfuppen/NX-PlayWise");
+        snprintf(model.gitee_repository_url, sizeof(model.gitee_repository_url), "https://gitee.com/selfuppen/nx-playwise");
+        ptc_ui_graphics_draw(&model, &theme);
+        memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+        draw_support_overlay_surface(preview_pixels, 1280, &model);
+        action_trace.enabled = false;
+        failed += check_modal_action_text(to_uirect(ptc_ui_update_repo_qr_dialog_rect()),
+                                          ptc_ui_text(PTC_UI_T_UPDATE_REPO_QR_TITLE));
     }
     /* 4. Online Update startup toggle off & segmented release track check */
     {

@@ -1,4 +1,5 @@
 #include "nro_app_internal.h"
+#include "offline_html_data.h"
 
 static bool read_pairing_values(UiState *ui, char *device_id, size_t device_size, char *secret, size_t secret_size)
 {
@@ -458,6 +459,7 @@ void export_parent_import(UiState *ui)
     bool ok;
     ui->export_return_overlay = PTC_UI_OVERLAY_NONE;
     ui->model.parent_export_succeeded = false;
+    ui->model.parent_export_html_written = false;
     ui->model.overlay = PTC_UI_OVERLAY_PARENT_EXPORT_RESULT;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_EXPORT_MOBILE_PHONE_COMPUTER_CONFIGURATION));
     ui->model.overlay_body[0] = '\0';
@@ -480,6 +482,10 @@ void export_parent_import(UiState *ui)
     ok = json && ui->client.storage->vtable->write_text_atomic(
         ui->client.storage, APP_ROOT "/parent-import.json", json);
     free(json);
+    if (ok && ptc_offline_html_data_size > 0u) {
+        ui->model.parent_export_html_written = ui->client.storage->vtable->write_text_atomic(
+            ui->client.storage, APP_ROOT "/playwise-offline.html", (const char *)ptc_offline_html_data);
+    }
     ui->model.parent_export_succeeded = ok;
     snprintf(ui->model.message, sizeof(ui->model.message), "%s",
         ok ? ptc_ui_text(PTC_UI_T_CONFIGURATION_FILE_HAS_BEEN_EXPORTED) : ptc_ui_text(PTC_UI_T_FAILED_TO_WRITE_TO_THE_SD_CARD));

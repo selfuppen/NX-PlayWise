@@ -33,6 +33,29 @@ PtcUiRect ptc_ui_update_check_footer_rect(void)
     return (PtcUiRect){310, 664, 210, 44};
 }
 
+PtcUiRect ptc_ui_update_repo_qr_button_rect(void)
+{
+    return (PtcUiRect){966, 120, 260, 38};
+}
+
+PtcUiRect ptc_ui_update_repo_qr_dialog_rect(void)
+{
+    return (PtcUiRect){310, 124, 660, 472};
+}
+
+PtcUiRect ptc_ui_update_repo_qr_source_rect(int index)
+{
+    PtcUiRect d = ptc_ui_update_repo_qr_dialog_rect();
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){d.x + 178 + index * 154, d.y + 72, 150, 32};
+}
+
+PtcUiRect ptc_ui_update_repo_qr_close_rect(void)
+{
+    PtcUiRect d = ptc_ui_update_repo_qr_dialog_rect();
+    return (PtcUiRect){d.x + (d.w - 196) / 2, d.y + d.h - 58, 196, 40};
+}
+
 PtcUiRect ptc_ui_update_action_rect(int index)
 {
     /* Situational primary CTA in Online Updates tab (0/1/5/6/7 share the primary button). */
@@ -77,6 +100,7 @@ PtcUiRect ptc_ui_update_badge_rect(const PtcUiModel *model)
 #include "../file_protocol.h"
 #include "../../common/protocol/error_code.h"
 #include "../../common/time/ptc_time.h"
+#include "../../common/version.h"
 #include "../../third_party/cjson/cJSON.h"
 
 /*
@@ -256,6 +280,19 @@ PtcUiRect ptc_ui_time_status_bar_rect(void)
 PtcUiRect ptc_ui_header_language_rect(void)
 {
     return (PtcUiRect){596, 28, 146, 36};
+}
+
+bool ptc_ui_header_language_visible(const PtcUiModel *model)
+{
+    if (!model || model->overlay != PTC_UI_OVERLAY_NONE) return false;
+    if (model->view == PTC_UI_CHILD) return true;
+    if (model->view == PTC_UI_PARENT) {
+        if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page != PTC_UI_PLAN_PAGE_ROOT) {
+            return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 PtcUiRect ptc_ui_time_status_bar_for_model(const PtcUiModel *model)
@@ -475,6 +512,39 @@ PtcUiRect ptc_ui_qr_export_rect(void)
 PtcUiRect ptc_ui_qr_reveal_rect(void)
 {
     return (PtcUiRect){942, 576, 260, 48};
+}
+
+PtcUiRect ptc_ui_grant_offline_qr_card_rect(void)
+{
+    PtcUiRect panel = ptc_ui_qr_panel_rect(1);
+    return (PtcUiRect){panel.x + panel.w - 24 - 250, panel.y + 60, 250, 314};
+}
+
+PtcUiRect ptc_ui_grant_offline_source_rect(int index)
+{
+    PtcUiRect card = ptc_ui_grant_offline_qr_card_rect();
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){card.x + 14 + index * 111, card.y + 36, 111, 28};
+}
+
+PtcUiRect ptc_ui_grant_offline_qr_rect(void)
+{
+    PtcUiRect card = ptc_ui_grant_offline_qr_card_rect();
+    return (PtcUiRect){card.x + (card.w - 164) / 2, card.y + 72, 164, 164};
+}
+
+int ptc_ui_grant_offline_html_source(const PtcUiModel *model)
+{
+    if (model && model->grant_offline_html_source == 1u) return 0; /* GitHub */
+    if (model && model->grant_offline_html_source == 2u) return 1; /* Gitee */
+    return (ptc_ui_language_get_resolved() == PTC_UI_LANGUAGE_ENGLISH) ? 0 : 1;
+}
+
+const char *ptc_ui_grant_offline_html_url(const PtcUiModel *model)
+{
+    return ptc_ui_grant_offline_html_source(model) == 1
+        ? PLAYWISE_GITEE_OFFLINE_HTML_URL
+        : PLAYWISE_GITHUB_OFFLINE_HTML_URL;
 }
 
 /* Panel 0 = left navigation column, panel 1 = right focused workbench. */
@@ -1346,7 +1416,7 @@ PtcUiRect ptc_ui_minutes_dec_large_rect(void)
 
 PtcUiRect ptc_ui_weekly_day_rect(int index)
 {
-    PtcUiRect rect = {54 + index * 108, 208, 98, 164};
+    PtcUiRect rect = {54 + index * 111, 176, 102, 152};
     if (index < 0 || index >= 7) rect = (PtcUiRect){0, 0, 0, 0};
     return rect;
 }
@@ -1354,25 +1424,25 @@ PtcUiRect ptc_ui_weekly_day_rect(int index)
 PtcUiRect ptc_ui_weekly_day_header_rect(int index)
 {
     PtcUiRect card = ptc_ui_weekly_day_rect(index);
-    return (PtcUiRect){card.x, card.y, card.w, 42};
+    return (PtcUiRect){card.x, card.y, card.w, 38};
 }
 
 PtcUiRect ptc_ui_weekly_day_mode_rect(int index)
 {
     PtcUiRect card = ptc_ui_weekly_day_rect(index);
-    return (PtcUiRect){card.x + 4, card.y + 42, card.w - 8, 24};
+    return (PtcUiRect){card.x + 4, card.y + 38, card.w - 8, 22};
 }
 
 PtcUiRect ptc_ui_weekly_day_minutes_rect(int index)
 {
     PtcUiRect card = ptc_ui_weekly_day_rect(index);
-    PtcUiRect rect = {card.x + 4, card.y + 66, card.w - 8, 66};
+    PtcUiRect rect = {card.x + 4, card.y + 60, card.w - 8, 60};
     return rect;
 }
 
 PtcUiRect ptc_ui_weekly_bulk_rect(void)
 {
-    return (PtcUiRect){618, 166, 196, 36};
+    return (PtcUiRect){664, 358, 140, 34};
 }
 
 PtcUiRect ptc_ui_numpad_display_rect(void)
@@ -1764,9 +1834,32 @@ bool ptc_ui_rect_contains(PtcUiRect rect, int x, int y)
 {
     return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
 }
-PtcUiRect ptc_ui_weekly_editor_rect(void) { return (PtcUiRect){54, 388, 760, 240}; }
-PtcUiRect ptc_ui_weekly_page_minutes_rect(void) { return (PtcUiRect){510, 520, 284, 56}; }
-PtcUiRect ptc_ui_weekly_page_mode_rect(void) { return (PtcUiRect){510, 452, 284, 56}; }
+PtcUiRect ptc_ui_weekly_editor_rect(void) { return (PtcUiRect){54, 344, 768, 284}; }
+PtcUiRect ptc_ui_weekly_page_mode_rect(void) { return (PtcUiRect){540, 412, 264, 38}; }
+PtcUiRect ptc_ui_weekly_page_mode_segment_rect(int index)
+{
+    PtcUiRect track = ptc_ui_weekly_page_mode_rect();
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    int seg_w = (track.w - 8) / 2;
+    return (PtcUiRect){track.x + 4 + index * seg_w, track.y + 4, seg_w, track.h - 8};
+}
+PtcUiRect ptc_ui_weekly_step_rect(int index)
+{
+    if (index == 0) return (PtcUiRect){420, 466, 68, 48};
+    if (index == 1) return (PtcUiRect){736, 466, 68, 48};
+    return (PtcUiRect){0, 0, 0, 0};
+}
+PtcUiRect ptc_ui_weekly_page_minutes_rect(void) { return (PtcUiRect){496, 466, 232, 48}; }
+PtcUiRect ptc_ui_weekly_preset_rect(int index)
+{
+    if (index < 0 || index >= 5) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){74 + index * 148, 532, 138, 42};
+}
+uint16_t ptc_ui_weekly_preset_minutes(int index)
+{
+    static const uint16_t PRESETS[5] = {30, 60, 90, 120, 180};
+    return (index >= 0 && index < 5) ? PRESETS[index] : 60;
+}
 
 PtcUiRect ptc_ui_weekly_bulk_target_rect(int index)
 {

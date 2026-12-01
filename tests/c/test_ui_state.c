@@ -287,6 +287,39 @@ static void test_release_navigation(void)
     ptc_ui_change_parent_page(&model, 1);
     check_true(!model.header_language_focused, "switching parent page clears header language focus");
 
+    /* Header language switcher visibility & D-pad/touch across all 6 top-level root pages */
+    {
+        PtcUiModel hdr = {0};
+        hdr.view = PTC_UI_CHILD;
+        hdr.overlay = PTC_UI_OVERLAY_NONE;
+        check_true(ptc_ui_header_language_visible(&hdr), "child root shows header language switcher");
+        hdr.view = PTC_UI_PARENT;
+        for (int p = PTC_UI_PARENT_TODAY; p <= PTC_UI_PARENT_SUPPORT; ++p) {
+            hdr.parent_page = p;
+            hdr.plan_page = PTC_UI_PLAN_PAGE_ROOT;
+            hdr.selected_index = 0;
+            hdr.header_language_focused = false;
+            check_true(ptc_ui_header_language_visible(&hdr), "parent root tab shows header language switcher");
+            check_hit(hit_center(&hdr, ptc_ui_header_language_rect()), PTC_UI_HIT_LANGUAGE_SWITCH, 0,
+                      "parent root tab header language switcher is touchable");
+            if (p == PTC_UI_PARENT_TODAY) hdr.selected_index = 1;
+            ptc_ui_move_parent_selection(&hdr, 0, -1);
+            check_true(hdr.header_language_focused, "up from top row of parent root tab focuses header language");
+            ptc_ui_move_parent_selection(&hdr, 0, 1);
+            check_true(!hdr.header_language_focused, "down from header language returns to parent root content");
+        }
+        hdr.parent_page = PTC_UI_PARENT_PLAN;
+        for (int sub = PTC_UI_PLAN_PAGE_WEEKLY; sub <= PTC_UI_PLAN_PAGE_DOCK; ++sub) {
+            hdr.plan_page = sub;
+            check_true(!ptc_ui_header_language_visible(&hdr), "plan subpages hide header language switcher");
+            check_true(hit_center(&hdr, ptc_ui_header_language_rect()).kind != PTC_UI_HIT_LANGUAGE_SWITCH,
+                       "plan subpages do not hit hidden header language switcher");
+        }
+        hdr.plan_page = PTC_UI_PLAN_PAGE_ROOT;
+        hdr.overlay = PTC_UI_OVERLAY_LANGUAGE;
+        check_true(!ptc_ui_header_language_visible(&hdr), "overlays hide header language switcher");
+    }
+
     model.parent_page = PTC_UI_PARENT_PLAN;
     model.plan_page = PTC_UI_PLAN_PAGE_WEEKLY;
     model.plan_page = PTC_UI_PLAN_PAGE_HOLIDAY;
@@ -1423,22 +1456,38 @@ static void test_candidate_navigation(void)
     check_int(model.selected_index, 1, "weekly date moves down to mode");
     ptc_ui_move_weekly_focus(&model, 0, 1);
     check_int(model.selected_index, 5, "weekly mode moves down to minutes");
+    ptc_ui_move_weekly_focus(&model, -1, 0);
+    check_int(model.selected_index, 11, "weekly minutes moves left to -15 stepper");
     ptc_ui_move_weekly_focus(&model, 1, 0);
-    check_int(model.selected_index, 3, "weekly editor moves right to discard");
+    check_int(model.selected_index, 5, "weekly -15 stepper returns right to minutes");
+    ptc_ui_move_weekly_focus(&model, 1, 0);
+    check_int(model.selected_index, 12, "weekly minutes moves right to +15 stepper");
+    ptc_ui_move_weekly_focus(&model, 0, 1);
+    check_int(model.selected_index, 10, "weekly +15 stepper moves down to last quick preset");
+    ptc_ui_move_weekly_focus(&model, 1, 0);
+    check_int(model.selected_index, 3, "weekly last preset moves right to discard");
     ptc_ui_move_weekly_focus(&model, 1, 0);
     check_int(model.selected_index, 4, "weekly discard moves right to save");
     ptc_ui_move_weekly_focus(&model, -1, 0);
     ptc_ui_move_weekly_focus(&model, -1, 0);
     check_int(model.selected_index, 5, "weekly discard returns left to minutes");
+    ptc_ui_move_weekly_focus(&model, 0, 1);
+    check_int(model.selected_index, 8, "weekly minutes moves down to center preset chip");
+    ptc_ui_move_weekly_focus(&model, -1, 0);
+    check_int(model.selected_index, 7, "weekly presets step left");
     ptc_ui_move_weekly_focus(&model, 0, -1);
-    check_int(model.selected_index, 1, "weekly minutes move up to mode");
+    check_int(model.selected_index, 11, "weekly left presets move up to -15 stepper");
+    ptc_ui_move_weekly_focus(&model, 0, -1);
+    check_int(model.selected_index, 1, "weekly stepper moves up to mode");
     ptc_ui_move_weekly_focus(&model, 0, -1);
     check_int(model.selected_index, 0, "weekly mode returns up to the selected date");
     check_int(model.editor_index, 2, "weekly editor navigation keeps the selected day");
     ptc_ui_move_weekly_focus(&model, 0, -1);
     check_int(model.selected_index, 2, "weekly date moves up to batch setup");
     ptc_ui_move_weekly_focus(&model, 0, 1);
-    check_int(model.selected_index, 0, "weekly batch setup returns down to date");
+    check_int(model.selected_index, 1, "weekly batch setup moves down into mode row");
+    ptc_ui_move_weekly_focus(&model, 0, -1);
+    check_int(model.selected_index, 0, "weekly mode returns up to date");
     model.parent_footer_focused = true;
     model.parent_content_selection = 5;
     ptc_ui_move_parent_selection(&model, 0, -1);
@@ -1599,8 +1648,10 @@ static void test_release_hit_targets(void)
         check_hit(hit_center(&model, ptc_ui_weekly_day_rect(slot)), PTC_UI_HIT_WEEKLY_DAY, day,
                   "unlimited summary remains a date selector");
         model.editor_index = day;
-        check_hit(hit_center(&model, ptc_ui_weekly_page_mode_rect()), PTC_UI_HIT_WEEKLY_MODE, day,
-                  "weekly mode field uses the selected protocol weekday");
+        check_hit(hit_center(&model, ptc_ui_weekly_page_mode_segment_rect(0)), PTC_UI_HIT_WEEKLY_MODE_SEG, 0,
+                  "weekly mode limited segment is touchable");
+        check_hit(hit_center(&model, ptc_ui_weekly_page_mode_segment_rect(1)), PTC_UI_HIT_WEEKLY_MODE_SEG, 1,
+                  "weekly mode unlimited segment is touchable");
         check_hit(hit_center(&model, ptc_ui_weekly_page_minutes_rect()), PTC_UI_HIT_WEEKLY_MIN_INPUT, day,
                   "unlimited minutes field reaches existing explanatory feedback");
     }
@@ -1621,35 +1672,58 @@ static void test_release_hit_targets(void)
     check_hit(hit_center(&model, ptc_ui_weekly_save_rect()), PTC_UI_HIT_WEEKLY_SAVE, 0,
               "weekly save is on the page");
     check_hit(hit_center(&model, ptc_ui_weekly_bulk_rect()), PTC_UI_HIT_WEEKLY_BULK, 0,
-              "weekly batch setup is above the seven-day overview");
+              "weekly batch setup is inside the selected-day editor header");
     for (int slot = 0; slot < 7; ++slot) {
         PtcUiRect card = ptc_ui_weekly_day_rect(slot);
-        check_true(card.w == 98 && card.h == 164, "weekly day cards use the seven-column size");
-        check_true(card.x == 54 + slot * 108 && card.y == 208,
-                   "weekly day cards use the horizontal Monday-to-Sunday coordinates");
-        check_true(ptc_ui_weekly_day_header_rect(slot).h == 42 &&
-                   ptc_ui_weekly_day_mode_rect(slot).h == 24 &&
-                   ptc_ui_weekly_day_minutes_rect(slot).h == 66,
+        check_true(card.w == 102 && card.h == 152, "weekly day cards use the seven-column size");
+        check_true(card.x == 54 + slot * 111 && card.y == 176,
+                   "weekly day cards align flush with right panel top across horizontal grid");
+        check_true(ptc_ui_weekly_day_header_rect(slot).h == 38 &&
+                   ptc_ui_weekly_day_mode_rect(slot).h == 22 &&
+                   ptc_ui_weekly_day_minutes_rect(slot).h == 60,
                    "weekly subregions partition the card height");
     }
-    check_hit(hit_center(&model, ptc_ui_weekly_page_mode_rect()), PTC_UI_HIT_WEEKLY_MODE, 0,
-              "weekly page mode switch uses page geometry");
+    check_hit(hit_center(&model, ptc_ui_weekly_page_mode_segment_rect(0)), PTC_UI_HIT_WEEKLY_MODE_SEG, 0,
+              "weekly page mode segment 0 uses page geometry");
+    check_hit(hit_center(&model, ptc_ui_weekly_step_rect(0)), PTC_UI_HIT_WEEKLY_STEP, 0,
+              "weekly -15 stepper is touchable");
+    check_hit(hit_center(&model, ptc_ui_weekly_step_rect(1)), PTC_UI_HIT_WEEKLY_STEP, 1,
+              "weekly +15 stepper is touchable");
+    for (int p = 0; p < 5; ++p) {
+        check_hit(hit_center(&model, ptc_ui_weekly_preset_rect(p)), PTC_UI_HIT_WEEKLY_PRESET, p,
+                  "weekly quick preset chip is touchable");
+    }
     check_true(ptc_ui_weekly_page_mode_rect().y != ptc_ui_weekly_mode_rect().y,
                "weekly page mode geometry does not move the legacy editor overlay");
     {
         PtcUiRect footer = ptc_ui_parent_subpage_footer_rect(0);
         PtcUiRect editor = ptc_ui_weekly_editor_rect();
-        PtcUiRect fields[] = {ptc_ui_weekly_page_mode_rect(), ptc_ui_weekly_page_minutes_rect()};
-        for (int field = 0; field < 2; ++field) {
+        PtcUiRect fields[] = {
+            ptc_ui_weekly_page_mode_rect(),
+            ptc_ui_weekly_step_rect(0),
+            ptc_ui_weekly_page_minutes_rect(),
+            ptc_ui_weekly_step_rect(1),
+            ptc_ui_weekly_preset_rect(0),
+            ptc_ui_weekly_preset_rect(4)
+        };
+        for (int field = 0; field < 6; ++field) {
             PtcUiRect rect = fields[field];
-            check_true(rect.x >= editor.x + 20 && rect.x + rect.w <= editor.x + editor.w - 20 &&
-                       rect.y >= editor.y + 64 && rect.y + rect.h <= editor.y + editor.h - 32,
+            check_true(rect.x >= editor.x + 16 && rect.x + rect.w <= editor.x + editor.w - 16 &&
+                       rect.y >= editor.y + 60 && rect.y + rect.h <= editor.y + editor.h - 16,
                        "weekly fields stay inside the selected-day editor");
             for (int day = 0; day < 7; ++day)
                 check_true(!rects_overlap(rect, ptc_ui_weekly_day_rect(day)),
                            "weekly fields are separate from summary date selectors");
         }
-        check_true(!rects_overlap(fields[0], fields[1]), "weekly mode and quota fields do not overlap");
+        check_true(!rects_overlap(ptc_ui_weekly_page_mode_segment_rect(0), ptc_ui_weekly_page_mode_segment_rect(1)),
+                   "weekly mode segments do not overlap");
+        check_true(!rects_overlap(ptc_ui_weekly_step_rect(0), ptc_ui_weekly_page_minutes_rect()) &&
+                   !rects_overlap(ptc_ui_weekly_page_minutes_rect(), ptc_ui_weekly_step_rect(1)),
+                   "weekly steppers and minutes input do not overlap");
+        check_true(!rects_overlap(ptc_ui_weekly_page_mode_rect(), ptc_ui_weekly_page_minutes_rect()),
+                   "weekly mode and quota fields do not overlap");
+        check_true(!rects_overlap(ptc_ui_weekly_page_minutes_rect(), ptc_ui_weekly_preset_rect(2)),
+                   "weekly minutes and quick presets do not overlap");
         check_true(!rects_overlap(editor, ptc_ui_weekly_save_rect()) &&
                    !rects_overlap(editor, ptc_ui_weekly_discard_rect()),
                    "weekly save controls occupy the independent right column");
@@ -1666,7 +1740,7 @@ static void test_release_hit_targets(void)
     model.draft_week[1].mode = PTC_RULE_MODE_LIMIT;
     check_hit(hit_center(&model, ptc_ui_weekly_day_minutes_rect(0)), PTC_UI_HIT_WEEKLY_DAY, 1,
               "disabled weekly summary still selects the date");
-    check_hit(hit_center(&model, ptc_ui_weekly_page_mode_rect()), PTC_UI_HIT_WEEKLY_MODE, 0,
+    check_hit(hit_center(&model, ptc_ui_weekly_page_mode_segment_rect(0)), PTC_UI_HIT_WEEKLY_MODE_SEG, 0,
               "disabled weekly mode field reaches the existing write guard");
     check_hit(hit_center(&model, ptc_ui_weekly_page_minutes_rect()), PTC_UI_HIT_WEEKLY_MIN_INPUT, 0,
               "disabled weekly minutes field reaches the existing write guard");
@@ -1948,45 +2022,36 @@ static void test_release_hit_targets(void)
 
     model.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
     model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_NONE, 0,
-              "software information removes misleading A-close footer button when idle");
-    check_hit(hit_center(&model, ptc_ui_version_about_go_update_rect()), PTC_UI_HIT_VERSION_UPDATE_TAB, 0,
-              "software information retains online update entry card");
-    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
-              "software information uses top back button to close");
-    check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
-              "software information uses footer back button to close");
-    check_hit(hit_center(&model, ptc_ui_version_about_reload_rect()), PTC_UI_HIT_NONE, 0,
-              "current version has no inline hot reload button");
-    check_true(ptc_ui_cancel_overlay(&model), "software information closes with the shared modal path");
-    check_int(model.overlay, PTC_UI_OVERLAY_NONE, "software information close returns to support");
-
-    model.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
-    model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
-    model.parent_support_only = true;
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_NONE, 0,
-              "read-only support hides A-close and blocks hot reload action");
-    check_hit(hit_center(&model, ptc_ui_version_about_reload_rect()), PTC_UI_HIT_NONE, 0,
-              "read-only support has no inline hot reload button");
-    model.parent_support_only = false;
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
-              "pending software information exposes the parent hot reload action");
-    check_hit(hit_center(&model, ptc_ui_version_about_reload_rect()), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
-              "pending software information exposes inline hot reload action");
-    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
-              "pending software information exposes back button");
+    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_UPDATE_ACTION, 12,
+              "unified version & update uses top back button to close");
+    check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()), PTC_UI_HIT_UPDATE_ACTION, 12,
+              "unified version & update uses footer back button to close");
+    check_hit(hit_center(&model, ptc_ui_update_repo_qr_button_rect()), PTC_UI_HIT_UPDATE_REPO_QR_OPEN, 0,
+              "unified version & update exposes top-right project repo QR button");
+    check_true(ptc_ui_cancel_overlay(&model), "version & update closes with the shared modal path");
+    check_int(model.overlay, PTC_UI_OVERLAY_NONE, "version & update close returns to settings");
 
     model.overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
-    model.update_hub_tab = 1;
-    model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
-    check_hit(hit_center(&model, ptc_ui_settings_page_primary_rect()), PTC_UI_HIT_NONE, 0,
-              "version & QR hub tab hides A-close footer button when idle");
-    check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()), PTC_UI_HIT_UPDATE_ACTION, 12,
-              "version & QR hub tab routes footer back to B-cancel");
     model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
-    check_hit(hit_center(&model, ptc_ui_settings_page_primary_rect()), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
-              "version & QR hub tab exposes primary footer action when hot reload is pending");
-    model.update_hub_tab = 0;
+    model.parent_support_only = false;
+    check_hit(hit_center(&model, ptc_ui_update_repo_qr_button_rect()), PTC_UI_HIT_UPDATE_REPO_QR_OPEN, 0,
+              "online update exposes repo QR trigger when not busy");
+    model.update_repo_qr_open = true;
+    check_hit(hit_center(&model, ptc_ui_update_primary_rect()), PTC_UI_HIT_NONE, 0,
+              "tapping inside repo QR modal does not fall through to underlying primary CTA");
+    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_UPDATE_REPO_QR_CLOSE, 0,
+              "clicking outside repo QR modal closes it without hitting underlying controls");
+    check_hit(hit_center(&model, ptc_ui_update_repo_qr_source_rect(0)), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 0,
+              "repo QR modal GitHub source segment is touchable");
+    check_hit(hit_center(&model, ptc_ui_update_repo_qr_source_rect(1)), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 1,
+              "repo QR modal Gitee source segment is touchable");
+    check_hit(hit_center(&model, ptc_ui_update_repo_qr_close_rect()), PTC_UI_HIT_UPDATE_REPO_QR_CLOSE, 0,
+              "repo QR modal close button is touchable");
+    check_true(ptc_ui_cancel_overlay(&model) && !model.update_repo_qr_open &&
+               model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE,
+               "canceling while repo QR modal is open closes modal first");
+    check_true(ptc_ui_cancel_overlay(&model) && model.overlay == PTC_UI_OVERLAY_NONE,
+               "second cancel closes version & update overlay");
     model.hot_reload_status = PTC_UI_HOT_RELOAD_UNKNOWN;
     model.operation = PTC_UI_OPERATION_HOT_RELOAD;
     model.overlay = PTC_UI_OVERLAY_CONFIRM;
@@ -1996,10 +2061,10 @@ static void test_release_hit_targets(void)
               "hot reload confirmation cannot be replayed");
     model.overlay = PTC_UI_OVERLAY_CONFIRM;
     model.operation = PTC_UI_OPERATION_HOT_RELOAD;
-    model.confirm_return_overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
+    model.confirm_return_overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
     check_true(ptc_ui_cancel_overlay(&model), "parent may defer hot reload confirmation");
-    check_int(model.overlay, PTC_UI_OVERLAY_SOFTWARE_INFO,
-              "deferred hot reload returns to the manual software information entry");
+    check_int(model.overlay, PTC_UI_OVERLAY_ONLINE_UPDATE,
+              "deferred hot reload returns to unified version & update");
     check_int(model.operation, PTC_UI_OPERATION_NONE,
               "deferred hot reload clears the pending confirmation operation");
 
@@ -4293,38 +4358,40 @@ static void test_language_and_short_weekly_limits(void)
     check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
         "language top back button cancels overlay");
 
-    /* Version & Updates unified tabs + QR + Track segmented controls */
+    /* Version & Updates unified single page + Repo QR modal controls */
     memset(&model, 0, sizeof(model));
-    model.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
+    model.overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
     {
-        PtcUiRect tab0 = ptc_ui_version_update_tab_rect(0);
-        PtcUiRect tab1 = ptc_ui_version_update_tab_rect(1);
-        PtcUiRect qr0 = ptc_ui_software_info_qr_tab_rect(0);
-        PtcUiRect qr1 = ptc_ui_software_info_qr_tab_rect(1);
-        PtcUiRect repo0 = ptc_ui_software_info_repo_source_rect(0);
-        PtcUiRect repo1 = ptc_ui_software_info_repo_source_rect(1);
-        PtcUiRect banner = ptc_ui_version_about_go_update_rect();
+        PtcUiRect repo_btn = ptc_ui_update_repo_qr_button_rect();
+        PtcUiRect modal = ptc_ui_update_repo_qr_dialog_rect();
+        PtcUiRect repo0 = ptc_ui_update_repo_qr_source_rect(0);
+        PtcUiRect repo1 = ptc_ui_update_repo_qr_source_rect(1);
+        PtcUiRect close_btn = ptc_ui_update_repo_qr_close_rect();
         PtcUiRect refresh_btn = ptc_ui_update_check_footer_rect();
-        check_true(tab0.w > 0 && tab1.w > 0 && !rects_overlap(tab0, tab1), "version & update tabs do not overlap");
-        check_true(qr0.w > 0 && qr1.w > 0 && !rects_overlap(qr0, qr1), "software info QR tabs do not overlap");
-        check_true(repo0.w > 0 && repo1.w > 0 && !rects_overlap(repo0, repo1), "software info repo source tabs do not overlap");
-        check_true(!rects_overlap(banner, qr0) && !rects_overlap(banner, qr1), "update banner and QR tabs do not overlap");
-        check_true(!rects_overlap(banner, repo0) && !rects_overlap(banner, repo1), "update banner and repo source tabs do not overlap");
+        check_true(repo_btn.w > 0 && !rects_overlap(repo_btn, ptc_ui_advanced_back_rect()),
+                   "repo QR button sits cleanly at top-right without overlapping back button");
+        check_true(repo0.w > 0 && repo1.w > 0 && !rects_overlap(repo0, repo1),
+                   "repo QR modal source tabs do not overlap");
+        check_true(repo0.x >= modal.x && repo1.x + repo1.w <= modal.x + modal.w &&
+                   close_btn.y >= modal.y && close_btn.y + close_btn.h <= modal.y + modal.h,
+                   "repo QR modal controls fit inside dialog");
         check_true(!rects_overlap(refresh_btn, ptc_ui_settings_page_back_rect()) &&
                    !rects_overlap(refresh_btn, ptc_ui_settings_page_primary_rect()),
                    "footer Y check button does not overlap back or primary buttons");
-        check_hit(hit_center(&model, tab0), PTC_UI_HIT_VERSION_UPDATE_TAB, 0, "hit version & update tab 0");
-        check_hit(hit_center(&model, tab1), PTC_UI_HIT_VERSION_UPDATE_TAB, 1, "hit version & update tab 1");
-        check_hit(hit_center(&model, refresh_btn), PTC_UI_HIT_UPDATE_CHECK_REFRESH, 0, "hit footer Y check updates");
-        check_hit(hit_center(&model, qr0), PTC_UI_HIT_SOFTWARE_INFO_QR_TAB, 0, "hit software info QR tab 0");
-        check_hit(hit_center(&model, qr1), PTC_UI_HIT_SOFTWARE_INFO_QR_TAB, 1, "hit software info QR tab 1");
-        check_hit(hit_center(&model, repo0), PTC_UI_HIT_NONE, 0, "repo source inactive on PWA tab");
-        model.software_info_qr_tab = 1;
-        check_hit(hit_center(&model, repo0), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 0, "hit software info repo source GitHub");
-        check_hit(hit_center(&model, repo1), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 1, "hit software info repo source Gitee");
-        check_hit(hit_center(&model, banner), PTC_UI_HIT_VERSION_UPDATE_TAB, 0, "hit software info update banner switches to Updates tab");
-        check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0,
-            "software info top back button cancels overlay");
+        check_hit(hit_center(&model, repo_btn), PTC_UI_HIT_UPDATE_REPO_QR_OPEN, 0,
+                  "hit top-right project repo QR button");
+        check_hit(hit_center(&model, refresh_btn), PTC_UI_HIT_UPDATE_CHECK_REFRESH, 0,
+                  "hit footer Y check updates");
+        check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_UPDATE_ACTION, 12,
+                  "unified update top back button cancels overlay");
+        model.update_repo_qr_open = true;
+        check_hit(hit_center(&model, repo0), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 0,
+                  "hit repo QR modal GitHub source");
+        check_hit(hit_center(&model, repo1), PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, 1,
+                  "hit repo QR modal Gitee source");
+        check_hit(hit_center(&model, close_btn), PTC_UI_HIT_UPDATE_REPO_QR_CLOSE, 0,
+                  "hit repo QR modal close button");
+        model.update_repo_qr_open = false;
     }
 
     check_int(ptc_ui_clamp_persisted_rule_minutes(1), 1, "one minute survives reload");
@@ -4357,7 +4424,38 @@ static void test_language_and_short_weekly_limits(void)
             "QR canvas supports tap-to-hide when revealed");
         model.grant_hub_mode = 1;
         check_hit(hit_center(&model, ptc_ui_qr_export_rect()), PTC_UI_HIT_QR_EXPORT, 0,
-            "Offline file mode provides sole touch export button");
+            "Offline file mode provides touch export button");
+        check_hit(hit_center(&model, ptc_ui_grant_offline_source_rect(0)), PTC_UI_HIT_GRANT_OFFLINE_SOURCE, 0,
+            "Offline file mode GitHub source segment is touchable");
+        check_hit(hit_center(&model, ptc_ui_grant_offline_source_rect(1)), PTC_UI_HIT_GRANT_OFFLINE_SOURCE, 1,
+            "Offline file mode Gitee source segment is touchable");
+        check_true(!rects_overlap(ptc_ui_qr_export_rect(), ptc_ui_grant_offline_qr_card_rect()),
+            "Offline file export button and offline HTML QR card do not overlap");
+        {
+            PtcUiLanguagePreference saved_lang = ptc_ui_language_get_resolved();
+            model.grant_offline_html_source = 0;
+            ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_SIMPLIFIED);
+            check_int(ptc_ui_grant_offline_html_source(&model), 1,
+                "Chinese UI defaults offline HTML QR download to Gitee");
+            check_true(strstr(ptc_ui_grant_offline_html_url(&model), "gitee.com") != NULL &&
+                       strstr(ptc_ui_grant_offline_html_url(&model), "playwise-offline.html") != NULL,
+                "Gitee offline HTML URL points to playwise-offline.html");
+            ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_ENGLISH);
+            check_int(ptc_ui_grant_offline_html_source(&model), 0,
+                "English UI defaults offline HTML QR download to GitHub");
+            check_true(strstr(ptc_ui_grant_offline_html_url(&model), "github.io") != NULL &&
+                       strstr(ptc_ui_grant_offline_html_url(&model), "playwise-offline.html") != NULL,
+                "GitHub offline HTML URL points to playwise-offline.html");
+            model.grant_offline_html_source = 2;
+            check_int(ptc_ui_grant_offline_html_source(&model), 1,
+                "manual Gitee override beats English default");
+            model.grant_offline_html_source = 1;
+            ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_SIMPLIFIED);
+            check_int(ptc_ui_grant_offline_html_source(&model), 0,
+                "manual GitHub override beats Chinese default");
+            model.grant_offline_html_source = 0;
+            ptc_ui_language_set_resolved(saved_lang);
+        }
         ptc_ui_clear_pairing_qr(&model);
         check_true(!ptc_ui_pairing_qr_visible(&model), "clear_pairing_qr scrubs pairing QR buffer");
         model.grant_hub_mode = 0;

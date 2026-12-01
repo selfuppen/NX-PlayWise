@@ -989,3 +989,43 @@ void draw_language_switcher_badge(uint32_t *pixels, uint32_t stride, UiRect rect
         draw_text(pixels, stride, text_x, text_y, fitted, font_sz, UI_INK);
     }
 }
+
+void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const char *url)
+{
+    static char cached_url[512] = "";
+    static uint8_t cached_qr[qrcodegen_BUFFER_LEN_MAX];
+    static bool cached_ok = false;
+
+    if (url && url[0] && strcmp(cached_url, url) != 0) {
+        static uint8_t temp_buf[qrcodegen_BUFFER_LEN_MAX];
+        snprintf(cached_url, sizeof(cached_url), "%.511s", url);
+        cached_ok = qrcodegen_encodeText(
+            url, temp_buf, cached_qr,
+            qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+            qrcodegen_Mask_AUTO, true);
+    }
+
+    /* Keep pure #000000 on #FFFFFF polarity across light and dark themes. */
+    fill_round_rect(pixels, stride, canvas, 6, pack_rgb(0xFFFFFF));
+    draw_rect_outline(pixels, stride, canvas, 6, 1, UI_BORDER);
+    if (url && url[0] && cached_ok) {
+        int qr_size = qrcodegen_getSize(cached_qr);
+        if (qr_size > 0) {
+            int quiet = 4;
+            int scale = canvas.width / (qr_size + quiet * 2);
+            if (scale < 2) scale = 2;
+            int total = (qr_size + quiet * 2) * scale;
+            int ox = canvas.x + (canvas.width - total) / 2;
+            int oy = canvas.y + (canvas.height - total) / 2;
+            for (int y = 0; y < qr_size; ++y) {
+                for (int x = 0; x < qr_size; ++x) {
+                    if (qrcodegen_getModule(cached_qr, x, y)) {
+                        fill_rect_packed(pixels, stride,
+                                         (UiRect){ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale},
+                                         pack_rgb(0x000000));
+                    }
+                }
+            }
+        }
+    }
+}

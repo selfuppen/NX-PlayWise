@@ -162,7 +162,17 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
             return make_hit(PTC_UI_HIT_DAY_DECISION_NEXT, 0);
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
-    if (model->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE) {
+    if (model->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE || model->overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
+        if (model->update_repo_qr_open) {
+            for (i = 0; i < 2; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_update_repo_qr_source_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, i);
+            }
+            if (ptc_ui_rect_contains(ptc_ui_update_repo_qr_close_rect(), x, y) ||
+                !ptc_ui_rect_contains(ptc_ui_update_repo_qr_dialog_rect(), x, y))
+                return make_hit(PTC_UI_HIT_UPDATE_REPO_QR_CLOSE, 0);
+            return make_hit(PTC_UI_HIT_NONE, 0);
+        }
         if (ptc_ui_rect_contains(ptc_ui_settings_page_back_rect(), x, y) ||
             ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y)) return make_hit(PTC_UI_HIT_UPDATE_ACTION, 12);
         if (model->update_notes_open) {
@@ -170,31 +180,10 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
             if (ptc_ui_rect_contains(ptc_ui_settings_page_primary_rect(), x, y)) return make_hit(PTC_UI_HIT_UPDATE_ACTION, 10);
             return make_hit(PTC_UI_HIT_NONE, 0);
         }
-        for (i = 0; i < 2; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_version_update_tab_rect(i), x, y))
-                return make_hit(PTC_UI_HIT_VERSION_UPDATE_TAB, i);
-        }
+        if (!model->update_busy && ptc_ui_rect_contains(ptc_ui_update_repo_qr_button_rect(), x, y))
+            return make_hit(PTC_UI_HIT_UPDATE_REPO_QR_OPEN, 0);
         if (ptc_ui_rect_contains(ptc_ui_update_check_footer_rect(), x, y))
             return make_hit(PTC_UI_HIT_UPDATE_CHECK_REFRESH, 0);
-        if (model->update_hub_tab == 1) {
-            for (i = 0; i < 2; ++i)
-                if (ptc_ui_rect_contains(ptc_ui_software_info_qr_tab_rect(i), x, y))
-                    return make_hit(PTC_UI_HIT_SOFTWARE_INFO_QR_TAB, i);
-            if (model->software_info_qr_tab == 1) {
-                for (i = 0; i < 2; ++i)
-                    if (ptc_ui_rect_contains(ptc_ui_software_info_repo_source_rect(i), x, y))
-                        return make_hit(PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, i);
-            }
-            if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->parent_support_only &&
-                ptc_ui_rect_contains(ptc_ui_version_about_reload_rect(), x, y))
-                return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
-            if (ptc_ui_rect_contains(ptc_ui_version_about_go_update_rect(), x, y))
-                return make_hit(PTC_UI_HIT_VERSION_UPDATE_TAB, 0);
-            if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->parent_support_only &&
-                ptc_ui_rect_contains(ptc_ui_settings_page_primary_rect(), x, y))
-                return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
-            return make_hit(PTC_UI_HIT_NONE, 0);
-        }
         if (ptc_ui_rect_contains(ptc_ui_update_notes_rect(), x, y)) return make_hit(PTC_UI_HIT_UPDATE_ACTION, 8);
         if (ptc_ui_rect_contains(ptc_ui_update_primary_rect(), x, y))
             return make_hit(PTC_UI_HIT_UPDATE_ACTION, ptc_ui_update_primary_action(model));
@@ -217,33 +206,6 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
             return make_hit(PTC_UI_HIT_UPDATE_ACTION, 11);
         for (int i = 0; i < 4; ++i) if (ptc_ui_rect_contains(ptc_ui_update_backup_rect(i), x, y))
             return make_hit(PTC_UI_HIT_UPDATE_ACTION, i);
-        return make_hit(PTC_UI_HIT_NONE, 0);
-    }
-    if (model->overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
-        if (ptc_ui_rect_contains(ptc_ui_settings_page_back_rect(), x, y) ||
-            ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y))
-            return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
-        for (i = 0; i < 2; ++i)
-            if (ptc_ui_rect_contains(ptc_ui_version_update_tab_rect(i), x, y))
-                return make_hit(PTC_UI_HIT_VERSION_UPDATE_TAB, i);
-        if (ptc_ui_rect_contains(ptc_ui_update_check_footer_rect(), x, y))
-            return make_hit(PTC_UI_HIT_UPDATE_CHECK_REFRESH, 0);
-        for (i = 0; i < 2; ++i)
-            if (ptc_ui_rect_contains(ptc_ui_software_info_qr_tab_rect(i), x, y))
-                return make_hit(PTC_UI_HIT_SOFTWARE_INFO_QR_TAB, i);
-        if (model->software_info_qr_tab == 1) {
-            for (i = 0; i < 2; ++i)
-                if (ptc_ui_rect_contains(ptc_ui_software_info_repo_source_rect(i), x, y))
-                    return make_hit(PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE, i);
-        }
-        if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->parent_support_only &&
-            ptc_ui_rect_contains(ptc_ui_version_about_reload_rect(), x, y))
-            return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
-        if (ptc_ui_rect_contains(ptc_ui_version_about_go_update_rect(), x, y))
-            return make_hit(PTC_UI_HIT_VERSION_UPDATE_TAB, 0);
-        if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->parent_support_only &&
-            ptc_ui_rect_contains(ptc_ui_confirm_rect(model->overlay), x, y))
-            return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
@@ -627,8 +589,7 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
             }
         }
     }
-    if ((model->view == PTC_UI_CHILD ||
-         (model->view == PTC_UI_PARENT && model->parent_page == PTC_UI_PARENT_TODAY)) &&
+    if (ptc_ui_header_language_visible(model) &&
         ptc_ui_rect_contains(ptc_ui_header_language_rect(), x, y)) {
         return make_hit(PTC_UI_HIT_LANGUAGE_SWITCH, 0);
     }
@@ -785,8 +746,17 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         for (i = 0; i < 7; ++i)
             if (ptc_ui_rect_contains(ptc_ui_weekly_day_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_WEEKLY_DAY, ptc_ui_weekday_for_display_slot(i));
+        for (i = 0; i < 2; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_weekly_page_mode_segment_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_WEEKLY_MODE_SEG, i);
         if (ptc_ui_rect_contains(ptc_ui_weekly_page_mode_rect(), x, y)) return make_hit(PTC_UI_HIT_WEEKLY_MODE, model->editor_index);
+        for (i = 0; i < 2; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_weekly_step_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_WEEKLY_STEP, i);
         if (ptc_ui_rect_contains(ptc_ui_weekly_page_minutes_rect(), x, y)) return make_hit(PTC_UI_HIT_WEEKLY_MIN_INPUT, model->editor_index);
+        for (i = 0; i < 5; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_weekly_preset_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_WEEKLY_PRESET, i);
         if (ptc_ui_rect_contains(ptc_ui_weekly_save_rect(), x, y)) return make_hit(PTC_UI_HIT_WEEKLY_SAVE, 0);
         if (ptc_ui_rect_contains(ptc_ui_weekly_discard_rect(), x, y)) return make_hit(PTC_UI_HIT_WEEKLY_DISCARD, 0);
         if (ptc_ui_rect_contains(ptc_ui_weekly_bulk_rect(), x, y)) return make_hit(PTC_UI_HIT_WEEKLY_BULK, 0);
@@ -904,6 +874,10 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
                 ptc_ui_rect_contains(ptc_ui_qr_code_rect(), x, y))
                 return make_hit(PTC_UI_HIT_QR_REVEAL, 0);
         } else if (active_mode == 1) {
+            for (i = 0; i < 2; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_grant_offline_source_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_GRANT_OFFLINE_SOURCE, i);
+            }
             if (ptc_ui_rect_contains(ptc_ui_qr_export_rect(), x, y))
                 return make_hit(PTC_UI_HIT_QR_EXPORT, 0);
         } else {

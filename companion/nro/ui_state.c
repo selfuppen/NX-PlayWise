@@ -435,6 +435,10 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
         model->rules_dialog_open = false;
         return true;
     }
+    if (model->update_repo_qr_open) {
+        model->update_repo_qr_open = false;
+        return true;
+    }
     if (model->overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT) {
         model->overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
         snprintf(model->overlay_title, sizeof(model->overlay_title), "%s",
@@ -488,6 +492,7 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
         model->overlay_body[0] = '\0';
         model->operation = PTC_UI_OPERATION_NONE;
         model->confirm_hold_required = false;
+        model->update_repo_qr_open = false;
     }
     if (clear_pending_code) model->pending_code[0] = '\0';
     return true;

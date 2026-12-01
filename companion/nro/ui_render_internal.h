@@ -187,6 +187,7 @@ void draw_header_limited(uint32_t *pixels, uint32_t stride, const char *title,
                          const char *subtitle, int max_subtitle_width);
 void draw_globe_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, int radius, uint32_t color);
 void draw_language_switcher_badge(uint32_t *pixels, uint32_t stride, UiRect rect, bool focused);
+void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const char *url);
 void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_update_badge(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_subpage_nav(uint32_t *pixels, uint32_t stride, const char *back_label, const char *path);

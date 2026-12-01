@@ -490,3 +490,8 @@ PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_CHECKING_BG_HINT, "Checking updates in backgro
 PTC_UI_TEXT_VALUE(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK, "Stopping background check to exit...")
 PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_PROBLEM, "Native Parental Controls layout mismatch or incompatible HOS")
 PTC_UI_TEXT_VALUE(PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT, "Reset Parental Controls in Settings, then retry or export diagnostics")
+PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_REPO_QR_BTN, "-  Repo & Docs QR")
+PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_REPO_QR_TITLE, "Project Repo & Docs")
+PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_REPO_QR_HINT, "L / R or tap to switch source, B to close")
+PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_BACKEND_STATUS_FMT, "Backend: %s")
+PTC_UI_TEXT_VALUE(PTC_UI_T_UPDATE_CHIP_INSTALLED_BG, "Installed / Backend")

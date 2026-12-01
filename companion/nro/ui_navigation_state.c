@@ -199,12 +199,12 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
         return;
     }
     if (model->header_language_focused) {
-        if (model->parent_page != PTC_UI_PARENT_TODAY) {
+        if (!ptc_ui_header_language_visible(model)) {
             model->header_language_focused = false;
         } else {
             if (vertical > 0) {
                 int ret = model->parent_content_selection;
-                if (ret < 0 || ret > 10) ret = 1;
+                if (ret < 0) ret = 0;
                 model->header_language_focused = false;
                 model->selected_index = ret;
             }
@@ -275,10 +275,16 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
         if (active < 0 || active > 2) active = 0;
         if (index < 0 || index > 11) index = active;
         if (index <= 2) {
-            if (vertical < 0 && index > 0) {
-                index -= 1;
-                model->grant_hub_mode = index;
-                if (index != 0) ptc_ui_clear_pairing_qr(model);
+            if (vertical < 0) {
+                if (index > 0) {
+                    index -= 1;
+                    model->grant_hub_mode = index;
+                    if (index != 0) ptc_ui_clear_pairing_qr(model);
+                } else {
+                    model->parent_content_selection = 0;
+                    model->header_language_focused = true;
+                    return;
+                }
             } else if (vertical > 0) {
                 if (index < 2) {
                     index += 1;
@@ -310,6 +316,11 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
             if (index >= 7 && index <= 11) {
                 if (horizontal < 0) index = (index == 7) ? 2 : index - 1;
                 else if (horizontal > 0 && index < 11) index += 1;
+                else if (vertical < 0) {
+                    model->parent_content_selection = index;
+                    model->header_language_focused = true;
+                    return;
+                }
                 else if (vertical > 0) index = 5;
             } else if (index == 5) {
                 if (horizontal < 0) index = 2;
@@ -339,6 +350,11 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
         } else {
             index = 5;
             if (horizontal < 0) index = active;
+            else if (vertical < 0) {
+                model->parent_content_selection = 5;
+                model->header_language_focused = true;
+                return;
+            }
             else if (vertical > 0) {
                 model->parent_content_selection = 5;
                 model->parent_footer_focused = true;
@@ -366,6 +382,11 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
             if (horizontal < 0 && index % 2 == 1) --index;
             else if (horizontal > 0 && index % 2 == 0) ++index;
             else if (vertical < 0 && index >= 2) index -= 2;
+            else if (vertical < 0) {
+                model->parent_content_selection = index;
+                model->header_language_focused = true;
+                return;
+            }
             else if (vertical > 0 && index < 4) index += 2;
             else if (vertical > 0) index = 6;
         }
@@ -407,6 +428,11 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
             int score = horizontal ? abs(dx) + abs(dy) * 4 : abs(dy);
             if (eligible && score < distance) { best = candidate; distance = score; }
         }
+        if (vertical < 0 && best == index) {
+            model->parent_content_selection = previous;
+            model->header_language_focused = true;
+            return;
+        }
         if (vertical > 0 && best == index) {
             model->parent_content_selection = previous;
             model->parent_footer_focused = true;
@@ -437,6 +463,11 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
         if (horizontal < 0 && c > 0) --c;
         else if (horizontal > 0 && c < 2) ++c;
         else if (vertical < 0 && r > 0) --r;
+        else if (vertical < 0 && r == 0) {
+            model->parent_content_selection = index;
+            model->header_language_focused = true;
+            return;
+        }
         else if (vertical > 0 && r == 0) ++r;
         else if (vertical > 0 && r == 1) {
             model->settings_last_card_index = index;
@@ -843,9 +874,9 @@ void ptc_ui_weekly_leave_move(PtcUiModel *model, int direction)
 void ptc_ui_move_weekly_focus(PtcUiModel *model, int horizontal, int vertical)
 {
     if (!model) return;
-    if (model->selected_index < 0 || model->selected_index > 5) model->selected_index = 0;
-    /* Preserve existing operation indices; 5 is the new minutes field. The
-       date row, two editor rows and right save controls have distinct paths. */
+    if (model->selected_index < 0 || model->selected_index > 12) model->selected_index = 0;
+    /* Preserve existing operation indices (0=days, 1=mode, 2=bulk, 3=discard, 4=save, 5=minutes),
+       plus 6..10 (quick presets) and 11/12 (-15/+15 steppers). */
     if (model->selected_index == 0) {
         int slot = model->weekly_grid_slot;
         if (slot < 0 || slot > 6) slot = 0;
@@ -855,21 +886,44 @@ void ptc_ui_move_weekly_focus(PtcUiModel *model, int horizontal, int vertical)
         else if (vertical < 0) model->selected_index = 2;
         model->weekly_grid_slot = model->weekly_last_day_slot = slot;
         model->editor_index = ptc_ui_weekday_for_display_slot(slot);
+    } else if (model->selected_index == 2) {
+        if (vertical > 0) model->selected_index = 1;
+        else if (horizontal < 0 || vertical < 0) model->selected_index = 0;
+        else if (horizontal > 0) model->selected_index = 3;
     } else if (model->selected_index == 1) {
         if (vertical < 0) model->selected_index = 0;
         else if (vertical > 0) model->selected_index = 5;
         else if (horizontal > 0) model->selected_index = 3;
+    } else if (model->selected_index == 11) {
+        if (vertical < 0) model->selected_index = 1;
+        else if (vertical > 0) model->selected_index = 6;
+        else if (horizontal > 0) model->selected_index = 5;
     } else if (model->selected_index == 5) {
         if (vertical < 0) model->selected_index = 1;
+        else if (vertical > 0) model->selected_index = 8;
+        else if (horizontal < 0) model->selected_index = 11;
+        else if (horizontal > 0) model->selected_index = 12;
+    } else if (model->selected_index == 12) {
+        if (vertical < 0) model->selected_index = 1;
+        else if (vertical > 0) model->selected_index = 10;
+        else if (horizontal < 0) model->selected_index = 5;
         else if (horizontal > 0) model->selected_index = 3;
-    } else if (model->selected_index == 2) {
-        if (vertical > 0 || horizontal < 0) model->selected_index = 0;
+    } else if (model->selected_index >= 6 && model->selected_index <= 10) {
+        int p = model->selected_index - 6;
+        if (horizontal < 0 && p > 0) model->selected_index -= 1;
+        else if (horizontal > 0) {
+            if (p < 4) model->selected_index += 1;
+            else model->selected_index = 3;
+        } else if (vertical < 0) {
+            model->selected_index = (p <= 1) ? 11 : (p == 2 ? 5 : 12);
+        }
     } else if (model->selected_index == 3) {
         if (horizontal > 0) model->selected_index = 4;
-        else if (horizontal < 0 || vertical < 0) model->selected_index = 5;
+        else if (horizontal < 0) model->selected_index = 5;
+        else if (vertical < 0) model->selected_index = 2;
     } else if (model->selected_index == 4) {
         if (horizontal < 0) model->selected_index = 3;
-        else if (vertical < 0) model->selected_index = 5;
+        else if (vertical < 0) model->selected_index = 2;
     }
 }
 

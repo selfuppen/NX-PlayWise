@@ -186,9 +186,11 @@ static void populate_version_metadata(UiState *ui)
 
 void open_version_update(UiState *ui, int tab)
 {
+    (void)tab;
     if (!ui || ui->model.view != PTC_UI_PARENT) return;
     ui->model.update_notes_open = false; ui->model.update_notes_page = 0;
-    ui->model.update_hub_tab = tab ? 1 : 0;
+    ui->model.update_hub_tab = 0;
+    ui->model.update_repo_qr_open = false;
     ui->model.overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
     ui->model.overlay_selection = 0;
     populate_version_metadata(ui);
@@ -422,17 +424,24 @@ void handle_online_update_input(UiState *ui, u64 down)
 #endif
         return;
     }
-    if (down & (HidNpadButton_L | HidNpadButton_R)) {
+    if (ui->model.overlay == PTC_UI_OVERLAY_ONLINE_UPDATE && ui->model.update_repo_qr_open) {
+        if (down & (HidNpadButton_B | HidNpadButton_Minus | HidNpadButton_A)) {
+            ptc_audio_play(PTC_SE_CANCEL);
+            ui->model.update_repo_qr_open = false;
+        } else if (down & (HidNpadButton_L | HidNpadButton_R | HidNpadButton_Left | HidNpadButton_Right |
+                           HidNpadButton_X | HidNpadButton_ZL | HidNpadButton_ZR)) {
+            ptc_audio_play(PTC_SE_TAB);
+            ui->model.software_info_repo_source = ui->model.software_info_repo_source ? 0 : 1;
+        }
+        return;
+    }
+    if (down & HidNpadButton_Minus) {
         if (ui->model.update_busy) {
             ptc_audio_play(PTC_SE_ERROR);
             snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TAB_LOCKED_BUSY));
-            return;
-        }
-        int next_tab = (down & HidNpadButton_L) ? 0 : 1;
-        if (ui->model.update_hub_tab != next_tab) {
-            ptc_audio_play(PTC_SE_TAB);
-            ui->model.update_hub_tab = next_tab;
-            ui->model.overlay_selection = 0;
+        } else {
+            ptc_audio_play(PTC_SE_POPUP);
+            ui->model.update_repo_qr_open = true;
         }
         return;
     }
@@ -453,48 +462,37 @@ void handle_online_update_input(UiState *ui, u64 down)
         }
         return;
     }
-    if (ui->model.update_hub_tab == 1) {
-        if (down & (HidNpadButton_X | HidNpadButton_Left | HidNpadButton_Right)) {
-            ptc_audio_play(PTC_SE_TAB);
-            ui->model.software_info_qr_tab = ui->model.software_info_qr_tab ? 0 : 1;
-        } else if ((down & (HidNpadButton_ZL | HidNpadButton_ZR)) && ui->model.software_info_qr_tab == 1) {
-            ptc_audio_play(PTC_SE_TAB);
-            ui->model.software_info_repo_source = ui->model.software_info_repo_source ? 0 : 1;
-        } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
-            if (ui->model.hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !ui->model.parent_support_only) {
-#ifndef PLAYWISE_EDEN
-                open_hot_reload_confirmation(ui);
-#endif
-            } else if (ui->model.update_busy) {
-                ptc_audio_play(PTC_SE_ERROR);
-                snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TAB_LOCKED_BUSY));
-            } else {
-                ptc_audio_play(PTC_SE_TAB);
-                ui->model.update_hub_tab = 0;
-                ui->model.overlay_selection = 0;
-            }
-        }
-        return;
-    }
     if (down & HidNpadButton_X) { online_update_action(ui, 8); return; }
-    /* Tab 0 (Online Updates) focus slots:
-       0 = Primary contextual CTA, 1 = Auto check (action 2), 2 = Release track (action 3), 3 = Backups (action 4) */
+    /* Unified Version & Update focus slots:
+       0 = Primary contextual CTA, 1 = Auto check (action 2), 2 = Release track (action 3),
+       3 = Backups (action 4), 4 = Top-right Repo & Docs QR modal button */
     int selection = ui->model.overlay_selection;
-    if (selection < 0 || selection > 3) selection = 0;
+    if (selection < 0 || selection > 4) selection = 0;
     if (down & HidNpadButton_Down) {
-        if (selection == 0) selection = 1;
+        if (selection == 4) selection = 0;
+        else if (selection == 0) selection = 1;
     } else if (down & HidNpadButton_Up) {
-        if (selection >= 1) selection = 0;
+        if (selection >= 1 && selection <= 3) selection = 0;
+        else if (selection == 0 && !ui->model.update_busy) selection = 4;
     } else if (down & HidNpadButton_Left) {
-        selection = selection == 0 ? 0 : (selection == 1 ? 3 : selection - 1);
+        if (selection >= 1 && selection <= 3) selection = (selection == 1 ? 3 : selection - 1);
     } else if (down & HidNpadButton_Right) {
-        selection = selection == 0 ? 0 : (selection == 3 ? 1 : selection + 1);
+        if (selection >= 1 && selection <= 3) selection = (selection == 3 ? 1 : selection + 1);
     }
     if (selection != ui->model.overlay_selection) ptc_audio_play(PTC_SE_FOCUS);
     ui->model.overlay_selection = selection;
     if (down & HidNpadButton_A) {
-        int action = selection == 0 ? ptc_ui_update_primary_action(&ui->model) : (selection + 1);
-        online_update_action(ui, action);
+        if (selection == 4) {
+            if (!ui->model.update_busy) {
+                ptc_audio_play(PTC_SE_POPUP);
+                ui->model.update_repo_qr_open = true;
+            } else {
+                ptc_audio_play(PTC_SE_ERROR);
+            }
+        } else {
+            int action = selection == 0 ? ptc_ui_update_primary_action(&ui->model) : (selection + 1);
+            online_update_action(ui, action);
+        }
     }
 }
 
