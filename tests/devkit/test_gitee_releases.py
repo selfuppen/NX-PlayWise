@@ -342,6 +342,22 @@ class MirrorTests(unittest.TestCase):
             git.publish(feed, state)
             self.assertEqual(git.run("ls-remote", "--heads", str(root / "gitee"), "update-feed").decode().split()[0], head)
 
+            tree = git.run("mktree", data=b"").decode().strip()
+            release_commit = git.run("commit-tree", tree, data=b"Release\n").decode().strip()
+            main_tip = git.run("commit-tree", tree, "-p", release_commit, data=b"Next development version\n").decode().strip()
+            git.run("update-ref", "refs/heads/main", main_tip)
+            git.run("tag", "-a", "v1.0.0", release_commit, "-m", "PlayWise v1.0.0")
+            git.run("push", str(root / "github"), "refs/heads/main", "refs/tags/v1.0.0")
+            git.run("push", str(root / "gitee"), "refs/heads/main")
+            (root / "tag-mirror").mkdir()
+            mirror = LocalGit(root / "tag-mirror", "github-secret", "gitee-secret")
+            mirror.tag("v1.0.0")
+            self.assertEqual(mirror.run("rev-parse", "refs/remotes/github/main").decode().strip(), main_tip)
+            self.assertEqual(mirror.run("ls-remote", str(root / "gitee"), "refs/tags/v1.0.0^{}").decode().split()[0],
+                             release_commit)
+            self.assertEqual(mirror.run("config", "--get-urlmatch", "http.version", f"https://gitee.com/{GITEE_REPO}"),
+                             b"HTTP/1.1\n")
+
     def test_routine_sync_skips_unchanged_mirrors_and_reconcile_all_catches_history(self) -> None:
         v1 = self.api.release("v1.0.0")
         self.run_sync()
@@ -420,11 +436,14 @@ class MirrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             git = Git(Path(temp), "gh", "gt", retries=3, retry_delay=0.0)
             orig_run = subprocess.run
-            git_calls = {"push": 0, "rev-parse": 0}
+            git_calls = {"push": 0, "fetch": 0, "rev-parse": 0}
             def fake_run(cmd, **kwargs):
                 sub = cmd[1]
                 if sub in git_calls:
                     git_calls[sub] += 1
+                    if sub == "fetch" or (sub == "push" and git_calls[sub] == 1):
+                        self.assertGreater(kwargs["timeout"], 0)
+                        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"], stderr=b"secret")
                     rc = 0 if (sub == "push" and git_calls[sub] == 2) else 1
                     return subprocess.CompletedProcess(cmd, rc, b"", b"err")
                 return orig_run(cmd, **kwargs)
@@ -432,6 +451,10 @@ class MirrorTests(unittest.TestCase):
             try:
                 git.run("push", "origin", "main")
                 self.assertEqual(git_calls["push"], 2)
+                with self.assertRaisesRegex(SyncError, "git operation timed out: fetch") as error:
+                    git.run("fetch", "origin", "main")
+                self.assertNotIn("secret", str(error.exception))
+                self.assertEqual(git_calls["fetch"], 3)
                 with self.assertRaisesRegex(SyncError, "rev-parse"):
                     git.run("rev-parse", "HEAD")
                 self.assertEqual(git_calls["rev-parse"], 1)

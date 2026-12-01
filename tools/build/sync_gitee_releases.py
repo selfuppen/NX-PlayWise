@@ -120,6 +120,7 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
 
 RETRYABLE_HTTP_STATUS = {429, 500, 502, 503, 504}
 NETWORK_GIT_COMMANDS = {"ls-remote", "fetch", "push"}
+GIT_NETWORK_TIMEOUT = 240
 
 
 class Api:
@@ -232,27 +233,34 @@ class Git:
         self.retries = max(1, retries)
         self.retry_delay = max(0.0, retry_delay)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_TRACE")}
-        self.env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="2", GIT_AUTHOR_NAME="PlayWise release mirror",
+        self.env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="3", GIT_AUTHOR_NAME="PlayWise release mirror",
                         GIT_AUTHOR_EMAIL="actions@users.noreply.github.com", GIT_COMMITTER_NAME="PlayWise release mirror",
                         GIT_COMMITTER_EMAIL="actions@users.noreply.github.com")
         for i, (host, user, token) in enumerate((("github.com", "x-access-token", github_token), ("gitee.com", "selfuppen", gitee_token))):
             self.env[f"GIT_CONFIG_KEY_{i}"] = f"http.https://{host}/.extraheader"
             self.env[f"GIT_CONFIG_VALUE_{i}"] = "Authorization: Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
+        self.env["GIT_CONFIG_KEY_2"] = "http.https://gitee.com/.version"
+        self.env["GIT_CONFIG_VALUE_2"] = "HTTP/1.1"
         self.run("init", "--bare", ".")
         self.parent = ""
 
     def run(self, *args: str, data: bytes | None = None) -> bytes:
-        attempts = self.retries if args and args[0] in NETWORK_GIT_COMMANDS else 1
+        command = args[0]
+        network = command in NETWORK_GIT_COMMANDS
+        attempts = self.retries if network else 1
         for attempt in range(1, attempts + 1):
-            result = subprocess.run(["git", *args], cwd=self.directory, env=self.env, input=data, capture_output=True)
-            if not result.returncode:
-                return result.stdout
-            if attempt < attempts:
-                if self.retry_delay:
-                    time.sleep(self.retry_delay * attempt)
-                continue
-            raise SyncError("git operation failed: " + args[0])
-        raise SyncError("git operation failed")
+            try:
+                result = subprocess.run(["git", *args], cwd=self.directory, env=self.env, input=data,
+                                        capture_output=True, timeout=GIT_NETWORK_TIMEOUT if network else None)
+            except subprocess.TimeoutExpired:
+                failure = f"git operation timed out: {command}"
+            else:
+                if result.returncode == 0:
+                    return result.stdout
+                failure = f"git operation failed: {command}"
+            if attempt < attempts and self.retry_delay:
+                time.sleep(self.retry_delay * attempt)
+        raise SyncError(failure)
 
     def load(self) -> dict:
         remote = f"https://github.com/{GITHUB_REPO}.git"
@@ -267,7 +275,12 @@ class Git:
 
     def tag(self, tag: str) -> None:
         ref = "refs/tags/" + tag
-        self.run("fetch", "--no-tags", f"https://github.com/{GITHUB_REPO}.git", f"{ref}:{ref}")
+        # Include main history so a Gitee main tip newer than the tag is a
+        # known common commit when Git negotiates the tag push.
+        print(f"Mirror {tag}: fetch source tag and main", flush=True)
+        self.run("fetch", "--no-tags", f"https://github.com/{GITHUB_REPO}.git",
+                 "+refs/heads/main:refs/remotes/github/main", f"{ref}:{ref}")
+        print(f"Mirror {tag}: push tag to Gitee", flush=True)
         # Never force-move an existing tag.
         self.run("push", f"https://gitee.com/{GITEE_REPO}.git", f"{ref}:{ref}")
 
