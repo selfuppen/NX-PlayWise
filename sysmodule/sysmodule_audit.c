@@ -5,7 +5,7 @@ void append_event(PtcSysmodule *sysmodule, const PtcRequest *request, const char
     char path[320];
     char line[512];
     PtcClockSnapshot now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
-    if (!daily_log_path(sysmodule, "events.jsonl", path, sizeof(path))) return;
+    if (!daily_log_path(sysmodule, now, "events.jsonl", path, sizeof(path))) return;
     snprintf(
         line,
         sizeof(line),
@@ -144,7 +144,8 @@ void append_pctl_debug(
     json_safe_copy(before_slots, sizeof(before_slots), before_snapshot->decoded_slots);
     json_safe_copy(after_raw, sizeof(after_raw), after_snapshot->raw_hex);
     json_safe_copy(after_slots, sizeof(after_slots), after_snapshot->decoded_slots);
-    if (!daily_log_path(sysmodule, "pctl_debug.jsonl", path, sizeof(path))) return;
+    PtcClockSnapshot now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
+    if (!daily_log_path(sysmodule, now, "pctl_debug.jsonl", path, sizeof(path))) return;
     snprintf(
         line,
         sizeof(line),
@@ -155,7 +156,7 @@ void append_pctl_debug(
         "\"before_raw_hex\":\"%s\",\"before_slots\":\"%s\","
         "\"after_available\":%s,\"after_error\":\"%s\",\"after_ipc_result\":\"0x%08x\","
         "\"after_raw_hex\":\"%s\",\"after_slots\":\"%s\"}",
-        (long long)sysmodule->time_provider->vtable->now(sysmodule->time_provider).unix_seconds,
+        (long long)now.unix_seconds,
         request_id,
         type,
         stage_safe,

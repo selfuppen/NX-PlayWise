@@ -2806,12 +2806,66 @@ static void test_cleanup_unbounded_retention(void)
         expect(ptc_sysmodule_cleanup(&f.core) == 0 && !f.core.cleanup_pending,
             "failed delete records error without spinning cleanup_pending");
         f.mem->fail_remove_path_contains = NULL;
-        expect(daily_log_path(&f.core, "events.jsonl", event_path, sizeof(event_path)) &&
+        expect(daily_log_path(&f.core, f.clock.snapshot, "events.jsonl", event_path, sizeof(event_path)) &&
             f.mem->storage.vtable->read_text(&f.mem->storage, event_path, event_text, sizeof(event_text)) &&
             strstr(event_text, "cleanup_failed"),
             "failed cleanup emits cleanup_failed event");
         free(f.mem);
     }
+}
+
+static void test_old_overlay_input_cleanup(void)
+{
+    Fixture f;
+    char path[96];
+    static const char *const keep[] = {
+        "app/support/overlay-input-fedcba9876543210-0.json",
+        "app/support/overlay-input-fedcba9876543210-1.json",
+        "app/support/overlay-input-0123456789abcdeg-0.json",
+        "app/support/overlay-input-0123456789abcdef-2.json",
+        "app/support/overlay-input-0123456789abcdef-0.json.write",
+        "app/support/overlay-input-0123456789abcdef-1.json/keep",
+        "app/support/reason-notification-owned.json"
+    };
+    init_fixture(&f);
+    ptc_sysmodule_set_boot_id(&f.core, "fedcba9876543210");
+    PtcStorage *storage = &f.mem->storage;
+    for (size_t i = 0; i < sizeof(keep) / sizeof(keep[0]); ++i)
+        expect(storage->vtable->write_text_atomic(storage, keep[i], "{}"), "seed retained input cleanup path");
+    for (unsigned i = 0; i <= PTC_CLEANUP_BATCH_LIMIT; ++i) {
+        snprintf(path, sizeof(path), "app/support/overlay-input-%016x-0.json", i);
+        expect(storage->vtable->write_text_atomic(storage, path, "{}"), "seed old input lease");
+    }
+
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(storage->vtable->exists(storage, "app/support/overlay-input-0000000000000000-0.json"),
+        "old input leases are left alone before runtime identity publication");
+    f.core.overlay_input_cleanup_pending = true;
+    f.core.quiescing = true;
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(f.core.overlay_input_cleanup_pending &&
+        storage->vtable->exists(storage, "app/support/overlay-input-0000000000000000-0.json"),
+        "handoff quiet period suspends input cleanup");
+    f.core.quiescing = false;
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(f.core.overlay_input_cleanup_pending && storage->vtable->exists(storage, path),
+        "first input cleanup round stops at the batch limit");
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(!f.core.overlay_input_cleanup_pending, "last input cleanup round clears pending");
+    for (unsigned i = 0; i <= PTC_CLEANUP_BATCH_LIMIT; ++i) {
+        snprintf(path, sizeof(path), "app/support/overlay-input-%016x-0.json", i);
+        expect(!storage->vtable->exists(storage, path), "old input lease was removed");
+    }
+    for (size_t i = 0; i < sizeof(keep) / sizeof(keep[0]); ++i)
+        expect(storage->vtable->exists(storage, keep[i]), "current or unrelated input cleanup path survives");
+
+    expect(storage->vtable->write_text_atomic(storage, path, "{}"), "seed undeletable input lease");
+    f.mem->fail_remove_path_contains = "overlay-input-";
+    f.core.overlay_input_cleanup_pending = true;
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(!f.core.overlay_input_cleanup_pending && storage->vtable->exists(storage, path),
+        "failed input cleanup defers until a later startup");
+    free(f.mem);
 }
 
 int ptc_test_control_safety(void)
@@ -2844,6 +2898,7 @@ int ptc_test_control_safety(void)
     test_daily_summary_split_and_archive();
     test_dock_operation_mode_dedup();
     test_cleanup_unbounded_retention();
+    test_old_overlay_input_cleanup();
     test_dock_midnight_allowance_change();
     test_eden_timer_restart();
     test_eden_legacy_dock_switch();

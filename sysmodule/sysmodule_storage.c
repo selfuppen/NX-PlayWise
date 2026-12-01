@@ -10,10 +10,10 @@ void join_path(char *out, size_t out_size, const char *a, const char *b)
     snprintf(out, out_size, "%s/%s", a, b);
 }
 
-bool daily_log_path(PtcSysmodule *sysmodule, const char *name, char *out, size_t out_size)
+bool daily_log_path(PtcSysmodule *sysmodule, PtcClockSnapshot now, const char *name,
+    char *out, size_t out_size)
 {
     char date[11];
-    PtcClockSnapshot now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
     if (now.unix_seconds < PTC_DAY_INDEX_EPOCH_UNIX || !ptc_format_date(now.day_index, date)) {
         return snprintf(out, out_size, "%s/logs/undated/%s/%s", sysmodule->app_root, sysmodule->boot_id, name) > 0;
     }

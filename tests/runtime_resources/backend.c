@@ -29,6 +29,18 @@ static void check(bool value, const char *label)
 /* 空闲轮次成本统计：包装全部读写入口，供"旧节奏 vs 到期探测"对比。 */
 static unsigned storage_calls;
 static unsigned storage_writes;
+static unsigned summary_writes;
+static unsigned storage_appends;
+static unsigned storage_renames;
+static unsigned clock_reads;
+static PtcTimeProviderVTable counted_clock;
+static const PtcTimeProviderVTable *original_clock;
+
+static PtcClockSnapshot read_clock(PtcTimeProvider *provider)
+{
+    ++clock_reads;
+    return original_clock->now(provider);
+}
 
 static bool read_text(PtcStorage *s, const char *path, char *out, size_t size)
 {
@@ -43,7 +55,22 @@ static bool write_text_atomic(PtcStorage *s, const char *path, const char *text)
 {
     ++storage_calls;
     ++storage_writes;
+    if (!strcmp(path, "idle/stats/daily-summaries-current.jsonl")) ++summary_writes;
     return original->write_text_atomic(s, path, text);
+}
+
+static bool append_line(PtcStorage *s, const char *path, const char *line)
+{
+    ++storage_calls;
+    ++storage_appends;
+    return original->append_line(s, path, line);
+}
+
+static bool rename_path(PtcStorage *s, const char *from, const char *to)
+{
+    ++storage_calls;
+    ++storage_renames;
+    return original->rename_path(s, from, to);
 }
 
 static bool exists(PtcStorage *s, const char *path)
@@ -106,6 +133,10 @@ static bool idle_fixture_init(IdleFixture *f)
     f->mem->storage.vtable = &counted;
     ptc_pctl_stub_init(f->pctl);
     ptc_fake_time_init(f->clock, 1783526401, 2380, 720);
+    original_clock = f->clock->provider.vtable;
+    counted_clock = *original_clock;
+    counted_clock.now = read_clock;
+    f->clock->provider.vtable = &counted_clock;
     snprintf(build, sizeof(build), "{\"profile\":\"%s\",\"playwise_version\":\"%s\","
         "\"release_id\":\"fixture\"}", PLAYWISE_PROFILE_NAME, PLAYWISE_VERSION);
     if (!f->mem->storage.vtable->write_text_atomic(&f->mem->storage, "idle/config.json",
@@ -149,6 +180,45 @@ static void idle_measure(IdleFixture *f, unsigned iterations, bool use_probe,
     *writes_out = storage_writes;
 }
 
+static void measure_summary_and_status(IdleFixture *f)
+{
+    unsigned pctl_reads;
+    char result[8192];
+    f->pctl->direct_usage_model = true;
+    f->pctl->played_minutes_today = 3;
+
+    summary_writes = 0;
+    pctl_reads = f->pctl->read_status_calls;
+    for (unsigned minute = 0; minute < 60; ++minute) {
+        f->clock->snapshot.unix_seconds += 60;
+        ++f->clock->snapshot.minute_of_day;
+        f->pctl->status.usage_captured_at = f->clock->snapshot.unix_seconds;
+        f->pctl->status.usage_day_index = f->clock->snapshot.day_index;
+        (void)ptc_sysmodule_scheduler_tick(f->core, false);
+    }
+    fprintf(stderr, "Stationary same-day usage, 60 minute ticks: %u summary replacements, %u PCTL reads\n",
+        summary_writes, f->pctl->read_status_calls - pctl_reads);
+    check(summary_writes == 60, "stationary 1952 still writes one summary per minute tick");
+
+    put(f->mem, "idle/inbox/pending/perf-status.json",
+        "{\"version\":1,\"request_id\":\"perf-status\",\"type\":\"status\","
+        "\"created_at\":1783530001,\"payload\":{}}");
+    storage_calls = storage_writes = storage_appends = storage_renames = clock_reads = 0;
+    pctl_reads = f->pctl->read_status_calls;
+    check(ptc_sysmodule_process_all(f->core) == 1, "process one queued status for measurement");
+    fprintf(stderr, "One queued status after submit: %u storage calls, %u replacements, %u renames, "
+        "%u append calls, %u clocks, %u PCTL reads\n", storage_calls, storage_writes,
+        storage_renames, storage_appends, clock_reads, f->pctl->read_status_calls - pctl_reads);
+    check(storage_writes == 1 && storage_renames == 2 && storage_appends == 4,
+        "status retains result, queue transitions and both event lines including host copies");
+    check(original->read_text(&f->mem->storage, "idle/results/perf-status.json", result, sizeof(result)) &&
+        strstr(result, "\"status\":\"ok\""), "measured status succeeded with original result ID");
+
+    clock_reads = 0;
+    append_event(f->core, NULL, "resource_probe", PTC_ERR_OK, "");
+    check(clock_reads == 1, "event timestamp and log directory share a single clock read");
+}
+
 int main(void)
 {
     PtcMemStorage *mem = malloc(sizeof(*mem));
@@ -177,6 +247,8 @@ int main(void)
     counted.read_text = read_text;
     counted.metadata = metadata;
     counted.write_text_atomic = write_text_atomic;
+    counted.append_line = append_line;
+    counted.rename_path = rename_path;
     counted.exists = exists;
     counted.list_json = list_json;
     counted.list_entries = list_entries;
@@ -266,6 +338,7 @@ int main(void)
     for (i = 0; i < IDLE_ITERATIONS; ++i) (void)ptc_sysmodule_next_wait_ms(idle_probe.core);
     idle_wake_calls = storage_calls;
     check(!idle_wake_calls, "wake computation performs no storage access");
+    measure_summary_and_status(&idle_legacy);
     free(idle_legacy.mem); free(idle_legacy.core); free(idle_legacy.pctl); free(idle_legacy.clock);
 
     snprintf(selection->option_id, sizeof(selection->option_id), "JP");

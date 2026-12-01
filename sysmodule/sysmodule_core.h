@@ -30,6 +30,7 @@ typedef struct {
     bool minute_initialized;
     bool cleanup_initialized;
     bool cleanup_pending;
+    bool overlay_input_cleanup_pending;
     bool startup_recovery_checked;
     bool disable_initialized;
     bool disable_present;

@@ -88,7 +88,8 @@ typedef struct {
 #define PTC_CLEANUP_BATCH_LIMIT 64u
 
 void join_path(char *out, size_t out_size, const char *a, const char *b);
-bool daily_log_path(PtcSysmodule *sysmodule, const char *name, char *out, size_t out_size);
+bool daily_log_path(PtcSysmodule *sysmodule, PtcClockSnapshot now, const char *name,
+    char *out, size_t out_size);
 void invalidate_all_caches(PtcSysmodule *sysmodule);
 bool json_string(const char *text, const char *key, char *out, size_t out_size);
 bool json_bool_value(const char *text, const char *key, bool *out);

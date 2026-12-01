@@ -153,7 +153,14 @@ static void write_runtime_ready(PtcSysmodule *sysmodule, bool ipc_available)
         "\"boot_id\":\"%s\",\"release_id\":\"%s\",\"ipc_version\":%u,\"ipc_available\":%s}\n",
         PLAYWISE_PROFILE_NAME, PLAYWISE_TITLE_ID, (unsigned long long)pid, sysmodule->boot_id,
         PLAYWISE_BUILD_RELEASE_ID, (unsigned int)PTC_IPC_INTERFACE_VERSION, ipc_available ? "true" : "false");
-    (void)sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, json);
+    if (!sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, json)) return;
+#ifndef PLAYWISE_DEVICE_LAB
+    char observed[sizeof(json)];
+    if (sysmodule->storage->vtable->read_text(sysmodule->storage, path, observed, sizeof(observed)) &&
+        strcmp(json, observed) == 0) {
+        sysmodule->overlay_input_cleanup_pending = true;
+    }
+#endif
 }
 
 static bool handoff_tick(PtcSysmodule *sysmodule, PtcIpcServer *ipc_server,

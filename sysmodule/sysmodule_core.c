@@ -504,6 +504,7 @@ void ptc_sysmodule_init(
     sysmodule->scan_backoff_ms = 500;
     sysmodule->minute_initialized = false;
     sysmodule->cleanup_initialized = false;
+    sysmodule->overlay_input_cleanup_pending = false;
     sysmodule->cleanup_pending = false;
     sysmodule->startup_recovery_checked = false;
     sysmodule->disable_initialized = false;
@@ -697,6 +698,7 @@ static bool date_directory_day_index(const char *name, uint16_t *out)
 typedef struct {
     bool directories_only;
     uint16_t today;
+    const char *active_overlay_boot;
     char (*names)[128];
     size_t capacity;
     size_t count;
@@ -706,7 +708,17 @@ typedef struct {
 static bool collect_expired_cleanup_entry(const PtcStorageEntry *entry, void *ctx)
 {
     PtcCleanupCollect *collect = (PtcCleanupCollect *)ctx;
-    if (collect->directories_only) {
+    if (collect->active_overlay_boot) {
+        static const char prefix[] = "overlay-input-";
+        const char *boot = entry->name + sizeof(prefix) - 1;
+        if (entry->type != PTC_STORAGE_ENTRY_FILE ||
+            strncmp(entry->name, prefix, sizeof(prefix) - 1) != 0 ||
+            strspn(boot, "0123456789abcdef") != 16 ||
+            (strcmp(boot + 16, "-0.json") != 0 && strcmp(boot + 16, "-1.json") != 0) ||
+            strncmp(boot, collect->active_overlay_boot, 16) == 0) {
+            return true;
+        }
+    } else if (collect->directories_only) {
         uint16_t day_index;
         if (entry->type != PTC_STORAGE_ENTRY_DIRECTORY ||
             !date_directory_day_index(entry->name, &day_index) ||
@@ -743,6 +755,7 @@ static bool cleanup_directory_batch(
     const char *relative_dir,
     bool directories_only,
     uint16_t today,
+    const char *active_overlay_boot,
     char names[][128],
     size_t capacity,
     size_t *removed_total,
@@ -750,7 +763,7 @@ static bool cleanup_directory_batch(
 {
     char dir[320];
     PtcCleanupCollect collect = {
-        directories_only, today, names, capacity, 0, false
+        directories_only, today, active_overlay_boot, names, capacity, 0, false
     };
     size_t i;
     bool ok = true;
@@ -808,11 +821,11 @@ int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
         return 0;
     }
     now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
-    if (!cleanup_directory_batch(sysmodule, "logs", true, now.day_index,
+    if (!cleanup_directory_batch(sysmodule, "logs", true, now.day_index, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
-    if (!cleanup_directory_batch(sysmodule, "results", false, now.day_index,
+    if (!cleanup_directory_batch(sysmodule, "results", false, now.day_index, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
-    if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index,
+    if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
     if (!ok) append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "retention");
     if (has_more && removed_total > 0) {
@@ -823,6 +836,26 @@ int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
         sysmodule->cleanup_initialized = true;
     }
     return ok ? 1 : 0;
+}
+
+static void cleanup_old_overlay_input_leases(PtcSysmodule *sysmodule)
+{
+    char names[PTC_CLEANUP_BATCH_LIMIT][128];
+    size_t removed = 0;
+    bool has_more = false;
+
+    sysmodule->overlay_input_cleanup_pending = false;
+    if (strlen(sysmodule->boot_id) != 16 || strspn(sysmodule->boot_id, "0123456789abcdef") != 16 ||
+        !sysmodule->storage->vtable->visit_entries || !sysmodule->storage->vtable->remove_path) return;
+
+    /* Only after publishing this process's runtime identity. Leave a failed
+       batch for the next startup so unavailable storage cannot cause a loop. */
+    if (!cleanup_directory_batch(sysmodule, "support", false, 0, sysmodule->boot_id,
+            names, PTC_CLEANUP_BATCH_LIMIT, &removed, &has_more)) {
+        append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "overlay_input");
+        return;
+    }
+    sysmodule->overlay_input_cleanup_pending = has_more && removed > 0;
 }
 
 int ptc_sysmodule_rollover_legacy_logs(PtcSysmodule *sysmodule)
@@ -955,6 +988,7 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     if (sysmodule->state_dirty && (now.unix_seconds < sysmodule->state_dirty_at ||
         (uint64_t)(now.unix_seconds - sysmodule->state_dirty_at) >= sysmodule->state_persist_interval_s))
         (void)ptc_sysmodule_flush_state(sysmodule);
+    if (sysmodule->overlay_input_cleanup_pending) cleanup_old_overlay_input_leases(sysmodule);
     return actions;
 }
 

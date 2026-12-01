@@ -337,6 +337,12 @@ def main() -> None:
     require("ui.hot_reload.status != PTC_HOT_RELOAD_RUNNING" in nro_main and
             "write_runtime_ready(&sysmodule, ipc_available)" in sysmodule,
             "startup must not connect before recovery and runtime must expose failed IPC registration")
+    publish_runtime = sysmodule[sysmodule.index("static void write_runtime_ready("):
+                               sysmodule.index("static bool handoff_tick(")]
+    require(publish_runtime.index("write_text_atomic") < publish_runtime.index("read_text") <
+            publish_runtime.index("strcmp(json, observed) == 0") <
+            publish_runtime.index("sysmodule->overlay_input_cleanup_pending = true"),
+            "old input lease cleanup needs a successful publication and exact runtime identity readback")
     require("ui->model.view != PTC_UI_PARENT" in nro_source and
             "PTC_UI_OPERATION_HOT_RELOAD" in nro_source,
             "hot reload confirmation must remain reachable only after entering the PIN-protected parent area")
