@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "# 任我玩 PlayWise 3.3.7\n\n**离线加时工作台与离线网页内嵌导出 · 跨语言识别与全顶层页语言入口 · 每周计划重构 · 版本与更新单页整合 · 后台存储与跨版本 PCTL 布局兼容加固**  \n**Offline Grant Hub & embedded offline web export · Cross-language UI switcher across all root pages · Weekly Plan redesign · Unified Version & Updates page · Sysmodule storage, Overlay telemetry & cross-version PCTL layout compatibility**\n\n## 简体中文\n\n`3.3.7` 在 `3.3.5` 基础上汇总了主机端 UI/UX 全面优化、后台存储与历史清理加固、浮窗 IPC 回退遥测及跨 HOS 版本 PCTL `0x44` 布局语义兼容修复，完整通过 Host 确定性回归、三语四风格双主题 UI 校验与 Eden 模拟器主流程／支持恢复自动化回归。\n\n### 核心更新内容\n\n- **离线加时工作台与文件配对离线网页支持（方案 1B）**：\n  - 将原「离线加时」弹窗升级为主页面三合一两栏工作台（扫码配对 / 文件配对 / 本机直接生成），免除冗余二次验 PIN，保留防窥遮罩与离开自动清除内存二维码。\n  - 文件配对模式右侧新增公开可扫的「获取离线网页」二维码卡（中文默认优先 Gitee，非中文默认优先 GitHub Pages，支持 `X`/触控切换），且 NRO 内嵌单文件 `playwise-offline.html`——点击「导出配置文件」时同步原子写入 `sdmc:/switch/playwise/parent-import.json` 与 `sdmc:/switch/playwise/playwise-offline.html`，不改动在线更新包 13 文件白名单，旧版本可直接在线升级。\n- **界面语言跨语言识别与全顶层页入口**：\n  - 顶栏语言切换胶囊（`[ZL] 🌐 中 / EN`）扩展至全部 6 个顶层主页面（儿童首页及家长 5 个根页签），支持触控、`ZL/ZR` 及方向键向上聚焦；二级计划编辑页与全页弹层隐藏以避免快捷键冲突。\n  - 「安全与偏好」底部语言快捷条升级为双语标题（`界面语言 / Language` 或 `UI Language / 语言`）加通用 `",
+      "notes": "## 3.3.8 更新内容\n\n- 精简家长网页与离线版的配对和发码流程。切换设备、日期或时长时自动收起旧码，避免把过期结果发给孩子。\n- 固定孩子首页的常用操作位置，并在多项规则同时生效时显示具体受限原因。游戏内浮窗用方向箭头提示如何调整分钟数。\n- 后台启动时清理上次运行留下的浮窗输入租约，减少诊断日志重复读取时钟。\n- 改进家长网页部署与 Gitee 发行同步，减少重复任务和网络波动带来的同步失败。\n\n## 下载与验证\n\n- 首次安装选 `playwise-complete-3.3.8.zip`，内含主机安装包与可离线使用的家长网页。\n- 已安装用户可使用应用内更新，或按使用指南用 `playwise-3.3.8.zip` 完整覆盖。下载后可用 `SHA256SUMS.txt` 核对文件。\n- 本版已通过 Host 构建与包校验，以及 Eden 主流程、网页配对和支持与恢复回归。真机资格仍待验证。\n",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.3.7/playwise-3.3.7.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.3.7/playwise-3.3.7.zip",
-        "md5": "af691926ac0882efaa6c50b1dad0da44",
-        "name": "playwise-3.3.7.zip",
-        "sha256": "801f49f831eea2f23f040abf570797b9958ab4c1e92dcce5412686de56e9929e",
-        "size": 3920633
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.3.8/playwise-3.3.8.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.3.8/playwise-3.3.8.zip",
+        "md5": "d7bc262afec06817b9ec6b576dba21bf",
+        "name": "playwise-3.3.8.zip",
+        "sha256": "ada447edf39586ea301e66bd7d9d94a39581de4342c2281852578d56a6d84ac6",
+        "size": 3921900
       },
       "prerelease": false,
-      "tag": "v3.3.7",
-      "version": "3.3.7"
+      "tag": "v3.3.8",
+      "version": "3.3.8"
     },
     {
       "notes": "这是 **3.1.8-beta.2 预发行测试版**。完整真机资格仍为 `pending`，面向愿意反馈问题的用户。\n\n## 本版变化\n\n- 优化主机应用、游戏内浮窗和离线家长网页的文案与操作流程，孩子页更清楚地展示受限提醒。\n- 修复任我玩驻留时简要提示的接收与清屏问题，优化隐藏浮窗唤醒、详情入口及重复提醒处理。\n- 减少后台轮询、通知续租、SD 文件读取和浮窗绘制的重复工作。\n- 修复英文护眼说明的单屏溢出，并同步“检查更新与版本”入口及安装包校验。\n\n## 验证范围\n\n最终 clean 候选为 `1cbf8a49c40add88beab59c92a4004e3413e4014`，构建身份为 `playwise-3.1.8-beta.2+1cbf8a49c40a.03190e8a8162f633`。统一 devkitPro 发布构建的 C／Python／UI 回归、标准包／完整包／Device Lab 校验及 Eden NRO 构建校验通过。\n\n同一最终 Eden NRO 完成首次设置、PIN、离线码与持久化等主场景 17/17、通知场景 4/4、离线家长网页及真实浏览器兑换场景 5/5；本批进程健康退出，证据封存并离线复核，所属运行目录按正式执行器清理。\n\n最终 beta.2 已在 Nintendo Switch OLED（HOS 22.5.0、Atmosphère 1.11.2）通过正常家长 PIN 的不同版本后台安全交接、新 boot 浮窗握手、孩子页和浮窗打开退出，以及约 62 秒的1952累计增长观察。限时窗口结束后恢复原30分钟周计划，完整0x44设置与原有效政策一致；额度耗尽后系统停止计时、累计保持稳定，操作者确认额度耗尽状态可见。标准采集以正常终末结束，三次完整原流一致且两段间隔均超过7秒。该烟测未重复最终版本的游戏、跨午夜、休眠或底座测试。\n\n版本前的主体候选已在 Nintendo Switch OLED、HOS 22.5.0、Atmosphère 1.11.2 上验证后台交接、浮窗正常打开退出、Woodo 的实际限制与恢复操控，以及原限时规则下的自然午夜累计归零和次日额度切换。历史证据按原候选范围引用，上",
