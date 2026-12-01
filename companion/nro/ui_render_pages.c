@@ -1140,7 +1140,7 @@ static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, 
 
     /* Version / update pill */
     bool upd = (model->update_status == PTC_UPDATE_AVAILABLE && model->update_version[0]);
-    const char *ver_str = model->software_version[0] ? model->software_version : PLAYWISE_VERSION;
+    const char *ver_str = model->software_version[0] ? model->software_version : PTC_UI_DISPLAY_VERSION;
     if (upd) {
         snprintf(ver_buf, sizeof(ver_buf), "v%.16s -> v%.16s", ver_str, model->update_version);
     } else {

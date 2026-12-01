@@ -47,7 +47,7 @@ Tests must use fixed timestamps, deterministic fixtures, and host mock adapters 
 
 ## Continuous Integration Gate
 
-`.github/workflows/ci.yml` runs `make test` on `ubuntu-latest` for push and pull requests: `test-host` builds and runs the four C host suites plus `ui_preview --check-primitives` entirely with gcc/g++ (no devkitPro), and `test-python` runs every `tools/test.py` regression. An optional UI golden-image job runs `make ui-previews` and byte-compares the result against the committed previews via `python3 tools/build/sync_doc_previews.py --check`. CI has no devkitPro container, so the authoritative gates for the NRO, Overlay, sysmodule, standard package, complete package, and Device Lab package must still run locally through `python tools/package_remote.py`.
+`.github/workflows/ci.yml` runs `make test` on `ubuntu-latest` for push and pull requests: `test-host` builds and runs the C host suites plus `ui_preview --check-primitives` entirely with gcc/g++ (no devkitPro), and `test-python` runs every `tools/test.py` regression. A UI golden-image job runs `make ui-previews` (with a pinned preview display version `PTC_UI_PREVIEW_VERSION`) and compares decoded pixels against committed previews via `python3 tools/build/sync_doc_previews.py --check` whenever UI or preview inputs change (or on manual dispatch). CI has no devkitPro container, so the authoritative gates for the NRO, Overlay, sysmodule, standard package, complete package, and Device Lab package must still run locally through `python tools/package_remote.py`.
 
 ## Authoritative Container Verification
 

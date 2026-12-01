@@ -4,49 +4,97 @@ on:
   push:
     branches: [main]
   release:
-    types: [published, edited, released, prereleased, unpublished, deleted]
+    # GitHub fires both published+released (or published+prereleased) on publish,
+    # and edited+released/prereleased on channel changes. Subscribing only to
+    # these four actions covers every lifecycle change without duplicate runs.
+    types: [published, edited, unpublished, deleted]
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Optional published tag to backfill or retry (empty: latest channels and known mirrors)'
+        description: 'Optional published tag to backfill or retry (empty: latest channels and missing mirrors)'
         required: false
         default: ''
+      all_known:
+        description: 'Also reconcile every previously mirrored historical release'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write # Publish the generated update-feed branch; never build release ZIPs here.
-
-concurrency:
-  group: sync-to-gitee
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  sync:
+  mirror-main:
+    name: Mirror main to Gitee
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
+    concurrency:
+      group: sync-gitee-main
+      cancel-in-progress: false
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Mirror main without touching the update feed
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
         run: |
-          python - <<'PY'
-          import base64, os, subprocess
+          python3 - <<'PY'
+          import base64, os, subprocess, sys, time
+
           env = os.environ.copy()
-          env.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader',
-                     GIT_CONFIG_VALUE_0='Authorization: Basic ' + base64.b64encode(('selfuppen:' + env['GITEE_TOKEN']).encode()).decode(),
-                     GIT_TERMINAL_PROMPT='0')
-          subprocess.run(['git', 'push', 'https://gitee.com/selfuppen/nx-playwise.git',
-                          'HEAD:refs/heads/main', '--force'], env=env, check=True)
+          env.update(
+              GIT_CONFIG_COUNT='3',
+              GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader',
+              GIT_CONFIG_VALUE_0='Authorization: Basic ' + base64.b64encode(('selfuppen:' + env['GITEE_TOKEN']).encode()).decode(),
+              GIT_CONFIG_KEY_1='http.version',
+              GIT_CONFIG_VALUE_1='HTTP/1.1',
+              GIT_CONFIG_KEY_2='http.postBuffer',
+              GIT_CONFIG_VALUE_2='524288000',
+              GIT_TERMINAL_PROMPT='0',
+          )
+          cmd = ['git', 'push', 'https://gitee.com/selfuppen/nx-playwise.git', 'HEAD:refs/heads/main', '--force']
+          for attempt in range(1, 4):
+              res = subprocess.run(cmd, env=env)
+              if res.returncode == 0:
+                  sys.exit(0)
+              if attempt < 3:
+                  wait = attempt * 10
+                  print(f'Gitee main push attempt {attempt} failed; retrying in {wait}s...', flush=True)
+                  time.sleep(wait)
+          sys.exit(1)
           PY
+
+  sync-releases:
+    name: Mirror releases and update feed
+    if: >-
+      github.event_name != 'push' ||
+      contains(toJSON(github.event.commits), 'data/holiday-calendars/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: sync-gitee-releases
+      cancel-in-progress: false
+    permissions:
+      contents: write # Publish the generated update-feed branch; never build release ZIPs here.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
       - name: Mirror published attachments and publish verified channels
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,11 +103,19 @@ jobs:
           RELEASE_ACTION: ${{ github.event.action }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ALL_KNOWN: ${{ inputs.all_known }}
         run: |
           args=()
-          if [[ "$EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then
-            args=(--tag "$INPUT_TAG")
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ -n "$INPUT_TAG" ]]; then
+              args+=(--tag "$INPUT_TAG")
+            fi
+            if [[ "$INPUT_ALL_KNOWN" == true ]]; then
+              args+=(--all-known)
+            fi
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            args+=(--all-known)
           elif [[ "$EVENT_NAME" == release && "$RELEASE_ACTION" != deleted && "$RELEASE_ACTION" != unpublished ]]; then
-            args=(--tag "$RELEASE_TAG")
+            args+=(--tag "$RELEASE_TAG")
           fi
-          python tools/build/sync_gitee_releases.py "${args[@]}"
+          python3 tools/build/sync_gitee_releases.py "${args[@]}"

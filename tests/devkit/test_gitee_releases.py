@@ -28,7 +28,7 @@ class FakeApi:
         self.assets: dict[int, list[dict]] = {}
         self.attachments: dict[int, list[dict]] = {}
         self.bytes: dict[str, bytes] = {}
-        self.uploads = self.downloads = self.deletes = 0
+        self.uploads = self.downloads = self.deletes = self.patches = 0
         self.fail_upload = False
         self.corrupt_upload = False
 
@@ -73,6 +73,7 @@ class FakeApi:
             self.deletes += 1
             return None
         if method == "PATCH":
+            self.patches += 1
             release = next(r for r in self.mirrors if r["id"] == int(path.split("/")[-1]))
             release.update(fields)
             return deepcopy(release)
@@ -112,9 +113,9 @@ class MirrorTests(unittest.TestCase):
     def setUp(self) -> None:
         self.api, self.git = FakeApi(), FakeGit()
 
-    def run_sync(self, *, tag: str = "", calendars: list[dict] | None = None) -> dict:
+    def run_sync(self, *, tag: str = "", calendars: list[dict] | None = None, reconcile_all: bool = False) -> dict:
         with tempfile.TemporaryDirectory() as directory:
-            return sync(self.api, self.git, Path(directory), tag=tag, calendars=calendars)
+            return sync(self.api, self.git, Path(directory), tag=tag, calendars=calendars, reconcile_all=reconcile_all)
 
     def test_calendar_publication_without_new_software(self) -> None:
         calendars = published_calendars(ROOT / "data" / "holiday-calendars")
@@ -340,6 +341,102 @@ class MirrorTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(root / "gitee"), "update-ref", "-d", "refs/heads/update-feed"], check=True)
             git.publish(feed, state)
             self.assertEqual(git.run("ls-remote", "--heads", str(root / "gitee"), "update-feed").decode().split()[0], head)
+
+    def test_routine_sync_skips_unchanged_mirrors_and_reconcile_all_catches_history(self) -> None:
+        v1 = self.api.release("v1.0.0")
+        self.run_sync()
+        self.assertEqual(self.git.tags, ["v1.0.0"])
+        self.assertEqual(self.api.patches, 0)
+        # Repeat sync with unchanged metadata must not re-push tag or PATCH release.
+        self.run_sync()
+        self.assertEqual(self.git.tags, ["v1.0.0"])
+        self.assertEqual(self.api.patches, 0)
+        # Publish newer v2.0.0; routine sync only touches v2.0.0, not historical v1.0.0.
+        self.api.release("v2.0.0")
+        self.run_sync()
+        self.assertEqual(self.git.tags, ["v1.0.0", "v2.0.0"])
+        uploads_before = self.api.uploads
+        # A late attachment on historical v1.0.0 is skipped by routine sync and caught by --all-known.
+        self.api.asset(v1, "late-history.txt", b"late")
+        self.run_sync()
+        self.assertEqual(self.api.uploads, uploads_before)
+        self.run_sync(reconcile_all=True)
+        self.assertEqual(self.api.uploads, uploads_before + 1)
+        # If a previously mirrored historical release is deleted from Gitee, routine sync self-heals it.
+        self.api.mirrors = [m for m in self.api.mirrors if m["tag_name"] != "v1.0.0"]
+        self.run_sync()
+        self.assertTrue(any(m["tag_name"] == "v1.0.0" for m in self.api.mirrors))
+
+    def test_idempotent_get_download_and_git_retries_but_never_post(self) -> None:
+        api = Api("github-secret", "gitee-secret", retries=3, retry_delay=0.0)
+        calls = 0
+        class FlakyGet:
+            def open(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise TimeoutError("transient timeout")
+                if calls == 2:
+                    raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, None)
+                return io.BytesIO(b'{"ok":true}')
+        api.opener = FlakyGet()
+        self.assertEqual(api.request("gitee", "/repos/test"), {"ok": True})
+        self.assertEqual(calls, 3)
+
+        # Mutating POST must never retry automatically.
+        post_calls = 0
+        class FlakyPost:
+            def open(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
+                nonlocal post_calls
+                post_calls += 1
+                raise TimeoutError("post timeout")
+        api.opener = FlakyPost()
+        with self.assertRaisesRegex(SyncError, "timeout"):
+            api.request("gitee", "/repos/test", "POST", {"name": "x"})
+        self.assertEqual(post_calls, 1)
+
+        # Anonymous download retries after partial write and removes stale partial file.
+        dl_calls = 0
+        class FlakyDownload:
+            def open(self, request: urllib.request.Request, timeout: int):
+                nonlocal dl_calls
+                dl_calls += 1
+                if dl_calls == 1:
+                    class BrokenStream:
+                        def __enter__(self): return self
+                        def __exit__(self, *a): return False
+                        def read(self, n=-1):
+                            raise TimeoutError("mid-stream drop")
+                    return BrokenStream()
+                return io.BytesIO(b"verified-bytes")
+        api.opener = FlakyDownload()
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "asset.bin"
+            api.download(public_url("gitee", "v1.0.0", "a.zip"), target)
+            self.assertEqual(dl_calls, 2)
+            self.assertEqual(target.read_bytes(), b"verified-bytes")
+
+        # Git retries transient network commands (push) but not local commands (rev-parse).
+        with tempfile.TemporaryDirectory() as temp:
+            git = Git(Path(temp), "gh", "gt", retries=3, retry_delay=0.0)
+            orig_run = subprocess.run
+            git_calls = {"push": 0, "rev-parse": 0}
+            def fake_run(cmd, **kwargs):
+                sub = cmd[1]
+                if sub in git_calls:
+                    git_calls[sub] += 1
+                    rc = 0 if (sub == "push" and git_calls[sub] == 2) else 1
+                    return subprocess.CompletedProcess(cmd, rc, b"", b"err")
+                return orig_run(cmd, **kwargs)
+            subprocess.run = fake_run
+            try:
+                git.run("push", "origin", "main")
+                self.assertEqual(git_calls["push"], 2)
+                with self.assertRaisesRegex(SyncError, "rev-parse"):
+                    git.run("rev-parse", "HEAD")
+                self.assertEqual(git_calls["rev-parse"], 1)
+            finally:
+                subprocess.run = orig_run
 
 
 if __name__ == "__main__":

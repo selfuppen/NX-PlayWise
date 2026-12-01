@@ -364,7 +364,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 else
                     snprintf(ver_disp, sizeof(ver_disp), "v%s", m->update_version);
             } else {
-                snprintf(ver_disp, sizeof(ver_disp), "v%s", PLAYWISE_VERSION);
+                snprintf(ver_disp, sizeof(ver_disp), "v%s", PTC_UI_DISPLAY_VERSION);
             }
             fit_text(fitted, sizeof(fitted), ver_disp, 28, meta.width - 40);
             draw_text_bold(pixels, stride, meta.x + 20, meta.y + 84, fitted, 28, UI_INK);
@@ -385,7 +385,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 PTC_UI_T_UPDATE_NOTES_FIELD_VERIFY
             };
             char kv_vals[4][64];
-            snprintf(kv_vals[0], sizeof(kv_vals[0]), "v%s", PLAYWISE_VERSION);
+            snprintf(kv_vals[0], sizeof(kv_vals[0]), "v%s", PTC_UI_DISPLAY_VERSION);
             if (m->update_size_kib) snprintf(kv_vals[1], sizeof(kv_vals[1]), "%u KiB", m->update_size_kib);
             else snprintf(kv_vals[1], sizeof(kv_vals[1]), "-");
             snprintf(kv_vals[2], sizeof(kv_vals[2]), "%s",
@@ -493,7 +493,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
             draw_text_bold(pixels, stride, 58, 194, text, 14, UI_MUTED);
 
             char cur_pill_txt[64];
-            snprintf(cur_pill_txt, sizeof(cur_pill_txt), ptc_ui_text(PTC_UI_T_UPDATE_CURRENT_VER_PILL), PLAYWISE_VERSION);
+            snprintf(cur_pill_txt, sizeof(cur_pill_txt), ptc_ui_text(PTC_UI_T_UPDATE_CURRENT_VER_PILL), PTC_UI_DISPLAY_VERSION);
             int cpw = measure_text(cur_pill_txt, 12) + 20;
             if (cpw > 180) cpw = 180;
             UiRect cur_pill = {640 - cpw, 174, cpw, 24};
@@ -584,7 +584,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 draw_text(pixels, stride, vdiff.x + 16, vdiff.y + 26,
                           ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_VER_NOW), 12, UI_MUTED);
                 char cur_v[48];
-                snprintf(cur_v, sizeof(cur_v), "v%s", PLAYWISE_VERSION);
+                snprintf(cur_v, sizeof(cur_v), "v%s", PTC_UI_DISPLAY_VERSION);
                 fit_text(fitted, sizeof(fitted), cur_v, 19, 210);
                 draw_text_bold(pixels, stride, vdiff.x + 16, vdiff.y + 58, fitted, 19, UI_INK);
 
@@ -748,7 +748,7 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
             PTC_UI_T_UPDATE_ONLINE_LABEL
         };
         const char *chip_vals[3] = {
-            PLAYWISE_VERSION,
+            PTC_UI_DISPLAY_VERSION,
             m->update_installed_version[0] ? m->update_installed_version : "?",
             m->update_version[0] ? m->update_version : "?"
         };

@@ -23,6 +23,14 @@
 #include "../../common/rules/holiday_calendar.h"
 #include "../../common/version.h"
 
+/* Deterministic documentation previews pin a fixed display version so routine
+   version bumps do not invalidate committed golden screenshots. */
+#ifdef PTC_UI_PREVIEW_VERSION
+#define PTC_UI_DISPLAY_VERSION PTC_UI_PREVIEW_VERSION
+#else
+#define PTC_UI_DISPLAY_VERSION PLAYWISE_VERSION
+#endif
+
 #define SCREEN_WIDTH 1280
 #define SCREEN_HEIGHT 720
 #define UI_RGB(rgb) (0x01000000u | (rgb))

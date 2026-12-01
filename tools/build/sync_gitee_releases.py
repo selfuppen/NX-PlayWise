@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 import urllib.error
 import urllib.parse
@@ -117,9 +118,15 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+RETRYABLE_HTTP_STATUS = {429, 500, 502, 503, 504}
+NETWORK_GIT_COMMANDS = {"ls-remote", "fetch", "push"}
+
+
 class Api:
-    def __init__(self, github_token: str, gitee_token: str):
+    def __init__(self, github_token: str, gitee_token: str, *, retries: int = 3, retry_delay: float = 2.0):
         self.github_token, self.gitee_token = github_token, gitee_token
+        self.retries = max(1, retries)
+        self.retry_delay = max(0.0, retry_delay)
         self.opener = urllib.request.build_opener(SafeRedirect())
 
     def request(self, provider: str, path: str, method: str = "GET", fields: dict | None = None,
@@ -146,27 +153,44 @@ class Api:
                 data = urllib.parse.urlencode({k: str(v).lower() if isinstance(v, bool) else v for k, v in values.items()}).encode()
                 headers["Content-Type"] = "application/x-www-form-urlencoded"
         req = urllib.request.Request(host + path, data=data, headers=headers, method=method)
-        try:
-            # Release uploads can exceed the ordinary API window. Keep one
-            # bounded attempt; a later run must read back an ambiguous upload.
-            with self.opener.open(req, timeout=600 if file else 180) as response:
-                raw = response.read(8 * 1024 * 1024 + 1)
-                if len(raw) > 8 * 1024 * 1024:
-                    raise SyncError("API response exceeds limit")
-                try:
-                    return json.loads(raw) if raw else None
-                except (ValueError, UnicodeError):
-                    raise SyncError(f"{provider} API {method} failed: invalid JSON response") from None
-        except urllib.error.HTTPError as exc:
-            # Do not print request bodies, URLs with credentials, or server echoes.
-            raise SyncError(f"{provider} API {method} failed: HTTP {exc.code}") from None
-        except urllib.error.URLError as exc:
-            reason = type(exc.reason).__name__
-            raise SyncError(f"{provider} API {method} failed: network {reason}") from None
-        except TimeoutError:
-            raise SyncError(f"{provider} API {method} failed: timeout") from None
-        except ValueError:
-            raise SyncError(f"{provider} API {method} failed: invalid request") from None
+        # Only idempotent GET requests may retry automatically. Mutating calls
+        # (especially release uploads) keep one bounded attempt so a later run
+        # can read back an ambiguous write.
+        attempts = self.retries if method == "GET" else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                with self.opener.open(req, timeout=600 if file else 180) as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                    if len(raw) > 8 * 1024 * 1024:
+                        raise SyncError("API response exceeds limit")
+                    try:
+                        return json.loads(raw) if raw else None
+                    except (ValueError, UnicodeError):
+                        raise SyncError(f"{provider} API {method} failed: invalid JSON response") from None
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+                exc.close()
+                if attempt < attempts and code in RETRYABLE_HTTP_STATUS:
+                    if self.retry_delay:
+                        time.sleep(self.retry_delay * attempt)
+                    continue
+                # Do not print request bodies, URLs with credentials, or server echoes.
+                raise SyncError(f"{provider} API {method} failed: HTTP {code}") from None
+            except urllib.error.URLError as exc:
+                if attempt < attempts:
+                    if self.retry_delay:
+                        time.sleep(self.retry_delay * attempt)
+                    continue
+                reason = type(exc.reason).__name__
+                raise SyncError(f"{provider} API {method} failed: network {reason}") from None
+            except TimeoutError:
+                if attempt < attempts:
+                    if self.retry_delay:
+                        time.sleep(self.retry_delay * attempt)
+                    continue
+                raise SyncError(f"{provider} API {method} failed: timeout") from None
+            except ValueError:
+                raise SyncError(f"{provider} API {method} failed: invalid request") from None
 
     def pages(self, provider: str, path: str) -> list[dict]:
         result = []
@@ -183,21 +207,30 @@ class Api:
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in {"github.com", "gitee.com"} or parsed.username or parsed.password:
             raise SyncError("invalid public attachment URL")
-        try:
-            with self.opener.open(urllib.request.Request(url, headers={"User-Agent": "PlayWise-release-mirror/1"}), timeout=180) as response, destination.open("xb") as out:
-                size = 0
-                for block in iter(lambda: response.read(1024 * 1024), b""):
-                    size += len(block)
-                    if size > MAX_ATTACHMENT:
-                        raise SyncError("attachment exceeds Gitee 100 MiB limit")
-                    out.write(block)
-        except (urllib.error.URLError, TimeoutError):
-            raise SyncError("anonymous attachment download failed") from None
+        for attempt in range(1, self.retries + 1):
+            try:
+                with self.opener.open(urllib.request.Request(url, headers={"User-Agent": "PlayWise-release-mirror/1"}), timeout=180) as response, destination.open("xb") as out:
+                    size = 0
+                    for block in iter(lambda: response.read(1024 * 1024), b""):
+                        size += len(block)
+                        if size > MAX_ATTACHMENT:
+                            raise SyncError("attachment exceeds Gitee 100 MiB limit")
+                        out.write(block)
+                return
+            except (urllib.error.URLError, TimeoutError):
+                destination.unlink(missing_ok=True)
+                if attempt < self.retries:
+                    if self.retry_delay:
+                        time.sleep(self.retry_delay * attempt)
+                    continue
+                raise SyncError("anonymous attachment download failed") from None
 
 
 class Git:
-    def __init__(self, directory: Path, github_token: str, gitee_token: str):
+    def __init__(self, directory: Path, github_token: str, gitee_token: str, *, retries: int = 3, retry_delay: float = 2.0):
         self.directory = directory
+        self.retries = max(1, retries)
+        self.retry_delay = max(0.0, retry_delay)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_TRACE")}
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="2", GIT_AUTHOR_NAME="PlayWise release mirror",
                         GIT_AUTHOR_EMAIL="actions@users.noreply.github.com", GIT_COMMITTER_NAME="PlayWise release mirror",
@@ -209,10 +242,17 @@ class Git:
         self.parent = ""
 
     def run(self, *args: str, data: bytes | None = None) -> bytes:
-        result = subprocess.run(["git", *args], cwd=self.directory, env=self.env, input=data, capture_output=True)
-        if result.returncode:
+        attempts = self.retries if args and args[0] in NETWORK_GIT_COMMANDS else 1
+        for attempt in range(1, attempts + 1):
+            result = subprocess.run(["git", *args], cwd=self.directory, env=self.env, input=data, capture_output=True)
+            if not result.returncode:
+                return result.stdout
+            if attempt < attempts:
+                if self.retry_delay:
+                    time.sleep(self.retry_delay * attempt)
+                continue
             raise SyncError("git operation failed: " + args[0])
-        return result.stdout
+        raise SyncError("git operation failed")
 
     def load(self) -> dict:
         remote = f"https://github.com/{GITHUB_REPO}.git"
@@ -298,7 +338,18 @@ def published_calendars(directory: Path) -> list[dict]:
     return calendars
 
 
-def sync(api: Api, git: Git, directory: Path, *, tag: str = "", calendars: list[dict] | None = None) -> dict:
+def mirror_matches_fields(mirror: dict, old: dict, fields: dict) -> bool:
+    return (
+        mirror.get("id") == old.get("id")
+        and MARKER in (mirror.get("body") or "")
+        and (mirror.get("name") or "") == fields["name"]
+        and (mirror.get("body") or "") == fields["body"]
+        and bool(mirror.get("prerelease")) == bool(fields["prerelease"])
+    )
+
+
+def sync(api: Api, git: Git, directory: Path, *, tag: str = "", calendars: list[dict] | None = None,
+         reconcile_all: bool = False) -> dict:
     state = git.load()
     published = candidates(api.pages("github", f"/repos/{GITHUB_REPO}/releases"))
     by_tag = {r["tag_name"]: r for r in published}
@@ -307,20 +358,26 @@ def sync(api: Api, git: Git, directory: Path, *, tag: str = "", calendars: list[
         latest.setdefault(preview(release), release)
     if tag and tag not in by_tag:
         raise SyncError("requested tag has no published SemVer release")
-    selected = {r["tag_name"] for r in latest.values()} | (set(state["releases"]) & set(by_tag))
+    mirrors = {r["tag_name"]: r for r in api.pages("gitee", f"/repos/{GITEE_REPO}/releases")}
+    known_published = set(state["releases"]) & set(by_tag)
+    selected = {r["tag_name"] for r in latest.values()}
+    if reconcile_all:
+        selected |= known_published
+    else:
+        # Routine sync checks latest channels, newly discovered releases, explicit
+        # tags, and any previously mirrored release missing on Gitee.
+        selected |= {t for t in known_published if t not in mirrors}
     if "seen_release_ids" in state:
         seen = set(state["seen_release_ids"])
         selected.update(r["tag_name"] for r in published if r["id"] not in seen)
     if tag:
         selected.add(tag)
-    mirrors = {r["tag_name"]: r for r in api.pages("gitee", f"/repos/{GITEE_REPO}/releases")}
     for index, release_tag in enumerate(sorted(selected)):
         release = by_tag[release_tag]
         assets = api.pages("github", f"/repos/{GITHUB_REPO}/releases/{release['id']}/assets")
         names = [a["name"] for a in assets]
         if len(names) != len(set(names)) or any(not n or "/" in n or "\\" in n or any(ord(c) < 32 for c in n) for n in names):
             raise SyncError("invalid or duplicate release attachment name")
-        git.tag(release_tag)
         mirror = mirrors.get(release_tag)
         old = state["releases"].get(release_tag, {})
         body = (release.get("body") or "") + "\n\n" + MARKER
@@ -329,8 +386,11 @@ def sync(api: Api, git: Git, directory: Path, *, tag: str = "", calendars: list[
         if mirror:
             if MARKER not in (mirror.get("body") or "") and mirror["id"] != old.get("id"):
                 raise SyncError("existing Gitee release is not owned by this mirror")
-            mirror = api.request("gitee", f"/repos/{GITEE_REPO}/releases/{mirror['id']}", "PATCH", fields)
+            if not mirror_matches_fields(mirror, old, fields):
+                git.tag(release_tag)
+                mirror = api.request("gitee", f"/repos/{GITEE_REPO}/releases/{mirror['id']}", "PATCH", fields)
         else:
+            git.tag(release_tag)
             mirror = api.request("gitee", f"/repos/{GITEE_REPO}/releases", "POST", fields)
         path = f"/repos/{GITEE_REPO}/releases/{mirror['id']}/attach_files"
         attachments = api.pages("gitee", path)
@@ -401,7 +461,8 @@ def sync(api: Api, git: Git, directory: Path, *, tag: str = "", calendars: list[
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", default="", help="Also synchronize this published tag; default repairs both channels and known mirrors")
+    parser.add_argument("--tag", default="", help="Also synchronize this published tag; default syncs latest channels, new releases, and missing mirrors")
+    parser.add_argument("--all-known", action="store_true", help="Reconcile all previously mirrored releases in addition to the latest channels")
     args = parser.parse_args()
     github_token, gitee_token = os.environ.get("GH_TOKEN", ""), os.environ.get("GITEE_TOKEN", "")
     if not github_token or not gitee_token:
@@ -412,7 +473,8 @@ def main() -> int:
             root = Path(temp)
             repo = root / "git"
             repo.mkdir()
-            feed = sync(Api(github_token, gitee_token), Git(repo, github_token, gitee_token), root, tag=args.tag, calendars=calendars)
+            feed = sync(Api(github_token, gitee_token), Git(repo, github_token, gitee_token), root,
+                        tag=args.tag, calendars=calendars, reconcile_all=args.all_known)
             print(f"Verified and published {len(feed['releases'])} update channels")
     except (SyncError, OSError, KeyError, TypeError, ValueError) as exc:
         # Untrusted API responses and exceptions may contain credential echoes.
