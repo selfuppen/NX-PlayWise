@@ -1,7 +1,7 @@
 #ifndef PLAYWISE_VERSION_H
 #define PLAYWISE_VERSION_H
 
-#define PLAYWISE_VERSION "3.3.8"
+#define PLAYWISE_VERSION "3.3.9-alpha"
 #define PLAYWISE_REPOSITORY_URL "https://github.com/selfuppen/NX-PlayWise"
 #define PLAYWISE_GITEE_REPOSITORY_URL "https://gitee.com/selfuppen/nx-playwise"
 #define PLAYWISE_GITHUB_OFFLINE_HTML_URL "https://selfuppen.github.io/NX-PlayWise/playwise-offline.html"
