@@ -350,6 +350,8 @@ The continuous rail retains every play/rest segment. First rest, first resume an
 
 Balance, usage, source and guardian state reuse existing projections and freshness rules. Titles and right-aligned badges are measured; text wraps or fits within each panel in all three languages and both themes. The rules page retains its current implementation.
 
+If a sleep interval is too narrow for both times, show the full range below the tick labels. The forecast leads with the current restriction, prioritizing bedtime, eye rest, non-TV use, then daily quota. Keep all simultaneous reasons visible. Advise switching to TV to resume only when the non-TV limit is the sole confirmed reason play would stop.
+
 ### Weekly plan A: seven-day overview and selected-day editor
 
 Seven compact horizontal summary cards (`7×102×152`, top-aligned at `y=176` with the right impact card) show draft mode and quota. Touching a card only selects its date; the inline selected-day editor (`768×284`) below integrates the saved-vs-draft diff pill and `Batch setup` button into its header bar, and provides a segmented `Limited | Unlimited` switch, `-15 / A Adjust / +15` stepper, and five quick preset chips (`30 / 60 / 90 / 120 / 180 min`). The right impact column fills its lower section with a `Weekly Overview` summary micro-card (limited days, unlimited days, and weekly total) above `ZL Discard / + Save`. Draft values, today's actual source and projected save impact remain distinct.
@@ -360,7 +362,7 @@ Left/right selects a day; down enters mode, then the minutes stepper (`-15 / Val
 
 The home page separates current play status and confirmed continuous-use projection from the daily balance. The 320px status/balance row and 190px seven-day forecast retain a 14px gap and the shared bottom at 644. Three guardian rows fill the balance panel down to its 16px inset. Unknown, stale, cross-day, recovery and unconfirmed results never imply permission or expose old current balances; concurrent limits and countdown confirmation remain independent.
 
-The four actions are code, buffer, details, and PIN-protected parent entry; a restricted snapshot promotes parent entry while preserving all four paths. Refresh keeps the existing map stable. Right enters the action column, up/down selects, left leaves, and A activates its shared touch rectangle. Existing shortcuts remain. Status warnings and operation feedback are preserved in the main status card. Host regressions cover the first eye boundary, remaining balance during rest, concurrent limits, expiry and PIN/waiting hit targets.
+The bottom row always shows code, buffer, details, and PIN-protected parent entry in that order. A confirmed daily-quota restriction highlights code entry when redemption is available. Other confirmed restrictions and states that need parental attention highlight parent entry. The D-pad follows the visible action positions. A activates the focused action, which shares its rectangle with touch. Status warnings and operation feedback are preserved in the main status card. Host regressions cover the first eye boundary, remaining balance during rest, concurrent limits, expiry and PIN/waiting hit targets.
 
 
 ### Parent schedule combined layout

@@ -5041,11 +5041,21 @@ static void test_overview_layout_and_state(void)
         previous = pill;
     }
     m.view = PTC_UI_CHILD; m.waiting = false;
-    check_true(ptc_ui_child_action_kind(&m, 0) == PTC_UI_HIT_CHILD_PARENT, "restricted child primary action goes to PIN");
-    check_hit(hit_center(&m, ptc_ui_child_action_rect(0)), PTC_UI_HIT_CHILD_PARENT, 0, "primary parent touch uses the PIN entry");
+    m.dock_restriction_active = false;
+    m.daily_restriction_active = m.bedtime_active = false;
+    m.daily_buffer_available = true;
+    static const PtcUiHitKind actions[] = {
+        PTC_UI_HIT_CHILD_SUBMIT_CODE, PTC_UI_HIT_CHILD_BUFFER, PTC_UI_HIT_HOME_DETAILS, PTC_UI_HIT_CHILD_PARENT
+    };
+    for (int restricted = 0; restricted <= 1; ++restricted) {
+        m.daily_restriction_active = m.bedtime_active = restricted != 0;
+        for (int i = 0; i < 4; ++i) {
+            check_hit(hit_center(&m, ptc_ui_child_action_rect(i)), actions[i], 0,
+                      "child action stays in the same slot before and during a restriction");
+        }
+    }
     m.waiting = true;
-    check_hit(hit_center(&m, ptc_ui_child_action_rect(0)), PTC_UI_HIT_NONE, 0, "pending request blocks parent activation");
-    check_true(ptc_ui_child_action_kind(&m, 0) == PTC_UI_HIT_CHILD_PARENT, "refresh does not reorder the action map");
+    check_hit(hit_center(&m, ptc_ui_child_action_rect(3)), PTC_UI_HIT_NONE, 0, "pending request blocks parent activation");
 }
 
 static void test_home_details_status(void)

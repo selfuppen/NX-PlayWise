@@ -994,6 +994,46 @@ static int check_rules_gate_color(uint32_t color)
     return 1;
 }
 
+static int check_today_detail_text(const PtcUiModel *model, bool dark, const char *note, const char *short_range)
+{
+    PtcUiThemeView theme = ptc_ui_theme_make_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    PtcUiModel settled = *model;
+    settled.rendered_overlay = settled.overlay;
+    settled.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+    PtcUiRect prediction = ptc_ui_today_details_panel_rect(model, 2);
+    PtcUiRect sleep = ptc_ui_today_details_panel_rect(model, 1);
+    bool saw_short_range = short_range == NULL;
+    action_trace.enabled = true;
+    action_trace.count = 0;
+    ptc_ui_graphics_draw(&settled, &theme);
+    action_trace.enabled = false;
+    char actual[420] = "";
+    for (int i = 0; i < action_trace.count; ++i) {
+        UiRect b = action_trace.bounds[i];
+        if (short_range && b.x >= sleep.x + 24 && b.x + b.width <= sleep.x + sleep.w - 24 &&
+            b.y > sleep.y + 108 && b.y + b.height <= sleep.y + sleep.h &&
+            strcmp(action_trace.text[i], short_range) == 0) {
+            saw_short_range = true;
+        }
+        if (b.x != prediction.x + 20 || b.y < prediction.y + prediction.h - 50 ||
+            b.y + b.height >= prediction.y + prediction.h || b.height != 12) continue;
+        size_t used = strlen(actual);
+        snprintf(actual + used, sizeof(actual) - used, "%s%s", used ? " " : "", action_trace.text[i]);
+    }
+    char expected[420], displayed[420];
+    size_t j = 0, k = 0;
+    for (size_t i = 0; note[i]; ++i) if (note[i] != ' ') expected[j++] = note[i];
+    for (size_t i = 0; actual[i]; ++i) if (actual[i] != ' ') displayed[k++] = actual[i];
+    expected[j] = displayed[k] = '\0';
+    if (!saw_short_range) {
+        fprintf(stderr, "FAIL: missing full bedtime range below track: %s\n", short_range);
+        return 1;
+    }
+    if (strcmp(displayed, expected) == 0) return 0;
+    fprintf(stderr, "FAIL: today detail note dark=%d expected=[%s] actual=[%s]\n", dark, note, actual);
+    return 1;
+}
+
 static int render_today_details_previews(const char *directory, const PtcUiModel *baseline, bool dark)
 {
     int failed = 0;
@@ -1024,6 +1064,14 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     today.bedtime_next_end_minute = 7 * 60;
     today.bedtime_next_window_instance_id = ptc_bedtime_window_instance_id(today.day_index, 21 * 60 + 30);
     failed |= save_preview(directory, "parent", "today-planning", &today, dark);
+    char expected_note[384];
+    if (preview_no_write) {
+        snprintf(expected_note, sizeof(expected_note), ptc_ui_text(PTC_UI_T_DETAIL_SIM_FOOTER_FMT), 33u);
+        failed |= check_today_detail_text(&today, dark, expected_note, NULL);
+        PtcUiModel narrow = today;
+        narrow.bedtime_policy.week[ptc_weekday_from_day_index(narrow.day_index)].start_minute = 23 * 60 + 55;
+        failed |= check_today_detail_text(&narrow, dark, expected_note, "23:55 - 24:00");
+    }
     {
         PtcUiModel variant = today;
         snprintf(variant.operation_mode, sizeof(variant.operation_mode), "docked");
@@ -1111,6 +1159,7 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     today.view = PTC_UI_PARENT; today.home_details_page = 0;
     today.status_updated_at = 879;
     failed |= save_preview(directory, "parent", "today-stale", &today, dark);
+    if (preview_no_write) failed |= check_today_detail_text(&today, dark, ptc_ui_text(PTC_UI_T_DETAIL_ESTIMATE), NULL);
     today.status_updated_at = 998;
     today.home_details_refresh_failed = true;
     failed |= save_preview(directory, "parent", "today-refresh-failed", &today, dark);
@@ -1132,6 +1181,14 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     snprintf(today.eye_care_phase, sizeof(today.eye_care_phase), "resting");
     today.eye_care_rest_remaining_seconds = 600; today.eye_care_break_id = 99;
     failed |= save_preview(directory, "parent", "today-multiple-limits", &today, dark);
+    if (preview_no_write) {
+        char reasons[128];
+        snprintf(reasons, sizeof(reasons), "%s / %s / %s",
+                 ptc_ui_text(PTC_UI_T_DETAIL_STOP_BEDTIME), ptc_ui_text(PTC_UI_T_DETAIL_REST),
+                 ptc_ui_text(PTC_UI_T_DETAIL_STOP_DAILY));
+        snprintf(expected_note, sizeof(expected_note), ptc_ui_text(PTC_UI_T_DETAIL_SIM_TV_OTHER_FMT), reasons);
+        failed |= check_today_detail_text(&today, dark, expected_note, NULL);
+    }
     today.home_details_page = 1;
     failed |= save_preview(directory, "parent", "parent-details-rules-restricted", &today, dark);
     failed |= check_rules_gate_color(UI_DANGER_SOFT);

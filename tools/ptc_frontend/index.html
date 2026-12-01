@@ -21,13 +21,13 @@
       </div>
     </div>
     <div class="header-actions">
-      <button id="headerDeviceBtn" class="host-pill" type="button" aria-expanded="false" aria-controls="pairingDrawer">
+      <button id="headerDeviceBtn" class="host-pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" hidden>
         <span class="host-dot" aria-hidden="true"></span>
         <span id="headerDeviceName" class="host-pill-name">kid-switch</span>
         <span class="host-caret" aria-hidden="true">▾</span>
       </button>
       <span id="offlineBadge" class="badge" hidden data-i18n="badge_offline">可离线使用</span>
-      <button id="openDrawerBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="pairingDrawer" data-i18n-aria="btn_open_settings">
+      <button id="openDrawerBtn" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" data-i18n-aria="btn_open_settings">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -39,30 +39,27 @@
   <main>
     <section id="toolRoot" class="tool" aria-labelledby="pageTitle">
       <div class="intro">
-        <div>
-          <h1 id="pageTitle" data-i18n="page_title">生成今日加时码</h1>
-          <p data-i18n="intro_p">加时码在当前浏览器本地计算，本项目不会把生成输入提交给业务后端。</p>
-        </div>
-        <div class="intro-actions">
-          <button id="introPairBtn" class="secondary compact" type="button" data-i18n="btn_manage_pairing">管理配对</button>
-        </div>
+        <h1 id="pageTitle" data-i18n="page_title">生成加时码</h1>
+        <p data-i18n="intro_p">在浏览器本地生成，密钥留在此设备。</p>
       </div>
 
       <div id="securityError" class="notice danger" role="alert" hidden></div>
       <div id="selfTestError" class="notice danger" role="alert" hidden></div>
       <div id="compatibilityWarning" class="notice warning" role="status" hidden></div>
-      <div id="demoWarning" class="notice danger" role="alert" hidden>
-        <strong data-i18n="demo_warning_title">当前使用公开演示密钥。</strong>
-        <span data-i18n="demo_warning_desc">此密钥已公开，任何人都能用它生成加时码（单日最高累计 1440 分钟）。仅用于已开启演示模式的 Switch。</span>
-        <button id="demoPairCta" class="secondary compact demo-pair-cta" type="button" data-i18n="btn_pair_now">立即配对我的 Switch</button>
-      </div>
-      <div id="importError" class="notice danger" role="alert" hidden></div>
+      <section id="demoWarning" class="pair-first" aria-label="配对 Switch" data-i18n-aria="pairing_title" hidden>
+        <button id="demoPairCta" class="primary no-margin" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" data-i18n="btn_pair_now">配对我的 Switch</button>
+        <p class="notice danger" role="status">
+          <strong data-i18n="demo_warning_title">当前使用公开演示密钥。</strong>
+          <span data-i18n="demo_warning_desc">下方仅用于演示。公开密钥可被任何人用来生成加时码。</span>
+        </p>
+      </section>
+      <div id="fragmentError" class="notice danger" role="alert" hidden></div>
       <div id="error" class="notice danger" role="alert" hidden></div>
 
       <section id="result" class="result" aria-label="生成结果" data-i18n-aria="result_label" aria-live="polite" tabindex="-1" hidden>
         <div class="result-head">
           <p id="resultHeading" class="result-label" data-i18n="result_label">请把下面的数字告诉孩子</p>
-          <span class="result-badge" data-i18n="result_badge_single">单次有效 · 4-4 分段</span>
+          <span class="result-badge" data-i18n="result_badge_single">单次有效</span>
         </div>
         <div class="ticket-code-box">
           <p id="code" class="code"><span></span><span></span></p>
@@ -73,14 +70,14 @@
           <button id="regenerate" class="secondary" type="button" data-i18n="btn_regenerate">换一个新码</button>
         </div>
         <button id="copyMessage" class="secondary accent-outline share-action" type="button" data-i18n="btn_copy_message">复制分享文字</button>
-        <p class="collision-note" data-i18n="collision_note">若 Switch 提示“加时码已使用”，说明手机与电脑随机到了相同编号，请在本页重新生成一个。</p>
+        <p class="collision-note" data-i18n="collision_note">若 Switch 提示“加时码已使用”，请在本页生成新码。</p>
       </section>
 
       <form id="generator">
         <div class="workbench-card">
           <div class="workbench-block">
             <div class="workbench-block-head">
-              <span class="workbench-step-label" data-i18n="step_duration">① 选择加时时长</span>
+              <span class="workbench-step-label" data-i18n="step_duration">加时时长</span>
               <label class="inline-tier-select">
                 <span class="inline-tier-label" data-i18n="custom_duration_short">更多时长</span>
                 <select id="tierMinutes" name="tier_minutes"></select>
@@ -91,26 +88,24 @@
 
           <div class="workbench-block workbench-divider">
             <div class="workbench-block-head">
-              <label for="date" class="workbench-step-label" data-i18n="step_date">② Switch 主机本地日期</label>
+              <label for="date" class="workbench-step-label" data-i18n="step_date">Switch 日期</label>
               <div id="dateShortcuts" class="shortcuts date-shortcuts" role="group" data-i18n-aria="label_date">
                 <button type="button" class="secondary compact" data-days="0" data-i18n="date_today">今天</button>
                 <button type="button" class="secondary compact" data-days="1" data-i18n="date_tomorrow">明天</button>
               </div>
             </div>
-            <input id="date" name="date" type="date" required>
-            <p class="date-help" data-i18n="date_help">请以 Switch 的本地日期为准。每个加时码仅在所选日期有效。</p>
+            <input id="date" name="date" type="date" aria-describedby="dateHelp" required>
+            <p id="dateHelp" class="date-help" data-i18n="date_help">加时码仅在所选主机日期有效。</p>
           </div>
 
           <button id="generate" class="primary" type="submit" data-i18n="btn_generate">生成 8 位数字加时码</button>
         </div>
 
-        <div id="pairingDrawer" class="pwa-drawer" role="dialog" aria-modal="true" aria-labelledby="pairingDrawerTitle" hidden>
-          <div id="pairingDrawerBackdrop" class="drawer-backdrop"></div>
+        <dialog id="pairingDrawer" class="pwa-drawer" aria-labelledby="pairingDrawerTitle">
           <div class="drawer-sheet">
-            <div class="drawer-handle" aria-hidden="true"></div>
             <div class="drawer-head">
               <h2 id="pairingDrawerTitle" data-i18n="drawer_title">设备配对与离线设置</h2>
-              <button id="closeDrawerBtn" class="secondary compact" type="button" data-i18n="btn_done">完成</button>
+              <button id="closeDrawerBtn" class="secondary compact" type="button" autofocus data-i18n="btn_done">完成</button>
             </div>
             <div class="drawer-body">
               <div id="pairedBar" class="paired-device-bar" hidden>
@@ -135,10 +130,13 @@
                   <div>
                     <p data-i18n-html="pairing_p">可扫描 Switch 二维码配对。配置文件不随安装包提供：先在 Switch 家长区打开“离线加时 → 手机/电脑生成”，按 A“导出配置文件”并验证家长密码；导出成功后，从 SD 卡 <code>/switch/playwise/parent-import.json</code> 复制到家长设备，再在此导入。</p>
                   </div>
-                  <label class="file-button secondary compact">
-                    <span data-i18n="import_file_button">导入配置文件</span>
-                    <input id="importFile" class="sr-only" type="file" accept="application/json,.json">
-                  </label>
+                  <div class="pairing-import">
+                    <label class="file-button secondary compact">
+                      <span data-i18n="import_file_button">导入配置文件</span>
+                      <input id="importFile" class="sr-only" type="file" accept="application/json,.json" aria-describedby="importError">
+                    </label>
+                    <p id="importError" class="notice danger" role="alert" hidden></p>
+                  </div>
                 </section>
 
                 <div class="fields">
@@ -200,7 +198,7 @@
               </details>
             </div>
           </div>
-        </div>
+        </dialog>
       </form>
 
       <details id="issuedHistory" class="settings issued-history" hidden>
@@ -267,6 +265,16 @@
       <div class="dialog-actions">
         <button class="secondary" value="cancel" data-i18n="btn_cancel">取消</button>
         <button class="primary no-margin" value="confirm" data-i18n="btn_understand_risk">了解风险并继续</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="clearDialog" aria-labelledby="clearDialogTitle" aria-describedby="clearDialogBody">
+    <form method="dialog" class="dialog-card">
+      <h2 id="clearDialogTitle" data-i18n="clear_dialog_title">清除本机配置？</h2>
+      <p id="clearDialogBody" data-i18n="clear_dialog_body">将删除此浏览器中所有 Switch 配对和加时码签发记录。再次发码前需要重新配对。</p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" data-i18n="btn_cancel" autofocus>取消</button>
+        <button class="danger-button" value="confirm" data-i18n="btn_clear_config">清除本机配置</button>
       </div>
     </form>
   </dialog>

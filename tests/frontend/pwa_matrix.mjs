@@ -37,6 +37,84 @@ async function capture(tab, name) {
   await writeFile(path.join(out, "screens", name + ".png"), bytes);
   return {path: "screens/" + name + ".png", sha256: sha(bytes)};
 }
+async function checkInitialScreen(tab) {
+  await tab.locator("#demoPairCta").waitFor();
+  await tab.locator("#pairingDrawer").waitFor({state: "hidden"});
+  const fits = await tab.evaluate(() => {
+    window.scrollTo(0, 0);
+    const root = document.documentElement;
+    return root.scrollWidth <= root.clientWidth &&
+      document.querySelector("#generate").getBoundingClientRect().bottom <= innerHeight;
+  });
+  assert(fits, "pairing and generation actions must fit in the first viewport");
+  await tab.locator("#demoPairCta").click();
+  await tab.locator("#pairingDrawer:modal").waitFor();
+  await tab.keyboard.press("Shift+Tab");
+  assert(await tab.evaluate(() => document.activeElement === document.body ||
+    document.querySelector("#pairingDrawer").contains(document.activeElement)),
+  "focus escaped the pairing dialog");
+  await tab.locator("#importFile").setInputFiles({
+    name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{invalid"),
+  });
+  const importError = tab.locator("#pairingDrawer #importError");
+  await importError.waitFor();
+  const lang = await tab.locator("html").getAttribute("lang");
+  assert.match(await importError.innerText(), lang === "en" ? /not a valid JSON/ : /不是有效的 JSON/);
+  await tab.keyboard.press("Escape");
+  await tab.waitForFunction(() => document.activeElement.id === "demoPairCta");
+}
+
+async function checkResultAndClear(tab) {
+  await tab.locator('.tier-chip[value="60"]').click();
+  assert(await tab.locator("#result").isHidden(), "changing a preset duration must hide the previous code");
+  await issue(tab);
+  await tab.locator("#tierMinutes").selectOption("75");
+  assert(await tab.locator("#result").isHidden(), "choosing another duration must hide the previous code");
+  await issue(tab);
+  await tab.locator('[data-days="1"]').click();
+  assert(await tab.locator("#result").isHidden(), "changing the date must hide the previous code");
+  await issue(tab);
+
+  const otherDevice = {...pairing, device_id: "spare-switch"};
+  await tab.locator("#headerDeviceBtn").click();
+  await tab.locator("#importFile").setInputFiles({
+    name: "spare-import.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(otherDevice)),
+  });
+  await tab.locator('#pairingDialog button[value="confirm"]').click();
+  await tab.locator("#pairingDrawer").waitFor({state: "hidden"});
+  assert(await tab.locator("#result").isHidden(), "importing a different device must hide the previous code");
+  await tab.locator("#headerDeviceBtn").click();
+  await tab.locator("#devicePicker").selectOption(pairing.device_id);
+  await tab.locator("#closeDrawerBtn").click();
+  await issue(tab);
+
+  await tab.locator("#headerDeviceBtn").click();
+  await tab.locator("#devicePicker").selectOption(otherDevice.device_id);
+  await tab.locator("#closeDrawerBtn").click();
+  assert(await tab.locator("#result").isHidden(), "switching devices must hide the previous code");
+  await tab.locator("#headerDeviceBtn").click();
+  await tab.locator("#devicePicker").selectOption(pairing.device_id);
+  await tab.locator("#closeDrawerBtn").click();
+  await issue(tab);
+
+  await tab.locator("#openDrawerBtn").click();
+  await tab.locator(".drawer-data-box summary").click();
+  await tab.locator("#clearConfig").click();
+  await tab.locator("#clearDialog:modal").waitFor();
+  await tab.locator('#clearDialog button[value="cancel"]').click();
+  await tab.locator("#closeDrawerBtn").click();
+  assert(await tab.locator("#result").isVisible(), "cancel must preserve the code and configuration");
+  assert(await tab.locator("#issuedHistory").isVisible(), "cancel must preserve issuance history");
+  await tab.locator("#openDrawerBtn").click();
+  await tab.locator("#clearConfig").click();
+  await tab.locator('#clearDialog button[value="confirm"]').click();
+  await tab.locator("#demoPairCta").waitFor();
+  assert(await tab.locator("#headerDeviceBtn").isHidden(), "old pairing must be cleared");
+  assert(await tab.locator("#issuedHistory").isHidden(), "old issuance history must be cleared");
+  assert(await tab.locator("#result").isHidden(), "old code must be hidden after clearing local data");
+}
+
 async function issue(tab) {
   await tab.locator("#date").fill(date);
   await tab.locator("#tierMinutes").selectOption("30");
@@ -67,12 +145,13 @@ try {
     assert(failed, "fresh offline context unexpectedly loaded the network app");
     report.cold_offline = {network_app_unavailable: failed, expected: true};
   } finally { await cold.close(); }
-  for (const mobile of [false, true]) for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "dark"]) {
-    const name = `${mobile ? "android-emulated" : "desktop"}-${locale}-${colorScheme}`;
+  for (const width of [320, 360, 1280]) for (const locale of ["zh-CN", "en-US"]) for (const colorScheme of ["light", "dark"]) {
+    const mobile = width < 621;
+    const name = `${mobile ? "android-emulated" : "desktop"}-${width}-${locale}-${colorScheme}`;
     const profile = path.resolve(runtimeRoot, name);
     const context = await chromium.launchPersistentContext(profile, {channel: "chrome", headless: true,
       locale, colorScheme, timezoneId: "Asia/Shanghai",
-      viewport: mobile ? {width: 412, height: 915} : {width: 1280, height: 900},
+      viewport: {width, height: width === 320 ? 720 : mobile ? 760 : 900},
       isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2.625 : 1});
     const external = [], errors = [];
     context.on("request", req => { if (new URL(req.url()).origin !== origin) external.push(req.url()); });
@@ -86,6 +165,9 @@ try {
       assert.equal(await tab.locator("#pairingDevice").textContent(), pairing.device_id);
       assert.equal(new URL(tab.url()).hash, "");
       await tab.locator('#pairingDialog button[value="confirm"]').click();
+      await tab.locator("#headerDeviceBtn").waitFor();
+      assert(await tab.evaluate(() => document.querySelector(".brand-cluster strong").getBoundingClientRect().right <
+        document.querySelector("#headerDeviceBtn").getBoundingClientRect().left), "brand and device label overlap");
       await tab.waitForFunction(() => !!navigator.serviceWorker.controller);
       await tab.evaluate(() => navigator.serviceWorker.ready);
       row.online = await issue(tab);
@@ -117,6 +199,8 @@ try {
       const single = await tab.evaluate(async () => (await fetch("./playwise-offline.html")).text());
       assert.equal(sha(Buffer.from(single)), report.source_assets.find(v => v.path === "playwise-offline.html").sha256);
       row.standalone_cached = true;
+      await checkResultAndClear(tab);
+      await checkInitialScreen(tab);
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
       row.external_requests = external;
@@ -125,6 +209,7 @@ try {
     } catch (error) {
       row.status = "failed";
       row.error = String(error.stack || error);
+      row.page_errors = errors;
       throw error;
     } finally {
       await context.close();
@@ -142,7 +227,8 @@ try {
     await context.setOffline(true);
     const tab = await context.newPage();
     await tab.goto(pathToFileURL(path.resolve(out, "artifacts/playwise-offline.html")).href);
-    await tab.locator("#generate").waitFor();
+    await checkInitialScreen(tab);
+    await tab.locator("#demoPairCta").click();
     await tab.locator("#importFile").setInputFiles({name: "parent-import.json", mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(pairing))});
     await tab.locator("#pairingDialog[open]").waitFor();

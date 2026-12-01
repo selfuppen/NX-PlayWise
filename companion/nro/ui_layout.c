@@ -698,18 +698,12 @@ PtcUiRect ptc_ui_child_action_rect(int index)
     return (PtcUiRect){0, 0, 0, 0};
 }
 
-PtcUiHitKind ptc_ui_child_action_kind(const PtcUiModel *model, int index)
+PtcUiHitKind ptc_ui_child_action_kind(int index)
 {
-    static const PtcUiHitKind normal[] = {PTC_UI_HIT_CHILD_SUBMIT_CODE, PTC_UI_HIT_CHILD_BUFFER,
+    static const PtcUiHitKind actions[] = {PTC_UI_HIT_CHILD_SUBMIT_CODE, PTC_UI_HIT_CHILD_BUFFER,
         PTC_UI_HIT_HOME_DETAILS, PTC_UI_HIT_CHILD_PARENT};
-    static const PtcUiHitKind restricted[] = {PTC_UI_HIT_CHILD_PARENT, PTC_UI_HIT_CHILD_SUBMIT_CODE,
-        PTC_UI_HIT_HOME_DETAILS, PTC_UI_HIT_CHILD_BUFFER};
-    if (index < 0 || index > 3) return PTC_UI_HIT_NONE;
-    /* Keep the map tied to the last confirmed snapshot, even while refreshing. */
-    bool blocked = model && (model->daily_restriction_active || model->dock_restriction_active ||
-        (model->bedtime_active && !model->bedtime_skipped) ||
-        (model->eye_care_policy.enabled && strcmp(model->eye_care_phase, "resting") == 0));
-    return blocked ? restricted[index] : normal[index];
+    if (index < 0 || index >= (int)(sizeof(actions) / sizeof(actions[0]))) return PTC_UI_HIT_NONE;
+    return actions[index];
 }
 
 PtcUiRect ptc_ui_today_card_rect(int index)

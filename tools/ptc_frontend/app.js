@@ -27,7 +27,6 @@ import {
   t,
 } from "./i18n.js";
 
-const toolRoot = document.getElementById("toolRoot");
 const form = document.getElementById("generator");
 const deviceInput = document.getElementById("device");
 const secretInput = document.getElementById("secret");
@@ -47,11 +46,10 @@ const copyMessage = document.getElementById("copyMessage");
 const headerDeviceBtn = document.getElementById("headerDeviceBtn");
 const headerDeviceName = document.getElementById("headerDeviceName");
 const openDrawerBtn = document.getElementById("openDrawerBtn");
-const introPairBtn = document.getElementById("introPairBtn");
 const demoPairCta = document.getElementById("demoPairCta");
 const pairingDrawer = document.getElementById("pairingDrawer");
-const pairingDrawerBackdrop = document.getElementById("pairingDrawerBackdrop");
 const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+const drawerTriggers = [headerDeviceBtn, openDrawerBtn, demoPairCta];
 const pairedBar = document.getElementById("pairedBar");
 const pairedDeviceName = document.getElementById("pairedDeviceName");
 const pairedStatusBadge = document.getElementById("pairedStatusBadge");
@@ -64,14 +62,17 @@ const issuedSummary = document.getElementById("issuedSummary");
 const issuedLatest = document.getElementById("issuedLatest");
 const installButton = document.getElementById("install");
 const demoWarning = document.getElementById("demoWarning");
+const fragmentError = document.getElementById("fragmentError");
 const importError = document.getElementById("importError");
 const importFile = document.getElementById("importFile");
 const pairingDialog = document.getElementById("pairingDialog");
 const demoDialog = document.getElementById("demoDialog");
+const clearDialog = document.getElementById("clearDialog");
 const compatibilityWarning = document.getElementById("compatibilityWarning");
 const langToggle = document.getElementById("langToggle");
 const standaloneMode = document.documentElement.dataset.standalone === "true";
 let installPrompt = null;
+let drawerOpener = null;
 
 let lastResultDate = "";
 let lastResultMinutes = 0;
@@ -123,21 +124,18 @@ for (const minutes of [15, 30, 45, 60, 90, 120]) {
   button.className = "tier-chip";
   button.value = String(minutes);
   button.addEventListener("click", () => {
+    if (tierInput.value === button.value) return;
     tierInput.value = button.value;
-    refreshShortcuts();
+    refreshDuration();
   });
   tierShortcuts.append(button);
 }
 
-function setDrawerOpen(open) {
-  if (!pairingDrawer) return;
-  pairingDrawer.hidden = !open;
-  document.body.classList.toggle("drawer-open", open);
-  headerDeviceBtn?.setAttribute("aria-expanded", String(open));
-  openDrawerBtn?.setAttribute("aria-expanded", String(open));
-  if (open) {
-    closeDrawerBtn?.focus();
-  }
+function openDrawer(opener) {
+  if (pairingDrawer.open || generating) return;
+  drawerOpener = opener;
+  pairingDrawer.showModal();
+  for (const trigger of drawerTriggers) trigger.setAttribute("aria-expanded", "true");
 }
 
 function localDateAfter(days) {
@@ -163,21 +161,16 @@ function refreshShortcuts() {
 function refreshDevices(collapse = false) {
   const devices = loadDevices(frontendStorage);
   const activeId = deviceInput.value.trim();
-  const isPaired = devices.has(activeId);
+  const isPaired = devices.get(activeId)?.secret === secretInput.value;
   const demo = isDemoSecret(secretInput.value);
   devicePicker.replaceChildren();
   for (const id of devices.keys()) devicePicker.add(new Option(id, id));
   devicePicker.value = activeId;
   devicePicker.closest("label").hidden = devices.size <= 1;
   pairedBar.hidden = !isPaired;
-  toolRoot?.classList.toggle("is-paired", isPaired && !demo);
-
-  if (headerDeviceName) {
-    headerDeviceName.textContent = activeId || t("unpaired_label", {}, currentLang);
-  }
-  if (headerDeviceBtn) {
-    headerDeviceBtn.classList.toggle("is-unpaired", !isPaired || demo);
-  }
+  headerDeviceBtn.hidden = demo || !activeId;
+  headerDeviceBtn.classList.toggle("is-unpaired", !isPaired);
+  headerDeviceName.textContent = activeId;
   if (isPaired) {
     pairedDeviceName.textContent = activeId;
     pairedStatusBadge.textContent = t(demo ? "demo_badge" : "paired_badge", {}, currentLang);
@@ -222,9 +215,24 @@ function refreshHistory() {
   }
 }
 
-function refreshIssueDate() {
+function hideResult() {
   result.hidden = true;
+  codeOutput.children[0].textContent = "";
+  codeOutput.children[1].textContent = "";
+  for (const button of [copyButton, copyMessage]) {
+    clearTimeout(Number(button.dataset.copyTimer));
+    button.dataset.copied = "false";
+    button.textContent = t(button.dataset.i18n, {}, currentLang);
+  }
+}
+
+function refreshDuration() {
+  hideResult();
   refreshShortcuts();
+}
+
+function refreshIssueDate() {
+  refreshDuration();
   refreshHistory();
 }
 
@@ -312,6 +320,10 @@ function showError(target, message) {
   target.hidden = false;
 }
 
+function translatedError(error) {
+  return t(error instanceof Error ? error.message : String(error), {}, currentLang);
+}
+
 function clearError(target) {
   target.textContent = "";
   target.hidden = true;
@@ -355,8 +367,7 @@ async function confirmPairing(pairing, source) {
   syncDemoWarning();
   refreshDevices(true);
   refreshIssueDate();
-  setDrawerOpen(false);
-  form.scrollIntoView({behavior: "smooth", block: "start"});
+  if (pairingDrawer.open) pairingDrawer.close();
   return true;
 }
 
@@ -392,7 +403,7 @@ async function initialize() {
   try {
     fragmentPairing = pairingFromFragment(globalThis.location.hash);
   } catch (error) {
-    showError(importError, error instanceof Error ? error.message : String(error));
+    showError(fragmentError, translatedError(error));
   } finally {
     if (globalThis.location.hash) {
       globalThis.history.replaceState(null, "", `${globalThis.location.pathname}${globalThis.location.search}`);
@@ -444,7 +455,7 @@ async function handleGenerate() {
   form.inert = true;
   generateButton.disabled = true;
   errorOutput.hidden = true;
-  result.hidden = true;
+  hideResult();
   try {
     const deviceId = deviceInput.value.trim();
     const secret = secretInput.value;
@@ -478,7 +489,7 @@ async function handleGenerate() {
     updateResultCopy();
     result.focus();
   } catch (error) {
-    showError(errorOutput, error instanceof Error ? error.message : String(error));
+    showError(errorOutput, translatedError(error));
   } finally {
     generating = false;
     form.inert = false;
@@ -491,8 +502,8 @@ form.addEventListener("submit", async event => {
   await handleGenerate();
 });
 
-regenerateButton?.addEventListener("click", () => {
-  form.requestSubmit();
+regenerateButton.addEventListener("click", () => {
+  if (!result.hidden) form.requestSubmit();
 });
 
 document.getElementById("toggleSecret").addEventListener("click", event => {
@@ -506,27 +517,32 @@ document.getElementById("toggleSecret").addEventListener("click", event => {
 secretInput.addEventListener("input", () => {
   syncDemoWarning();
   refreshDevices();
-  result.hidden = true;
+  hideResult();
 });
 
-for (const trigger of [headerDeviceBtn, openDrawerBtn, introPairBtn, demoPairCta]) {
-  trigger?.addEventListener("click", () => {
-    pairingSettings.open = true;
-    setDrawerOpen(true);
+for (const trigger of drawerTriggers) {
+  trigger.addEventListener("click", () => {
+    if (trigger !== openDrawerBtn) pairingSettings.open = true;
+    openDrawer(trigger);
   });
 }
-closeDrawerBtn?.addEventListener("click", () => setDrawerOpen(false));
-pairingDrawerBackdrop?.addEventListener("click", () => setDrawerOpen(false));
-window.addEventListener("keydown", event => {
-  if (event.key === "Escape" && pairingDrawer && !pairingDrawer.hidden) {
-    setDrawerOpen(false);
-  }
+closeDrawerBtn.addEventListener("click", () => pairingDrawer.close());
+pairingDrawer.addEventListener("click", event => {
+  if (event.target === pairingDrawer) pairingDrawer.close();
+});
+pairingDrawer.addEventListener("close", () => {
+  if (pairingDrawer.open) return;
+  for (const trigger of drawerTriggers) trigger.setAttribute("aria-expanded", "false");
+  hideSecret();
+  const opener = drawerOpener?.getClientRects().length ? drawerOpener : openDrawerBtn;
+  opener.focus();
+  drawerOpener = null;
 });
 
 form.addEventListener("invalid", event => {
-  if (pairingDrawer && pairingDrawer.contains(event.target)) {
+  if (pairingDrawer.contains(event.target)) {
     pairingSettings.open = true;
-    setDrawerOpen(true);
+    openDrawer(document.activeElement);
   }
 }, true);
 
@@ -541,10 +557,12 @@ devicePicker.addEventListener("change", () => {
   showDevice(config);
 });
 dateInput.addEventListener("input", refreshIssueDate);
-tierInput.addEventListener("change", refreshShortcuts);
+tierInput.addEventListener("change", refreshDuration);
 for (const button of dateShortcuts) {
   button.addEventListener("click", () => {
-    dateInput.value = localDateAfter(Number(button.dataset.days));
+    const date = localDateAfter(Number(button.dataset.days));
+    if (dateInput.value === date) return;
+    dateInput.value = date;
     refreshIssueDate();
   });
 }
@@ -576,19 +594,25 @@ importFile.addEventListener("change", async () => {
   const [file] = importFile.files || [];
   if (!file) return;
   try {
-    if (file.size > 16384) throw new Error(t("err_import_size", {}, currentLang));
+    if (file.size > 16384) throw new Error("err_import_size");
     const pairing = pairingFromImportText(await file.text());
-    await confirmPairing(pairing, t("pairing_source_file", {name: file.name}, currentLang));
+    if (!pairingDrawer.open || pairingDialog.open) return;
+    if (await confirmPairing(pairing, t("pairing_source_file", {name: file.name}, currentLang))) {
+      clearError(fragmentError);
+    }
   } catch (error) {
-    showError(importError, error instanceof Error ? error.message : String(error));
+    showError(importError, translatedError(error));
   } finally {
     importFile.value = "";
   }
 });
 
 async function copyResult(button, value) {
+  if (result.hidden) return;
+  const code = codeOutput.textContent;
   try {
     await navigator.clipboard.writeText(value);
+    if (codeOutput.textContent !== code) return;
     button.dataset.copied = "true";
     button.textContent = t("btn_copied", {}, currentLang);
     clearTimeout(Number(button.dataset.copyTimer));
@@ -597,7 +621,9 @@ async function copyResult(button, value) {
       button.textContent = t(button.dataset.i18n, {}, currentLang);
     }, 1500);
   } catch {
-    showError(errorOutput, t("err_copy_failed", {}, currentLang));
+    if (codeOutput.textContent === code) {
+      showError(errorOutput, t("err_copy_failed", {}, currentLang));
+    }
   }
 }
 
@@ -611,12 +637,15 @@ copyMessage.addEventListener("click", () => {
   }, currentLang));
 });
 
-document.getElementById("clearConfig").addEventListener("click", () => {
-  if (generating) return;
+document.getElementById("clearConfig").addEventListener("click", async () => {
+  if (generating || !await dialogDecision(clearDialog)) return;
   clearFrontendState(frontendStorage);
   dateInput.value = todayLocal();
   showDevice(DEFAULT_CONFIG);
-  errorOutput.hidden = true;
+  clearError(importError);
+  clearError(fragmentError);
+  clearError(errorOutput);
+  pairingDrawer.close();
 });
 
 window.addEventListener("beforeinstallprompt", event => {

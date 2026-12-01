@@ -421,7 +421,7 @@ The parental web generator calculates 8-digit codes locally inside your browser,
 
 1. Connect your trusted phone or PC to the internet and ensure you can access the [Public Parental Web App](https://selfuppen.github.io/NX-PlayWise/). Hosted on GitHub Pages, this URL may be unreachable in some network environments; you can also deploy `tools/ptc_frontend` to your own trusted HTTPS static host.
 2. In Switch Parent Zone, navigate to "Offline Grants → Phone/PC Generator", verify PlayWise PIN, and view the QR code displayed on screen. If using a self-hosted web app, configure its HTTPS URL under "Offline Grants → Generator Settings → Edit QR Code Target URL" first.
-3. Scan the QR code with your parental device to open the web page, verify the device ID, and tap "Import This Device"; if another device configuration exists in the browser, confirm the replacement. The QR code contains your grant secret and must only be scanned by trusted parental devices.
+3. Scan the QR code with your parental device to open the web page, verify the device ID, and tap "Import This Device". If the browser already has a key for the same device ID, verify the device and confirm the update. The QR code contains your grant secret and must only be scanned by trusted parental devices.
 4. Select the Switch local date and duration, generate the 8-digit code, and share it via phone, message, or in person. Children redeem codes completely offline on the Switch.
 
 ![Phone or PC QR code pairing preview (demo secret)](../images/usage/parent/pairing-qr-demo-light.png)
@@ -434,7 +434,7 @@ The QR code shown in the image uses a public demo configuration and cannot be us
 2. Copy the exported file from SD card `/switch/playwise/parent-import.json`, and transfer it along with `playwise-offline.html` to your trusted phone or PC. If export failed, inspect SD card write permissions and retry. Save files locally on your phone first, then open HTML in a standard system browser (avoid in-app webviews inside chat apps or cloud drives).
 3. On the webpage, tap "Import Config File", choose `parent-import.json`, verify device ID, and confirm import. Then pick the Switch date and duration to generate 8-digit codes offline; redeeming on the Switch requires no network.
 
-![Standalone offline parental webpage preview (demo secret)](../images/usage/parent-offline-demo.png)
+![Earlier standalone offline webpage (demo secret)](../images/usage/parent-offline-demo.png)
 
 The standalone offline file requires no installed apps, Python, frontend toolchains, or local servers, but cannot serve as a QR code destination URL or be installed as a PWA. If your browser restricts local file persistence, re-import the configuration file next time you open it. Both `parent-import.json` and QR codes contain sensitive cryptographic secrets; never publish them, share them with children, or upload to untrusted sites. If you regenerate or change your grant secret on the Switch, parental devices must be re-paired and codes signed with old secrets will no longer validate.
 

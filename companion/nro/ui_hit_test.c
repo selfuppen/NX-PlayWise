@@ -605,7 +605,7 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         }
         for (i = 0; i < 4; ++i) {
             if (!ptc_ui_rect_contains(ptc_ui_child_action_rect(i), x, y)) continue;
-            PtcUiHitKind kind = ptc_ui_child_action_kind(model, i);
+            PtcUiHitKind kind = ptc_ui_child_action_kind(i);
             bool dock_blocked = ptc_ui_status_is_fresh(model, now) && model->dock_restriction_active;
             bool unlimited = ptc_ui_status_is_fresh(model, now) &&
                 (model->unrestricted_today == 1 || model->eye_care_unlimited_capped || model->dock_unlimited_capped);

@@ -42,16 +42,18 @@ static const char *detail_condition_label(PtcUiCondition condition)
         condition == PTC_UI_CONDITION_WAIVED ? PTC_UI_T_DETAIL_WAIVED : PTC_UI_T_DETAIL_OFF);
 }
 
+static const unsigned DETAIL_REASON_PRIORITY[] = {PTC_UI_STOP_BEDTIME, PTC_UI_STOP_EYE,
+    PTC_UI_STOP_DOCK, PTC_UI_STOP_DAILY, PTC_UI_STOP_DAY_END};
+static const PtcUiTextId DETAIL_REASON_LABELS[] = {PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_DETAIL_REST,
+    PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_DAY_END};
+
 static void detail_reasons(unsigned reasons, char *out, size_t size)
 {
-    static const unsigned bits[] = {PTC_UI_STOP_DAILY, PTC_UI_STOP_BEDTIME,
-        PTC_UI_STOP_EYE, PTC_UI_STOP_DOCK, PTC_UI_STOP_DAY_END};
-    static const PtcUiTextId labels[] = {PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_STOP_BEDTIME,
-        PTC_UI_T_DETAIL_REST, PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_DAY_END};
     out[0] = '\0';
-    for (int i = 0; i < 5; ++i) if (reasons & bits[i]) {
+    for (unsigned i = 0; i < sizeof(DETAIL_REASON_PRIORITY) / sizeof(DETAIL_REASON_PRIORITY[0]); ++i) {
+        if (!(reasons & DETAIL_REASON_PRIORITY[i])) continue;
         size_t used = strlen(out);
-        if (used < size) snprintf(out + used, size - used, "%s%s", used ? " / " : "", ptc_ui_text(labels[i]));
+        if (used < size) snprintf(out + used, size - used, "%s%s", used ? " / " : "", ptc_ui_text(DETAIL_REASON_LABELS[i]));
     }
 }
 
@@ -277,6 +279,7 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     draw_text(pixels, stride, sleep.x + sleep.width - 20 - measure_text(fitted, 13), sleep.y + 30, fitted, 13, UI_MUTED);
     UiRect track = {sleep.x + 24, sleep.y + 64, sleep.width - 48, 24};
     fill_round_rect(pixels, stride, track, 6, UI_RAISED);
+    bool sleep_labels_below = false;
     if (!p->fresh) {
         detail_text(pixels, stride, (UiRect){track.x, track.y + 17, track.width, 36},
                     ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM), 15, UI_WARNING, 1);
@@ -292,10 +295,22 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
             detail_time(interval->start_second, from, sizeof(from));
             detail_time(interval->end_second, to, sizeof(to));
             snprintf(text, sizeof(text), "%s - %s", from, to);
-            const char *label = measure_text(text, 11) <= ex - sx - 8 ? text : from;
-            if (measure_text(label, 11) <= ex - sx - 8)
-                draw_text_center(pixels, stride, (UiRect){sx + 4, track.y, ex - sx - 8, track.height},
-                                 label, 11, interval->skipped ? UI_SUCCESS : UI_ON_ACCENT);
+            int label_width = measure_text(text, 11);
+            if (label_width + 12 <= ex - sx) {
+                int label_x = sx + (ex - sx - label_width) / 2;
+                int baseline = track.y + (track.height + 11) / 2 - 3;
+                draw_text(pixels, stride, label_x, baseline, text, 11,
+                          interval->skipped ? UI_SUCCESS : UI_ON_ACCENT);
+            } else {
+                int range_width = measure_text(text, 13);
+                int range_x = sx + (ex - sx - range_width) / 2;
+                if (range_x < track.x) range_x = track.x;
+                if (range_x + range_width > track.x + track.width)
+                    range_x = track.x + track.width - range_width;
+                draw_text(pixels, stride, range_x, track.y + 65, text, 13,
+                          interval->skipped ? UI_SUCCESS : UI_MUTED);
+                sleep_labels_below = true;
+            }
         }
         static const int ticks[] = {0, 6 * 3600, 12 * 3600, 18 * 3600, 24 * 3600};
         for (int i = 0; i < 5; ++i) {
@@ -317,7 +332,8 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
         draw_text_center(pixels, stride, (UiRect){bubble_x, track.y - 22, bubble_width, 20}, text, 12, UI_ON_ACCENT);
         draw_line(pixels, stride, now_x, track.y - 2, now_x, track.y + track.height, 2, UI_ACCENT);
     }
-    detail_text(pixels, stride, (UiRect){sleep.x + 24, sleep.y + sleep.height - 30, sleep.width - 48, 20},
+    int sleep_detail_inset = sleep_labels_below ? 12 : 30;
+    detail_text(pixels, stride, (UiRect){sleep.x + 24, sleep.y + sleep.height - sleep_detail_inset, sleep.width - 48, 20},
                 status->policies.bedtime.detail, 13, UI_MUTED, 1);
 
     UiRect prediction = to_uirect(ptc_ui_today_details_panel_rect(model, 2));
@@ -327,11 +343,25 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     draw_text_bold(pixels, stride, prediction.x + 42, prediction.y + 30, fitted, 17, UI_INK);
     const char *mode = !status->fresh ? ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM) :
         ptc_ui_text(strcmp(model->operation_mode, "docked") == 0 ? PTC_UI_T_DOCK_TV_BADGE : PTC_UI_T_DOCK_HANDHELD_BADGE);
+    unsigned primary = 0;
+    for (unsigned i = 0; i < sizeof(DETAIL_REASON_PRIORITY) / sizeof(DETAIL_REASON_PRIORITY[0]); ++i) {
+        if (p->active_reasons & DETAIL_REASON_PRIORITY[i]) {
+            primary = DETAIL_REASON_PRIORITY[i];
+            break;
+        }
+    }
     fit_text(fitted, sizeof(fitted), mode, 13, prediction.width - 40);
-    draw_text(pixels, stride, prediction.x + 20, prediction.y + 52, fitted, 13, UI_MUTED);
+    int mode_width = measure_text(fitted, 13);
+    int mode_x = primary ? prediction.x + prediction.width - 20 - mode_width : prediction.x + 20;
+    draw_text(pixels, stride, mode_x, prediction.y + 52, fitted, 13, UI_MUTED);
+    if (primary) {
+        detail_reasons(primary, text, sizeof(text));
+        fit_text(fitted, sizeof(fitted), text, 16, mode_x - prediction.x - 32);
+        draw_text_bold(pixels, stride, prediction.x + 20, prediction.y + 52, fitted, 16, UI_DANGER);
+    }
     if (!p->simulation_available || !p->segment_count) {
         if (!p->simulation_available) snprintf(text, sizeof(text), "%s", detail_pending_reason(p->pending_reason));
-        else detail_reasons(p->stop_reasons, text, sizeof(text));
+        else detail_reasons(p->stop_reasons & ~primary, text, sizeof(text));
         detail_text(pixels, stride, (UiRect){prediction.x + 20, prediction.y + 92, prediction.width - 40, 64},
                     text, 16, p->active_reasons ? UI_DANGER : UI_WARNING, 3);
     } else {
@@ -368,9 +398,19 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
         detail_event(pixels, stride, to_uirect(ptc_ui_today_details_event_rect(model, 2)), p->stop_second, text, UI_INK, UI_RAISED);
     }
     UiRect note = {prediction.x + 20, prediction.y + prediction.height - 48, prediction.width - 40, 36};
-    if (p->simulation_available && (p->stop_reasons & PTC_UI_STOP_DOCK) && !p->total_unlimited && p->total_at_stop >= 0)
+    unsigned tv_other_reasons = p->stop_reasons & ~PTC_UI_STOP_DOCK;
+    bool tv_can_resume = p->simulation_available && p->stop_reasons == PTC_UI_STOP_DOCK &&
+        p->conditions[2] != PTC_UI_CONDITION_UNKNOWN && (p->total_unlimited || p->total_at_stop > 0);
+    if (p->simulation_available && (p->stop_reasons & PTC_UI_STOP_DOCK) && tv_other_reasons) {
+        detail_reasons(tv_other_reasons, value, sizeof(value));
+        snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_SIM_TV_OTHER_FMT), value);
+    } else if (tv_can_resume && p->total_unlimited) {
+        snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_DETAIL_SIM_TV_UNLIMITED));
+    } else if (tv_can_resume) {
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_SIM_FOOTER_FMT), (unsigned)p->total_at_stop);
-    else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_DETAIL_ESTIMATE));
+    } else {
+        snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_DETAIL_ESTIMATE));
+    }
     detail_text(pixels, stride, (UiRect){note.x, note.y + 12, note.width, note.height}, text, 12, UI_MUTED, 2);
 
     UiRect guards = to_uirect(ptc_ui_today_details_panel_rect(model, 4));

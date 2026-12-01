@@ -275,7 +275,7 @@ PtcUiRect ptc_ui_child_hero_rect(void);
 PtcUiRect ptc_ui_child_balance_rect(void);
 PtcUiRect ptc_ui_child_guard_rect(int index);
 PtcUiRect ptc_ui_child_action_rect(int index);
-PtcUiHitKind ptc_ui_child_action_kind(const PtcUiModel *model, int index);
+PtcUiHitKind ptc_ui_child_action_kind(int index);
 PtcUiRect ptc_ui_child_forecast_rect(void);
 PtcUiRect ptc_ui_child_forecast_day_rect(int offset, int count);
 PtcUiRect ptc_ui_home_details_rect(bool parent);

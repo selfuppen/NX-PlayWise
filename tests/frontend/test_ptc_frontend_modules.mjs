@@ -69,7 +69,7 @@ assert.deepEqual(
   pairingFromFragment(`#device_id=kid-switch&grant_secret=${DEMO_SECRET}`),
   {deviceId: "kid-switch", secret: DEMO_SECRET},
 );
-assert.throws(() => pairingFromFragment("#device_id=kid-switch"), /参数不完整/);
+assert.throws(() => pairingFromFragment("#device_id=kid-switch"), {message: "err_pairing_qr"});
 assert.deepEqual(
   pairingFromImportText(JSON.stringify({version: 1, device_id: "family_switch", grant_secret: "a".repeat(64)})),
   {deviceId: "family_switch", secret: "a".repeat(64)},
@@ -78,9 +78,9 @@ assert.deepEqual(
   pairingFromImportText(readFileSync(new URL("../fixtures/parent_import_fixture.json", import.meta.url), "utf8")),
   {deviceId: "browser-test", secret: "a".repeat(64)},
 );
-assert.throws(() => pairingFromImportText("{"), /有效的 JSON/);
-assert.throws(() => validatePairing({deviceId: "bad space", secret: "a".repeat(32)}), /设备 ID/);
-assert.throws(() => validatePairing({deviceId: "ok", secret: "short"}), /32–64/);
+assert.throws(() => pairingFromImportText("{"), {message: "err_pairing_json"});
+assert.throws(() => validatePairing({deviceId: "bad space", secret: "a".repeat(32)}), {message: "err_pairing_device"});
+assert.throws(() => validatePairing({deviceId: "ok", secret: "short"}), {message: "err_pairing_secret"});
 
 assert.equal(await encodeToken({
   deviceId: "test-device",
@@ -153,8 +153,8 @@ assert.equal(storage.getItem(LANG_KEY), "en");
 saveLanguage(storage, "zh");
 assert.equal(loadLanguage(storage), "zh");
 
-assert.equal(t("page_title", {}, "zh"), "生成今日加时码");
-assert.equal(t("page_title", {}, "en"), "Generate Daily Grant Code");
+assert.equal(t("page_title", {}, "zh"), "生成加时码");
+assert.equal(t("page_title", {}, "en"), "Generate a Playtime Code");
 assert.equal(t("minutes_unit", {m: 30}, "zh"), "30 分钟");
 assert.equal(t("minutes_unit", {m: 30}, "en"), "30 min");
 assert.equal(DEFAULT_LANG, "zh");

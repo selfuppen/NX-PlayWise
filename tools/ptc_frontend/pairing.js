@@ -5,10 +5,10 @@ const SECRET_PATTERN = /^[\x21-\x7e]{32,64}$/;
 
 export function validatePairing({deviceId, secret}) {
   if (!DEVICE_ID_PATTERN.test(deviceId || "")) {
-    throw new Error("设备 ID 必须为 1–32 位，只能包含字母、数字、- 和 _");
+    throw new Error("err_pairing_device");
   }
   if (!SECRET_PATTERN.test(secret || "")) {
-    throw new Error("加时密钥必须为 32–64 个非空白可打印 ASCII 字符");
+    throw new Error("err_pairing_secret");
   }
   return {deviceId, secret};
 }
@@ -21,7 +21,7 @@ export function pairingFromFragment(fragment) {
   const secret = params.get("grant_secret");
   if (deviceId === null && secret === null) return null;
   if (deviceId === null || secret === null) {
-    throw new Error("二维码参数不完整，需要 device_id 和 grant_secret");
+    throw new Error("err_pairing_qr");
   }
   return validatePairing({deviceId, secret});
 }
@@ -31,10 +31,10 @@ export function pairingFromImportText(text) {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new Error("配置文件不是有效的 JSON");
+    throw new Error("err_pairing_json");
   }
   if (!value || Array.isArray(value) || value.version !== 1) {
-    throw new Error("配置文件版本无效");
+    throw new Error("err_pairing_version");
   }
   return validatePairing({deviceId: value.device_id, secret: value.grant_secret});
 }

@@ -195,7 +195,7 @@
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 body { margin: 0; min-height: 100vh; background: var(--bg-page); color: var(--text-primary); }
-body.drawer-open { overflow: hidden; }
+body:has(dialog[open]) { overflow: hidden; }
 
 button, input, select { font: inherit; }
 button { cursor: pointer; }
@@ -306,28 +306,19 @@ main { width: min(100% - 24px, 680px); margin: 18px auto 20px; }
   padding: 20px;
 }
 
-.intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-.intro > div { min-width: 0; }
-.intro .intro-actions { flex-shrink: 0; }
+.intro { margin-bottom: 14px; }
 h1 { margin: 0 0 4px; font-size: clamp(20px, 4vw, 26px); line-height: 1.2; }
 h2 { margin: 0 0 6px; font-size: 18px; }
 .intro p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
-/* When paired and showing a result ticket, keep intro sleek so ticket + workbench stay above the fold */
-.tool.is-paired .intro {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+.pair-first { display: grid; gap: 8px; margin-bottom: 14px; }
+.pair-first .notice { margin: 0; }
+.pair-first:not([hidden]) ~ #generator #generate {
+  background: var(--bg-surface);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  box-shadow: none;
 }
-.tool.is-paired .intro h1 { font-size: 17px; margin: 0; }
-.tool.is-paired .intro p { font-size: 12px; margin-top: 2px; }
-.tool.is-paired .intro-actions { display: none; }
 
 /* Top Sticky Result Ticket */
 .result {
@@ -481,52 +472,20 @@ input:focus, select:focus, button:focus-visible, summary:focus-visible { outline
 .warning { border: 1px solid var(--warning-border); background: var(--warning-bg); color: var(--warning); }
 .warning p { margin: 0; }
 .warning p + p { margin-top: 6px; }
-.demo-pair-cta { margin-top: 8px; display: inline-flex; }
-
-/* Bottom Sheet Drawer (Mobile) & Centered Modal Sheet (Desktop) */
-.pwa-drawer {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-.drawer-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(10, 14, 22, 0.58);
-}
-.drawer-sheet {
-  position: relative;
-  z-index: 1;
-  width: min(100%, 600px);
+/* Native modal, docked to the bottom on smaller screens. */
+dialog.pwa-drawer {
+  width: min(calc(100% - 32px), 600px);
   max-height: 88vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-surface);
-  border-top-left-radius: 20px;
-  border-top-right-radius: 20px;
-  border: 1px solid var(--border);
-  border-bottom: 0;
-  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.28);
+  max-height: 88dvh;
   overflow: hidden;
 }
-.drawer-handle {
-  width: 38px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border-control);
-  opacity: 0.45;
-  margin: 10px auto 4px;
-  flex-shrink: 0;
-}
+.drawer-sheet { display: flex; flex-direction: column; max-height: inherit; }
 .drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 18px 12px;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -579,17 +538,16 @@ input:focus, select:focus, button:focus-visible, summary:focus-visible { outline
   background: var(--bg-page);
 }
 .pairing-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  display: grid;
+  gap: 10px;
   margin: 12px 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
   background: var(--bg-surface);
 }
-.pairing-tools p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pairing-tools > div:first-child p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pairing-import .notice { margin: 8px 0 0; }
 .file-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .file-button:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
@@ -699,34 +657,43 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .dialog-card dt { color: var(--muted); }
 .dialog-card dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.dialog-actions .danger-button { margin: 0; }
 
 footer { width: min(100% - 24px, 680px); margin: 0 auto 28px; color: var(--muted); font-size: 12px; line-height: 1.55; text-align: center; }
 footer p { margin: 0; }
 footer nav { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
 footer a { color: var(--accent); font-weight: 700; }
 
-@media (min-width: 621px) {
-  .pwa-drawer { align-items: center; padding: 20px; }
-  .drawer-sheet { border-radius: 18px; border-bottom: 1px solid var(--border); max-height: 86vh; }
-  .drawer-handle { display: none; }
-}
-
 @media (max-width: 620px) {
   .site-header { padding: 8px 14px; min-height: 52px; }
+  .brand-cluster { flex-shrink: 0; }
+  .header-actions { flex-shrink: 1; min-width: 0; }
+  .host-pill { min-width: 0; }
   .brand-text .eyebrow { display: none; }
   .badge { display: none; }
   main { width: calc(100% - 16px); margin: 10px auto 16px; }
   .tool { border-radius: 15px; padding: 14px; }
-  .tool.is-paired .intro { display: none; }
-  .workbench-card { padding: 13px; }
+  .intro { margin-bottom: 12px; }
+  .workbench-card { padding: 12px; }
+  .workbench-divider { margin-top: 12px; padding-top: 12px; }
+  dialog.pwa-drawer {
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 100%;
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+  }
   .fields { grid-template-columns: 1fr; }
   .paired-device-bar { flex-direction: column; align-items: stretch; }
-  .pairing-tools { align-items: stretch; flex-direction: column; }
   .drawer-action-row > * { flex: 1 1 auto; justify-content: center; }
 }
 
 @media (max-width: 375px) {
-  .tier-chips-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool { padding: 12px; }
+  .host-pill { max-width: min(176px, 42vw); }
+  .tier-chips-grid { gap: 6px; }
+  .tier-chips-grid .tier-chip { padding: 6px 2px; font-size: 12.5px; }
   .result { padding: 13px 12px; }
   .result-actions { grid-template-columns: 1fr; }
 }

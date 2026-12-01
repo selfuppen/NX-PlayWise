@@ -477,7 +477,10 @@
         const int row0_h = inline_value ? std::max(label_h, value_h) : (has_value ? (label_h + 4 + value_h) : label_h);
 
         const bool has_note = (note != nullptr && note[0] != '\0');
-        const int note_h = has_note ? overlay_text_height(renderer, note, text_w, PTC_OVERLAY_FONT_SECONDARY) : 0;
+        const bool show_direction = has_note && !disabled && action == PTC_OVERLAY_PARENT_ADD_MINUTES;
+        const int direction_width = show_direction ? 36 : 0;
+        const int note_w = text_w - direction_width;
+        const int note_h = has_note ? overlay_text_height(renderer, note, note_w, PTC_OVERLAY_FONT_SECONDARY) : 0;
 
         const int content_h = row0_h + (has_note ? (4 + note_h) : 0);
         const int height = std::max(static_cast<int>(PTC_OVERLAY_PARENT_CARD_MIN_H), content_h + 16);
@@ -524,7 +527,16 @@
 
         if (has_note) {
             const int note_y = content_top + row0_h + 4;
-            overlay_text(renderer, note, text_x, note_y, text_w, PTC_OVERLAY_FONT_SECONDARY,
+            if (show_direction) {
+                const int axis_y = note_y + PTC_OVERLAY_FONT_SECONDARY / 2;
+                for (const int direction : {-1, 1}) {
+                    const int tip_x = text_x + (direction < 0 ? 1 : 28);
+                    draw_line_2px(renderer, tip_x, axis_y, tip_x - 10 * direction, axis_y, pal.accent);
+                    draw_line_2px(renderer, tip_x, axis_y, tip_x - 4 * direction, axis_y - 4, pal.accent);
+                    draw_line_2px(renderer, tip_x, axis_y, tip_x - 4 * direction, axis_y + 4, pal.accent);
+                }
+            }
+            overlay_text(renderer, note, text_x + direction_width, note_y, note_w, PTC_OVERLAY_FONT_SECONDARY,
                 disabled ? pal.text_disabled : pal.text_secondary);
         }
 
@@ -1018,7 +1030,7 @@
                 if (index == PTC_OVERLAY_PARENT_ADD_MINUTES) {
                     char min_buf[64];
                     ptc_ui_format_minutes(daily_add_minutes_, min_buf, sizeof(min_buf));
-                    std::snprintf(line, sizeof(line), "< +%s >", min_buf);
+                    std::snprintf(line, sizeof(line), "+%s", min_buf);
                     value = line;
                     value_color = reason ? pal.text_disabled : pal.success;
                     if (!reason && !stale && displayed_summary_.valid &&
@@ -1027,11 +1039,10 @@
                             ptc_ui_text(PTC_UI_T_OVERLAY_QUICK_ADD_PREVIEW),
                             displayed_summary_.remaining_minutes,
                             displayed_summary_.remaining_minutes + daily_add_minutes_);
-                    } else {
-                        std::snprintf(action_note, sizeof(action_note), "%s%s%s",
-                            ptc_ui_text(PTC_UI_T_OVERLAY_ADJUST_MINUTES), reason ? "\n" : "", reason ? reason : "");
+                        note = action_note;
+                    } else if (!reason) {
+                        note = ptc_ui_text(PTC_UI_T_OVERLAY_ADJUST_MINUTES);
                     }
-                    note = action_note;
                 } else if (index == PTC_OVERLAY_PARENT_SKIP_EYE_CARE && !reason &&
                            displayed_summary_.eye_care_rest_remaining_seconds > 0) {
                     ptc_ui_format_minutes((displayed_summary_.eye_care_rest_remaining_seconds + 59) / 60, line, sizeof(line));

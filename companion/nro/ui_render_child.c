@@ -279,7 +279,6 @@ static int child_build_milestones(const PtcUiTodayProjection *p, ChildMilestoneS
     child_format_hhmm(p->stop_second, stop_t, sizeof(stop_t));
     child_format_stop_reasons(p->stop_reasons, stop_reason, sizeof(stop_reason));
     bool stop_night = (p->stop_reasons & PTC_UI_STOP_BEDTIME) != 0;
-    bool stop_dock = (p->stop_reasons & PTC_UI_STOP_DOCK) != 0;
 
     if (p->segments[0].resting) {
         const PtcUiUsageSegment *r0 = &p->segments[0];
@@ -397,7 +396,7 @@ static int child_build_milestones(const PtcUiTodayProjection *p, ChildMilestoneS
     if (count < 4) {
         snprintf(out[count].time, sizeof(out[count].time), "%s", stop_t);
         snprintf(out[count].title, sizeof(out[count].title), "%s", stop_reason);
-        if (stop_dock && !p->total_unlimited && p->total_at_stop > 0) {
+        if (p->stop_reasons == PTC_UI_STOP_DOCK && !p->total_unlimited && p->total_at_stop > 0) {
             snprintf(out[count].sub, sizeof(out[count].sub),
                      ptc_ui_text(PTC_UI_T_CHILD_STEP_TV_LEFT_FMT), (unsigned)p->total_at_stop);
         } else if (total_play_min > 0) {
@@ -757,7 +756,7 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
         /* 2d. Footer Divider + Active-only Rules + Concise Totals */
         draw_line(pixels, stride, rx, footer_y, rx + rw, footer_y, 1, UI_BORDER);
         char right_sum[128], fitted_sum[128];
-        if ((p->stop_reasons & PTC_UI_STOP_DOCK) && !p->total_unlimited && p->total_at_stop > 0) {
+        if (p->stop_reasons == PTC_UI_STOP_DOCK && !p->total_unlimited && p->total_at_stop > 0) {
             snprintf(right_sum, sizeof(right_sum),
                      ptc_ui_text(PTC_UI_T_CHILD_STEP_TV_FOOTER_FMT), (unsigned)p->total_at_stop);
         } else if (rest_count > 0) {
@@ -1293,8 +1292,11 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
         reconfirm_needed || model->disable_flag_present ||
         strcmp(model->setup_phase, "protection") == 0 ||
         strcmp(model->setup_phase, "failed") == 0;
+    bool redeem_recommended = overview.blocked && overview.reasons == PTC_UI_STOP_DAILY &&
+        !disabled && !code_unavailable && !parent_action_needed;
+    bool parent_recommended = parent_action_needed || (overview.blocked && !redeem_recommended);
     for (int i = 0; i < 4; ++i) {
-        PtcUiHitKind kind = ptc_ui_child_action_kind(model, i);
+        PtcUiHitKind kind = ptc_ui_child_action_kind(i);
         const char *key = "+";
         const char *label = ptc_ui_text(PTC_UI_T_CHILD_ACT_DETAILS);
         int icon = 2;
@@ -1308,7 +1310,7 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
             label = code_unavailable ? ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE_UNLIM) : ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE);
             icon = 0;
             unavailable = disabled || code_unavailable;
-            highlighted = false;
+            highlighted = redeem_recommended;
         } else if (kind == PTC_UI_HIT_CHILD_BUFFER) {
             key = "X";
             if (model->daily_buffer_available) {
@@ -1326,7 +1328,7 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
             label = ptc_ui_text(PTC_UI_T_OVERVIEW_PARENT);
             icon = 4;
             unavailable = model->waiting;
-            highlighted = (overview.blocked && (i == 0)) || parent_action_needed;
+            highlighted = parent_recommended;
             ghost = !highlighted;
         }
 
@@ -1336,8 +1338,7 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
                                unavailable);
     }
 
-    if ((overview.blocked || parent_action_needed) &&
-        ptc_ui_child_action_kind(model, 3) == PTC_UI_HIT_CHILD_PARENT) {
+    if (parent_recommended) {
         PtcUiRect prev_rect = ptc_ui_child_action_rect(2);
         PtcUiRect p_rect = ptc_ui_child_action_rect(3);
         int avail_w = p_rect.x - (prev_rect.x + prev_rect.w) - 24;

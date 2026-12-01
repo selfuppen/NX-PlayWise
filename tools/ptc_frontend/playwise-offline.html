@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2f5fd0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Cq7tqLHQxS2MYBNJ3gDAj100spbqN9bRnlVBrr9bnRc='; style-src 'sha256-6fqOuD7KnaNGbhFuEvh3rlONFgiNkKaMgwfK0KIbda4='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IUQ1rUCl6b/nzMkaQYQDQxYHe5CsbyeHN6ArQliz08s='; style-src 'sha256-BBlsDjxwtkkabzXTTrBakrz0l9ok2wTiLddytGYvBtA='; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>任我玩 · PlayWise</title>
   <style>
 :root {
@@ -205,7 +205,7 @@
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 body { margin: 0; min-height: 100vh; background: var(--bg-page); color: var(--text-primary); }
-body.drawer-open { overflow: hidden; }
+body:has(dialog[open]) { overflow: hidden; }
 
 button, input, select { font: inherit; }
 button { cursor: pointer; }
@@ -316,28 +316,19 @@ main { width: min(100% - 24px, 680px); margin: 18px auto 20px; }
   padding: 20px;
 }
 
-.intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-.intro > div { min-width: 0; }
-.intro .intro-actions { flex-shrink: 0; }
+.intro { margin-bottom: 14px; }
 h1 { margin: 0 0 4px; font-size: clamp(20px, 4vw, 26px); line-height: 1.2; }
 h2 { margin: 0 0 6px; font-size: 18px; }
 .intro p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
-/* When paired and showing a result ticket, keep intro sleek so ticket + workbench stay above the fold */
-.tool.is-paired .intro {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+.pair-first { display: grid; gap: 8px; margin-bottom: 14px; }
+.pair-first .notice { margin: 0; }
+.pair-first:not([hidden]) ~ #generator #generate {
+  background: var(--bg-surface);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  box-shadow: none;
 }
-.tool.is-paired .intro h1 { font-size: 17px; margin: 0; }
-.tool.is-paired .intro p { font-size: 12px; margin-top: 2px; }
-.tool.is-paired .intro-actions { display: none; }
 
 /* Top Sticky Result Ticket */
 .result {
@@ -491,52 +482,20 @@ input:focus, select:focus, button:focus-visible, summary:focus-visible { outline
 .warning { border: 1px solid var(--warning-border); background: var(--warning-bg); color: var(--warning); }
 .warning p { margin: 0; }
 .warning p + p { margin-top: 6px; }
-.demo-pair-cta { margin-top: 8px; display: inline-flex; }
-
-/* Bottom Sheet Drawer (Mobile) & Centered Modal Sheet (Desktop) */
-.pwa-drawer {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-.drawer-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(10, 14, 22, 0.58);
-}
-.drawer-sheet {
-  position: relative;
-  z-index: 1;
-  width: min(100%, 600px);
+/* Native modal, docked to the bottom on smaller screens. */
+dialog.pwa-drawer {
+  width: min(calc(100% - 32px), 600px);
   max-height: 88vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-surface);
-  border-top-left-radius: 20px;
-  border-top-right-radius: 20px;
-  border: 1px solid var(--border);
-  border-bottom: 0;
-  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.28);
+  max-height: 88dvh;
   overflow: hidden;
 }
-.drawer-handle {
-  width: 38px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--border-control);
-  opacity: 0.45;
-  margin: 10px auto 4px;
-  flex-shrink: 0;
-}
+.drawer-sheet { display: flex; flex-direction: column; max-height: inherit; }
 .drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 18px 12px;
+  padding: 12px 18px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -589,17 +548,16 @@ input:focus, select:focus, button:focus-visible, summary:focus-visible { outline
   background: var(--bg-page);
 }
 .pairing-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  display: grid;
+  gap: 10px;
   margin: 12px 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
   background: var(--bg-surface);
 }
-.pairing-tools p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pairing-tools > div:first-child p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.pairing-import .notice { margin: 8px 0 0; }
 .file-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .file-button:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
@@ -709,34 +667,43 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .dialog-card dt { color: var(--muted); }
 .dialog-card dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.dialog-actions .danger-button { margin: 0; }
 
 footer { width: min(100% - 24px, 680px); margin: 0 auto 28px; color: var(--muted); font-size: 12px; line-height: 1.55; text-align: center; }
 footer p { margin: 0; }
 footer nav { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
 footer a { color: var(--accent); font-weight: 700; }
 
-@media (min-width: 621px) {
-  .pwa-drawer { align-items: center; padding: 20px; }
-  .drawer-sheet { border-radius: 18px; border-bottom: 1px solid var(--border); max-height: 86vh; }
-  .drawer-handle { display: none; }
-}
-
 @media (max-width: 620px) {
   .site-header { padding: 8px 14px; min-height: 52px; }
+  .brand-cluster { flex-shrink: 0; }
+  .header-actions { flex-shrink: 1; min-width: 0; }
+  .host-pill { min-width: 0; }
   .brand-text .eyebrow { display: none; }
   .badge { display: none; }
   main { width: calc(100% - 16px); margin: 10px auto 16px; }
   .tool { border-radius: 15px; padding: 14px; }
-  .tool.is-paired .intro { display: none; }
-  .workbench-card { padding: 13px; }
+  .intro { margin-bottom: 12px; }
+  .workbench-card { padding: 12px; }
+  .workbench-divider { margin-top: 12px; padding-top: 12px; }
+  dialog.pwa-drawer {
+    inset: auto 0 0;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 100%;
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+  }
   .fields { grid-template-columns: 1fr; }
   .paired-device-bar { flex-direction: column; align-items: stretch; }
-  .pairing-tools { align-items: stretch; flex-direction: column; }
   .drawer-action-row > * { flex: 1 1 auto; justify-content: center; }
 }
 
 @media (max-width: 375px) {
-  .tier-chips-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool { padding: 12px; }
+  .host-pill { max-width: min(176px, 42vw); }
+  .tier-chips-grid { gap: 6px; }
+  .tier-chips-grid .tier-chip { padding: 6px 2px; font-size: 12.5px; }
   .result { padding: 13px 12px; }
   .result-actions { grid-template-columns: 1fr; }
 }
@@ -756,13 +723,13 @@ footer a { color: var(--accent); font-weight: 700; }
       </div>
     </div>
     <div class="header-actions">
-      <button id="headerDeviceBtn" class="host-pill" type="button" aria-expanded="false" aria-controls="pairingDrawer">
+      <button id="headerDeviceBtn" class="host-pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" hidden>
         <span class="host-dot" aria-hidden="true"></span>
         <span id="headerDeviceName" class="host-pill-name">kid-switch</span>
         <span class="host-caret" aria-hidden="true">▾</span>
       </button>
       <span id="offlineBadge" class="badge" data-i18n="badge_standalone">单文件离线版</span>
-      <button id="openDrawerBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="pairingDrawer" data-i18n-aria="btn_open_settings">
+      <button id="openDrawerBtn" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" data-i18n-aria="btn_open_settings">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -774,30 +741,27 @@ footer a { color: var(--accent); font-weight: 700; }
   <main>
     <section id="toolRoot" class="tool" aria-labelledby="pageTitle">
       <div class="intro">
-        <div>
-          <h1 id="pageTitle" data-i18n="page_title">生成今日加时码</h1>
-          <p data-i18n="intro_p">此单文件在当前浏览器本地生成加时码，无需 Python、服务器或网络连接。</p>
-        </div>
-        <div class="intro-actions">
-          <button id="introPairBtn" class="secondary compact" type="button" data-i18n="btn_manage_pairing">管理配对</button>
-        </div>
+        <h1 id="pageTitle" data-i18n="page_title">生成加时码</h1>
+        <p data-i18n="intro_p">无需联网，在此文件中直接生成。</p>
       </div>
 
       <div id="securityError" class="notice danger" role="alert" hidden></div>
       <div id="selfTestError" class="notice danger" role="alert" hidden></div>
       <div id="compatibilityWarning" class="notice warning" role="status" hidden></div>
-      <div id="demoWarning" class="notice danger" role="alert" hidden>
-        <strong data-i18n="demo_warning_title">当前使用公开演示密钥。</strong>
-        <span data-i18n="demo_warning_desc">此密钥已公开，任何人都能用它生成加时码（单日最高累计 1440 分钟）。仅用于已开启演示模式的 Switch。</span>
-        <button id="demoPairCta" class="secondary compact demo-pair-cta" type="button" data-i18n="btn_pair_now">立即配对我的 Switch</button>
-      </div>
-      <div id="importError" class="notice danger" role="alert" hidden></div>
+      <section id="demoWarning" class="pair-first" aria-label="配对 Switch" data-i18n-aria="pairing_title" hidden>
+        <button id="demoPairCta" class="primary no-margin" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pairingDrawer" data-i18n="btn_pair_now">配对我的 Switch</button>
+        <p class="notice danger" role="status">
+          <strong data-i18n="demo_warning_title">当前使用公开演示密钥。</strong>
+          <span data-i18n="demo_warning_desc">下方仅用于演示。公开密钥可被任何人用来生成加时码。</span>
+        </p>
+      </section>
+      <div id="fragmentError" class="notice danger" role="alert" hidden></div>
       <div id="error" class="notice danger" role="alert" hidden></div>
 
       <section id="result" class="result" aria-label="生成结果" data-i18n-aria="result_label" aria-live="polite" tabindex="-1" hidden>
         <div class="result-head">
           <p id="resultHeading" class="result-label" data-i18n="result_label">请把下面的数字告诉孩子</p>
-          <span class="result-badge" data-i18n="result_badge_single">单次有效 · 4-4 分段</span>
+          <span class="result-badge" data-i18n="result_badge_single">单次有效</span>
         </div>
         <div class="ticket-code-box">
           <p id="code" class="code"><span></span><span></span></p>
@@ -808,14 +772,14 @@ footer a { color: var(--accent); font-weight: 700; }
           <button id="regenerate" class="secondary" type="button" data-i18n="btn_regenerate">换一个新码</button>
         </div>
         <button id="copyMessage" class="secondary accent-outline share-action" type="button" data-i18n="btn_copy_message">复制分享文字</button>
-        <p class="collision-note" data-i18n="collision_note">若 Switch 提示“加时码已使用”，说明手机与电脑随机到了相同编号，请在本页重新生成一个。</p>
+        <p class="collision-note" data-i18n="collision_note">若 Switch 提示“加时码已使用”，请在本页生成新码。</p>
       </section>
 
       <form id="generator">
         <div class="workbench-card">
           <div class="workbench-block">
             <div class="workbench-block-head">
-              <span class="workbench-step-label" data-i18n="step_duration">① 选择加时时长</span>
+              <span class="workbench-step-label" data-i18n="step_duration">加时时长</span>
               <label class="inline-tier-select">
                 <span class="inline-tier-label" data-i18n="custom_duration_short">更多时长</span>
                 <select id="tierMinutes" name="tier_minutes"></select>
@@ -826,26 +790,24 @@ footer a { color: var(--accent); font-weight: 700; }
 
           <div class="workbench-block workbench-divider">
             <div class="workbench-block-head">
-              <label for="date" class="workbench-step-label" data-i18n="step_date">② Switch 主机本地日期</label>
+              <label for="date" class="workbench-step-label" data-i18n="step_date">Switch 日期</label>
               <div id="dateShortcuts" class="shortcuts date-shortcuts" role="group" data-i18n-aria="label_date">
                 <button type="button" class="secondary compact" data-days="0" data-i18n="date_today">今天</button>
                 <button type="button" class="secondary compact" data-days="1" data-i18n="date_tomorrow">明天</button>
               </div>
             </div>
-            <input id="date" name="date" type="date" required>
-            <p class="date-help" data-i18n="date_help">请以 Switch 的本地日期为准。每个加时码仅在所选日期有效。</p>
+            <input id="date" name="date" type="date" aria-describedby="dateHelp" required>
+            <p id="dateHelp" class="date-help" data-i18n="date_help">加时码仅在所选主机日期有效。</p>
           </div>
 
           <button id="generate" class="primary" type="submit" data-i18n="btn_generate">生成 8 位数字加时码</button>
         </div>
 
-        <div id="pairingDrawer" class="pwa-drawer" role="dialog" aria-modal="true" aria-labelledby="pairingDrawerTitle" hidden>
-          <div id="pairingDrawerBackdrop" class="drawer-backdrop"></div>
+        <dialog id="pairingDrawer" class="pwa-drawer" aria-labelledby="pairingDrawerTitle">
           <div class="drawer-sheet">
-            <div class="drawer-handle" aria-hidden="true"></div>
             <div class="drawer-head">
               <h2 id="pairingDrawerTitle" data-i18n="drawer_title">设备配对与离线设置</h2>
-              <button id="closeDrawerBtn" class="secondary compact" type="button" data-i18n="btn_done">完成</button>
+              <button id="closeDrawerBtn" class="secondary compact" type="button" autofocus data-i18n="btn_done">完成</button>
             </div>
             <div class="drawer-body">
               <div id="pairedBar" class="paired-device-bar" hidden>
@@ -870,10 +832,13 @@ footer a { color: var(--accent); font-weight: 700; }
                   <div>
                     <p data-i18n-html="pairing_p">配置文件不随安装包提供。先在 Switch 家长区打开“离线加时 → 手机/电脑生成”，按 A“导出配置文件”并验证家长密码；成功后从 SD 卡 <code>/switch/playwise/parent-import.json</code> 复制到家长设备，再在此导入。</p>
                   </div>
-                  <label class="file-button secondary compact">
-                    <span data-i18n="import_file_button">导入配置文件</span>
-                    <input id="importFile" class="sr-only" type="file" accept="application/json,.json">
-                  </label>
+                  <div class="pairing-import">
+                    <label class="file-button secondary compact">
+                      <span data-i18n="import_file_button">导入配置文件</span>
+                      <input id="importFile" class="sr-only" type="file" accept="application/json,.json" aria-describedby="importError">
+                    </label>
+                    <p id="importError" class="notice danger" role="alert" hidden></p>
+                  </div>
                 </section>
 
                 <div class="fields">
@@ -934,7 +899,7 @@ footer a { color: var(--accent); font-weight: 700; }
               </details>
             </div>
           </div>
-        </div>
+        </dialog>
       </form>
 
       <details id="issuedHistory" class="settings issued-history" hidden>
@@ -1001,6 +966,16 @@ footer a { color: var(--accent); font-weight: 700; }
       <div class="dialog-actions">
         <button class="secondary" value="cancel" data-i18n="btn_cancel">取消</button>
         <button class="primary no-margin" value="confirm" data-i18n="btn_understand_risk">了解风险并继续</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="clearDialog" aria-labelledby="clearDialogTitle" aria-describedby="clearDialogBody">
+    <form method="dialog" class="dialog-card">
+      <h2 id="clearDialogTitle" data-i18n="clear_dialog_title">清除本机配置？</h2>
+      <p id="clearDialogBody" data-i18n="clear_dialog_body">将删除此浏览器中所有 Switch 配对和加时码签发记录。再次发码前需要重新配对。</p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" data-i18n="btn_cancel" autofocus>取消</button>
+        <button class="danger-button" value="confirm" data-i18n="btn_clear_config">清除本机配置</button>
       </div>
     </form>
   </dialog>
@@ -1232,10 +1207,10 @@ const SECRET_PATTERN = /^[\x21-\x7e]{32,64}$/;
 
 function validatePairing({deviceId, secret}) {
   if (!DEVICE_ID_PATTERN.test(deviceId || "")) {
-    throw new Error("设备 ID 必须为 1–32 位，只能包含字母、数字、- 和 _");
+    throw new Error("err_pairing_device");
   }
   if (!SECRET_PATTERN.test(secret || "")) {
-    throw new Error("加时密钥必须为 32–64 个非空白可打印 ASCII 字符");
+    throw new Error("err_pairing_secret");
   }
   return {deviceId, secret};
 }
@@ -1248,7 +1223,7 @@ function pairingFromFragment(fragment) {
   const secret = params.get("grant_secret");
   if (deviceId === null && secret === null) return null;
   if (deviceId === null || secret === null) {
-    throw new Error("二维码参数不完整，需要 device_id 和 grant_secret");
+    throw new Error("err_pairing_qr");
   }
   return validatePairing({deviceId, secret});
 }
@@ -1258,10 +1233,10 @@ function pairingFromImportText(text) {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new Error("配置文件不是有效的 JSON");
+    throw new Error("err_pairing_json");
   }
   if (!value || Array.isArray(value) || value.version !== 1) {
-    throw new Error("配置文件版本无效");
+    throw new Error("err_pairing_version");
   }
   return validatePairing({deviceId: value.device_id, secret: value.grant_secret});
 }
@@ -1414,15 +1389,15 @@ const TRANSLATIONS = {
     lang_toggle_btn: "English",
     lang_toggle_aria: "切换语言 / Switch language",
 
-    page_title: "生成今日加时码",
+    page_title: "生成加时码",
     slogan: "Play Wise. Play More.",
-    intro_p_online: "加时码在当前浏览器本地计算，本项目不会把生成输入提交给业务后端。",
-    intro_p_standalone: "此单文件在当前浏览器本地生成加时码，无需 Python、服务器或网络连接。",
+    intro_p_online: "在浏览器本地生成，密钥留在此设备。",
+    intro_p_standalone: "无需联网，在此文件中直接生成。",
     download_standalone: "下载单文件离线版",
     install_button: "安装到设备",
 
     demo_warning_title: "当前使用公开演示密钥。",
-    demo_warning_desc: "此密钥已公开，任何人都能用它生成加时码（单日最高累计 1440 分钟）。仅用于已开启演示模式的 Switch。",
+    demo_warning_desc: "下方仅用于演示。公开密钥可被任何人用来生成加时码。",
     err_browser_capability: "当前浏览器缺少生成加时码所需的基础能力，请升级浏览器。",
     err_web_crypto: "当前页面无法使用 Web Crypto，请通过 HTTPS 或 localhost 打开。",
     err_selftest: "加时码算法自检失败，已停止生成：",
@@ -1443,22 +1418,20 @@ const TRANSLATIONS = {
     paired_target_label: "当前发码目标主机",
     paired_badge: "已配对",
     demo_badge: "演示密钥",
-    unpaired_label: "未配对",
-    btn_manage_pairing: "管理配对",
     btn_open_settings: "打开配对与设置",
-    btn_pair_now: "立即配对我的 Switch",
+    btn_pair_now: "配对我的 Switch",
     btn_done: "完成",
     btn_regenerate: "换一个新码",
     drawer_title: "设备配对与离线设置",
     drawer_prefs_title: "外观与语言",
-    step_duration: "① 选择加时时长",
-    step_date: "② Switch 主机本地日期",
+    step_duration: "加时时长",
+    step_date: "Switch 日期",
     custom_duration_label: "更多自定义时长",
     custom_duration_short: "更多时长",
-    btn_generate_minutes: "立即生成 +{m} 分钟加时码",
+    btn_generate_minutes: "生成 +{m} 分钟加时码",
     result_ready_title: "加时码已就绪 · +{minutes} 分钟",
-    result_badge_single: "单次有效 · 4-4 分段",
-    issued_summary_count: "今日当前浏览器已签发记录（{n} 枚）",
+    result_badge_single: "单次有效",
+    issued_summary_count: "所选日期的签发记录（{n} 枚）",
     local_trust_strip: "纯浏览器本地计算 · 不上传密钥 · 点右上角可管理配对、外观与离线版",
     appearance: "配色",
     appearance_slate: "石墨",
@@ -1471,7 +1444,7 @@ const TRANSLATIONS = {
     color_dark: "深色",
     date_today: "今天",
     date_tomorrow: "明天",
-    date_help: "请以 Switch 的本地日期为准。每个加时码仅在所选日期有效。",
+    date_help: "加时码仅在所选主机日期有效。",
     result_meta_device: "{device} · {date} · {minutes} 分钟",
     btn_copy_message: "复制分享文字",
     share_message: "任我玩加时码：{code}（{minutes} 分钟）。{device} 主机本地日期 {date} 有效。请在「输入加时码」中输入这 8 位数字。",
@@ -1482,7 +1455,12 @@ const TRANSLATIONS = {
     btn_confirm_import: "导入此设备",
     pairing_source_qr: "检测到 Switch 二维码中的设备配置，请确认后导入。",
     pairing_source_file: "来自文件：{name}",
-    err_import_size: "配置文件过大，预期为小于 16 KiB 的 parent-import.json",
+    err_import_size: "配置文件过大，请导入 16 KiB 以内的 parent-import.json。",
+    err_pairing_json: "配置文件不是有效的 JSON。请重新选择从 Switch 导出的文件。",
+    err_pairing_version: "配置文件版本无效。请重新从 Switch 导出配置。",
+    err_pairing_device: "设备 ID 必须为 1–32 位，只能包含字母、数字、- 和 _。",
+    err_pairing_secret: "加时密钥必须为 32–64 个非空白可打印 ASCII 字符。",
+    err_pairing_qr: "二维码缺少配对信息，请重新扫描 Switch 上的配对码。",
 
     label_device: "Switch 设备 ID",
     label_secret: "加时密钥",
@@ -1503,11 +1481,13 @@ const TRANSLATIONS = {
     btn_copy: "复制加时码",
     btn_copied: "已复制",
     err_copy_failed: "复制失败，请长按或选中加时码手动复制",
-    collision_note: "若 Switch 提示“加时码已使用”，说明手机与电脑随机到了相同编号，请在本页重新生成一个。",
+    collision_note: "若 Switch 提示“加时码已使用”，请在本页生成新码。",
 
     settings_summary: "本机数据与安全说明",
     settings_p: "此页面会保存设备 ID、密钥、常用时长和本浏览器的签发记录。清除本机配置会删除所有已保存的 Switch 与签发记录。",
     btn_clear_config: "清除本机配置",
+    clear_dialog_title: "清除本机配置？",
+    clear_dialog_body: "将删除此浏览器中所有 Switch 配对和加时码签发记录。再次发码前需要重新配对。",
 
     troubleshooting_summary: "常见排错指南",
     faq_1_title: "无法配对或扫码后没有导入",
@@ -1538,15 +1518,15 @@ const TRANSLATIONS = {
     lang_toggle_btn: "中文",
     lang_toggle_aria: "Switch language / 切换语言",
 
-    page_title: "Generate Daily Grant Code",
+    page_title: "Generate a Playtime Code",
     slogan: "Play Wise. Play More.",
-    intro_p_online: "Grant codes are generated locally in your browser. Inputs are never submitted to any backend server.",
-    intro_p_standalone: "This standalone file generates grant codes entirely within your browser, requiring no Python, server, or internet connection.",
+    intro_p_online: "Codes and pairing keys stay in this browser.",
+    intro_p_standalone: "Generate codes offline in this file.",
     download_standalone: "Download Standalone HTML",
     install_button: "Install App",
 
     demo_warning_title: "Public demo secret in use.",
-    demo_warning_desc: "This secret is public; anyone can generate grant codes up to 1440 min per day. Use only on consoles with Demo Mode enabled.",
+    demo_warning_desc: "The form below is for demo use. Anyone can generate codes with the public key.",
     err_browser_capability: "Your browser lacks essential cryptographic features required to generate grant codes. Please upgrade your browser.",
     err_web_crypto: "Web Crypto is unavailable on this page. Please open via HTTPS or localhost.",
     err_selftest: "Grant code algorithm self-test failed; generation aborted: ",
@@ -1567,22 +1547,20 @@ const TRANSLATIONS = {
     paired_target_label: "Target Switch console",
     paired_badge: "Paired",
     demo_badge: "Demo key",
-    unpaired_label: "Unpaired",
-    btn_manage_pairing: "Manage pairing",
     btn_open_settings: "Open pairing & settings",
-    btn_pair_now: "Pair my Switch now",
+    btn_pair_now: "Pair my Switch",
     btn_done: "Done",
     btn_regenerate: "New code",
     drawer_title: "Pairing & Offline Settings",
     drawer_prefs_title: "Appearance & Language",
-    step_duration: "1. Choose Grant Duration",
-    step_date: "2. Switch Local Date",
+    step_duration: "Playtime to add",
+    step_date: "Switch date",
     custom_duration_label: "More durations",
     custom_duration_short: "More",
     btn_generate_minutes: "Generate +{m} min Grant Code",
     result_ready_title: "Grant code ready · +{minutes} min",
-    result_badge_single: "Single-use · 4-4 format",
-    issued_summary_count: "Issued in this browser today ({n})",
+    result_badge_single: "Single use",
+    issued_summary_count: "Codes for selected date ({n})",
     local_trust_strip: "Calculated locally in your browser · Keys never leave this device · Tap top-right for pairing & offline tools",
     appearance: "Palette",
     appearance_slate: "Graphite",
@@ -1595,7 +1573,7 @@ const TRANSLATIONS = {
     color_dark: "Dark",
     date_today: "Today",
     date_tomorrow: "Tomorrow",
-    date_help: "Use the Switch console’s local date. Each code is valid only on the selected date.",
+    date_help: "Valid only on this date on your Switch.",
     result_meta_device: "{device} · {date} · {minutes} min",
     btn_copy_message: "Copy sharing text",
     share_message: "PlayWise code: {code} ({minutes} min). Valid on {device} on {date}, console local date. Enter the eight digits under Enter Extra Time Code.",
@@ -1606,7 +1584,12 @@ const TRANSLATIONS = {
     btn_confirm_import: "Import This Device",
     pairing_source_qr: "Detected device configuration from Switch QR code. Please confirm to import.",
     pairing_source_file: "From file: {name}",
-    err_import_size: "Config file too large. Expected parent-import.json under 16 KiB.",
+    err_import_size: "The file is too large. Select a parent-import.json file of 16 KiB or less.",
+    err_pairing_json: "This is not a valid JSON file. Select the file you exported from your Switch.",
+    err_pairing_version: "This config file has an invalid version. Export a new copy from your Switch.",
+    err_pairing_device: "Device IDs must contain 1–32 letters, digits, hyphens, or underscores.",
+    err_pairing_secret: "The code key must contain 32–64 printable ASCII characters without spaces.",
+    err_pairing_qr: "The QR code is missing pairing information. Scan the pairing code on your Switch again.",
 
     label_device: "Switch Device ID",
     label_secret: "Grant Secret",
@@ -1627,11 +1610,13 @@ const TRANSLATIONS = {
     btn_copy: "Copy Grant Code",
     btn_copied: "Copied!",
     err_copy_failed: "Copy failed. Please long-press or select the code to copy manually.",
-    collision_note: "If the Switch indicates \"Grant code already used\", another device issued the same nonce. Simply generate a new code on this page.",
+    collision_note: "If your Switch says the code was already used, generate a new one here.",
 
     settings_summary: "Local Data & Security",
     settings_p: "This page saves device IDs, secrets, preferred durations, and issuance history. Clearing the local configuration removes all saved consoles and history.",
-    btn_clear_config: "Clear Local Config",
+    btn_clear_config: "Clear local data",
+    clear_dialog_title: "Clear local data?",
+    clear_dialog_body: "This removes all Switch pairings and code issuance history from this browser. Pair your Switch again before issuing codes.",
 
     troubleshooting_summary: "Troubleshooting Guide",
     faq_1_title: "Pairing failed or QR code did not import",
@@ -1673,7 +1658,6 @@ function detectBrowserLanguage() {
 }
 
 // app.js
-const toolRoot = document.getElementById("toolRoot");
 const form = document.getElementById("generator");
 const deviceInput = document.getElementById("device");
 const secretInput = document.getElementById("secret");
@@ -1693,11 +1677,10 @@ const copyMessage = document.getElementById("copyMessage");
 const headerDeviceBtn = document.getElementById("headerDeviceBtn");
 const headerDeviceName = document.getElementById("headerDeviceName");
 const openDrawerBtn = document.getElementById("openDrawerBtn");
-const introPairBtn = document.getElementById("introPairBtn");
 const demoPairCta = document.getElementById("demoPairCta");
 const pairingDrawer = document.getElementById("pairingDrawer");
-const pairingDrawerBackdrop = document.getElementById("pairingDrawerBackdrop");
 const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+const drawerTriggers = [headerDeviceBtn, openDrawerBtn, demoPairCta];
 const pairedBar = document.getElementById("pairedBar");
 const pairedDeviceName = document.getElementById("pairedDeviceName");
 const pairedStatusBadge = document.getElementById("pairedStatusBadge");
@@ -1710,14 +1693,17 @@ const issuedSummary = document.getElementById("issuedSummary");
 const issuedLatest = document.getElementById("issuedLatest");
 const installButton = document.getElementById("install");
 const demoWarning = document.getElementById("demoWarning");
+const fragmentError = document.getElementById("fragmentError");
 const importError = document.getElementById("importError");
 const importFile = document.getElementById("importFile");
 const pairingDialog = document.getElementById("pairingDialog");
 const demoDialog = document.getElementById("demoDialog");
+const clearDialog = document.getElementById("clearDialog");
 const compatibilityWarning = document.getElementById("compatibilityWarning");
 const langToggle = document.getElementById("langToggle");
 const standaloneMode = document.documentElement.dataset.standalone === "true";
 let installPrompt = null;
+let drawerOpener = null;
 
 let lastResultDate = "";
 let lastResultMinutes = 0;
@@ -1769,21 +1755,18 @@ for (const minutes of [15, 30, 45, 60, 90, 120]) {
   button.className = "tier-chip";
   button.value = String(minutes);
   button.addEventListener("click", () => {
+    if (tierInput.value === button.value) return;
     tierInput.value = button.value;
-    refreshShortcuts();
+    refreshDuration();
   });
   tierShortcuts.append(button);
 }
 
-function setDrawerOpen(open) {
-  if (!pairingDrawer) return;
-  pairingDrawer.hidden = !open;
-  document.body.classList.toggle("drawer-open", open);
-  headerDeviceBtn?.setAttribute("aria-expanded", String(open));
-  openDrawerBtn?.setAttribute("aria-expanded", String(open));
-  if (open) {
-    closeDrawerBtn?.focus();
-  }
+function openDrawer(opener) {
+  if (pairingDrawer.open || generating) return;
+  drawerOpener = opener;
+  pairingDrawer.showModal();
+  for (const trigger of drawerTriggers) trigger.setAttribute("aria-expanded", "true");
 }
 
 function localDateAfter(days) {
@@ -1809,21 +1792,16 @@ function refreshShortcuts() {
 function refreshDevices(collapse = false) {
   const devices = loadDevices(frontendStorage);
   const activeId = deviceInput.value.trim();
-  const isPaired = devices.has(activeId);
+  const isPaired = devices.get(activeId)?.secret === secretInput.value;
   const demo = isDemoSecret(secretInput.value);
   devicePicker.replaceChildren();
   for (const id of devices.keys()) devicePicker.add(new Option(id, id));
   devicePicker.value = activeId;
   devicePicker.closest("label").hidden = devices.size <= 1;
   pairedBar.hidden = !isPaired;
-  toolRoot?.classList.toggle("is-paired", isPaired && !demo);
-
-  if (headerDeviceName) {
-    headerDeviceName.textContent = activeId || t("unpaired_label", {}, currentLang);
-  }
-  if (headerDeviceBtn) {
-    headerDeviceBtn.classList.toggle("is-unpaired", !isPaired || demo);
-  }
+  headerDeviceBtn.hidden = demo || !activeId;
+  headerDeviceBtn.classList.toggle("is-unpaired", !isPaired);
+  headerDeviceName.textContent = activeId;
   if (isPaired) {
     pairedDeviceName.textContent = activeId;
     pairedStatusBadge.textContent = t(demo ? "demo_badge" : "paired_badge", {}, currentLang);
@@ -1868,9 +1846,24 @@ function refreshHistory() {
   }
 }
 
-function refreshIssueDate() {
+function hideResult() {
   result.hidden = true;
+  codeOutput.children[0].textContent = "";
+  codeOutput.children[1].textContent = "";
+  for (const button of [copyButton, copyMessage]) {
+    clearTimeout(Number(button.dataset.copyTimer));
+    button.dataset.copied = "false";
+    button.textContent = t(button.dataset.i18n, {}, currentLang);
+  }
+}
+
+function refreshDuration() {
+  hideResult();
   refreshShortcuts();
+}
+
+function refreshIssueDate() {
+  refreshDuration();
   refreshHistory();
 }
 
@@ -1958,6 +1951,10 @@ function showError(target, message) {
   target.hidden = false;
 }
 
+function translatedError(error) {
+  return t(error instanceof Error ? error.message : String(error), {}, currentLang);
+}
+
 function clearError(target) {
   target.textContent = "";
   target.hidden = true;
@@ -2001,8 +1998,7 @@ async function confirmPairing(pairing, source) {
   syncDemoWarning();
   refreshDevices(true);
   refreshIssueDate();
-  setDrawerOpen(false);
-  form.scrollIntoView({behavior: "smooth", block: "start"});
+  if (pairingDrawer.open) pairingDrawer.close();
   return true;
 }
 
@@ -2038,7 +2034,7 @@ async function initialize() {
   try {
     fragmentPairing = pairingFromFragment(globalThis.location.hash);
   } catch (error) {
-    showError(importError, error instanceof Error ? error.message : String(error));
+    showError(fragmentError, translatedError(error));
   } finally {
     if (globalThis.location.hash) {
       globalThis.history.replaceState(null, "", `${globalThis.location.pathname}${globalThis.location.search}`);
@@ -2082,7 +2078,7 @@ async function handleGenerate() {
   form.inert = true;
   generateButton.disabled = true;
   errorOutput.hidden = true;
-  result.hidden = true;
+  hideResult();
   try {
     const deviceId = deviceInput.value.trim();
     const secret = secretInput.value;
@@ -2116,7 +2112,7 @@ async function handleGenerate() {
     updateResultCopy();
     result.focus();
   } catch (error) {
-    showError(errorOutput, error instanceof Error ? error.message : String(error));
+    showError(errorOutput, translatedError(error));
   } finally {
     generating = false;
     form.inert = false;
@@ -2129,8 +2125,8 @@ form.addEventListener("submit", async event => {
   await handleGenerate();
 });
 
-regenerateButton?.addEventListener("click", () => {
-  form.requestSubmit();
+regenerateButton.addEventListener("click", () => {
+  if (!result.hidden) form.requestSubmit();
 });
 
 document.getElementById("toggleSecret").addEventListener("click", event => {
@@ -2144,27 +2140,32 @@ document.getElementById("toggleSecret").addEventListener("click", event => {
 secretInput.addEventListener("input", () => {
   syncDemoWarning();
   refreshDevices();
-  result.hidden = true;
+  hideResult();
 });
 
-for (const trigger of [headerDeviceBtn, openDrawerBtn, introPairBtn, demoPairCta]) {
-  trigger?.addEventListener("click", () => {
-    pairingSettings.open = true;
-    setDrawerOpen(true);
+for (const trigger of drawerTriggers) {
+  trigger.addEventListener("click", () => {
+    if (trigger !== openDrawerBtn) pairingSettings.open = true;
+    openDrawer(trigger);
   });
 }
-closeDrawerBtn?.addEventListener("click", () => setDrawerOpen(false));
-pairingDrawerBackdrop?.addEventListener("click", () => setDrawerOpen(false));
-window.addEventListener("keydown", event => {
-  if (event.key === "Escape" && pairingDrawer && !pairingDrawer.hidden) {
-    setDrawerOpen(false);
-  }
+closeDrawerBtn.addEventListener("click", () => pairingDrawer.close());
+pairingDrawer.addEventListener("click", event => {
+  if (event.target === pairingDrawer) pairingDrawer.close();
+});
+pairingDrawer.addEventListener("close", () => {
+  if (pairingDrawer.open) return;
+  for (const trigger of drawerTriggers) trigger.setAttribute("aria-expanded", "false");
+  hideSecret();
+  const opener = drawerOpener?.getClientRects().length ? drawerOpener : openDrawerBtn;
+  opener.focus();
+  drawerOpener = null;
 });
 
 form.addEventListener("invalid", event => {
-  if (pairingDrawer && pairingDrawer.contains(event.target)) {
+  if (pairingDrawer.contains(event.target)) {
     pairingSettings.open = true;
-    setDrawerOpen(true);
+    openDrawer(document.activeElement);
   }
 }, true);
 
@@ -2179,10 +2180,12 @@ devicePicker.addEventListener("change", () => {
   showDevice(config);
 });
 dateInput.addEventListener("input", refreshIssueDate);
-tierInput.addEventListener("change", refreshShortcuts);
+tierInput.addEventListener("change", refreshDuration);
 for (const button of dateShortcuts) {
   button.addEventListener("click", () => {
-    dateInput.value = localDateAfter(Number(button.dataset.days));
+    const date = localDateAfter(Number(button.dataset.days));
+    if (dateInput.value === date) return;
+    dateInput.value = date;
     refreshIssueDate();
   });
 }
@@ -2214,19 +2217,25 @@ importFile.addEventListener("change", async () => {
   const [file] = importFile.files || [];
   if (!file) return;
   try {
-    if (file.size > 16384) throw new Error(t("err_import_size", {}, currentLang));
+    if (file.size > 16384) throw new Error("err_import_size");
     const pairing = pairingFromImportText(await file.text());
-    await confirmPairing(pairing, t("pairing_source_file", {name: file.name}, currentLang));
+    if (!pairingDrawer.open || pairingDialog.open) return;
+    if (await confirmPairing(pairing, t("pairing_source_file", {name: file.name}, currentLang))) {
+      clearError(fragmentError);
+    }
   } catch (error) {
-    showError(importError, error instanceof Error ? error.message : String(error));
+    showError(importError, translatedError(error));
   } finally {
     importFile.value = "";
   }
 });
 
 async function copyResult(button, value) {
+  if (result.hidden) return;
+  const code = codeOutput.textContent;
   try {
     await navigator.clipboard.writeText(value);
+    if (codeOutput.textContent !== code) return;
     button.dataset.copied = "true";
     button.textContent = t("btn_copied", {}, currentLang);
     clearTimeout(Number(button.dataset.copyTimer));
@@ -2235,7 +2244,9 @@ async function copyResult(button, value) {
       button.textContent = t(button.dataset.i18n, {}, currentLang);
     }, 1500);
   } catch {
-    showError(errorOutput, t("err_copy_failed", {}, currentLang));
+    if (codeOutput.textContent === code) {
+      showError(errorOutput, t("err_copy_failed", {}, currentLang));
+    }
   }
 }
 
@@ -2249,12 +2260,15 @@ copyMessage.addEventListener("click", () => {
   }, currentLang));
 });
 
-document.getElementById("clearConfig").addEventListener("click", () => {
-  if (generating) return;
+document.getElementById("clearConfig").addEventListener("click", async () => {
+  if (generating || !await dialogDecision(clearDialog)) return;
   clearFrontendState(frontendStorage);
   dateInput.value = todayLocal();
   showDevice(DEFAULT_CONFIG);
-  errorOutput.hidden = true;
+  clearError(importError);
+  clearError(fragmentError);
+  clearError(errorOutput);
+  pairingDrawer.close();
 });
 
 window.addEventListener("beforeinstallprompt", event => {
