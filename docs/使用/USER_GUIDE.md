@@ -354,6 +354,20 @@ The "Master Bedtime Switch" controls all bedtime rules across weekly, holiday, a
 
 </details>
 
+## Scheduled play restrictions
+
+Open **Time Plans → Blocked play hours** in the Parent Zone. Bedtime and school hours have independent switches. School hours start off and support up to three periods per day. Use a date exception to pause school restrictions or set replacement hours. An optional holiday switch pauses school restrictions on recognized statutory holidays.
+
+A parent can use their PlayWise PIN to skip one school period or undo the skip. Any other active restriction continues to apply.
+
+| Weekly school hours | Replacement hours for selected dates |
+| --- | --- |
+| ![Morning and afternoon school hours with a break between them](../images/usage-en/school/school-week-light.png) | ![School hours editor for selected dates](../images/usage-en/school/school-date-dark.png) |
+
+| Child Zone | In-game overlay |
+| --- | --- |
+| ![Child Zone showing school hours and when the current period ends](../images/usage-en/school/school-child-light.png) | ![In-game overlay showing the school restriction and end time](../images/usage-en/overlay/overlay-school.png) |
+
 ## TV mode rules
 
 Open Parent → Time plans → TV mode to require TV mode or enable a uniform daily non-TV allowance of 0–1440 minutes. Both features default off on new installs and upgrades. Disabled means no non-TV ceiling; enabled zero means handheld is restricted. Lite cannot require TV mode but supports the allowance. First enable requires Nintendo parental-control and recovery-overlay confirmation. Saves that may restrict immediately require a hold; refreshes and failed saves retain drafts, and leaving offers discard confirmation.

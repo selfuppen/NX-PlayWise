@@ -1066,7 +1066,7 @@ int main(int argc, char **argv) {
             "overlay-parent-pending", "overlay-parent-stale", "overlay-parent-busy", "overlay-parent-pin-cooldown",
             "overlay-console-usage", "overlay-console-unknown",
             "overlay-console-details", "overlay-console-details-unknown", "overlay-parent-pin-clock-unavailable",
-            "overlay-language-confirm", "overlay-auto-detail-eye"};
+            "overlay-language-confirm", "overlay-auto-detail-eye", "overlay-school"};
         auto run_language_pass = [&](int language) -> int {
             int child_overflows = 0;
             ptc_ui_language_set_resolved(languages[language]);
@@ -1338,8 +1338,14 @@ int main(int argc, char **argv) {
                     status.eye_care_rest_remaining_seconds = 300;
                     std::snprintf(status.eye_care_phase, sizeof(status.eye_care_phase), "resting");
                 }
+                const bool school_scene = std::strcmp(scenes[scene], "overlay-school") == 0;
+                if (school_scene) {
+                    status.school.available = status.school.enabled = true;
+                    status.school.current = {true, static_cast<uint16_t>(status.day_index),
+                        480, 720, 1, PTC_BEDTIME_SOURCE_WEEKLY};
+                }
                 if (scene == 56) status.daily_restriction_active = true;
-                if (status.bedtime_active || status.dock_restriction_active ||
+                if (status.school.current.active || status.bedtime_active || status.dock_restriction_active ||
                     !std::strcmp(status.eye_care_phase, "resting") || status.daily_restriction_active)
                     status.restricted_now = 1;
                 renderer.text_runs.clear();
@@ -1620,7 +1626,7 @@ int main(int argc, char **argv) {
                 // Documentation samples must not dirty the source tree whenever
                 // the build clock advances. The installed Overlay keeps live time.
                 const auto footer_geom = draw_overlay_footer_hints(&renderer,
-                    view.current_footer_spec(), "12:34", {14, 14, 15, 15});
+                    view.current_footer_spec(), school_scene ? "08:16" : "12:34", {14, 14, 15, 15});
                 require(footer_geom.left_x == PTC_OVERLAY_CONTENT_X &&
                     footer_geom.left_x + footer_geom.left_w < 150,
                     "rendered footer B hint must stay inside libtesla's x<150 touch-back zone");

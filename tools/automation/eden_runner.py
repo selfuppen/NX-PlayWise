@@ -26,7 +26,7 @@ from tools.lib.ptc_token_v2 import encode_token, tier_for_minutes
 ROOT = Path(__file__).resolve().parents[2]
 APP = Path("sdmc/switch/playwise-eden")
 SCENARIOS = ("setup", "reopen", "pin_cancel", "pin_wrong", "pin_correct", "code_success", "code_replay")
-SUITES = ("smoke", "main", "support", "web", "plans", "school", "input", "input-hold", "dock",
+SUITES = ("smoke", "main", "support", "web", "plans", "school", "school-overlap", "input", "input-hold", "dock",
           "notifications", "safeguards", "refresh")
 
 
@@ -35,6 +35,9 @@ def scenario_names(suite: str) -> tuple[str, ...]:
     if suite == "school":
         from tools.automation.eden_school_flow import SCHOOL_SCENARIOS
         return SCHOOL_SCENARIOS
+    if suite == "school-overlap":
+        from tools.automation.eden_school_flow import SCHOOL_OVERLAP_SCENARIOS
+        return SCHOOL_OVERLAP_SCENARIOS
     if suite == "refresh":
         from tools.automation.eden_refresh_flow import REFRESH_SCENARIOS
         return REFRESH_SCENARIOS
@@ -544,6 +547,9 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
     if args.suite in ("plans", "input", "input-hold"):
         from tools.automation.eden_plan_flow import prepare_plans
         prepare_plans(app, output, rules)
+    if args.suite == "school-overlap":
+        from tools.automation.eden_school_flow import prepare_school_overlap
+        prepare_school_overlap(rules)
     save(app / "rules.json", rules)
     if args.suite == "notifications":
         manager = profile / "sdmc/config/ultrahand/config.ini"
@@ -559,7 +565,8 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
     if args.suite == "notifications":
         for name in ("eden_main_flow.py", "eden_notification_flow.py"):
             shutil.copy2(Path(__file__).with_name(name), artifacts / name)
-    if args.suite in ("main", "support", "web", "plans", "school", "input", "input-hold", "dock", "safeguards", "refresh"):
+    if args.suite in ("main", "support", "web", "plans", "school", "school-overlap", "input", "input-hold", "dock",
+                      "safeguards", "refresh"):
         shutil.copy2(Path(__file__).with_name("eden_main_flow.py"), artifacts / "eden_main_flow.py")
     if args.suite == "refresh":
         shutil.copy2(Path(__file__).with_name("eden_refresh_flow.py"), artifacts / "eden_refresh_flow.py")
@@ -571,7 +578,7 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         shutil.copy2(Path(__file__).with_name("eden_support_flow.py"), artifacts / "eden_support_flow.py")
     if args.suite in ("plans", "input", "input-hold"):
         shutil.copy2(Path(__file__).with_name("eden_plan_flow.py"), artifacts / "eden_plan_flow.py")
-    if args.suite == "school":
+    if args.suite in ("school", "school-overlap"):
         shutil.copy2(Path(__file__).with_name("eden_school_flow.py"), artifacts / "eden_school_flow.py")
     if args.suite in ("input", "input-hold"):
         shutil.copy2(Path(__file__).with_name("eden_input_flow.py"), artifacts / "eden_input_flow.py")
@@ -621,7 +628,8 @@ class Suite:
         self.health: list[dict] = []
 
     def bounded(self) -> None:
-        require(time.monotonic() < self.deadline and self.step < (500 if self.suite in ("main", "plans", "input") else 180),
+        max_actions = {"main": 500, "plans": 500, "input": 500, "school-overlap": 360}
+        require(time.monotonic() < self.deadline and self.step < max_actions.get(self.suite, 180),
                 "suite time/action limit reached")
 
     def observe(self) -> dict:
@@ -1124,11 +1132,13 @@ def verify(output: Path) -> dict:
         require(path.stat().st_size == row["bytes"] and digest(path) == row["sha256"], "evidence bytes changed")
     require("summary.json" in seen and "identity.json" in seen, "evidence identity/summary missing")
     summary = read(output / "summary.json")
-    names = scenario_names(summary.get("suite", "smoke"))
+    suite = summary.get("suite", "smoke")
+    names = scenario_names(suite)
     require(summary.get("schema_version") == 1 and set(summary["scenarios"]) == set(names), "invalid summary schema")
     if summary["overall"] == "pass":
+        expected_exits = {"main": 3, "dock": 3, "school-overlap": 1}.get(suite, 2)
         require(all(row["status"] == "pass" for row in summary["scenarios"].values()) and not summary["errors"] and
-                len(summary["health"]) == (3 if summary.get("suite") in ("main", "dock") else 2), "incomplete suite cannot pass")
+                len(summary["health"]) == expected_exits, "incomplete suite cannot pass")
         for row in summary["health"]:
             healthy_exit(row["pid"], row["reply"], row["events"])
         if summary.get("input_sampling_version") in (1, 2):
@@ -1193,6 +1203,10 @@ def verify(output: Path) -> dict:
         if summary.get("suite") == "school":
             from tools.automation.eden_school_flow import verify_school
             verify_school(output)
+            return summary
+        if summary.get("suite") == "school-overlap":
+            from tools.automation.eden_school_flow import verify_school_overlap
+            verify_school_overlap(output)
             return summary
         if summary.get("suite") in ("input", "input-hold"):
             from tools.automation.eden_input_flow import verify_input
@@ -1407,9 +1421,10 @@ def run(args: argparse.Namespace) -> int:
             class PlanSuite(PlanFlow, Suite):
                 pass
             suite_class = PlanSuite
-        elif args.suite == "school":
-            from tools.automation.eden_school_flow import SchoolFlow
-            class SchoolSuite(SchoolFlow, Suite):
+        elif args.suite in ("school", "school-overlap"):
+            from tools.automation.eden_school_flow import SchoolFlow, SchoolOverlapFlow
+            flow = SchoolFlow if args.suite == "school" else SchoolOverlapFlow
+            class SchoolSuite(flow, Suite):
                 pass
             suite_class = SchoolSuite
         elif args.suite in ("input", "input-hold"):
@@ -1455,7 +1470,7 @@ def run(args: argparse.Namespace) -> int:
     if (app / "auth.json").is_file():
         auth = read(app / "auth.json")
         save(output / "app-final/auth-counters.json", {key: auth[key] for key in ("failed_attempts", "cooldown_until")})
-    if args.suite in ("plans", "school", "input", "input-hold"):
+    if args.suite in ("plans", "school", "school-overlap", "input", "input-hold"):
         for name in ("calendars", "calendar-import", "inbox"):
             if (app / name).is_dir():
                 shutil.copytree(app / name, output / "app-final" / name)

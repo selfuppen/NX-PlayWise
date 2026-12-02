@@ -183,7 +183,7 @@ PTC_OVERLAY_TEXT(PTC_UI_T_EYE_CARE, "PTC_UI_T_EYE_CARE", "护眼休息", "護眼
 PTC_OVERLAY_TEXT(PTC_UI_T_EYE_CARE_UNLIMITED_CAP, "PTC_UI_T_EYE_CARE_UNLIMITED_CAP", "不限时日临时按 24 小时限时计时", "不限時日暫時按 24 小時限時計時", "Unlimited days temporarily use a 24-hour timer")
 PTC_OVERLAY_TEXT(PTC_UI_T_EYE_CARE_RESTING, "PTC_UI_T_EYE_CARE_RESTING", "🌿 正在护眼休息", "🌿 正在護眼休息", "🌿 Eye care break in progress")
 PTC_OVERLAY_TEXT(PTC_UI_T_EYE_CARE_SKIP, "PTC_UI_T_EYE_CARE_SKIP", "跳过本次休息", "跳過本次休息", "Skip this break")
-PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_ACTIVE, "PTC_UI_T_SCHOOL_ACTIVE", "现在是上课时间", "現在是上課時間", "It’s school time")
+PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_ACTIVE, "PTC_UI_T_SCHOOL_ACTIVE", "现在是上课时间", "現在是上課時間", "School time")
 PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_END, "PTC_UI_T_SCHOOL_END", "本段于 %02u:%02u 结束", "本段於 %02u:%02u 結束", "This period ends at %02u:%02u")
 PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_SKIP, "PTC_UI_T_SCHOOL_SKIP", "跳过本段上课限制", "跳過本段上課限制", "Skip this school period")
 PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_UNSKIP, "PTC_UI_T_SCHOOL_UNSKIP", "撤销本段上课跳过", "撤銷本段上課跳過", "Undo school period skip")

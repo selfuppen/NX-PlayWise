@@ -9,6 +9,9 @@ from tools.automation.eden_main_flow import MainFlow
 from tools.automation.eden_runner import read, require, save
 
 SCHOOL_SCENARIOS = ("setup", "school_editor", "school_exception", "school_expiry", "school_reopen")
+SCHOOL_OVERLAP_SCENARIOS = ("setup", "school_with_eye_care", "school_with_bedtime", "school_with_daily_limit",
+                            "school_with_dock")
+ENABLE = 7
 DATE_MODE = 9
 FIRST_START = 14
 FIRST_END = 15
@@ -16,6 +19,88 @@ FIRST_REMOVE = 16
 SECOND_START = 17
 SKIP = 23
 UNDO_SKIP = 24
+
+# Each checkpoint is a fresh status or a business receipt from the actual NRO.
+# The expected set identifies every active reason, including unexpected extra ones.
+OVERLAP_STATES = {
+    "eye-rest": ("status", {"eye_care"}),
+    "school-takes-over-rest": ("set_school_policy", {"school"}),
+    "school-skipped-after-rest": ("skip_school", set()),
+    "school-and-bedtime": ("status", {"school", "bedtime"}),
+    "bedtime-after-school-skip": ("skip_school", {"bedtime"}),
+    "school-after-bedtime-disable": ("status", {"school"}),
+    "school-and-daily": ("status", {"school", "daily_allowance"}),
+    "daily-after-school-skip": ("skip_school", {"daily_allowance"}),
+    "school-after-daily-adjustment": ("status", {"school"}),
+    "school-and-dock": ("status", {"school", "dock"}),
+    "school-dock-and-daily": ("status", {"school", "dock", "daily_allowance"}),
+    "dock-after-school-skip": ("skip_school", {"dock"}),
+    "no-block-after-docking": ("status", set()),
+    "school-after-docking": ("clear_school_skip", {"school"}),
+}
+REASON_UI_FIELDS = {
+    "school": "school_active", "bedtime": "bedtime_active", "eye_care": "eye_resting",
+    "daily_allowance": "daily_restriction_active", "dock": "dock_restriction_active",
+}
+
+
+def prepare_school_overlap(rules: dict) -> None:
+    rules.update(version=2, eye_care_enabled=False, eye_care_play_minutes=1, eye_care_rest_minutes=4,
+                 bedtime_enabled=False, bedtime_calendar_enabled=False,
+                 bedtime_week=[{"enabled": True, "start_minute": 1, "end_minute": 0} for _ in range(7)],
+                 bedtime_holiday_mode="inherit", bedtime_makeup_mode="inherit", bedtime_scheduled_present=False,
+                 school={"enabled": False, "pause_on_holidays": False, "days": [[[0, 1440]] for _ in range(7)],
+                         "date": {"mode": 0, "start": 0, "end": 0, "windows": []}})
+
+
+def check_overlap_status(name: str, row: dict) -> None:
+    kind, expected = OVERLAP_STATES[name]
+    reasons = row["state"]["restriction_reasons"]
+    actual = {reason for reason, active in reasons.items() if active is True}
+    require(row["type"] == kind and row["status"] == "ok" and actual == expected and
+            row["state"]["restricted_now"] == int(bool(expected)),
+            f"{name}: expected {kind} and active reasons {sorted(expected)}, got {sorted(actual)}")
+    if name == "eye-rest":
+        require(row["state"]["eye_care"]["rest_remaining_seconds"] >= 120, "rest handoff could be natural expiry")
+    elif name in ("school-takes-over-rest", "school-skipped-after-rest"):
+        require(row["state"]["eye_care"]["enabled"] and row["state"]["eye_care"]["rest_remaining_seconds"] == 0,
+                "school inherited eye rest instead of resetting the enabled eye-care cycle")
+
+
+def overlap_ui(name: str) -> dict[str, bool | int]:
+    reasons = OVERLAP_STATES[name][1]
+    return {"restricted_now": int(bool(reasons)),
+            **{field: reason in reasons for reason, field in REASON_UI_FIELDS.items()}}
+
+
+def verify_school_overlap(output: Path) -> None:
+    receipts = {row["request_id"]: row for path in (output / "receipts").glob("*.json") if (row := read(path))}
+    requests = {row["request_id"]: row for path in (output / "app-final/support").glob("automation-request-*.json")
+                if (row := read(path))}
+    evidence = {name: read(output / f"school-overlap/{name}.json") for name in OVERLAP_STATES}
+    ids = {row["request_id"] for row in evidence.values()}
+    days = {row["state"]["day_index"] for row in evidence.values()}
+    require(len(ids) == len(evidence) and len(days) == 1, "overlap receipts reuse a request or cross midnight")
+    school = evidence["school-takes-over-rest"]["state"]["school"]["current"]
+    for name, row in evidence.items():
+        request_id = row["request_id"]
+        require(receipts.get(request_id) == row, f"{name}: receipt missing or altered")
+        check_overlap_status(name, row)
+        checkpoint = read(output / f"checkpoints/{name}.json")
+        require(all(checkpoint["ui"].get(key) == expected for key, expected in overlap_ui(name).items()),
+                f"{name}: UI did not show the verified restrictions")
+        if row["type"] != "status":
+            require(requests[request_id]["type"] == row["type"], f"{name}: no matching business request")
+        if row["type"] in ("skip_school", "clear_school_skip"):
+            require(requests[request_id]["payload"]["window_instance_id"] == school["id"],
+                    f"{name}: skip targeted a different school period")
+    rest = evidence["eye-rest"]["state"]
+    takeover = evidence["school-takes-over-rest"]["state"]
+    require(rest["clock"]["second_of_day"] <= takeover["clock"]["second_of_day"] <
+            rest["clock"]["second_of_day"] + rest["eye_care"]["rest_remaining_seconds"],
+            "school did not take over before the eye-rest deadline")
+    require(evidence["school-after-docking"]["state"]["dock"]["operation_mode"] == "docked",
+            "school was not independently enforced in TV mode")
 
 
 def verify_school(output: Path) -> None:
@@ -169,3 +254,103 @@ class SchoolFlow(MainFlow):
         save(self.output / "school-evidence/reopened.json", row)
         self.open_school()
         self.wait_ui(school_date_mode=1, school_dirty=False)
+
+
+class SchoolOverlapFlow(SchoolFlow):
+    def overlap_checkpoint(self, name: str, row: dict) -> None:
+        check_overlap_status(name, row)
+        save(self.output / f"school-overlap/{name}.json", row)
+        self.wait_ui(**overlap_ui(name))
+        self.capture(name)
+
+    def school_skip_action(self, *, undo: bool = False) -> dict:
+        self.open_school()
+        before = self.ids()
+        field = UNDO_SKIP if undo else SKIP
+        self.action(target=f"school_field_{field}")
+        self.wait_ui(overlay=22)
+        self.enter_pin("110")
+        self.wait_ui(overlay=3, waiting=False)
+        row = self.submitted("clear_school_skip" if undo else "skip_school", before)
+        self.leave_plan_editor()
+        return row
+
+    def leave_plan_editor(self) -> None:
+        self.action(button="B")
+        self.wait_ui(plan_page=0)
+        self.page(0)
+
+    def toggle_eye_care(self) -> None:
+        self.plan(4, page=4)
+        self.action(target="eye_master")
+        before = self.ids()
+        self.action(button="Plus", hold_ms=600)
+        self.submitted("set_eye_care_policy", before)
+        self.leave_plan_editor()
+
+    def toggle_bedtime(self) -> None:
+        self.plan(3, page=3)
+        section = self.observe()["ui"]["bedtime_section"]
+        for target in range(section - 1, -1, -1):
+            self.action(button="L")
+            self.wait_ui(bedtime_section=target)
+        self.wait_ui(bedtime_section=0)
+        self.action(target="bedtime_master")
+        before = self.ids()
+        self.action(button="Plus")
+        self.submitted("set_bedtime_policy", before)
+        self.leave_plan_editor()
+
+    def school_with_eye_care(self) -> None:
+        start = self.refresh()["state"]
+        require(1 <= start["clock"]["second_of_day"] // 60 < 1425, "overlap fixture needs 15 minutes before midnight")
+        self.toggle_eye_care()
+        self.wait_policy(205, eye_resting=True, restricted_now=1)
+        self.overlap_checkpoint("eye-rest", self.refresh(eye_resting=True))
+        self.open_school()
+        self.action(target=f"school_field_{ENABLE}")
+        before = self.ids()
+        self.action(button="Plus")
+        self.overlap_checkpoint("school-takes-over-rest", self.submitted("set_school_policy", before))
+        self.leave_plan_editor()
+        self.overlap_checkpoint("school-skipped-after-rest", self.school_skip_action())
+        self.school_skip_action(undo=True)
+        self.toggle_eye_care()
+
+    def school_with_bedtime(self) -> None:
+        self.toggle_bedtime()
+        self.wait_policy(85, bedtime_active=True, school_active=True)
+        self.overlap_checkpoint("school-and-bedtime", self.refresh())
+        self.overlap_checkpoint("bedtime-after-school-skip", self.school_skip_action())
+        self.school_skip_action(undo=True)
+        self.toggle_bedtime()
+        self.wait_policy(85, bedtime_active=False, school_active=True)
+        self.overlap_checkpoint("school-after-bedtime-disable", self.refresh())
+
+    def school_with_daily_limit(self) -> None:
+        self.today(1)
+        self.overlap_checkpoint("school-and-daily", self.refresh(daily_restriction_active=True))
+        self.overlap_checkpoint("daily-after-school-skip", self.school_skip_action())
+        self.today(95)
+        self.school_skip_action(undo=True)
+        self.overlap_checkpoint("school-after-daily-adjustment", self.refresh())
+
+    def school_with_dock(self) -> None:
+        self.plan(5, page=5)
+        self.action(target="dock_1")
+        before = self.ids()
+        self.action(button="Plus")
+        self.submitted("set_dock_policy", before)
+        self.leave_plan_editor()
+        self.overlap_checkpoint("school-and-dock", self.refresh(dock_restriction_active=True))
+        self.today(1)
+        self.overlap_checkpoint("school-dock-and-daily", self.refresh(daily_restriction_active=True))
+        self.today(95)
+        self.overlap_checkpoint("dock-after-school-skip", self.school_skip_action())
+        self.plan(5, page=5)
+        before = self.ids()
+        self.action(target="dock_7")
+        self.submitted("status", before)
+        self.leave_plan_editor()
+        self.overlap_checkpoint("no-block-after-docking", self.refresh(dock_restriction_active=False))
+        self.overlap_checkpoint("school-after-docking", self.school_skip_action(undo=True))

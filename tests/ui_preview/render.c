@@ -1202,6 +1202,22 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     return failed;
 }
 
+static PtcUiModel school_preview(const PtcUiModel *baseline)
+{
+    PtcUiModel school = *baseline;
+    (void)ptc_day_index_from_date(2026, 1, 1, &school.day_index);
+    for (size_t i = 0; i < 7; ++i) {
+        school.forecast[i].day_index = school.day_index + i;
+        uint8_t weekday = ptc_weekday_from_day_index(school.forecast[i].day_index);
+        school.school_status.forecast_count[i] = weekday >= 1 && weekday <= 5 ? 2 : 0;
+    }
+    school.school_status.available = school.school_status.enabled = true;
+    school.school_status.current = (PtcScheduleWindow){
+        .active = true, .start_day_index = school.day_index, .start_minute = 480, .end_minute = 720
+    };
+    return school;
+}
+
 static int render_all_previews(const char *directory, const PtcUiModel *baseline_ptr)
 {
     PtcUiModel model;
@@ -1213,6 +1229,12 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.view = PTC_UI_CHILD;
         failed |= check_child_home_grid(dark);
         failed |= save_preview(directory, "child", "child", &model, dark);
+        {
+            PtcUiModel school = school_preview(&model);
+            school.restricted_now = school.blocked_today = 1;
+            school.daily_buffer_available = false;
+            failed |= save_preview(directory, "school", "school-child", &school, dark);
+        }
         {
             PtcUiModel claimed = model;
             claimed.daily_buffer_available = false;
@@ -1697,6 +1719,24 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             model.selected_index = 0;
             snprintf(name, sizeof(name), "bedtime-section-%d", section);
             failed |= save_preview(directory, "bedtime", name, &model, dark);
+        }
+        {
+            PtcUiModel school = school_preview(&model);
+            school.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
+            school.bedtime_dirty = false;
+            school.school_editor_day = ptc_weekday_from_day_index(school.day_index);
+            school.selected_index = PTC_UI_SCHOOL_ENABLE;
+            school.draft_school_policy.enabled = true;
+            for (int day = 1; day <= 5; ++day)
+                school.draft_school_policy.week[day] = (PtcSchoolDay){2, {{480, 720}, {840, 1020}}};
+            failed |= save_preview(directory, "school", "school-week", &school, dark);
+            school.draft_school_policy.date_mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
+            school.draft_school_policy.date_start = school.day_index + 4;
+            school.draft_school_policy.date_end = school.day_index + 6;
+            school.draft_school_policy.date_windows = (PtcSchoolDay){1, {{540, 690}}};
+            school.school_edit_date = school.school_dirty = true;
+            school.selected_index = PTC_UI_SCHOOL_DATE_MODE;
+            failed |= save_preview(directory, "school", "school-date", &school, dark);
         }
         {
             PtcUiModel pending_off = model;

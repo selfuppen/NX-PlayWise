@@ -331,7 +331,7 @@
     {
       "path": "automation/eden_school_flow.py",
       "category": "automation",
-      "purpose": "上课时段编辑、单次跳过、同日到期与重开回归"
+      "purpose": "上课时段编辑、单次跳过、同日到期、重开与并发限制回归"
     },
     {
       "path": "automation/sys_botbase_client.py",
