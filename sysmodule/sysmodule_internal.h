@@ -56,6 +56,7 @@ void dock_sample_usage_observed_mode(PtcSysmodule *sysmodule, const PtcRules *ru
 void dock_rebaseline(PtcSysmodule *sysmodule, PtcRuntimeState *state, uint8_t weekday);
 bool direct_usage_sample(const PtcPctlStatus *status, PtcClockSnapshot now, PtcUsageCounter *out);
 PtcClockSnapshot usage_sample_clock(PtcSysmodule *sysmodule, PtcClockSnapshot request_now);
+PtcClockSnapshot result_completed_clock(PtcSysmodule *sysmodule, PtcClockSnapshot request_now);
 void reset_eye_care_cycle(PtcRuntimeState *state, uint16_t day_index);
 bool eye_care_sample_direct(const PtcRules *rules, PtcRuntimeState *state,
     const PtcPctlStatus *status, PtcClockSnapshot now, bool dock_blocked);

@@ -532,7 +532,7 @@
         if (control_disabled()) {
             // Control status is independent of console-usage availability. Old
             // or failed refreshes retain only the last confirmed disabled state.
-            const bool old = !last_refresh_tick_ || status_snapshot_is_stale() ||
+            const bool old = !last_refresh_tick_ || status_snapshot_is_stale(status_display_age_ns) ||
                 (error_ && last_request_kind_ == OverlayRequestKind::Status);
             return {ptc_ui_text(old ? PTC_UI_T_OVERLAY_DISABLED_LAST_KNOWN :
                 PTC_UI_T_OVERLAY_CONTROL_DISABLED), pal.warning, false};
@@ -674,26 +674,26 @@
         }
     }
 
-    bool status_snapshot_is_stale() const
+    static constexpr u64 status_action_age_ns = 30000000000ULL;
+    static constexpr u64 status_display_age_ns = 45000000000ULL;
+
+    bool status_snapshot_is_stale(u64 max_age_ns) const
     {
         if (!has_status_snapshot_ || last_refresh_tick_ == 0) return false;
         const u64 tick = armGetSystemTick();
         return tick < last_refresh_tick_ ||
-            armTicksToNs(tick - last_refresh_tick_) >= 30000000000ULL;
+            armTicksToNs(tick - last_refresh_tick_) >= max_age_ns;
     }
 
-    bool status_is_stale() const
+    bool status_is_stale(u64 max_age_ns = status_action_age_ns) const
     {
-        return status_snapshot_is_stale() ||
+        return status_snapshot_is_stale(max_age_ns) ||
             (displayed_summary_.usage_present && !displayed_summary_.played_minutes_available);
     }
 
     bool needs_refresh() const
     {
-        if (!has_status_snapshot_ || last_refresh_tick_ == 0) return true;
-        if (status_is_stale()) return true;
-        if (displayed_summary_.usage_present && !displayed_summary_.played_minutes_available) return true;
-        return false;
+        return !has_status_snapshot_ || last_refresh_tick_ == 0 || status_is_stale(status_display_age_ns);
     }
 
     bool child_snapshot_usable(const PtcCompanionResultSummary &summary, int &day, int &second) const
@@ -718,8 +718,13 @@
     bool child_status_fresh(const PtcCompanionResultSummary &summary, int &day, int &second) const
     {
         // Missing console usage does not invalidate independently reported rules.
-        return child_snapshot_usable(summary, day, second) && !status_snapshot_is_stale() &&
-            !(error_ && last_request_kind_ == OverlayRequestKind::Status);
+        if (!child_snapshot_usable(summary, day, second) || status_snapshot_is_stale(status_display_age_ns) ||
+            (error_ && last_request_kind_ == OverlayRequestKind::Status)) return false;
+        const auto &current = summary.school.current;
+        const auto &next = summary.school.next;
+        // A known school boundary takes precedence over the age of the display snapshot.
+        return (!current.active || current.start_day_index != day || second < current.end_minute * 60) &&
+            (!next.active || next.start_day_index != day || second < next.start_minute * 60);
     }
 
     PtcOverlayEyeCareDisplay child_eye_care_status(const PtcCompanionResultSummary &summary) const

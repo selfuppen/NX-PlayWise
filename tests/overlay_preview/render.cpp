@@ -105,12 +105,12 @@ static void test_child_policy_freshness()
     require(view.child_policy_status(s).dock.state == PTC_POLICY_UNKNOWN,
         "missing TV usage cannot be replaced by console usage or a guessed balance");
     s.undocked_usage_available = true;
-    view.last_refresh_tick_ = armGetSystemTick() - 29ULL * 1000000000ULL;
+    view.last_refresh_tick_ = armGetSystemTick() - 44ULL * 1000000000ULL;
     require(view.child_policy_status(s).dock.state == PTC_POLICY_AVAILABLE,
-        "rules remain fresh before thirty seconds");
+        "rules remain fresh before the display reaches forty-five seconds");
     view.last_refresh_tick_ -= 1000000000ULL;
     require(view.child_policy_status(s).dock.state == PTC_POLICY_UNKNOWN,
-        "TV allowance still expires at thirty seconds");
+        "the displayed TV allowance expires at forty-five seconds");
     view.last_refresh_tick_ = armGetSystemTick();
     view.error_ = true;
     view.last_request_kind_ = OverlayRequestKind::Status;
@@ -150,7 +150,7 @@ static void test_disabled_status(const char *font_path)
             s.bedtime_available = s.dock_policy_available = s.eye_care_available = true;
             std::snprintf(s.eye_care_phase, sizeof(s.eye_care_phase), "off");
             if (scenario == 1) s.usage_present = true; // No console usage, but control state is fresh.
-            if (scenario == 2) view.last_refresh_tick_ -= 31ULL * 1000000000ULL;
+            if (scenario == 2) view.last_refresh_tick_ -= 45ULL * 1000000000ULL;
             if (scenario == 3) {
                 view.error_ = true;
                 view.last_request_kind_ = OverlayRequestKind::Status;
@@ -569,8 +569,16 @@ static void test_child_restriction_refresh(tsl::gfx::Renderer &renderer)
 
     draw(29);
     check_restricted(PTC_UI_T_OVERLAY_QUOTA_DONE_TITLE);
+    require(!view.status_is_stale(), "action snapshot is still usable at twenty-nine seconds");
     draw(30);
     check_restricted(PTC_UI_T_OVERLAY_QUOTA_DONE_TITLE);
+    require(view.status_is_stale() && !view.needs_refresh() && !shows(PTC_UI_T_STATUS_PENDING_REFRESH) &&
+        std::strcmp(view.parent_action_reason(PTC_OVERLAY_PARENT_ADD_MINUTES),
+            ptc_ui_text(PTC_UI_T_PLEASE_REFRESH_THE_STATUS_FIRST)) == 0,
+        "action freshness expires at thirty seconds while the displayed status stays fresh");
+    draw(44);
+    require(!view.needs_refresh() && !shows(PTC_UI_T_STATUS_PENDING_REFRESH), "display is still fresh at forty-four seconds");
+    draw(45);
     require(shows(PTC_UI_T_STATUS_PENDING_REFRESH), "expired daily quota shows refresh guidance");
     view.error_ = true;
     view.last_request_kind_ = OverlayRequestKind::Status;
@@ -607,6 +615,76 @@ static void test_child_restriction_refresh(tsl::gfx::Renderer &renderer)
     draw(0);
     require(shows(PTC_UI_T_STATUS_PENDING_REFRESH) && !shows(PTC_UI_T_PLAYTIME_TODAY),
         "no snapshot requires confirmation before displaying playtime");
+}
+
+static void test_concurrent_school_rule(tsl::gfx::Renderer &renderer)
+{
+    PtcOverlayBridge bridge{};
+    PtcOverlayInput input{};
+    ptc_overlay_input_init(&input);
+    PreviewView view;
+    view.bridge_ = &bridge;
+    view.input_ = &input;
+    view.preview_clock_ = false;
+    auto &s = view.displayed_summary_;
+    s.valid = s.ok = s.temporary_unlocked_available = s.local_clock_available = true;
+    s.day_index = 2527;
+    s.local_second_of_day = 15 * 3600 + 20 * 60;
+    s.completed_at = 1796196000;
+    s.restricted_now = 1;
+    s.bedtime_available = s.bedtime_enabled = s.bedtime_active = true;
+    s.bedtime_start_day_index = s.day_index - 1;
+    s.bedtime_start_minute = 23 * 60 + 59;
+    s.bedtime_end_minute = 15 * 60 + 21;
+    s.bedtime_window_instance_id = (static_cast<uint64_t>(s.bedtime_start_day_index) << 16) | s.bedtime_start_minute;
+    s.school.enabled = true;
+    s.school.current.active = true;
+    s.school.current.start_day_index = s.day_index;
+    s.school.current.start_minute = 15 * 60 + 19;
+    s.school.current.end_minute = 15 * 60 + 22;
+
+    const auto draw = [&](u64 age) {
+        view.last_refresh_tick_ = view.usage_snapshot_tick_ = armGetSystemTick() - age * 1000000000ULL;
+        renderer.text_runs.clear();
+        view.draw_child_overview(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y, PTC_OVERLAY_CONTENT_W);
+    };
+    const auto shows = [&](const char *text) {
+        return std::any_of(renderer.text_runs.begin(), renderer.text_runs.end(),
+            [&](const auto &run) { return run.text == text; });
+    };
+    const auto saved_language = ptc_ui_language_get_resolved();
+    for (const auto language : {PTC_UI_LANGUAGE_SIMPLIFIED, PTC_UI_LANGUAGE_TRADITIONAL, PTC_UI_LANGUAGE_ENGLISH}) {
+        ptc_ui_language_set_resolved(language);
+        char current[96];
+        std::snprintf(current, sizeof(current), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_ACTIVE_ITEM), 15u, 19u, 15u, 22u);
+        draw(0);
+        require(shows(ptc_ui_text(PTC_UI_T_OVERLAY_BEDTIME_CHILD_TITLE)) &&
+            shows(ptc_ui_text(PTC_UI_T_SCHOOL_LEGEND_CLASS)) && shows(current) &&
+            !shows(ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE)),
+            "concurrent school keeps the bedtime banner and displays its active range");
+        for (const auto &run : renderer.text_runs) {
+            if (run.text == current) {
+                require(view.same_color(run.color, DARK_OVERLAY_PALETTE.danger) &&
+                    run.y >= view.page_layout_.viewport.y &&
+                    run.y + run.size <= view.page_layout_.viewport.y + view.page_layout_.viewport.h,
+                    "concurrent school range is highlighted and wholly visible");
+            }
+        }
+        draw(45);
+        require(shows(ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM)) && !shows(current) &&
+            !shows(ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE)), "stale concurrent school asks for confirmation");
+    }
+    int day, second;
+    s.local_second_of_day = s.school.current.end_minute * 60 - 10;
+    draw(10);
+    require(!view.child_status_fresh(s, day, second), "school end requires confirmation before forty-five seconds");
+    s.school.next.active = true;
+    s.school.next.start_day_index = s.day_index;
+    s.school.next.start_minute = s.school.current.end_minute;
+    s.school.current.active = false;
+    require(!view.child_status_fresh(s, day, second), "next school start requires confirmation before forty-five seconds");
+    ptc_ui_language_set_resolved(saved_language);
+    std::puts("PASS: Overlay overview shows concurrent school in all three languages");
 }
 
 static void test_detail_countdown_refresh(tsl::gfx::Renderer &renderer)
@@ -1034,6 +1112,7 @@ int main(int argc, char **argv) {
             test_child_policy_freshness();
             test_disabled_status(argv[1]);
             test_child_restriction_refresh(renderer);
+            test_concurrent_school_rule(renderer);
             test_detail_countdown_refresh(renderer);
             test_child_reminder_home(renderer);
             test_child_cards(renderer);
@@ -1182,7 +1261,7 @@ int main(int argc, char **argv) {
                         status.undocked_used_minutes = 30;
                         std::snprintf(status.operation_mode, sizeof(status.operation_mode), "docked");
                     }
-                    if (scene == 14) view.last_refresh_tick_ -= 31000000000ULL;
+                    if (scene == 14) view.last_refresh_tick_ -= 45000000000ULL;
                     if (scene >= 15) {
                         view.status_expanded_ = true;
                         view.success_visible_ = scene == 15;
@@ -1270,7 +1349,7 @@ int main(int argc, char **argv) {
                     status.eye_care_used_minutes = 15;
                     std::snprintf(status.eye_care_phase, sizeof(status.eye_care_phase), "%s",
                         scene == 39 ? "paused" : scene == 42 ? "unknown" : scene == 44 ? "off" : "playing");
-                    if (scene == 40) view.last_refresh_tick_ -= 31000000000ULL;
+                    if (scene == 40) view.last_refresh_tick_ -= 45000000000ULL;
                     if (scene == 41) status.eye_care_used_minutes = 40;
                     if (scene == 43) view.status_expanded_ = true;
                     if (scene == 45) {
@@ -1301,7 +1380,7 @@ int main(int argc, char **argv) {
                 if (scene >= 52 && scene <= 55) {
                     view.parent_view_ = scene == 52 ? ParentView::Result : scene == 55 ? ParentView::Pin : ParentView::Actions;
                     view.parent_action_ = PTC_OVERLAY_PARENT_ADD_MINUTES;
-                    if (scene == 53) view.last_refresh_tick_ -= 31000000000ULL;
+                    if (scene == 53) view.last_refresh_tick_ -= 45000000000ULL;
                     bridge.waiting = scene == 52 || scene == 54;
                     if (scene == 55) std::snprintf(view.pin_message_, sizeof(view.pin_message_), "%s",
                         ptc_ui_text(PTC_UI_T_TOO_MANY_PIN_ERRORS_PLEASE_WAIT_FOR));

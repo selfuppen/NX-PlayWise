@@ -545,8 +545,11 @@ bool write_current_status_result(
         }
     }
     fill_extended_result_state(sysmodule, &state, &rules, &runtime_state, &pctl_status, now);
-    if (ptc_result_ok_json(json, sizeof(json), request->request_id, request->type_text,
-            mode, dry_run, &state, now.unix_seconds) != 0) return false;
+    {
+        PtcClockSnapshot completed = result_completed_clock(sysmodule, now);
+        if (ptc_result_ok_json(json, sizeof(json), request->request_id, request->type_text,
+                mode, dry_run, &state, completed.unix_seconds) != 0) return false;
+    }
     append_event(sysmodule, request, "result_ok", PTC_ERR_OK, "");
     return write_result_with_setup(sysmodule, request->request_id, json, commits_recovery);
 }

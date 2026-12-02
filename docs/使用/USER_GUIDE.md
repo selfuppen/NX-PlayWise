@@ -552,7 +552,7 @@ Every time the overlay is invoked, it opens directly to the grant code page opti
 1. **Top Status Capsule & Limit Bar**:
    - **Usage & Mode**: Left side displays today's estimated playtime and limit mode (e.g. "Used ~45 min today" or "Unlimited play today");
    - **Playtime Remaining**: Central area displays remaining minutes in bold 22px green digits (max 1440 min) or "Unlimited";
-   - **Refresh Button & Freshness**: Top-right shows data freshness ("Just now", "X sec ago"; warns "Data may be stale" past 30 sec). Press controller `Y` or tap to refresh manually; displays orange "Refreshing… / Confirming" during transaction submission.
+   - **Refresh button and status age**. The overlay shows how recently it refreshed. It asks for confirmation or a refresh when the displayed status reaches 45 seconds, a known school period starts or ends, or a refresh fails. Parent actions still require status newer than 30 seconds. Press `Y` or tap Refresh to request the current status.
 2. **Warning & Break Guidance**:
    - Dynamic prompt displayed below the limit bar (e.g. "Plenty of time left", "Please take a short break", or bedtime reminders).
 3. **8-Digit Grant Code Slots**:

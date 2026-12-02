@@ -780,7 +780,7 @@
         const bool full_vp = parent_view_ == ParentView::Actions;
         begin_page(renderer, cx, cy, cw, title, flow, parent_view_ == ParentView::Actions,
             PTC_OVERLAY_FONT_TITLE, full_vp);
-        const bool stale = !has_status_snapshot_ || status_is_stale();
+        const bool stale = needs_refresh();
         const auto state = current_state_line(stale);
         if (parent_view_ == ParentView::Actions) {
             draw_parent_state_strip(renderer, state, stale);
@@ -1290,7 +1290,7 @@
                 PTC_OVERLAY_FONT_BODY, pal.danger, 10);
         } else if (has_status_snapshot_) {
             // 1. What is true right now: one verdict, then the allowance it comes from.
-            const bool stale = !has_status_snapshot_ || status_is_stale();
+            const bool stale = needs_refresh();
             const auto state = current_state_line(stale);
             char age[64];
             format_refresh_age(age, sizeof(age));
@@ -1904,7 +1904,7 @@
         } else {
             const bool confirming = ptc_overlay_remaining_refresh_pending(bridge_->waiting,
                 active_request_kind_ == OverlayRequestKind::OfflineCode);
-            const bool stale = status_is_stale();
+            const bool stale = needs_refresh();
             const bool playable = confirmed && summary.ok &&
                 (summary.restricted_now == 0 || (summary.temporary_unlocked_available && summary.temporary_unlocked));
             if (reason == PTC_REASON_DAILY) {
@@ -2112,6 +2112,12 @@
             tsl::Color school_color = pal.text_secondary;
             if (!confirmed) {
                 std::snprintf(school_text, sizeof(school_text), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
+            } else if (summary.school.current.active) {
+                const auto &current = summary.school.current;
+                std::snprintf(school_text, sizeof(school_text), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_ACTIVE_ITEM),
+                    current.start_minute / 60u, current.start_minute % 60u,
+                    current.end_minute / 60u, current.end_minute % 60u);
+                school_color = pal.danger;
             } else if (summary.school.skipped.active) {
                 const unsigned st = summary.school.skipped.start_minute;
                 const unsigned ed = summary.school.skipped.end_minute;

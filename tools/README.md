@@ -68,6 +68,7 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | [device/ui_receipt_observer.py](device/ui_receipt_observer.py) | 只读观察有界窗口内全部新增原请求／回执；多条有效回执与来源隔离分别判定，不注入输入 |
 | [device/ui_status_trace.py](device/ui_status_trace.py) | 离线准备有期限的status来源取证配置，审计已停采客户端日志并配对原请求回执；不操作设备、不证明输入隔离 |
 | [device/pctl_standard_evidence.py](device/pctl_standard_evidence.py) | 标准候选prepare、stage、只读拉回和原始审计；不授予完整资格 |
+| [device/school_device_run.py](device/school_device_run.py) | 禁玩时段的标准版真机测试，提交并核对各阶段原回执，保留原生采样、停采证明和离线画廊 |
 | [device/pctl_production_midnight.py](device/pctl_production_midnight.py) | 新标准raw的自然午夜离线核验；不创建时间窗口或设备采集 |
 | [device/bounded_input_batch.py](device/bounded_input_batch.py) | 受限输入辅助库，限制动作／期限并释放detach，不是任意导航脚本 |
 | [device/input_connection.py](device/input_connection.py) | 授权输入前可选的中立连接等待，沿用同一租期和收尾；截图不调用 |

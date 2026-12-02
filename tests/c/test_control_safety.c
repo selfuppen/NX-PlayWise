@@ -3118,6 +3118,83 @@ static void test_old_overlay_input_cleanup(void)
     free(f.mem);
 }
 
+typedef struct {
+    PtcPctl *inner;
+    PtcFakeTime *clock;
+    int64_t advance_s;
+    int day_delta;
+    int64_t usage_offset_s;
+} CompletedClockPctlCtx;
+
+static PtcErrorCode completed_clock_read_status(PtcPctl *pctl, uint8_t weekday, PtcPctlStatus *out)
+{
+    CompletedClockPctlCtx *ctx = (CompletedClockPctlCtx *)pctl->ctx;
+    PtcErrorCode err = ctx->inner->vtable->read_status(ctx->inner, weekday, out);
+    if (err != PTC_ERR_OK) return err;
+    ctx->clock->snapshot.unix_seconds += ctx->advance_s;
+    ctx->clock->snapshot.day_index = (uint16_t)((int)ctx->clock->snapshot.day_index + ctx->day_delta);
+    out->usage_supported = true;
+    out->usage_available = true;
+    out->usage_result = 0;
+    out->usage_day_index = ctx->clock->snapshot.day_index;
+    out->usage_ns = UINT64_C(4191000000000);
+    out->usage_captured_at = ctx->clock->snapshot.unix_seconds + ctx->usage_offset_s;
+    return PTC_ERR_OK;
+}
+
+static void run_completed_clock_status(int64_t advance_s, int day_delta, int64_t usage_offset_s,
+    const char *req_id, int64_t *out_start_unix, PtcCompanionResultSummary *out_summary)
+{
+    Fixture f;
+    char result_path[320], json[8192];
+    init_fixture(&f);
+    *out_start_unix = f.clock.snapshot.unix_seconds;
+    CompletedClockPctlCtx ctx = {
+        .inner = &f.pctl.pctl,
+        .clock = &f.clock,
+        .advance_s = advance_s,
+        .day_delta = day_delta,
+        .usage_offset_s = usage_offset_s
+    };
+    PtcPctlVTable vtable = *f.pctl.pctl.vtable;
+    vtable.read_status = completed_clock_read_status;
+    PtcPctl wrapped = {.vtable = &vtable, .ctx = &ctx};
+    f.core.pctl = &wrapped;
+    request(&f, req_id, "status", "{}");
+    snprintf(result_path, sizeof(result_path), "app/results/%s.json", req_id);
+    expect(f.mem->storage.vtable->read_text(&f.mem->storage, result_path, json, sizeof(json)),
+        "completed clock status writes result");
+    expect(ptc_companion_result_summary_parse(json, out_summary),
+        "completed clock status parses summary");
+    ptc_companion_result_summary_expire_usage_elapsed(out_summary, 0);
+    free(f.mem);
+}
+
+static void test_status_completed_at_tracks_post_read_clock(void)
+{
+    int64_t start_unix = 0;
+    PtcCompanionResultSummary summary;
+
+    run_completed_clock_status(1, 0, 0, "cross-second-status", &start_unix, &summary);
+    expect(summary.ok && summary.completed_at == start_unix + 1 &&
+        summary.usage_captured_at == start_unix + 1 &&
+        summary.played_minutes_available && summary.played_minutes == 69,
+        "same-day cross-second status records post-read completed_at and retains usage");
+
+    run_completed_clock_status(1, 0, 2, "future-usage-status", &start_unix, &summary);
+    expect(summary.ok && summary.completed_at == start_unix + 1 &&
+        summary.usage_captured_at == start_unix + 3 && !summary.played_minutes_available,
+        "forged future usage_captured_at stays invalid rather than being masked");
+
+    run_completed_clock_status(1, 1, 0, "midnight-status", &start_unix, &summary);
+    expect(summary.ok && summary.completed_at == start_unix && summary.completed_at > 0,
+        "midnight rollover falls back to request clock rather than writing zero");
+
+    run_completed_clock_status(-5, 0, 0, "backward-status", &start_unix, &summary);
+    expect(summary.ok && summary.completed_at == start_unix && summary.completed_at > 0,
+        "backward clock falls back to request clock rather than writing zero");
+}
+
 int ptc_test_control_safety(void)
 {
     failures = 0;
@@ -3173,5 +3250,6 @@ int ptc_test_control_safety(void)
     test_school_schedule_and_recovery();
     test_school_makeup_rollback_and_backup();
     test_no_blocked_activation_and_recovery_ui();
+    test_status_completed_at_tracks_post_read_clock();
     return failures;
 }

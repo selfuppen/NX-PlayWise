@@ -30,6 +30,14 @@ PtcClockSnapshot usage_sample_clock(PtcSysmodule *sysmodule, PtcClockSnapshot re
     return after;
 }
 
+PtcClockSnapshot result_completed_clock(PtcSysmodule *sysmodule, PtcClockSnapshot request_now)
+{
+    PtcClockSnapshot after = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
+    if (after.day_index != request_now.day_index || after.unix_seconds < request_now.unix_seconds)
+        return request_now;
+    return after;
+}
+
 bool direct_usage_sample(const PtcPctlStatus *status, PtcClockSnapshot now, PtcUsageCounter *out)
 {
     memset(out, 0, sizeof(*out));

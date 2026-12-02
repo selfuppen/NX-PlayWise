@@ -371,14 +371,15 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
     }
     result_state_from_pctl(&state, now.day_index, &pctl_status);
     fill_extended_result_state(sysmodule, &state, &rules, &runtime_state, &pctl_status, now);
-    (void)ptc_result_ok_json(json, sizeof(json), request->request_id, request->type_text, "release", false, &state, now.unix_seconds);
+    PtcClockSnapshot completed = result_completed_clock(sysmodule, now);
+    (void)ptc_result_ok_json(json, sizeof(json), request->request_id, request->type_text, "release", false, &state, completed.unix_seconds);
     if (write_result(sysmodule, request->request_id, json)) {
         if (verified.is_v2 &&
             (runtime_state.v2_failed_attempts != 0 || runtime_state.v2_cooldown_until != 0)) {
             bool cleared;
             runtime_state.v2_failed_attempts = 0;
             runtime_state.v2_cooldown_until = 0;
-            cleared = save_state(sysmodule, &runtime_state, now.unix_seconds);
+            cleared = save_state(sysmodule, &runtime_state, completed.unix_seconds);
             append_event(sysmodule, request,
                 cleared ? "v2_failures_cleared" : "result_write_failed",
                 cleared ? PTC_ERR_OK : PTC_ERR_STORAGE_WRITE_FAILED,
@@ -386,7 +387,7 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
         }
         {
             PtcRedemptionHistoryRecord history_record;
-            history_record.redeemed_at = now.unix_seconds;
+            history_record.redeemed_at = completed.unix_seconds;
             history_record.day_index = verified.day_index;
             history_record.token_version = verified.version;
             history_record.grant_minutes = verified.minutes;
@@ -416,7 +417,7 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
             runtime_state.summary_grant_minutes = (uint16_t)(
                 runtime_state.summary_grant_minutes + effective_add_minutes > 1440u ? 1440u :
                 runtime_state.summary_grant_minutes + effective_add_minutes);
-            if (!save_state(sysmodule, &runtime_state, now.unix_seconds) ||
+            if (!save_state(sysmodule, &runtime_state, completed.unix_seconds) ||
                 !record_activity(sysmodule, request, now, verified.minutes, effective_add_minutes)) {
                 char result_path[320];
                 snprintf(result_path, sizeof(result_path), "%s/results/%s.json",
