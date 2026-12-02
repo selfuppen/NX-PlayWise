@@ -66,7 +66,7 @@ The QR code in the first screenshot uses a **public demo configuration**; do not
 
 ## Play Restriction Reminders (Experimental)
 
-When daily time runs out, bedtime begins, an eye-rest break is due, or TV mode rules prevent play, PlayWise can explain the reason automatically. **Detailed view** shows the current state and available actions; **Brief notice** briefly shows the reason, remaining time at the moment of the notice, and how to open details in the upper-left corner.
+When daily time runs out, blocked hours (bedtime or school hours) begin, an eye-rest break is due, or TV mode rules prevent play, PlayWise can explain the reason automatically. **Detailed view** shows the current state and available actions; **Brief notice** briefly shows the reason, remaining time at the moment of the notice, and how to open details in the upper-left corner.
 
 | Reminder settings and detailed-view example | Upper-left brief-notice example |
 | --- | --- |
@@ -80,12 +80,12 @@ This feature is experimental and tested on **Ultrahand 2.5.3 + nx-ovlloader 2.0.
 
 ## Key Features
 
-- **Play restriction reminders (experimental)**: automatic restriction explanations with detailed overlay first and brief notice fallback, plus setup checks and test notices. Ongoing eye-rest and bedtime restrictions receive remaining-time brief notices at minute intervals. See the [setup steps](docs/使用/USER_GUIDE.md#hint-previews-and-setup).
-- **Configuration backup/import**: eleven selective groups, PIN/hold verification, transactional rollback, calendar restore and fresh pairing keys; available in Security & Preferences.
+- **Play restriction reminders (experimental)**: automatic restriction explanations with detailed overlay first and brief notice fallback, plus setup checks and test notices. Ongoing eye-rest, bedtime, and school-hour restrictions receive remaining-time brief notices at minute intervals. See the [setup steps](docs/使用/USER_GUIDE.md#hint-previews-and-setup).
+- **Configuration backup/import**: twelve selective groups, PIN/hold verification, transactional rollback, calendar restore and fresh pairing keys; available in Security & Preferences.
 - **TV mode rules**: require TV mode, set a daily non-TV limit (0–1440 min within the daily total), and grant a PIN-authorized today waiver. Disabled by default.
 
-- **Daily Dispatch**: Today's playtime limit, quick grant, unlimited play for today, and reset today's adjustments.
-- **Long-Term Schedules**: Weekly schedules, statutory holidays, specific date overrides, and bedtime schedules.
+- **Daily Dispatch**: Today's playtime limit, quick grant, unlimited play for today, reset today's adjustments, and one-time skip/undo for bedtime or school periods.
+- **Long-Term Schedules**: Weekly schedules, statutory holidays, specific date overrides, and **Blocked play hours** (combining overnight **bedtime** with daytime multi-period **school hours** featuring public holiday auto-pause and date exceptions).
 - **Self Buffer**: Optional daily once-per-day 5/10/15-minute grace period buffer with detailed rule breakdowns for today and tomorrow.
 - **Offline Grant Codes**: Generate 8-character grant codes on-console or via the web app; invalidated after a single successful redemption. Daily hard limits may cap added minutes below the face value.
 - **Activity History**: Local family activity logs and 7/30-day playtime allowance analytics. Scoped to total console screen time; missing dates remain unknown; per-title breakdown is currently pending.
@@ -143,12 +143,12 @@ The PlayWise PIN is separate from Nintendo's official Parental Controls PIN—it
 | Switch-native interactive sound effects (audout engine) | Implemented (12 Switch-style sound effects and dial audio; existing sound preference preserved) | 2026-10-01 |
 | Multi-language internationalization (Traditional Chinese & English) | Implemented (bilingual interface & docs, language decoupling) | 2026-10-02 |
 | Destructive action long-press charge-up & safety protection | Implemented (charge-up confirmation with continuous audio feedback, instant cancel) | 2026-10-02 |
-| Configuration backup & import | Implemented; full backup, 11 selective restore groups, PIN/hold confirmation, transactional rollback, calendar restore, and pairing key rotation | 2026-10-06 |
+| Configuration backup & import | Implemented; full backup, 12 selective restore groups, PIN/hold confirmation, transactional rollback, calendar restore, and pairing key rotation | 2026-10-06 |
 | TV mode rules | Implemented; TV-only mode, daily non-TV limit (0–1440 min, counted into daily total), and PIN today waiver; disabled by default | 2026-10-06 |
 | Eye protection break | Implemented; continuous play/break cycles with skip in overlay and Today's Schedule | 2026-10 |
 | [In-app online updates](docs/使用/USER_GUIDE.md#in-app-online-updates) | Implemented; automatic/manual checks, version channels, PIN/hold installation, independent pre-update backups and failure rollback; new-version hints displayed separately from data refresh status | 2026-10-28 |
+| Blocked play hours (bedtime + multi-slot school hours) | Implemented; unified entry managing overnight bedtime and daytime multi-period school curfews, holiday auto-pause, date exceptions, dual timeline, and single-period skip/undo | 2026-12 |
 | Custom shortcut recording | In validation (presets available, recording entry unreleased) | TBD |
-| Multiple restricted time slots | TODO; support configuring multiple blackout/curfew intervals per day (e.g. study & dinner hours) | TBD |
 | Per-title playtime statistics | TODO (`pdm:qry` hardware verification gated; currently marked unavailable) | TBD |
 
 Besides the in-game overlay, you can temporarily unlock Nintendo's native dialog with your official Nintendo PIN, or recover via PC and SD card if both the overlay and background service are unavailable.

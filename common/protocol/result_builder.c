@@ -1,5 +1,6 @@
 #include "result_builder.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,13 +91,22 @@ static const char *json_bool(bool value)
     return value ? "true" : "false";
 }
 
-static void append_school_window(char *out, size_t size, const char *key, PtcScheduleWindow window)
+static size_t append_fmt(char *out, size_t size, size_t used, const char *fmt, ...)
 {
-    if (!window.active) {
-        (void)snprintf(out, size, ",\"%s\":null", key);
-        return;
-    }
-    (void)snprintf(out, size, ",\"%s\":{\"id\":%llu,\"day\":%u,\"start\":%u,\"end\":%u}",
+    va_list args;
+    int written;
+    if (used >= size) return size;
+    va_start(args, fmt);
+    written = vsnprintf(out + used, size - used, fmt, args);
+    va_end(args);
+    if (written < 0) return size;
+    return (size_t)written >= size - used ? size : used + (size_t)written;
+}
+
+static size_t append_school_window(char *out, size_t size, size_t used, const char *key, PtcScheduleWindow window)
+{
+    if (!window.active) return append_fmt(out, size, used, ",\"%s\":null", key);
+    return append_fmt(out, size, used, ",\"%s\":{\"id\":%llu,\"day\":%u,\"start\":%u,\"end\":%u}",
         key, (unsigned long long)window.window_instance_id, window.start_day_index,
         window.start_minute, window.end_minute);
 }
@@ -104,17 +114,13 @@ static void append_school_window(char *out, size_t size, const char *key, PtcSch
 static void append_school(char *out, size_t size, const PtcSchoolStatus *school)
 {
     size_t used = strlen(out);
-    (void)snprintf(out + used, size - used, "\"school\":{\"enabled\":%s,\"forecast\":[%u,%u,%u,%u,%u,%u,%u]",
+    used = append_fmt(out, size, used, "\"school\":{\"enabled\":%s,\"forecast\":[%u,%u,%u,%u,%u,%u,%u]",
         json_bool(school->enabled), school->forecast_count[0], school->forecast_count[1], school->forecast_count[2],
         school->forecast_count[3], school->forecast_count[4], school->forecast_count[5], school->forecast_count[6]);
-    used = strlen(out);
-    append_school_window(out + used, size - used, "current", school->current);
-    used = strlen(out);
-    append_school_window(out + used, size - used, "next", school->next);
-    used = strlen(out);
-    append_school_window(out + used, size - used, "skipped", school->skipped);
-    used = strlen(out);
-    (void)snprintf(out + used, size - used, "},");
+    used = append_school_window(out, size, used, "current", school->current);
+    used = append_school_window(out, size, used, "next", school->next);
+    used = append_school_window(out, size, used, "skipped", school->skipped);
+    (void)append_fmt(out, size, used, "},");
 }
 
 static void append_state(char *out, size_t out_size, const PtcResultState *state)

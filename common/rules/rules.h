@@ -211,5 +211,7 @@ PtcScheduleEvaluation ptc_schedule_evaluate(const PtcRules *rules, uint16_t day_
     uint8_t weekday, uint16_t minute_of_day, uint64_t bedtime_skip, const PtcSchoolSkips *school_skips);
 PtcScheduleWindow ptc_school_next_window(const PtcRules *rules, uint16_t day_index,
     uint8_t weekday, uint16_t minute_of_day, const PtcSchoolSkips *skips, bool skipped_only);
+void ptc_school_project_status(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, uint16_t minute_of_day, const PtcSchoolSkips *skips, PtcSchoolStatus *out);
 
 #endif

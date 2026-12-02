@@ -139,12 +139,46 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
 static bool handle_school_page_input(UiState *ui, u64 down)
 {
     PtcUiModel *model = &ui->model;
-    if (model->bedtime_section != PTC_UI_BEDTIME_SCHOOL ||
-        (down & (HidNpadButton_B | HidNpadButton_L | HidNpadButton_R))) return false;
+    if (model->bedtime_section != PTC_UI_BEDTIME_SCHOOL) return false;
+    if (model->school_copy_active && (down & HidNpadButton_B)) {
+        ptc_audio_play(PTC_SE_CANCEL);
+        model->school_copy_active = false;
+        model->school_copy_days = 0;
+        return true;
+    }
+    if (down & (HidNpadButton_B | HidNpadButton_L | HidNpadButton_R)) return false;
+    if (model->bedtime_section_focused) {
+        if (down & HidNpadButton_Left) {
+            ptc_audio_play(PTC_SE_TAB);
+            select_bedtime_section(ui, PTC_UI_BEDTIME_SCHEDULED);
+            if (model->overlay == PTC_UI_OVERLAY_NONE) model->bedtime_section_focused = true;
+        } else if (down & HidNpadButton_Right) {
+            ptc_audio_play(PTC_SE_TAB);
+            select_bedtime_section(ui, PTC_UI_BEDTIME_WEEKLY);
+            if (model->overlay == PTC_UI_OVERLAY_NONE) model->bedtime_section_focused = true;
+        } else if (down & (HidNpadButton_Down | HidNpadButton_A)) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->bedtime_section_focused = false;
+            model->selected_index = PTC_UI_SCHOOL_ENABLE;
+        } else if (down & HidNpadButton_Plus) {
+            school_page_action(ui, PTC_UI_SCHOOL_SAVE);
+        } else if (down & HidNpadButton_Minus) {
+            school_page_action(ui, PTC_UI_SCHOOL_ENABLE);
+        } else if (down & HidNpadButton_ZL) {
+            ptc_audio_play(PTC_SE_CANCEL);
+            school_page_action(ui, PTC_UI_SCHOOL_DISCARD);
+        } else if (down & HidNpadButton_Y) {
+            submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+        }
+        return true;
+    }
     if (down & HidNpadButton_A) school_page_action(ui, model->selected_index);
     else if (down & HidNpadButton_Plus) school_page_action(ui, PTC_UI_SCHOOL_SAVE);
     else if (down & HidNpadButton_Minus) school_page_action(ui, PTC_UI_SCHOOL_ENABLE);
-    else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+    else if (down & HidNpadButton_ZL) {
+        ptc_audio_play(PTC_SE_CANCEL);
+        school_page_action(ui, PTC_UI_SCHOOL_DISCARD);
+    } else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
     else if (down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right)) {
         PtcUiRect from = ptc_ui_bedtime_field_rect(model->bedtime_section, model->selected_index);
         int best = model->selected_index;
@@ -163,6 +197,11 @@ static bool handle_school_page_input(UiState *ui, u64 down)
                 best = index;
                 best_distance = nearest;
             }
+        }
+        if ((down & HidNpadButton_Up) && best == model->selected_index) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->bedtime_section_focused = true;
+            return true;
         }
         if (best != model->selected_index) ptc_audio_play(PTC_SE_FOCUS);
         model->selected_index = best;
@@ -203,11 +242,23 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_FOCUS);
         ptc_ui_move_bedtime_focus(&ui->model, 0, 1);
     } else if (down & HidNpadButton_Left) {
-        ptc_audio_play(PTC_SE_FOCUS);
-        ptc_ui_move_bedtime_focus(&ui->model, -1, 0);
+        if (ui->model.bedtime_section_focused && ui->model.bedtime_section > PTC_UI_BEDTIME_WEEKLY) {
+            ptc_audio_play(PTC_SE_TAB);
+            select_bedtime_section(ui, (int)ui->model.bedtime_section - 1);
+            if (ui->model.overlay == PTC_UI_OVERLAY_NONE) ui->model.bedtime_section_focused = true;
+        } else {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ptc_ui_move_bedtime_focus(&ui->model, -1, 0);
+        }
     } else if (down & HidNpadButton_Right) {
-        ptc_audio_play(PTC_SE_FOCUS);
-        ptc_ui_move_bedtime_focus(&ui->model, 1, 0);
+        if (ui->model.bedtime_section_focused) {
+            ptc_audio_play(PTC_SE_TAB);
+            select_bedtime_section(ui, (int)ui->model.bedtime_section + 1);
+            if (ui->model.overlay == PTC_UI_OVERLAY_NONE) ui->model.bedtime_section_focused = true;
+        } else {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ptc_ui_move_bedtime_focus(&ui->model, 1, 0);
+        }
     } else if (down & HidNpadButton_Minus) {
         if (!ui->model.disable_flag_present) {
             ptc_audio_play(PTC_SE_TOGGLE);

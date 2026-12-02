@@ -519,6 +519,7 @@ public:
                     last_refresh_tick_ = armGetSystemTick();
                 }
                 parent_view_ = ParentView::Result;
+                clear_locked_parent_windows();
                 parent_action_succeeded_ = bridge_->summary.ok;
                 error_ = !bridge_->summary.ok;
             } else {
@@ -542,6 +543,7 @@ public:
             ptc_overlay_input_init(input_);
         } else if (is_access_recovery_request(active_request_kind_)) {
             parent_view_ = ParentView::Result;
+            clear_locked_parent_windows();
             parent_action_succeeded_ = false;
             error_ = true;
         } else {
@@ -762,6 +764,7 @@ public:
             error_ = true;
             last_request_kind_ = OverlayRequestKind::ClaimDailyBuffer;
             parent_view_ = ParentView::Result;
+            clear_locked_parent_windows();
             parent_action_succeeded_ = false;
             return false;
         }
@@ -770,6 +773,7 @@ public:
         last_elapsed_ms_ = 0;
         error_ = false;
         parent_view_ = ParentView::Result;
+        clear_locked_parent_windows();
         parent_action_succeeded_ = false;
         return true;
     }
@@ -777,6 +781,8 @@ public:
     void open_parent_pin()
     {
         parent_view_ = ParentView::Pin;
+        clear_locked_parent_windows();
+        parent_notice_[0] = '\0';
         parent_pin_standard_keypad_ = false;
         parent_pin_focus_ = 1;
         ptc_overlay_hold_reset(&confirm_hold_);
@@ -796,6 +802,12 @@ public:
         (void)maybe_refresh_on_nav(PTC_UI_STATUS_OTHER);
     }
 
+    void clear_locked_parent_windows()
+    {
+        parent_school_window_ = {};
+        parent_bedtime_window_id_ = 0;
+    }
+
     bool submit_parent_action()
     {
         if (!bridge_ || bridge_->waiting || !parent_authorized_) return false;
@@ -803,12 +815,21 @@ public:
         if (parent_action_reason(action)) return false;
         if (parent_view_ == ParentView::Confirm && parent_school_window_.active &&
             school_action_window(parent_action_).window_instance_id != parent_school_window_.window_instance_id) {
-            parent_school_window_ = {};
-            parent_authorized_ = false;
-            parent_view_ = ParentView::Child;
+            clear_locked_parent_windows();
+            parent_view_ = ParentView::Actions;
+            std::snprintf(parent_notice_, sizeof(parent_notice_), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_CHANGED));
             (void)begin_status_refresh();
             return false;
         }
+        if (parent_view_ == ParentView::Confirm && parent_bedtime_window_id_ != 0 &&
+            displayed_summary_.bedtime_skipped_window_instance_id != parent_bedtime_window_id_) {
+            clear_locked_parent_windows();
+            parent_view_ = ParentView::Actions;
+            std::snprintf(parent_notice_, sizeof(parent_notice_), "%s", ptc_ui_text(PTC_UI_T_BEDTIME_SKIP_CHANGED));
+            (void)begin_status_refresh();
+            return false;
+        }
+        parent_notice_[0] = '\0';
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
         request_started_tick_ = armGetSystemTick();
         PtcCompanionStatus status = PTC_COMPANION_BAD_ARGUMENT;
@@ -841,10 +862,16 @@ public:
                 displayed_summary_.eye_care_break_id);
             break;
         case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP:
-            kind = parent_school_window_.active ? OverlayRequestKind::ClearSchoolSkip : OverlayRequestKind::ClearBedtimeSkip;
+            kind = OverlayRequestKind::ClearBedtimeSkip;
+            status = ptc_overlay_bridge_clear_bedtime_skip(bridge_, now, ++request_nonce_,
+                parent_bedtime_window_id_ != 0 ? parent_bedtime_window_id_ :
+                    displayed_summary_.bedtime_skipped_window_instance_id);
+            break;
+        case PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP:
+            kind = OverlayRequestKind::ClearSchoolSkip;
             status = ptc_overlay_bridge_clear_bedtime_skip(bridge_, now, ++request_nonce_,
                 parent_school_window_.active ? parent_school_window_.window_instance_id :
-                    displayed_summary_.bedtime_skipped_window_instance_id);
+                    displayed_summary_.school.skipped.window_instance_id);
             break;
         case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
             kind = OverlayRequestKind::DisableBedtime;
@@ -860,6 +887,7 @@ public:
         active_request_kind_ = kind;
         last_request_kind_ = kind;
         parent_view_ = ParentView::Result;
+        clear_locked_parent_windows();
         parent_action_succeeded_ = false;
         ptc_overlay_hold_reset(&confirm_hold_);
         last_elapsed_ms_ = 0;
@@ -1214,6 +1242,8 @@ public:
                 }
             } else if (keysDown & HidNpadButton_B) {
                 parent_authorized_ = false;
+                parent_notice_[0] = '\0';
+                clear_locked_parent_windows();
                 parent_view_ = ParentView::Child;
                 ptc_overlay_hold_reset(&confirm_hold_);
                 (void)maybe_refresh_on_nav(PTC_UI_STATUS_RESUME);
@@ -1221,8 +1251,12 @@ public:
                        !parent_action_requires_hold(static_cast<PtcOverlayParentAction>(parent_action_)) &&
                        (keysDown & HidNpadButton_A)) {
                 parent_school_window_ = school_action_window(parent_action_);
+                parent_bedtime_window_id_ = parent_action_ == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ?
+                    displayed_summary_.bedtime_skipped_window_instance_id : 0;
                 if (parent_school_window_.active || parent_action_ == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
+                    parent_action_ == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP ||
                     parent_action_ == PTC_OVERLAY_PARENT_WAIVE_DOCK) {
+                    parent_notice_[0] = '\0';
                     parent_view_ = ParentView::Confirm;
                     confirm_focus_ = 1;
                     parent_confirm_armed_ = false;
@@ -1257,11 +1291,11 @@ public:
             }
             if (keysDown & HidNpadButton_B) {
                 parent_view_ = ParentView::Actions;
-                parent_school_window_ = {};
+                clear_locked_parent_windows();
                 ptc_overlay_hold_reset(&confirm_hold_);
             } else if ((keysDown & HidNpadButton_A) && confirm_focus_ == 0) {
                 parent_view_ = ParentView::Actions;
-                parent_school_window_ = {};
+                clear_locked_parent_windows();
                 ptc_overlay_hold_reset(&confirm_hold_);
             } else if (!parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) &&
                        !immediate && parent_confirm_armed_ && (keysDown & HidNpadButton_A) && confirm_focus_ == 1) {
@@ -1460,6 +1494,8 @@ private:
     bool parent_authorized_ = false;
     bool parent_confirm_armed_ = false;
     PtcScheduleWindow parent_school_window_{};
+    uint64_t parent_bedtime_window_id_ = 0;
+    char parent_notice_[160]{};
     bool parent_action_succeeded_ = false;
     int parent_action_ = 0;
     int daily_add_minutes_ = 15;

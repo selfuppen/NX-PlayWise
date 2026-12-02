@@ -378,21 +378,8 @@ void fill_extended_result_state(PtcSysmodule *sysmodule, PtcResultState *state,
     }
     fill_bedtime_result_state(sysmodule, state, rules, runtime_state, pctl_status, now);
     uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
-    state->school.available = true;
-    state->school.enabled = rules->school.enabled;
-    state->school.current = schedule_at(rules, runtime_state, now).school;
-    if (rules->school.enabled) {
-        state->school.next = ptc_school_next_window(rules, now.day_index, weekday,
-            now.minute_of_day, &runtime_state->school_skips, false);
-        state->school.skipped = ptc_school_next_window(rules, now.day_index, weekday,
-            now.minute_of_day, &runtime_state->school_skips, true);
-        for (unsigned offset = 0; offset < PTC_RESULT_FORECAST_DAYS && now.day_index + offset <= UINT16_MAX; ++offset) {
-            PtcBedtimeSource source;
-            const PtcSchoolDay *school = ptc_school_resolve_day(rules, (uint16_t)(now.day_index + offset),
-                (uint8_t)((weekday + offset) % 7u), &source);
-            if (school) state->school.forecast_count[offset] = school->count;
-        }
-    }
+    ptc_school_project_status(rules, now.day_index, weekday, now.minute_of_day,
+        &runtime_state->school_skips, &state->school);
     if (state->school.current.active) {
         state->daily_restriction_active = false;
         state->daily_buffer_available = false;

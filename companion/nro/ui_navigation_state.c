@@ -527,6 +527,7 @@ bool ptc_ui_open_today_settings(PtcUiModel *model, int index)
         model->bedtime_section_focused = false;
         model->bedtime_master_focused = false;
         model->bedtime_editor_day = ptc_ui_weekday_for_display_slot(0);
+        model->school_editor_day = model->day_index ? ptc_weekday_from_day_index(model->day_index) : 1;
         model->plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
     } else {
         if (!model->dock_dirty) model->draft_dock_policy = model->dock_policy;

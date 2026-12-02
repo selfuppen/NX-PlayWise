@@ -462,7 +462,9 @@
         else if (action == PTC_OVERLAY_PARENT_WAIVE_DOCK)
             draw_child_icon(renderer, ChildCardKind::Dock, x, y, color);
         else if (action == PTC_OVERLAY_PARENT_SKIP_BEDTIME ||
-                 action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP || action == PTC_OVERLAY_PARENT_DISABLE_BEDTIME)
+                 action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
+                 action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP ||
+                 action == PTC_OVERLAY_PARENT_DISABLE_BEDTIME)
             draw_child_icon(renderer, ChildCardKind::Bedtime, x, y, color);
         else if (action == PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT) {
             draw_outline(renderer, x + 4, y + 4, 16, 14, 2, color);
@@ -553,8 +555,8 @@
         case PTC_OVERLAY_PARENT_SKIP_BEDTIME: return ptc_schedule_id_is_school(
             ptc_overlay_parent_skip_instance_id(&displayed_summary_)) ? PTC_UI_T_SCHOOL_SKIP : PTC_UI_T_SKIP_BEDTIME;
         case PTC_OVERLAY_PARENT_SKIP_EYE_CARE: return PTC_UI_T_EYE_CARE_SKIP;
-        case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP: return displayed_summary_.school.skipped.active ?
-            PTC_UI_T_SCHOOL_UNSKIP : PTC_UI_T_RESTORE_THIS_BEDTIME;
+        case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP: return PTC_UI_T_RESTORE_THIS_BEDTIME;
+        case PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP: return PTC_UI_T_SCHOOL_UNSKIP;
         case PTC_OVERLAY_PARENT_DISABLE_BEDTIME: return PTC_UI_T_TURN_OFF_BEDTIME_PLAN;
         case PTC_OVERLAY_PARENT_WAIVE_DOCK: return PTC_UI_T_DOCK_WAIVE;
         case PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT: return PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE;
@@ -565,17 +567,42 @@
     PtcScheduleWindow school_action_window(int action) const
     {
         const auto &school = displayed_summary_.school;
-        if (action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return school.skipped;
+        if (action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) return school.skipped;
         if (action == PTC_OVERLAY_PARENT_SKIP_BEDTIME &&
             ptc_schedule_id_is_school(ptc_overlay_parent_skip_instance_id(&displayed_summary_)))
             return school.current.active ? school.current : school.next;
         return {};
     }
 
+    bool school_window_is_active_now(const PtcScheduleWindow &window) const
+    {
+        if (!window.active || !displayed_summary_.valid ||
+            window.start_day_index != displayed_summary_.day_index) return false;
+        int minute = -1;
+        if (displayed_summary_.local_clock_available && displayed_summary_.local_second_of_day >= 0) {
+            const u64 tick = armGetSystemTick();
+            const int64_t elapsed = (last_refresh_tick_ != 0 && tick >= last_refresh_tick_)
+                ? static_cast<int64_t>(armTicksToNs(tick - last_refresh_tick_) / 1000000000ULL)
+                : 0;
+            int64_t sec = displayed_summary_.local_second_of_day + elapsed;
+            if (sec >= 86400) return false;
+            minute = static_cast<int>(sec / 60);
+        } else {
+            const std::time_t now = std::time(nullptr);
+            std::tm local{};
+            if (localtime_r(&now, &local)) minute = local.tm_hour * 60 + local.tm_min;
+        }
+        return minute >= static_cast<int>(window.start_minute) &&
+            minute < static_cast<int>(window.end_minute);
+    }
+
     bool parent_confirm_immediate() const
     {
+        if (parent_action_ == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP)
+            return school_window_is_active_now(parent_school_window_);
         if (parent_action_ != PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return false;
-        if (parent_school_window_.active) return parent_school_window_.start_day_index == displayed_summary_.day_index;
+        if (parent_bedtime_window_id_ != 0 &&
+            displayed_summary_.bedtime_window_instance_id != parent_bedtime_window_id_) return false;
         return displayed_summary_.bedtime_active && displayed_summary_.bedtime_skipped;
     }
 
@@ -597,7 +624,8 @@
         if (action == PTC_OVERLAY_PARENT_ADD_MINUTES ||
             action == PTC_OVERLAY_PARENT_SKIP_BEDTIME ||
             action == PTC_OVERLAY_PARENT_SKIP_EYE_CARE || action == PTC_OVERLAY_PARENT_WAIVE_DOCK ||
-            action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return false;
+            action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
+            action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) return false;
         return true;
     }
 

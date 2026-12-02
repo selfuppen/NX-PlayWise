@@ -61,7 +61,7 @@ PTC_UI_TEXT_VALUE(PTC_UI_T_NOTE_THE_EXTRA_TIME_CODE_IS_ONLY, "Grant codes are si
 PTC_UI_TEXT_VALUE(PTC_UI_T_OFFLINE_GRANT_CODE_USAGE_GUIDE, "Offline grant code usage guide")
 PTC_UI_TEXT_VALUE(PTC_UI_T_GRANT_TODAY_REDEEMED, "Today in history: %u redeemed · %u min added")
 PTC_UI_TEXT_VALUE(PTC_UI_T_THE_EXTRA_TIME_CODE_INCLUDES_ANTI_REPLAY, "• Anti-replay and same-day verification prevent reuse and cross-day redemption")
-PTC_UI_TEXT_VALUE(PTC_UI_T_RECORDS_CREDIT_ADJUSTMENT_OFFLINE_GRANT_BEDTIME_SKIP, "• Records credit adjustment, offline grant, bedtime skip and protection events.")
+PTC_UI_TEXT_VALUE(PTC_UI_T_RECORDS_CREDIT_ADJUSTMENT_OFFLINE_GRANT_BEDTIME_SKIP, "• Records credit adjustment, offline grant, block-hour skip, and protection events.")
 PTC_UI_TEXT_VALUE(PTC_UI_T_GRANT_CODE_PROCESSING_FAILED, "Grant code processing failed")
 PTC_UI_TEXT_VALUE(PTC_UI_T_THE_GRANT_WAS_SUCCESSFUL_AND_TODAY_S, "The grant was successful and today's host usage quota has been updated.")
 PTC_UI_TEXT_VALUE(PTC_UI_T_ALL_GRANT_CODE_USAGE_RECORDS_HAVE_BEEN, "All grant code usage records have been cleared.")

@@ -485,6 +485,11 @@ void poll_result(UiState *ui, bool force)
             snprintf(ui->model.message, sizeof(ui->model.message), ptc_ui_text(PTC_UI_T_S_SAVED_AND_APPLIED),
                 ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
         }
+        if (strcmp(ui->model.result_type, "set_school_policy") == 0 &&
+            ui->model.error_code == PTC_ERR_OVERLAY_UNVERIFIED) {
+            open_confirm_overlay(ui, PTC_UI_OPERATION_CONFIRM_SCHOOL,
+                ptc_ui_text(PTC_UI_T_SCHOOL_TITLE), ptc_ui_text(PTC_UI_T_SCHOOL_OVERLAY_RISK_CONFIRM));
+        }
         if (ui->model.error_code == PTC_ERR_SCHOOL_INSTANCE_NOT_ACTIVE &&
             (!strcmp(ui->model.result_type, "skip_school") || !strcmp(ui->model.result_type, "clear_school_skip"))) {
             submit_status(ui);
@@ -502,6 +507,20 @@ void poll_result(UiState *ui, bool force)
                 if (strcmp(ui->model.result_status, "ok") == 0) {
                     ui->model.overlay = PTC_UI_OVERLAY_NONE;
                     save_dock_from_page(ui);
+                }
+                return;
+            }
+            if (ui->pending_school_save) {
+                ui->pending_school_save = false;
+                if (strcmp(ui->model.result_status, "ok") == 0) {
+                    ui->model.overlay = PTC_UI_OVERLAY_NONE;
+                    ui->model.bedtime_official_setting_confirmed = true;
+                    ui->model.bedtime_policy.unverified_overlay_risk_accepted = true;
+                    save_school_from_page(ui);
+                    if (!ui->waiting && ui->model.overlay != PTC_UI_OVERLAY_CONFIRM)
+                        cancel_bedtime_navigation(ui);
+                } else {
+                    cancel_bedtime_navigation(ui);
                 }
                 return;
             }

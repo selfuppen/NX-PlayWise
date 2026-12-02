@@ -93,22 +93,26 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
     if (disable_flag) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
     }
+    if (!load_rules_for_day(sysmodule, now.day_index, &rules)) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_RULES_INVALID, now.day_index);
+    }
+    if (!load_state(sysmodule, &runtime_state)) {
+        return finish_with_error(sysmodule, request, "release", true,
+            request->type == PTC_REQUEST_ADD_TODAY_MINUTES ? PTC_ERR_RULES_INVALID : PTC_ERR_BAD_REQUEST,
+            now.day_index);
+    }
     if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES) {
-        PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
-        if (schedule_error != PTC_ERR_OK)
-            return finish_with_error(sysmodule, request, "release", true, schedule_error, now.day_index);
+        PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
+        if (schedule.bedtime.active)
+            return finish_with_error(sysmodule, request, "release", true, PTC_ERR_BEDTIME_ACTIVE, now.day_index);
+        if (schedule.school.active)
+            return finish_with_error(sysmodule, request, "release", true, PTC_ERR_SCHOOL_ACTIVE, now.day_index);
     }
     if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES && dock_blocks_grants(sysmodule, now))
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DOCK_ACTIVE, now.day_index);
     if (request->type == PTC_REQUEST_ADD_TODAY_MINUTES && eye_care_blocks_grants(sysmodule)) {
         return finish_with_error(sysmodule, request, "release", true,
             PTC_ERR_EYE_CARE_ACTIVE, now.day_index);
-    }
-    if (!load_rules(sysmodule, &rules)) {
-        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_RULES_INVALID, now.day_index);
-    }
-    if (!load_state(sysmodule, &runtime_state)) {
-        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_BAD_REQUEST, now.day_index);
     }
     dock_sample_usage(sysmodule, &rules, &runtime_state, now);
     if (dock_policy_enabled(&rules) && !save_state(sysmodule, &runtime_state, now.unix_seconds))
@@ -143,10 +147,21 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
         }
         if (request->type == PTC_REQUEST_SET_BEDTIME_POLICY && runtime_state.bedtime_enforced) {
             PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
-            if (!schedule.bedtime.active && !schedule.school.active) {
-                err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now);
+            if (!schedule.bedtime.active && schedule.school.active && !runtime_state.schedule_recompose) {
+                runtime_state.schedule_recompose = true;
+                if (!save_state(sysmodule, &runtime_state, now.unix_seconds)) {
+                    err = PTC_ERR_STORAGE_WRITE_FAILED;
+                    if (recovery_owned_by(sysmodule, request) && !recovery_rollback(sysmodule)) {
+                        write_disable_flag(sysmodule, "transaction_restore_failed\n");
+                        err = PTC_ERR_RECOVERY_FAILED;
+                    }
+                    return finish_with_error(sysmodule, request, "release", false, err, now.day_index);
+                }
+            } else if (!schedule.bedtime.active && !schedule.school.active) {
+                bool rolled_back = false;
+                err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now, &rolled_back);
                 if (err != PTC_ERR_OK) {
-                    write_disable_flag(sysmodule, "bedtime_restore_failed\n");
+                    if (!rolled_back) write_disable_flag(sysmodule, "bedtime_restore_failed\n");
                     return finish_with_error(sysmodule, request, "release", false,
                         PTC_ERR_BEDTIME_RECOVERY_FAILED, now.day_index);
                 }

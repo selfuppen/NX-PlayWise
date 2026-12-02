@@ -141,7 +141,7 @@ static PtcErrorCode restore_bedtime_settings_only(PtcSysmodule *sysmodule,
 
 PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *request,
     const PtcRules *rules,
-    PtcRuntimeState *runtime_state, PtcClockSnapshot now)
+    PtcRuntimeState *runtime_state, PtcClockSnapshot now, bool *rolled_back_out)
 {
     PtcPctlSettingsSnapshot snapshot;
     PtcPctlSettingsSnapshot restored;
@@ -151,7 +151,9 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
     uint16_t snapshot_start_day = 0;
     bool raw_restored = false;
     bool timer_restored = false;
+    bool rolled_back = false;
     PtcErrorCode err;
+    if (rolled_back_out) *rolled_back_out = false;
     if (!runtime_state->bedtime_enforced) return PTC_ERR_OK;
     if (!recovery_begin(sysmodule, request, now)) return PTC_ERR_PCTL_BACKUP_FAILED;
     if (dock_policy_blocks(sysmodule, rules, runtime_state, now) || runtime_state->eye_care_resting) {
@@ -160,10 +162,18 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
             ptc_weekday_from_day_index(now.day_index), &observed);
         if (err != PTC_ERR_OK || !target_settings_observed(PTC_PCTL_TARGET_BLOCKED, 0, &observed))
             err = apply_target(sysmodule, request, now, "release", PTC_PCTL_TARGET_BLOCKED, 0);
-        if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        if (err != PTC_ERR_OK) {
+            rolled_back = request != NULL && err != PTC_ERR_RECOVERY_FAILED && !recovery_path_exists(sysmodule);
+            if (rolled_back_out) *rolled_back_out = rolled_back;
+            return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        }
         err = observe_target_with_optional_activation(sysmodule, request, now, "release",
             PTC_PCTL_TARGET_BLOCKED, 0, "bedtime_other_restriction", &observed);
-        if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        if (err != PTC_ERR_OK) {
+            if (request && recovery_owned_by(sysmodule, request)) rolled_back = recovery_rollback(sysmodule);
+            if (rolled_back_out) *rolled_back_out = rolled_back;
+            return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        }
     } else if (!runtime_state->schedule_recompose && now.day_index == runtime_state->bedtime_start_day_index &&
         load_bedtime_snapshot(sysmodule, &snapshot, &snapshot_instance, &snapshot_start_day) &&
         snapshot_instance == runtime_state->bedtime_window_instance_id &&
@@ -174,7 +184,11 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
         } else {
             err = restore_snapshot_exact(sysmodule, &snapshot, &restored, &status,
                 ptc_weekday_from_day_index(now.day_index), &raw_restored, &timer_restored);
-            if (err != PTC_ERR_OK || !raw_restored || !timer_restored) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+            if (err != PTC_ERR_OK || !raw_restored || !timer_restored) {
+                if (recovery_owned_by(sysmodule, request)) rolled_back = recovery_rollback(sysmodule);
+                if (rolled_back_out) *rolled_back_out = rolled_back;
+                return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+            }
         }
     } else {
         PtcDayRule base = ptc_rules_today_rule(
@@ -183,12 +197,20 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
         PtcPctlTargetMode base_mode = ptc_compose_base_target(base, &base_minutes);
         err = apply_target(sysmodule, request, now, "release",
             base_mode, base_minutes);
-        if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        if (err != PTC_ERR_OK) {
+            rolled_back = request != NULL && err != PTC_ERR_RECOVERY_FAILED && !recovery_path_exists(sysmodule);
+            if (rolled_back_out) *rolled_back_out = rolled_back;
+            return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        }
         err = observe_target_with_optional_activation(sysmodule,
             runtime_state->schedule_recompose ? NULL : request, now,
             "release", base_mode, base_minutes,
             "bedtime_restore_base", &observed);
-        if (err != PTC_ERR_OK) return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        if (err != PTC_ERR_OK) {
+            if (request && recovery_owned_by(sysmodule, request)) rolled_back = recovery_rollback(sysmodule);
+            if (rolled_back_out) *rolled_back_out = rolled_back;
+            return PTC_ERR_BEDTIME_RECOVERY_FAILED;
+        }
     }
     runtime_state->bedtime_enforced = false;
     runtime_state->bedtime_window_instance_id = 0;
@@ -197,7 +219,11 @@ PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *req
     runtime_state->last_enforced_day_index = 0;
     runtime_state->last_enforced_mode = 0;
     runtime_state->last_enforced_minutes = 0;
-    if (!save_state(sysmodule, runtime_state, now.unix_seconds)) return PTC_ERR_STORAGE_WRITE_FAILED;
+    if (!save_state(sysmodule, runtime_state, now.unix_seconds)) {
+        if (request && recovery_owned_by(sysmodule, request)) rolled_back = recovery_rollback(sysmodule);
+        if (rolled_back_out) *rolled_back_out = rolled_back;
+        return PTC_ERR_STORAGE_WRITE_FAILED;
+    }
     clear_bedtime_snapshot(sysmodule);
     append_event(sysmodule, request, "bedtime_recovered", PTC_ERR_OK,
         now.day_index == snapshot_start_day ? "same_day_snapshot" : "current_day_rule");
@@ -292,9 +318,10 @@ static bool process_bedtime_recovery_request(PtcSysmodule *sysmodule, const PtcR
     if (!remaining.school.active && current.active && state.bedtime_enforced &&
         (request->type == PTC_REQUEST_DISABLE_BEDTIME ||
          request->bedtime_window_instance_id == current.window_instance_id)) {
-        err = restore_bedtime_base(sysmodule, request, &rules, &state, now);
+        bool rolled_back = false;
+        err = restore_bedtime_base(sysmodule, request, &rules, &state, now, &rolled_back);
         if (err != PTC_ERR_OK) {
-            write_disable_flag(sysmodule, "bedtime_restore_failed\n");
+            if (!rolled_back) write_disable_flag(sysmodule, "bedtime_restore_failed\n");
             return finish_with_error(sysmodule, request, "release", false,
                 PTC_ERR_BEDTIME_RECOVERY_FAILED, now.day_index);
         }
@@ -393,7 +420,12 @@ static bool process_school_request(PtcSysmodule *sysmodule, const PtcRequest *re
     if ((save_policy && !save_rules(sysmodule, &rules)) || !save_state(sysmodule, &state, now.unix_seconds)) {
         err = PTC_ERR_STORAGE_WRITE_FAILED;
     } else if (changed_now && disabled && state.bedtime_enforced && !after.bedtime.active && !after.school.active) {
-        err = restore_bedtime_base(sysmodule, request, &rules, &state, now);
+        bool rolled_back = false;
+        err = restore_bedtime_base(sysmodule, request, &rules, &state, now, &rolled_back);
+        if (err != PTC_ERR_OK && !rolled_back && !recovery_owned_by(sysmodule, request)) {
+            write_disable_flag(sysmodule, "school_transaction_restore_failed\n");
+            err = PTC_ERR_RECOVERY_FAILED;
+        }
     } else if (changed_now && !disabled &&
         (!ptc_sysmodule_enforce_request(sysmodule, request) || !load_state(sysmodule, &state) ||
          state.apply_pending_confirmation)) {

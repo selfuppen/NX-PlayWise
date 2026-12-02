@@ -194,7 +194,11 @@ void finish_bedtime_navigation(UiState *ui)
     ui->model.bedtime_switch_pending = false;
     if (section >= PTC_UI_BEDTIME_WEEKLY && section <= PTC_UI_BEDTIME_SCHOOL) {
         ui->model.bedtime_section = (PtcUiBedtimeSection)section;
-        ui->model.selected_index = 0;
+        ui->model.selected_index = (section == PTC_UI_BEDTIME_SCHOOL) ? PTC_UI_SCHOOL_ENABLE : 0;
+        if (section == PTC_UI_BEDTIME_SCHOOL && !ui->model.school_dirty) {
+            ui->model.school_editor_day = ui->model.day_index
+                ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
+        }
         ui->model.bedtime_section_focused = false;
         ui->model.parent_footer_focused = false;
         update_bedtime_dirty(ui);
@@ -203,7 +207,7 @@ void finish_bedtime_navigation(UiState *ui)
     }
 }
 
-static void save_school_from_page(UiState *ui)
+void save_school_from_page(UiState *ui)
 {
     PtcUiModel *model = &ui->model;
     if (!model->school_dirty) return;
@@ -213,7 +217,14 @@ static void save_school_from_page(UiState *ui)
     }
 #ifndef PLAYWISE_EDEN
     if (model->draft_school_policy.enabled && !model->bedtime_official_setting_confirmed) {
+        ui->pending_school_save = true;
         submit_bedtime_confirmation(ui);
+        return;
+    }
+    if (model->draft_school_policy.enabled && !model->school_policy.enabled &&
+        !model->bedtime_overlay_verified && !model->bedtime_policy.unverified_overlay_risk_accepted) {
+        open_confirm_overlay(ui, PTC_UI_OPERATION_CONFIRM_SCHOOL,
+            ptc_ui_text(PTC_UI_T_SCHOOL_TITLE), ptc_ui_text(PTC_UI_T_SCHOOL_OVERLAY_RISK_CONFIRM));
         return;
     }
 #endif
@@ -224,8 +235,10 @@ static void save_school_from_page(UiState *ui)
     rules.calendar = model->calendar;
     bool needs_hold = rules.school.enabled && !model->school_status.current.active;
     if (needs_hold && ptc_ui_status_is_fresh(model, (int64_t)now) && local) {
+        PtcSchoolSkips skips = {0};
+        if (model->school_status.skipped.active) skips.ids[0] = model->school_status.skipped.window_instance_id;
         PtcScheduleEvaluation schedule = ptc_schedule_evaluate(&rules, model->day_index,
-            ptc_weekday_from_day_index(model->day_index), (uint16_t)(local->tm_hour * 60 + local->tm_min), 0, NULL);
+            ptc_weekday_from_day_index(model->day_index), (uint16_t)(local->tm_hour * 60 + local->tm_min), 0, &skips);
         needs_hold = schedule.school.active;
     }
     if (needs_hold) {
@@ -298,7 +311,11 @@ void select_bedtime_section(UiState *ui, int section)
         return;
     }
     ui->model.bedtime_section = (PtcUiBedtimeSection)section;
-    ui->model.selected_index = 0;
+    ui->model.selected_index = (section == PTC_UI_BEDTIME_SCHOOL) ? PTC_UI_SCHOOL_ENABLE : 0;
+    if (section == PTC_UI_BEDTIME_SCHOOL && !ui->model.school_dirty) {
+        ui->model.school_editor_day = ui->model.day_index
+            ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
+    }
     ui->model.bedtime_section_focused = false;
     ui->model.parent_footer_focused = false;
     update_bedtime_dirty(ui);
@@ -314,6 +331,28 @@ static void school_mark_dirty(UiState *ui)
 {
     ui->model.school_dirty = true;
     update_bedtime_dirty(ui);
+}
+
+void school_set_date_mode(UiState *ui, PtcBedtimeOverrideMode mode)
+{
+    PtcUiModel *model = &ui->model;
+    PtcSchoolPolicy *draft = &model->draft_school_policy;
+    if (ui->waiting || model->disable_flag_present) return;
+    model->selected_index = PTC_UI_SCHOOL_DATE_MODE;
+    if (mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
+        mode != PTC_BEDTIME_OVERRIDE_DISABLED &&
+        mode != PTC_BEDTIME_OVERRIDE_CUSTOM) return;
+    if (draft->date_mode == mode) return;
+    draft->date_mode = mode;
+    if (draft->date_mode != PTC_BEDTIME_OVERRIDE_CUSTOM) model->school_edit_date = false;
+    if (draft->date_end < model->day_index) draft->date_start = draft->date_end = model->day_index;
+    if (draft->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM && !draft->date_windows.count) {
+        int ed = (model->school_editor_day >= 0 && model->school_editor_day < 7)
+            ? model->school_editor_day : ptc_ui_weekday_for_display_slot(0);
+        draft->date_windows = draft->week[ed];
+        if (!draft->date_windows.count) draft->date_windows = (PtcSchoolDay){1, {{480, 720}}};
+    }
+    school_mark_dirty(ui);
 }
 
 void school_accept_time(UiState *ui, uint16_t minute)
@@ -362,14 +401,8 @@ void school_page_action(UiState *ui, int field)
     case PTC_UI_SCHOOL_ENABLE: draft->enabled = !draft->enabled; break;
     case PTC_UI_SCHOOL_HOLIDAYS: draft->pause_on_holidays = !draft->pause_on_holidays; break;
     case PTC_UI_SCHOOL_DATE_MODE:
-        draft->date_mode = (PtcBedtimeOverrideMode)((draft->date_mode + 1) % 3);
-        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_CUSTOM) model->school_edit_date = false;
-        if (draft->date_end < model->day_index) draft->date_start = draft->date_end = model->day_index;
-        if (draft->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM && !draft->date_windows.count) {
-            draft->date_windows = draft->week[model->school_editor_day];
-            if (!draft->date_windows.count) draft->date_windows = (PtcSchoolDay){1, {{480, 720}}};
-        }
-        break;
+        school_set_date_mode(ui, (PtcBedtimeOverrideMode)((draft->date_mode + 1) % 3));
+        return;
     case PTC_UI_SCHOOL_DATE_START:
         if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
             edit_date_range_start(ui, &draft->date_start, &draft->date_end)) school_mark_dirty(ui);
@@ -401,6 +434,9 @@ void school_page_action(UiState *ui, int field)
             for (unsigned i = index + 1; i < day->count; ++i) day->windows[i - 1] = day->windows[i];
             day->windows[--day->count] = (PtcSchoolWindow){0};
             model->selected_index = field - 2;
+            if (model->school_edit_date && day->count == 0) {
+                snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_DATE_EMPTY_HINT));
+            }
             break;
         }
         bool start = part % 3 == 0;

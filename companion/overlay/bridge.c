@@ -468,8 +468,11 @@ const char *ptc_overlay_parent_action_unavailable_reason(
         if (summary->dock_waived_today) return ptc_ui_text(PTC_UI_T_DOCK_WAIVED);
         return summary->force_docked || summary->undocked_limit_enabled ? NULL : ptc_ui_text(PTC_UI_T_DOCK_OFF);
     case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP:
-        return summary->school.skipped.active || summary->bedtime_skipped_window_available ?
+        return summary->bedtime_skipped_window_available ?
             NULL : ptc_ui_text(PTC_UI_T_THIS_BEDTIME_WAS_NOT_SKIPPED);
+    case PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP:
+        return summary->school.skipped.active ?
+            NULL : ptc_ui_text(PTC_UI_T_NO_SKIPPED_SCHOOL_WINDOW);
     case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
         return summary->bedtime_enabled ? NULL : ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE_IS_NOT_ENABLED);
     default:
@@ -566,6 +569,10 @@ void ptc_overlay_format_child_restriction_summary(
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_ALERT_BEDTIME_ACTIVE_PRESS_FOR_DETAILS));
         return;
     }
+    if (summary->school.current.active) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_ALERT_SCHOOL_ACTIVE_PRESS_FOR_DETAILS));
+        return;
+    }
     if (summary->dock_restriction_active) {
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_DOCK_CONNECT));
         return;
@@ -616,6 +623,10 @@ void ptc_overlay_format_child_restriction_detail(
     }
     if (summary->bedtime_active && !summary->bedtime_skipped) {
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_BEDTIME_ACTIVE_PLAY_RESTRICTED_EVEN_IF_LIMIT));
+        return;
+    }
+    if (summary->school.current.active) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE_PLAY_RESTRICTED_EVEN_IF_LIMIT));
         return;
     }
     if (summary->dock_restriction_active) {

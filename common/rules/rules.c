@@ -348,10 +348,16 @@ const PtcSchoolDay *ptc_school_resolve_day(const PtcRules *rules, uint16_t day_i
         return rules->school.date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM ? &rules->school.date_windows : NULL;
     }
     bool covered = false;
-    if (rules->school.pause_on_holidays && ptc_holiday_calendar_classify_in(rules->calendar,
-            day_index, &covered) == PTC_CALENDAR_DAY_STATUTORY_HOLIDAY && covered) {
-        *source = PTC_BEDTIME_SOURCE_STATUTORY_HOLIDAY;
-        return NULL;
+    if (rules->school.pause_on_holidays) {
+        PtcCalendarDayType day_type = ptc_holiday_calendar_classify_in(rules->calendar, day_index, &covered);
+        if (covered && day_type == PTC_CALENDAR_DAY_STATUTORY_HOLIDAY) {
+            *source = PTC_BEDTIME_SOURCE_STATUTORY_HOLIDAY;
+            return NULL;
+        }
+        if (covered && day_type == PTC_CALENDAR_DAY_MAKEUP_WORKDAY) {
+            *source = PTC_BEDTIME_SOURCE_MAKEUP_WORKDAY;
+            return &rules->school.week[1];
+        }
     }
     return &rules->school.week[weekday % 7u];
 }
@@ -429,4 +435,37 @@ PtcScheduleWindow ptc_school_next_window(const PtcRules *rules, uint16_t day_ind
         }
     }
     return (PtcScheduleWindow){0};
+}
+
+void ptc_school_project_status(const PtcRules *rules, uint16_t day_index,
+    uint8_t weekday, uint16_t minute_of_day, const PtcSchoolSkips *skips, PtcSchoolStatus *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->available = true;
+    if (!rules) return;
+    out->enabled = rules->school.enabled;
+    if (!rules->school.enabled) return;
+    for (unsigned offset = 0; offset < 8u && (uint32_t)day_index + offset <= UINT16_MAX; ++offset) {
+        uint16_t day = (uint16_t)(day_index + offset);
+        PtcBedtimeSource source;
+        const PtcSchoolDay *school = ptc_school_resolve_day(rules, day,
+            (uint8_t)((weekday + offset) % 7u), &source);
+        if (!school) continue;
+        if (offset < 7u) out->forecast_count[offset] = school->count;
+        for (unsigned i = 0; i < school->count; ++i) {
+            PtcScheduleWindow window = school_window(day, school->windows[i], source);
+            bool skipped = ptc_school_is_skipped(skips, window.window_instance_id);
+            if (!offset && !skipped && !out->current.active &&
+                window.start_minute <= minute_of_day && minute_of_day < window.end_minute) {
+                out->current = window;
+            }
+            if (!skipped && !out->next.active && (offset > 0u || window.start_minute > minute_of_day)) {
+                out->next = window;
+            }
+            if (skipped && !out->skipped.active && (offset > 0u || window.end_minute > minute_of_day)) {
+                out->skipped = window;
+            }
+        }
+    }
 }

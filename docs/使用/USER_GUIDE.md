@@ -14,7 +14,7 @@ This guide is intended for parents and children using **PlayWise** (Repository: 
 > PlayWise relies on Nintendo's native Parental Controls for playtime tracking and restrictions (screen-on time in HOME and System Settings also counts). Before installing, enable official Parental Controls and verify on a non-critical game that playtime counts down and restrictions trigger as expected. If your Switch clock is out of sync, Parental Controls may not enforce limits properly—sync time online with DBI or QuickNTP if needed ([Enable Nintendo Parental Controls](#enable-nintendo-parental-controls) · [Synchronize the Switch Clock](#synchronize-the-switch-clock)).
 
 > [!WARNING]
-> Once daily playtime is exhausted or bedtime restrictions take effect, Nintendo's native lock screen dialog may prevent games, Homebrew Menu, HOME menu, System Settings, and the PlayWise console app from being opened. On the Switch side, PlayWise provides the in-game overlay (Tesla Overlay) as the primary on-device access and recovery interface; make sure to install and test the overlay before configuring strict limits. The native Nintendo dialog can still be temporarily unlocked using your official Nintendo Parental Controls PIN; this is a completely separate authorization from the PlayWise PIN.
+> Once daily playtime is exhausted or blocked play hours (bedtime or school hours) take effect, Nintendo's native lock screen dialog may prevent games, Homebrew Menu, HOME menu, System Settings, and the PlayWise console app from being opened. On the Switch side, PlayWise provides the in-game overlay (Tesla Overlay) as the primary on-device access and recovery interface; make sure to install and test the overlay before configuring strict limits. The native Nintendo dialog can still be temporarily unlocked using your official Nintendo Parental Controls PIN; this is a completely separate authorization from the PlayWise PIN.
 
 ## Installation
 
@@ -160,11 +160,11 @@ This procedure deletes PlayWise PINs, pairing secrets, plans, claim and redempti
 
 Open Parent → Security & Preferences → Config backup & import. Back up all rules, preferences, PIN/pairing data and saved calendars to `sdmc:/switch/playwise/backups/config-backup.json`. Keep it private: it contains the grant key. Verify the PIN and confirm overwriting an existing backup; a failed write preserves the previous file.
 
-Preview the timestamp and source device, then choose among eleven groups. Ordinary groups start selected; PIN and pairing do not. Select all/clear are available; expired today adjustments cannot be selected. Unselected settings, played time, non-TV use, buffer eligibility and replay records stay local. Review today's merged allowance/restrictions, verify the current PIN, and hold to import immediately.
+Preview the timestamp and source device, then choose among twelve groups. Ordinary groups (including school hours) start selected; PIN and pairing do not. Select all/clear are available; expired today adjustments cannot be selected. Unselected settings, played time, non-TV use, buffer eligibility and replay records stay local. Review today's merged allowance/restrictions, verify the current PIN, and hold to import immediately.
 
 Selecting PIN also requires the backup PIN and ends the parent session after success. Selecting pairing restores the device name/URL and generates a fresh grant key: pair the phone again; old codes expire. Environment qualifications, setup authorization, PCTL snapshots, external hbmenu configuration and logs do not migrate. First restriction enable requires local Nintendo-control/overlay confirmation. Invalid files change nothing; write/readback failures roll back the whole import, with recovery materials retained in protection if rollback fails.
 
-![Eleven import groups and preview](../images/usage-en/settings/config-backup-light.png)
+![Twelve import groups and preview](../images/usage-en/settings/config-backup-light.png)
 
 <details>
 <summary>Backup and restore: creating a backup, sensitive data and invalid files</summary>
@@ -182,14 +182,14 @@ Selecting PIN also requires the backup PIN and ends the parent session after suc
 Parent Zone consists of five top-level tabs: **Today's Schedule, Time Plans, Offline Grants, Security & Preferences, Support & Recovery**. Press controller `L/R` shoulder buttons to cycle through tabs. The top status bar displays console local time, remaining playtime for today, and last update timestamp; if status has not updated for over 120 seconds, it displays the rule category and timestamp labeled "Last Confirmed" with a prompt to press `Y` to refresh, hiding outdated remaining minutes. When status has not yet been fetched on first launch, it likewise prompts pressing `Y` to refresh.
 
 - **Today's Schedule**: The default landing page in Parent Zone, designed for immediate, highest-priority temporary interventions for today's playtime;
-- **Time Plans**: Edit long-term rules including weekly schedules, national holidays, scheduled date limits, bedtime rules, and autonomy buffer policies;
+- **Time Plans**: Edit long-term rules including weekly schedules, national holidays, scheduled date limits, blocked play hours (bedtime and school hours), eye care breaks, TV mode rules, and autonomy buffer policies;
 - **Offline Grants**: Generate 8-digit offline grant codes on the Switch console or parental phone/PC for children to redeem when restricted;
 - **Security & Preferences**: Modify PIN, theme, Parent Zone shortcut, and view on-device family activity history;
 - **Support & Recovery**: Independent top-level tab offering playtime management activation, retry repair, emergency disable, restore pre-installation settings, and diagnostic log export.
 
 #### Child Zone Home and Usage Details
 
-The Child Zone home screen presents the current state at a glance: the left panel shows today's remaining playtime alongside used and remaining minutes under the progress gauge; the right panel shows Eye Care, Bedtime, and TV Mode rule cards; the bottom row holds the seven-day forecast and quick entries for grant codes, Self Buffer, and usage details.
+The Child Zone home screen presents the current state at a glance: the left panel shows today's remaining playtime alongside used and remaining minutes under the progress gauge; the rule strip displays Eye Care, Bedtime, School Hours, and TV Mode chips; the bottom row holds the seven-day forecast (showing bedtime start times and school period counts) and quick entries for grant codes, Self Buffer, and usage details.
 
 Press `+` or tap **Usage details** to open the read-only breakdown showing today's total, used, and remaining time along with each independent rule's status. Readings older than 120 seconds or after a failed refresh show as unconfirmed until you press `Y` to refresh.
 
@@ -206,21 +206,21 @@ PlayWise employs a robust **two-stage adjudication** pipeline paired with **four
 - **Step ② Multi-Gate Enforcement (Can the child play right now?)**:
   After calculating today's total quota, the session passes through 4 independent verification gates—**all gates must show green to allow play; any red gate immediately halts gameplay**:
   1. **Daily Total Allowance**: Whether cumulative playtime today has reached the daily limit;
-  2. **Bedtime Window**: Whether current clock falls within the nighttime curfew;
+  2. **Blocked Play Hours (Bedtime & School Hours)**: Whether current clock falls within a nighttime bedtime curfew or daytime school period;
   3. **Eye Care Breaks**: Whether continuous screen time has reached the limit;
   4. **TV Mode Rules**: Whether handheld / tabletop small-screen quota is exhausted (encouraging docking to the TV to protect eyesight).
 - **Three Core Principles**:
   - **Gates Operate Independently**: Triggering any single restriction immediately restricts gameplay; waiving or adjusting one does not bypass the others;
-  - **Grants Only Add Total Time**: Offline grant codes, quick grants, and autonomy buffers only replenish total daily quota; bedtime and eye care breaks still apply at their scheduled times;
+  - **Grants Only Add Total Time**: Offline grant codes, quick grants, and autonomy buffers only replenish total daily quota; bedtime, school hours, and eye care breaks still apply at their scheduled times;
   - **Docked Play Preserves Handheld Quota**: Docking to a TV only consumes total daily allowance without deducting from the handheld quota; undocking resumes counting against the handheld limit.
 
 #### 2. Daily Schedule & Continuous Usage Projection: 24-Hour Horizon at a Glance
 
 ![Today's plan and status preview](../images/usage-en/parent/today-planning-light.png)
 
-- **Today's 24-Hour Schedule Timeline**: Visually renders bedtime lockouts across the day (e.g., 00:00–07:00 and 21:30–24:00) alongside the current clock cursor, during which gameplay is prohibited regardless of remaining quota.
+- **Today's 24-Hour Schedule Timeline**: Visually renders bedtime and daytime school lockout bands across the day alongside the current clock cursor, during which gameplay is prohibited regardless of remaining quota.
 - **Continuous Usage Projection**: Simulates playtime progression based on current mode and eye care intervals (e.g., play starts at 16:00 → 10-minute eye break at 16:15 → gameplay resumes at 16:25 → handheld quota exhausted at 16:28; docking to TV allows using the remaining 33 minutes of total allowance).
-- **Health Management Dashboard**: Synchronously presents total allowance balance, handheld quota remaining, eye care phase/countdown, and bedtime window countdown on a single screen.
+- **Health Management Dashboard**: Synchronously presents total allowance balance, handheld quota remaining, eye care phase/countdown, and blocked play hours (bedtime/school) status on a single screen.
 
 ### Today's Schedule
 
@@ -229,12 +229,12 @@ PlayWise employs a robust **two-stage adjudication** pipeline paired with **four
 - **Highest-Priority Temporary Override**: Temporary adjustments made here take absolute precedence over scheduled date limits, national holiday allowances, and regular weekly schedules;
 - **Single-Day Validity Without Disrupting Long-Term Plans**: All adjustments made on this page apply only to the current day. At 00:00 midnight, they automatically expire and revert smoothly to normal regular schedules without altering or corrupting your established routine.
 
-Daily playtime limits and bedtime restrictions operate independently: setting "Unlimited Play Today" or adding minutes does not bypass bedtime limits; clearing today's adjustment reinstates underlying plans, which may decrease remaining time. Review the rule origin and projected outcome on the confirmation dialog before submitting.
+Daily playtime limits and blocked play hours (bedtime/school) operate independently: setting "Unlimited Play Today" or adding minutes does not bypass bedtime or school restrictions; clearing today's adjustment reinstates underlying plans, which may decrease remaining time. Review the rule origin and projected outcome on the confirmation dialog before submitting.
 
-The Today's Schedule tab features eight quick-action cards and a full-screen details view. The first four cards pertain to "Today's Limit Adjustments (Today Only)" and reset the next day; the other four cover bedtime skip, eye care skip, autonomy buffer, and today's TV rule waiver. Bedtime, eye care and TV rules restrict independently, while autonomy buffer adds playtime today only when eligible.
+The Today's Schedule tab features eight quick-action cards and a full-screen details view. The first four cards pertain to "Today's Limit Adjustments (Today Only)" and reset the next day; the other four cover bedtime/school skip, eye care skip, autonomy buffer, and today's TV rule waiver. Bedtime, school hours, eye care and TV rules restrict independently, while autonomy buffer adds playtime today only when eligible.
 
 1. **Set Today's Limit (Total Playtime for Today)**:
-   - **Status Badge**: The top-right badge indicates current limit status: "Active", "Unlimited", "Unset" (determined by long-term schedule), "Cleared" (temporary adjustment just removed), "Pending", "Awaiting Confirmation", "Bedtime Restricted", or "Disabled".
+   - **Status Badge**: The top-right badge indicates current limit status: "Active", "Unlimited", "Unset" (determined by long-term schedule), "Cleared" (temporary adjustment just removed), "Pending", "Awaiting Confirmation", "Bedtime", "School", or "Disabled".
    - **Underlying Inheritance Explanation**: When no temporary limit is set today, the dynamic subtitle clearly explains which rule layer governs today (e.g. "Determined by weekly schedule", "Determined by national holiday", or "Determined by scheduled date limit").
    - **Adjustment & Safe Confirmation**: Press `A` or tap to enter the editor. Choose "Limited" to set total minutes, or choose "Unlimited Today"; switch modes using `ZL/ZR`. When opening the limit editor, if status is older than 120 seconds or unconfirmed, it automatically refreshes; you can also tap "Refresh Latest Status" or click right stick `R3` to refresh manually. Pressing `+` to save re-reads console status: if transitioning from unlimited back to limited today, a confirmation dialog appears first; if the new limit is less than or equal to already played time, the confirmation requires a 1-second deliberate hold. If already limited and the new limit exceeds played time, it submits directly. If refresh fails or played time is unavailable, inputs are preserved without submitting. Unlimited play, quick grants, and clearing adjustments follow their respective confirmation workflows.
 
@@ -250,32 +250,32 @@ The Today's Schedule tab features eight quick-action cards and a full-screen det
 
 3. **Unlimited Play Today**:
    - Ideal for weekend gatherings, holiday celebrations, or special reward days.
-   - Once confirmed, daily playtime limits are removed for today and status displays "Unlimited"; bedtime schedules remain independently active. At 00:00 midnight, this adjustment expires and normal routines resume.
+   - Once confirmed, daily playtime limits are removed for today and status displays "Unlimited"; bedtime and school schedules remain independently active. At 00:00 midnight, this adjustment expires and normal routines resume.
 
    ![Unlimited play today confirmation preview](../images/usage-en/parent/unlimited-confirm-dark.png)
 4. **Clear Today's Adjustments**:
    - One-click rollback of all temporary adjustments for today (including total limit, quick grants, and unlimited mode), reverting to the underlying schedule (e.g. Friday plan or holiday schedule).
    - If no temporary adjustments exist today, this card is automatically disabled and will not submit redundant requests; if cleared during the current console session, the subtitle indicates "Cleared in this session, using underlying rule".
-5. **Skip Tonight's Bedtime**:
-   - A single-instance release card for bedtime restrictions. The dynamic subtitle displays the currently active or upcoming bedtime window (e.g. `21:00 to next day 07:00`). If bedtime is currently active, a prominent "Restricted" badge appears in the top-right corner.
-   - Skips only "the currently active bedtime session" or "the upcoming session tonight", never modifying or disabling long-term bedtime plans. Bedtime will automatically lock again on the following night.
+5. **Skip Bedtime / Skip School Period**:
+   - A single-instance release card for blocked play hours (bedtime or school hours), automatically prioritizing the currently active or earliest upcoming period (and switching to "Undo school period skip" when the current/next school period has already been skipped).
+   - Skips only that single lockout session/period, never modifying or disabling long-term bedtime or school plans. Subsequent sessions will automatically lock again.
    - Clicking refreshes status, locks the window instance, prompts for PlayWise Admin PIN verification, and confirms after reviewing the release window.
-   - If bedtime schedule is turned off, no skippable session exists, or tonight's session has already been skipped, the card is grayed out with the corresponding reason; expired status triggers a refresh before evaluating availability.
+   - If both bedtime and school schedules are turned off, no skippable window remains today, or the session has already been skipped, the card is grayed out with the corresponding reason; expired status triggers a refresh before evaluating availability.
 6. **Autonomy Buffer**:
    - Displays the status of today's autonomy bonus (configured by parents in "Time Plans → Autonomy Buffer", offering a once-daily 5, 10, or 15-minute claim).
-   - The dynamic subtitle indicates: "Eligible for X min today", "Claimed today, eligible again tomorrow", "Currently disabled, configure in Time Plans", or "Currently not eligible today". When eligible, children can independently claim this buffer from the in-game overlay; the daily 1440-minute cap may result in fewer added minutes or 0, but a successful claim consumes today's eligibility. Claims cannot be made during active bedtime restrictions.
+   - The dynamic subtitle indicates: "Eligible for X min today", "Claimed today, eligible again tomorrow", "Currently disabled, configure in Time Plans", or "Currently not eligible today". When eligible, children can independently claim this buffer from the in-game overlay; the daily 1440-minute cap may result in fewer added minutes or 0, but a successful claim consumes today's eligibility. Claims cannot be made during active bedtime or school restrictions.
 7. **Skip This Eye Care Break**:
    - Available only while the current eye care break is active. Selecting it refreshes status, locks the current break instance, verifies the PlayWise parent PIN again, and asks for confirmation. A successful skip ends only this break; eye care remains enabled and a new cycle begins.
-   - The card explains why it cannot submit when eye care is off, no break is active, status is older than 120 seconds, the countdown reaches zero during normal operation, or daily quota or bedtime takes priority. Protection or deactivation retains a recovery entry for the same break. Press `Y` to refresh status.
+   - The card explains why it cannot submit when eye care is off, no break is active, status is older than 120 seconds, the countdown reaches zero during normal operation, or daily quota, bedtime, or school hours take priority. Protection or deactivation retains a recovery entry for the same break. Press `Y` to refresh status.
 
 #### Viewing Today's Rule Details
 
 On the Today's Schedule tab, press controller `+` button or tap "+ View Details" to open the full-screen details sheet to inspect system decision logic:
 
-- **Today: plan and status** shows total remaining, non-TV remaining, continuous-use time and health rules together. The sleep schedule shows actual bedtime windows. Continuous-use estimates keep the current mode and observe prescribed breaks, without assuming TV switching or buffer claiming. Future times are estimates; backend status takes precedence.
-- **Decision and rules** opens with touch or focused A and explains allowance-source priority and the four parallel restrictions: total, bedtime, eye care and TV. Expand Data and runtime status for actual 7/30-day estimates, recorded-day counts and timers; parents also see execution details.
+- **Today: plan and status** shows total remaining, non-TV remaining, continuous-use time and health rules together. The schedule timeline shows actual bedtime and school windows. Continuous-use estimates keep the current mode and observe prescribed breaks, without assuming TV switching or buffer claiming. Future times are estimates; backend status takes precedence.
+- **Decision and rules** opens with touch or focused A and explains allowance-source priority and the four parallel restrictions: total, blocked play hours (bedtime & school), eye care and TV. Expand Data and runtime status for actual 7/30-day estimates, recorded-day counts and timers; parents also see execution details.
 - Y refreshes either page. B returns from the nested page to planning with entry focus restored, then back to Today. ZL/ZR or touch dragging scrolls expanded data. Child details remain read-only and hide parent execution data.
-- TV counts toward the total; non-TV counts toward both limits. Non-TV is not extra allowance. TV can use the total left; breaks and bedtime still apply. Unlimited use, extra time and buffers do not waive health rules.
+- TV counts toward the total; non-TV counts toward both limits. Non-TV is not extra allowance. TV can use the total left; breaks and blocked play hours still apply. Unlimited use, extra time and buffers do not waive health rules.
 
 These previews cover common daily scenarios using sample data; check live status on your console, and use the preinstalled overlay when restricted.
 
@@ -356,7 +356,7 @@ The "Master Bedtime Switch" controls all bedtime rules across weekly, holiday, a
 
 ## Scheduled play restrictions
 
-Open **Time Plans → Blocked play hours** in the Parent Zone. Bedtime and school hours have independent switches. School hours start off and support up to three periods per day. Use a date exception to pause school restrictions or set replacement hours. An optional holiday switch pauses school restrictions on recognized statutory holidays.
+Open **Time Plans → Blocked play hours** in the Parent Zone. Bedtime and school hours have independent switches. School hours start off and support up to three periods per day. Use a date exception to pause school restrictions or set replacement hours. An optional holiday switch pauses school restrictions on recognized statutory holidays and automatically applies Monday's weekday schedule on substitute workdays (date exceptions still take priority).
 
 A parent can use their PlayWise PIN to skip one school period or undo the skip. Any other active restriction continues to apply.
 
@@ -481,7 +481,7 @@ When unrestricted and Homebrew Menu can still be launched, open PlayWise, enter 
 
 ### Using In-Game Overlay When Restricted
 
-When daily limits expire or bedtime restrictions take effect, Nintendo's native system dialog may prevent ordinary software and the PlayWise console app from opening. Use your configured Tesla/Ultrahand hotkey to bring up the overlay menu, and select **PlayWise** (`playwise.ovl`). When playtime has run out, you can redeem 8-digit codes or claim the autonomy buffer if eligible; if bedtime restrictions are active, ask a parent to skip tonight's bedtime or adjust plans in the overlay first. Full overlay controls and shortcuts are detailed in [In-Game Overlay](#in-game-overlay-tesla-overlay).
+When daily limits expire or blocked play hours (bedtime or school hours) take effect, Nintendo's native system dialog may prevent ordinary software and the PlayWise console app from opening. Use your configured Tesla/Ultrahand hotkey to bring up the overlay menu, and select **PlayWise** (`playwise.ovl`). When playtime has run out, you can redeem 8-digit codes or claim the autonomy buffer if eligible; if bedtime or school restrictions are active, ask a parent to skip the current window or adjust plans in the overlay first. Full overlay controls and shortcuts are detailed in [In-Game Overlay](#in-game-overlay-tesla-overlay).
 
 ## In-Game Overlay (Tesla Overlay)
 
@@ -543,11 +543,11 @@ The in-game overlay resides at `sdmc:/switch/.overlays/playwise.ovl` and require
 > **Verify overlay accessibility before relying on restrictions**:
 >
 > 1. **Seamless In-Game Access**: Press your overlay loader shortcut (Tesla default is typically `L + D-Pad Down + Right Stick Click R3`), then select "PlayWise" to inspect playtime or enter grant codes without closing your game. Test this hotkey before setting strict limits.
-> 2. **PlayWise Recovery Interface When Restricted**: Once daily limits expire or bedtime takes effect, Nintendo's native lock screen dialog may prevent games, Homebrew Menu, System Settings, and the PlayWise console app from being opened. PlayWise relies on the overlay for on-device interaction and recovery. Temporarily unlocking via the official PIN on Nintendo's native dialog remains an alternate system-level pathway.
+> 2. **PlayWise Recovery Interface When Restricted**: Once daily limits expire or blocked play hours take effect, Nintendo's native lock screen dialog may prevent games, Homebrew Menu, System Settings, and the PlayWise console app from being opened. PlayWise relies on the overlay for on-device interaction and recovery. Temporarily unlocking via the official PIN on Nintendo's native dialog remains an alternate system-level pathway.
 
 ### Child Grant Code Main Page (All States)
 
-Every time the overlay is invoked, it opens directly to the grant code page optimized for handheld play and controller input; this entrance is maintained even when playtime expires or bedtime restrictions apply, displaying active restriction causes:
+Every time the overlay is invoked, it opens directly to the grant code page optimized for handheld play and controller input; this entrance is maintained even when playtime expires, bedtime applies, or school hours apply, displaying active restriction causes:
 
 1. **Top Status Capsule & Limit Bar**:
    - **Usage & Mode**: Left side displays today's estimated playtime and limit mode (e.g. "Used ~45 min today" or "Unlimited play today");
@@ -571,11 +571,11 @@ Every time the overlay is invoked, it opens directly to the grant code page opti
 7. **Collapsible Command & Status Bar**:
    - Press controller `-` button or tap status bar to expand or collapse;
    - When expanded, inspect recent command execution, transport routing (IPC or SD card request queue), and detailed backend error codes.
-8. **Autonomy & Parent Zone Entry**: Press `L` or tap bottom button to claim available autonomy buffer; press `R` or tap "Parent Zone" to enter PlayWise PIN verification. When bedtime restrictions are active, 8-digit codes can still be entered, but submission remains disabled until a parent skips or turns off bedtime. When unlimited today, displays "Grant code not applicable", preventing accidental reversion to limited play.
+8. **Autonomy & Parent Zone Entry**: Press `L` or tap bottom button to claim available autonomy buffer; press `R` or tap "Parent Zone" to enter PlayWise PIN verification. When bedtime or school restrictions are active, 8-digit codes can still be entered, but submission remains disabled until a parent skips or turns off the active block schedule. When unlimited today, displays "Grant code not applicable", preventing accidental reversion to limited play.
 
 ### Child Actions When Restricted
 
-When limits expire, the overlay still opens directly to the grant code page. Children can enter and confirm 8-digit codes directly; if autonomy buffer is eligible, press `L` or tap to claim. When bedtime restrictions take effect, codes can be edited, but clear prompts instruct having a parent lift bedtime restrictions first. Once one restriction is lifted, PCTL status is re-queried; if another restriction remains active, the interface truthfully displays the remaining condition.
+When limits expire, the overlay still opens directly to the grant code page. Children can enter and confirm 8-digit codes directly; if autonomy buffer is eligible, press `L` or tap to claim. When bedtime or school restrictions take effect, codes can be edited, but clear prompts instruct having a parent lift the restriction first. Once one restriction is lifted, PCTL status is re-queried; if another restriction remains active, the interface truthfully displays the remaining condition.
 
 ### Parent Zone in Overlay
 
@@ -585,14 +585,14 @@ The Action Page lists the following operations; unavailable actions display expl
 
 | Action | Availability & Controls |
 | --- | --- |
-| Quick Grant | Today is limited, and no unskipped bedtime active; D-Pad Left/Right adjusts in 5-min steps (5–120 min), press `A` to execute |
-| Unlimited Play Today | Today is limited, and no unskipped bedtime active; hold controller `A` for 1 second to confirm |
-| Skip Tonight's Bedtime | Active or upcoming skippable bedtime window exists; press `A` to execute |
-| Restore Tonight's Bedtime | Tonight's window was skipped; hold `A` for 1 second if inside active window, press `A` if upcoming window |
+| Quick Grant | Today is limited, and no unskipped bedtime or school restriction active; D-Pad Left/Right adjusts in 5-min steps (5–120 min), press `A` to execute |
+| Unlimited Play Today | Today is limited, and no unskipped bedtime or school restriction active; hold controller `A` for 1 second to confirm |
+| Skip Bedtime / Skip School Period | Active or upcoming skippable bedtime or school window exists; press `A` to execute |
+| Restore Bedtime / Undo School Skip | Current bedtime or school period was skipped; hold `A` for 1 second if inside active window, press `A` if upcoming |
 | Turn Off Bedtime Schedule | Bedtime schedule is currently enabled; hold controller `A` for 1 second to confirm |
 | Restore Pre-Installation Settings & Disable PlayWise | Hold controller `A` for 1 second to confirm |
 
-When bedtime and daily limits overlap, skip tonight's bedtime or turn off bedtime first, then address daily limits based on refreshed status. If an operation fails, press `Y` to re-verify PIN and retry; if the backend is unreachable, troubleshoot from SD card or external environment.
+When bedtime, school hours, and daily limits overlap, skip the active block period or disable the schedule first, then address daily limits based on refreshed status. If an operation fails, press `Y` to re-verify PIN and retry; if the backend is unreachable, troubleshoot from SD card or external environment.
 
 High-risk grant redemptions and parental actions requiring a 1-second hold on controller `A` display an animated progress bar inside the confirmation button or action card; releasing, cancelling, or switching actions resets the gauge to zero. Touch buttons for dangerous redemptions remind you to use physical controller hold rather than substituting touch input.
 
@@ -815,9 +815,9 @@ When an eligible newer version is found, a quiet Update hint appears in the uppe
 
 ### Play restriction reminders (experimental)
 
-When daily time runs out, bedtime begins, an eye-rest break is due, or TV mode rules prevent play, PlayWise can explain the reason automatically. This feature is experimental and **off by default**; hardware testing uses **Ultrahand 2.5.3 + nx-ovlloader 2.0.2** (overlay manager installed separately; see [hardware test record](../开发/验收记录/2026-11/自动化与交互/3.1.8-beta.1简要提示未显示排查与合批复测-20261114.md)).
+When daily time runs out, blocked play hours (bedtime or school hours) begin, an eye-rest break is due, or TV mode rules prevent play, PlayWise can explain the reason automatically. This feature is experimental and **off by default**; hardware testing uses **Ultrahand 2.5.3 + nx-ovlloader 2.0.2** (overlay manager installed separately; see [hardware test record](../开发/验收记录/2026-11/自动化与交互/3.1.8-beta.1简要提示未显示排查与合批复测-20261114.md)).
 
-When a new restriction starts, PlayWise triggers an automatic reminder; during ongoing eye-rest or bedtime restrictions, brief remaining-time reminders repeat at most once per minute. There are two formats:
+When a new restriction starts, PlayWise triggers an automatic reminder; during ongoing eye-rest, bedtime, or school-hour restrictions, brief remaining-time reminders repeat at most once per minute. There are two formats:
 
 - **Detailed view**: when the PlayWise overlay is already loaded and hidden, it opens the child home page, refreshes status, and shows the restriction and available actions. It works without Ultrahand notifications, stays clear of other overlays, and never interrupts PIN entry, code entry, or parent actions.
 - **Brief notice**: if the overlay is unavailable, has not picked up the request within about two seconds, or has not drawn the details within about two seconds of pickup, PlayWise sends a compatible Ultrahand brief notice showing the reason, remaining time at that moment, and how to open details.

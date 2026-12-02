@@ -67,6 +67,15 @@ void request_clear_bedtime_skip(UiState *ui)
 }
 
 
+static bool school_window_is_active_now(const PtcUiModel *model, PtcScheduleWindow window)
+{
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    if (!model || !window.active || !local || window.start_day_index != model->day_index) return false;
+    uint16_t minute = (uint16_t)(local->tm_hour * 60 + local->tm_min);
+    return window.start_minute <= minute && minute < window.end_minute;
+}
+
 void request_school_skip(UiState *ui, bool clear, bool retry)
 {
     PtcUiModel *model = &ui->model;
@@ -94,7 +103,7 @@ void request_school_skip(UiState *ui, bool clear, bool retry)
         year, month, day, window.start_minute / 60u, window.start_minute % 60u,
         window.end_minute / 60u, window.end_minute % 60u);
     snprintf(body, sizeof(body), "%s\n%s", range, ptc_ui_text(PTC_UI_T_SCHOOL_EFFECT));
-    if (clear && window.start_day_index == model->day_index)
+    if (clear && school_window_is_active_now(model, window))
         open_danger_confirm_overlay(ui, PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP, title, body);
     else open_confirm_overlay(ui, clear ? PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP : PTC_UI_OPERATION_SKIP_SCHOOL,
         title, body);
@@ -315,6 +324,8 @@ void handle_parent_action(UiState *ui)
             ui->model.bedtime_switch_pending = false;
             ui->model.bedtime_section = PTC_UI_BEDTIME_WEEKLY;
             ui->model.bedtime_editor_day = ptc_ui_weekday_for_display_slot(0);
+            ui->model.school_editor_day = ui->model.day_index
+                ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
             ui->model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
             ui->model.selected_index = 0;
             break;
@@ -787,9 +798,23 @@ void confirm_operation(UiState *ui)
     case PTC_UI_OPERATION_SAVE_SCHOOL:
         submit_school_policy(ui);
         break;
+    case PTC_UI_OPERATION_CONFIRM_SCHOOL:
+        ui->pending_school_save = true;
+        submit_bedtime_confirmation(ui);
+        break;
     case PTC_UI_OPERATION_SKIP_SCHOOL:
+        submit_school_skip(ui, false);
+        break;
     case PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP:
-        submit_school_skip(ui, operation == PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP);
+        if (!held_danger_confirmation &&
+            school_window_is_active_now(&ui->model, ui->model.school_pending_window)) {
+            char body[sizeof(ui->model.overlay_body)];
+            snprintf(body, sizeof(body), "%s", ui->model.overlay_body);
+            open_danger_confirm_overlay(ui, PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP,
+                ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP), body);
+            break;
+        }
+        submit_school_skip(ui, true);
         break;
     case PTC_UI_OPERATION_CREATE_CONFIG_BACKUP: submit_config_backup(ui, false); break;
     case PTC_UI_OPERATION_RESTORE_CONFIG_BACKUP: submit_config_backup(ui, true); break;

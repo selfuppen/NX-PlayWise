@@ -99,6 +99,15 @@ static const char *request_success_message(const char *type)
     if (strcmp(type, "clear_bedtime_skip") == 0) {
         return ptc_ui_text(PTC_UI_T_THIS_BEDTIME_SKIP_HAS_BEEN_CLEARED_AND);
     }
+    if (strcmp(type, "set_school_policy") == 0) {
+        return ptc_ui_text(PTC_UI_T_SCHOOL_SAVED_USE_OVERLAY_TO_RESTORE);
+    }
+    if (strcmp(type, "skip_school") == 0) {
+        return ptc_ui_text(PTC_UI_T_SCHOOL_SKIP_SAVED);
+    }
+    if (strcmp(type, "clear_school_skip") == 0) {
+        return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP_SAVED);
+    }
     if (strcmp(type, "clear_activity_history") == 0) {
         return ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORDS_HAVE_BEEN_CLEARED);
     }

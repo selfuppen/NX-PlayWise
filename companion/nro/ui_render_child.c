@@ -38,6 +38,12 @@ static void draw_child_tv_icon(uint32_t *pixels, uint32_t stride, int cx, int cy
     draw_line(pixels, stride, cx - 3, cy + 6, cx + 3, cy + 6, 1, color);
 }
 
+static void draw_child_school_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, uint32_t color)
+{
+    draw_rect_outline(pixels, stride, (UiRect){cx - 6, cy - 5, 12, 10}, 2, 1, color);
+    draw_line(pixels, stride, cx, cy - 5, cx, cy + 5, 1, color);
+}
+
 static void draw_child_action_icon_mini(uint32_t *pixels, uint32_t stride, int cx, int cy,
                                         int kind, uint32_t color)
 {
@@ -417,11 +423,11 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
                                   int x, int y, int max_right)
 {
     typedef struct {
-        int icon; /* 0=eye, 1=moon, 2=tv */
+        int icon; /* 0=eye, 1=moon, 2=tv, 3=school */
         uint32_t bg, bd, fg;
         char text[64];
     } RuleChip;
-    RuleChip chips[3];
+    RuleChip chips[4];
     int chip_count = 0;
 
     if (p->fresh) {
@@ -468,6 +474,39 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
                 }
                 ++chip_count;
             }
+        }
+        if (model->school_policy.enabled) {
+            chips[chip_count].icon = 3;
+            if (model->school_status.current.active) {
+                chips[chip_count].bg = UI_DANGER_SOFT;
+                chips[chip_count].bd = UI_DANGER_BORDER;
+                chips[chip_count].fg = UI_DANGER;
+                snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
+                         ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_ACTIVE_FMT),
+                         (unsigned)(model->school_status.current.end_minute / 60u),
+                         (unsigned)(model->school_status.current.end_minute % 60u));
+            } else if (model->school_status.skipped.active) {
+                chips[chip_count].bg = UI_SUCCESS_SOFT;
+                chips[chip_count].bd = UI_SUCCESS_BORDER;
+                chips[chip_count].fg = UI_SUCCESS;
+                snprintf(chips[chip_count].text, sizeof(chips[chip_count].text), "%s",
+                         ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_SKIPPED));
+            } else if (model->school_status.next.active) {
+                chips[chip_count].bg = UI_ACCENT_SOFT;
+                chips[chip_count].bd = UI_ACCENT;
+                chips[chip_count].fg = UI_ACCENT;
+                snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
+                         ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_NEXT_FMT),
+                         (unsigned)(model->school_status.next.start_minute / 60u),
+                         (unsigned)(model->school_status.next.start_minute % 60u));
+            } else {
+                chips[chip_count].bg = UI_RAISED;
+                chips[chip_count].bd = UI_BORDER;
+                chips[chip_count].fg = UI_MUTED;
+                snprintf(chips[chip_count].text, sizeof(chips[chip_count].text), "%s",
+                         ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_NONE));
+            }
+            ++chip_count;
         }
         if (model->dock_policy.force_docked || model->dock_policy.undocked_limit_enabled) {
             bool is_tv = strcmp(model->operation_mode, "docked") == 0;
@@ -531,9 +570,10 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
         int icy = pill.y + 12;
         if (chips[i].icon == 0) draw_child_eye_icon(pixels, stride, icx, icy, chips[i].fg);
         else if (chips[i].icon == 1) draw_child_moon_icon(pixels, stride, icx, icy, 5, chips[i].fg, chips[i].bg);
+        else if (chips[i].icon == 3) draw_child_school_icon(pixels, stride, icx, icy, chips[i].fg);
         else draw_child_tv_icon(pixels, stride, icx, icy, chips[i].fg);
         draw_text_bold(pixels, stride, pill.x + 24, pill.y + 16, chips[i].text, 12, chips[i].fg);
-        cursor_x += pw + 8;
+        cursor_x += pw + 6;
     }
 }
 
@@ -1045,7 +1085,7 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
     if (focused_offset >= 0 && active_source != PTC_UI_CHILD_FORECAST_UNKNOWN) {
         PtcDayRule rule = child_forecast_rule(model, focused_offset, active_source);
         uint16_t target_day = model->day_index + (uint16_t)focused_offset;
-        char date[32], quota[40], bed_part[40] = "";
+        char date[32], quota[40], bed_part[40] = "", sch_part[40] = "";
         uint16_t bed_min = 0;
         ptc_format_date(target_day, date);
         if (rule.mode == PTC_RULE_MODE_LIMIT)
@@ -1059,10 +1099,26 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
                      (unsigned)(bed_min / 60), (unsigned)(bed_min % 60));
             snprintf(bed_part, sizeof(bed_part), " / %s", bed_lbl);
         }
-        snprintf(detail, sizeof(detail), "%s%s / %s%s",
-                 ptc_ui_text(PTC_UI_T_CHILD_VIEWING_PREFIX), date, quota, bed_part);
+        if (model->school_policy.enabled && focused_offset < 7 && model->school_status.forecast_count[focused_offset] > 0) {
+            char sch_lbl[32];
+            snprintf(sch_lbl, sizeof(sch_lbl), ptc_ui_text(PTC_UI_T_CHILD_DAY_SCHOOL_FMT),
+                     (unsigned)model->school_status.forecast_count[focused_offset]);
+            snprintf(sch_part, sizeof(sch_part), " / %s", sch_lbl);
+        }
+        snprintf(detail, sizeof(detail), "%s%s / %s%s%s",
+                 ptc_ui_text(PTC_UI_T_CHILD_VIEWING_PREFIX), date, quota, bed_part, sch_part);
         summary_text = detail;
         summary_col = UI_ACCENT;
+    } else if (model->school_policy.enabled) {
+        unsigned school_days = 0;
+        for (int i = 0; i < 7; ++i) {
+            if (model->school_status.forecast_count[i] > 0) ++school_days;
+        }
+        if (school_days > 0) {
+            snprintf(detail, sizeof(detail), ptc_ui_text(PTC_UI_T_CHILD_FORECAST_SCHOOL_COUNT), school_days);
+            summary_text = detail;
+            summary_col = UI_ACCENT;
+        }
     }
 
     fit_text(summary, sizeof(summary), summary_text, 13, heading_width / 2);
@@ -1193,11 +1249,21 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
                                is_weekend ? UI_SUCCESS : UI_ACCENT);
                 right_edge -= (tw + 6);
             }
-            if (has_bed && right_edge - bar.x >= 44) {
+            int left_x = bar.x;
+            if (has_bed && right_edge - left_x >= 44) {
                 char bed_t[16];
                 snprintf(bed_t, sizeof(bed_t), "%02u:%02u", (unsigned)(bed_min / 60), (unsigned)(bed_min % 60));
-                draw_child_moon_icon(pixels, stride, bar.x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
-                draw_text(pixels, stride, bar.x + 13, bar.y - 6, bed_t, 11, UI_MUTED);
+                draw_child_moon_icon(pixels, stride, left_x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
+                draw_text(pixels, stride, left_x + 13, bar.y - 6, bed_t, 11, UI_MUTED);
+                left_x += 13 + measure_text(bed_t, 11) + 6;
+            }
+            if (model->school_policy.enabled && model->school_status.forecast_count[i] > 0 && right_edge - left_x >= 32) {
+                char sch_t[24];
+                snprintf(sch_t, sizeof(sch_t), ptc_ui_text(PTC_UI_T_CHILD_DAY_SCHOOL_FMT),
+                         (unsigned)model->school_status.forecast_count[i]);
+                char fitted_s[24];
+                fit_text(fitted_s, sizeof(fitted_s), sch_t, 11, right_edge - left_x);
+                if (fitted_s[0]) draw_text(pixels, stride, left_x, bar.y - 6, fitted_s, 11, UI_ACCENT);
             }
 
             fill_round_rect(pixels, stride, bar, 4, is_today || is_weekend ? UI_SURFACE : UI_BORDER);

@@ -682,7 +682,23 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_BEDTIME_FIELD:
         if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
-            school_page_action(ui, hit.index);
+            ui->model.bedtime_master_focused = false;
+            ui->model.bedtime_section_focused = false;
+            if (hit.index == PTC_UI_SCHOOL_DATE_MODE) {
+                static const PtcBedtimeOverrideMode S_MODES[3] = {
+                    PTC_BEDTIME_OVERRIDE_INHERIT,
+                    PTC_BEDTIME_OVERRIDE_DISABLED,
+                    PTC_BEDTIME_OVERRIDE_CUSTOM
+                };
+                PtcUiRect r = ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_SCHOOL, PTC_UI_SCHOOL_DATE_MODE);
+                int seg = (r.w > 0) ? ((x - r.x) * 3 / r.w) : 0;
+                if (seg < 0) seg = 0;
+                if (seg > 2) seg = 2;
+                ptc_audio_play(PTC_SE_TOGGLE);
+                school_set_date_mode(ui, S_MODES[seg]);
+            } else {
+                school_page_action(ui, hit.index);
+            }
             break;
         }
         ui->model.bedtime_master_focused = false;

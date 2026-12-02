@@ -56,6 +56,73 @@ static const UiAction RECONFIRM_ENVIRONMENT_ACTION = {
     PTC_UI_TEXT_REFERENCE(PTC_UI_T_RECHECK_AND_ENABLE), PTC_UI_TEXT_REFERENCE(PTC_UI_T_ENVIRONMENT_CHANGES_RESUME_QUOTA_MANAGEMENT_AFTER_CONFIRMING), UI_WARNING,
     UI_ACTION_ICON_REPAIR, UI_ACTION_VISUAL_NONE
 };
+static void project_parent_home_block_row(const PtcUiModel *model, const PtcPolicyStatus *policies,
+    bool fresh, char *detail, size_t detail_size, const char **badge_out, PtcPolicyDisplayState *state_out)
+{
+    if (!fresh || policies->bedtime.state == PTC_POLICY_UNKNOWN) {
+        snprintf(detail, detail_size, "%s", policies->bedtime.detail);
+        *badge_out = ptc_ui_text(policies->bedtime.badge);
+        *state_out = PTC_POLICY_UNKNOWN;
+        return;
+    }
+    if (!model->bedtime_policy.enabled && !model->school_policy.enabled) {
+        snprintf(detail, detail_size, "%s", ptc_ui_text(PTC_UI_T_BLOCK_NONE));
+        *badge_out = ptc_ui_text(PTC_UI_T_DISABLED_2);
+        *state_out = PTC_POLICY_OFF;
+        return;
+    }
+    char school_desc[128] = "";
+    if (model->school_policy.enabled) {
+        if (model->school_status.current.active) {
+            snprintf(school_desc, sizeof(school_desc), ptc_ui_text(PTC_UI_T_SCHOOL_END),
+                (unsigned int)(model->school_status.current.end_minute / 60u),
+                (unsigned int)(model->school_status.current.end_minute % 60u));
+        } else if (model->school_status.skipped.active) {
+            snprintf(school_desc, sizeof(school_desc), ptc_ui_text(PTC_UI_T_SCHOOL_SKIPPED_FMT),
+                (unsigned int)(model->school_status.skipped.start_minute / 60u),
+                (unsigned int)(model->school_status.skipped.start_minute % 60u),
+                (unsigned int)(model->school_status.skipped.end_minute / 60u),
+                (unsigned int)(model->school_status.skipped.end_minute % 60u));
+        } else if (model->school_status.next.active) {
+            snprintf(school_desc, sizeof(school_desc), ptc_ui_text(PTC_UI_T_SCHOOL_NEXT_FMT),
+                (unsigned int)(model->school_status.next.start_minute / 60u),
+                (unsigned int)(model->school_status.next.start_minute % 60u),
+                (unsigned int)(model->school_status.next.end_minute / 60u),
+                (unsigned int)(model->school_status.next.end_minute % 60u));
+        } else {
+            snprintf(school_desc, sizeof(school_desc), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
+        }
+    }
+    if (model->bedtime_active && !model->bedtime_skipped) {
+        snprintf(detail, detail_size, "%s", policies->bedtime.detail);
+        *badge_out = ptc_ui_text(policies->bedtime.badge);
+        *state_out = policies->bedtime.state;
+        return;
+    }
+    if (model->school_status.current.active) {
+        snprintf(detail, detail_size, "%s", school_desc);
+        *badge_out = ptc_ui_text(PTC_UI_T_RESTRICTED);
+        *state_out = PTC_POLICY_ACTIVE;
+        return;
+    }
+    if (!model->bedtime_policy.enabled) {
+        snprintf(detail, detail_size, "%s", school_desc);
+        *badge_out = ptc_ui_text(model->school_status.skipped.active ? PTC_UI_T_SKIPPED : PTC_UI_T_ENABLED);
+        *state_out = model->school_status.skipped.active ? PTC_POLICY_SKIPPED : PTC_POLICY_AVAILABLE;
+        return;
+    }
+    if (!model->school_policy.enabled) {
+        snprintf(detail, detail_size, "%s", policies->bedtime.detail);
+        *badge_out = ptc_ui_text(policies->bedtime.badge);
+        *state_out = policies->bedtime.state;
+        return;
+    }
+    snprintf(detail, detail_size, "%s | %s", policies->bedtime.detail, school_desc);
+    *badge_out = ptc_ui_text((model->bedtime_skipped || model->school_status.skipped.active)
+        ? PTC_UI_T_SKIPPED : PTC_UI_T_ENABLED);
+    *state_out = policies->bedtime.state;
+}
+
 static void draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect box = to_uirect(ptc_ui_home_summary_rect(true));
@@ -87,14 +154,20 @@ static void draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const Pt
     draw_text(pixels, stride, quota.x + quota.width - 16 - measure_text(source, 12), quota.y + 90, source, 12, UI_HERO_SECONDARY);
     char eye[160];
     ptc_ui_format_eye_care_cycle(model, ptc_ui_render_now(), eye, sizeof(eye));
+    char block_detail[416];
+    const char *block_badge = NULL;
+    PtcPolicyDisplayState block_state = PTC_POLICY_UNKNOWN;
+    project_parent_home_block_row(model, &policies, overview.fresh, block_detail, sizeof(block_detail),
+        &block_badge, &block_state);
     for (int i = 0; i < 3; ++i) {
         UiRect row = to_uirect(ptc_ui_today_status_rect(8 + i));
-        const PtcPolicyDisplay *policy = i == 1 ? &policies.bedtime : &policies.dock;
-        const char *label = ptc_ui_text(i == 0 ? PTC_UI_T_EYE_CARE : i == 1 ? PTC_UI_T_BEDTIME_SCHEDULE : PTC_UI_T_DOCK_TITLE);
-        const char *detail = i == 0 ? eye : policy->detail;
-        const char *badge = ptc_ui_text(i == 0 ? !overview.fresh ? PTC_UI_T_TO_BE_CONFIRMED : !model->eye_care_policy.enabled ? PTC_UI_T_DISABLED_2 : PTC_UI_T_ENABLED : policy->badge);
+        const char *label = ptc_ui_text(i == 0 ? PTC_UI_T_EYE_CARE : i == 1 ? PTC_UI_T_PLAY_BLOCK_SCHEDULE : PTC_UI_T_DOCK_TITLE);
+        const char *detail = i == 0 ? eye : i == 1 ? block_detail : policies.dock.detail;
+        const char *badge = i == 0 ? ptc_ui_text(!overview.fresh ? PTC_UI_T_TO_BE_CONFIRMED : !model->eye_care_policy.enabled ? PTC_UI_T_DISABLED_2 : PTC_UI_T_ENABLED)
+            : i == 1 ? block_badge : ptc_ui_text(policies.dock.badge);
         PtcPolicyDisplayState state = i == 0 ? !overview.fresh ? PTC_POLICY_UNKNOWN : !model->eye_care_policy.enabled ? PTC_POLICY_OFF :
-            strcmp(model->eye_care_phase, "resting") == 0 ? PTC_POLICY_WAITING : PTC_POLICY_AVAILABLE : policy->state;
+            strcmp(model->eye_care_phase, "resting") == 0 ? PTC_POLICY_WAITING : PTC_POLICY_AVAILABLE
+            : i == 1 ? block_state : policies.dock.state;
         draw_home_policy_row(pixels, stride, row, label, detail, badge, state);
         if (model->selected_index == 8 + i && !model->parent_footer_focused && !model->header_language_focused)
             draw_focus_ring(pixels, stride, row, 10);
@@ -151,8 +224,7 @@ static void draw_tabs(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page != PTC_UI_PLAN_PAGE_ROOT) {
         const char *name = model->plan_page == PTC_UI_PLAN_PAGE_WEEKLY ? (ptc_ui_text(PTC_UI_T_WEEKLY_PLAN)) :
             (model->plan_page == PTC_UI_PLAN_PAGE_HOLIDAY ? (ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAYS)) :
-            (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME ? ptc_ui_text(model->bedtime_section == PTC_UI_BEDTIME_SCHOOL ?
-                PTC_UI_T_SCHOOL_TITLE : PTC_UI_T_BEDTIME_SCHEDULE) :
+            (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME ? ptc_ui_text(PTC_UI_T_PLAY_BLOCK_SCHEDULE) :
             (model->plan_page == PTC_UI_PLAN_PAGE_DOCK ? ptc_ui_text(PTC_UI_T_DOCK_TITLE) : ptc_ui_text(PTC_UI_T_EYE_CARE))));
         {
             char path[96];
@@ -537,7 +609,9 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
                                     strcmp(adjustment_badge, "Active") == 0 ||
                                     strcmp(adjustment_badge, "Unlimited") == 0) ? UI_SUCCESS :
                 (strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_BEDTIME_ACTIVE)) == 0 ||
-                 strcmp(adjustment_badge, "Bedtime") == 0 ? UI_WARNING :
+                 strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_ADJUST_BADGE_SCHOOL)) == 0 ||
+                 strcmp(adjustment_badge, "Bedtime") == 0 ||
+                 strcmp(adjustment_badge, "School") == 0 ? UI_WARNING :
                 (strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_CONTROL_DEACTIVATION)) == 0 || strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_ADJUST_BADGE_RECOVERING)) == 0 ||
                  strcmp(adjustment_badge, "Disabled") == 0 ? UI_DANGER :
                  (strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_WAITING_FOR_EFFECT)) == 0 || strcmp(adjustment_badge, ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED)) == 0 ||
@@ -552,13 +626,19 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
             draw_rect_outline(pixels, stride, tbadge, 6, 1, t_bd);
             draw_text_center(pixels, stride, tbadge, adjustment_badge, 12, badge_color);
         } else if (index >= 2) {
+            bool badge_clear_school = false;
+            PtcScheduleWindow badge_school = index == 4 && fresh ? ptc_ui_today_school_action(model, &badge_clear_school) : (PtcScheduleWindow){0};
+            bool badge_school_active = badge_school.active;
             const char *badge = (!fresh || eye_needs_refresh) ? (ptc_ui_text(PTC_UI_T_ADJUST_BADGE_PENDING)) :
                 (index == 2 ? (model->today_override_present &&
                                 model->today_override_rule.mode == PTC_RULE_MODE_UNLIMITED ? (ptc_ui_text(PTC_UI_T_ENABLED_2)) : (ptc_ui_text(PTC_UI_T_DISABLED))) :
                  index == 3 ? (model->today_override_cleared_in_session &&
                                 !model->today_override_present ? (ptc_ui_text(PTC_UI_T_ADJUST_BADGE_CLEARED)) : (ptc_ui_text(PTC_UI_T_ACTIVE))) :
-                 index == 4 ? (model->bedtime_active && !model->bedtime_skipped ? (ptc_ui_text(PTC_UI_T_RESTRICTED)) :
-                               (bedtime_skip_matches ? (ptc_ui_text(PTC_UI_T_SKIPPED)) : (ptc_ui_text(PTC_UI_T_NOT_SKIPPED)))) :
+                 index == 4 ? (badge_school_active
+                               ? (badge_clear_school ? ptc_ui_text(PTC_UI_T_SKIPPED)
+                                  : (model->school_status.current.active ? ptc_ui_text(PTC_UI_T_RESTRICTED) : ptc_ui_text(PTC_UI_T_NOT_SKIPPED)))
+                               : (model->bedtime_active && !model->bedtime_skipped ? (ptc_ui_text(PTC_UI_T_RESTRICTED)) :
+                                  (bedtime_skip_matches ? (ptc_ui_text(PTC_UI_T_SKIPPED)) : (ptc_ui_text(PTC_UI_T_NOT_SKIPPED))))) :
                  index == 5 ? (model->daily_buffer_claimed ? (ptc_ui_text(PTC_UI_T_CLAIMED)) :
                                (model->daily_buffer_available ? (ptc_ui_text(PTC_UI_T_AVAILABLE)) : (ptc_ui_text(PTC_UI_T_UNCLAIMED)))) :
                  index == 6 ? (!model->eye_care_policy.enabled ? ptc_ui_text(PTC_UI_T_DISABLED) :
@@ -570,7 +650,7 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
                     (model->dock_policy.undocked_limit_enabled ? ptc_ui_text(PTC_UI_T_DOCK_BADGE_QUOTA) :
                      ptc_ui_text(PTC_UI_T_DISABLED))))));
             uint32_t color = (!fresh || eye_needs_refresh) ? UI_WARNING :
-                ((index == 4 && model->bedtime_active && !model->bedtime_skipped) ||
+                ((index == 4 && (badge_school_active ? model->school_status.current.active : (model->bedtime_active && !model->bedtime_skipped))) ||
                  (index == 6 && strcmp(model->eye_care_phase, "resting") == 0) ||
                  (index == 7 && model->dock_restriction_active && !model->dock_waived_today) ? UI_DANGER :
                  (strcmp(badge, ptc_ui_text(PTC_UI_T_ENABLED_2)) == 0 || strcmp(badge, ptc_ui_text(PTC_UI_T_SKIPPED)) == 0 ||
@@ -851,37 +931,64 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         dynamic_action.subtitle = detail;
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 0) {
+        static char plan_sub0[192];
         dynamic_action = *action;
         bool scheduled_active = (strcmp(model->rule_source, "scheduled_override") == 0);
         bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        dynamic_action.subtitle = scheduled_active
-            ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_THE_PLAN_IS_IN_EFFECT_WITH_CURRENT) : ptc_ui_text(PTC_UI_T_THIS_PLAN_IS_CURRENTLY_USED_TO_DETERMINE))
-            : (model->scheduled_override.enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_WITHIN_THE) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED));
+        bool school_enforcing = model->school_status.current.active;
+        if (scheduled_active && !bedtime_enforcing && school_enforcing) {
+            snprintf(plan_sub0, sizeof(plan_sub0), "%s | %s",
+                ptc_ui_text(PTC_UI_T_THIS_PLAN_IS_CURRENTLY_USED_TO_DETERMINE),
+                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
+            dynamic_action.subtitle = plan_sub0;
+        } else {
+            dynamic_action.subtitle = scheduled_active
+                ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_THE_PLAN_IS_IN_EFFECT_WITH_CURRENT) : ptc_ui_text(PTC_UI_T_THIS_PLAN_IS_CURRENTLY_USED_TO_DETERMINE))
+                : (model->scheduled_override.enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_WITHIN_THE) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED));
+        }
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 1) {
+        static char plan_sub1[192];
         dynamic_action = *action;
         bool holiday_active = (strcmp(model->rule_source, "statutory_holiday") == 0 ||
                                strcmp(model->rule_source, "makeup_workday") == 0);
         bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        dynamic_action.subtitle = holiday_active
-            ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_IS_IN_EFFECT_DURING_HOLIDAYS_CURRENTLY_UNDER) :
-               (strcmp(model->rule_source, "statutory_holiday") == 0
-                ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_AND_IS_A) : ptc_ui_text(PTC_UI_T_CURRENTLY_IN_EFFECT_THE_NATIONAL_REST_DAYS)))
-            : (model->holiday_enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_A_HOLIDAY) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED_RULES_CAN_BE_PRESET));
+        bool school_enforcing = model->school_status.current.active;
+        if (holiday_active && !bedtime_enforcing && school_enforcing) {
+            snprintf(plan_sub1, sizeof(plan_sub1), "%s | %s",
+                strcmp(model->rule_source, "statutory_holiday") == 0
+                    ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_AND_IS_A)
+                    : ptc_ui_text(PTC_UI_T_CURRENTLY_IN_EFFECT_THE_NATIONAL_REST_DAYS),
+                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
+            dynamic_action.subtitle = plan_sub1;
+        } else {
+            dynamic_action.subtitle = holiday_active
+                ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_IS_IN_EFFECT_DURING_HOLIDAYS_CURRENTLY_UNDER) :
+                   (strcmp(model->rule_source, "statutory_holiday") == 0
+                    ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_AND_IS_A) : ptc_ui_text(PTC_UI_T_CURRENTLY_IN_EFFECT_THE_NATIONAL_REST_DAYS)))
+                : (model->holiday_enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_A_HOLIDAY) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED_RULES_CAN_BE_PRESET));
+        }
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 2) {
+        static char plan_sub2[192];
         dynamic_action = *action;
         bool scheduled_active = (strcmp(model->rule_source, "scheduled_override") == 0);
         bool holiday_active = (strcmp(model->rule_source, "statutory_holiday") == 0 ||
                                strcmp(model->rule_source, "makeup_workday") == 0);
         bool today_active = (strcmp(model->rule_source, "today_override") == 0);
         bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
+        bool school_enforcing = model->school_status.current.active;
         if (today_active) {
             dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_TODAY_S_ADJUSTMENT_WILL_BE_USED_FIRST);
         } else if (scheduled_active) {
             dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_THE_SPECIFIED_DATE_QUOTA_WILL_BE_USED);
         } else if (holiday_active) {
             dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_HOLIDAY_SETTINGS_WILL_BE_USED_FIRST_TODAY);
+        } else if (!bedtime_enforcing && school_enforcing) {
+            snprintf(plan_sub2, sizeof(plan_sub2), "%s | %s",
+                ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_BASIC_QUOTA_FROM),
+                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
+            dynamic_action.subtitle = plan_sub2;
         } else {
             dynamic_action.subtitle = bedtime_enforcing
                 ? ptc_ui_text(PTC_UI_T_WEEKLY_QUOTA_IS_IN_EFFECT_CURRENT_BEDTIME) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_BASIC_QUOTA_FROM);
@@ -890,9 +997,14 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 3) {
         dynamic_action = *action;
         bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped) || model->school_status.current.active;
-        dynamic_action.subtitle = model->bedtime_policy.enabled || model->school_policy.enabled
-            ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_THE_CURRENT_RESTRICTION_IS_IN_EFFECT) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_OPEN_WAITING_FOR_THE_NEXT))
-            : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED);
+        bool bed_on = model->bedtime_policy.enabled;
+        bool sch_on = model->school_policy.enabled;
+        dynamic_action.subtitle = bedtime_enforcing
+            ? ptc_ui_text(PTC_UI_T_THE_CURRENT_RESTRICTION_IS_IN_EFFECT)
+            : (bed_on && sch_on ? ptc_ui_text(PTC_UI_T_BLOCK_BOTH_ON)
+               : (bed_on ? ptc_ui_text(PTC_UI_T_BLOCK_BEDTIME_ONLY)
+                  : (sch_on ? ptc_ui_text(PTC_UI_T_BLOCK_SCHOOL_ONLY)
+                     : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED))));
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 4) {
         static char eye_detail[80];

@@ -42,9 +42,9 @@ Backups include all rules, UI preferences, PIN hash/salt, device ID, pairing URL
 | ID / type | payload | Behavior |
 | --- | --- | --- |
 | 49 / `create_config_backup` | `{}` | Backend serializes a consistent request-owned stage; NRO assembles and atomically saves it after PIN verification and overwrite confirmation |
-| 50 / `restore_config_backup` | `{"groups":511,"stage_id":"request-id","sha256":"64-char digest"}` | NRO validates and splits the archive; backend rechecks it, copies to private transaction input, and rechecks the manifest digest |
+| 50 / `restore_config_backup` | `{"groups":2559,"stage_id":"request-id","sha256":"64-char digest"}` | NRO validates and splits the archive; backend rechecks it, copies to private transaction input, and rechecks the manifest digest |
 
-The eleven bits are weekly 1, scheduled 2, today 4, buffer 8, holidays/calendars 16, bedtime 32, eye care 64, TV rules 128, UI preferences 256, PIN 512, pairing 1024. Default is 511 excluding expired today; all is 2047. Unselected values stay unchanged. Old missing rule fields use defaults. Today requires the source date to match this console. Requests/results contain no PIN, key or theme fields.
+The twelve bits are weekly 1, scheduled 2, today 4, buffer 8, holidays/calendars 16, bedtime 32, eye care 64, TV rules 128, UI preferences 256, PIN 512, pairing 1024, school hours 2048. Default is 2559 excluding expired today, PIN, and pairing; all is 4095. Unselected values stay unchanged. Old missing rule fields use defaults. Today requires the source date to match this console. Requests/results contain no PIN, key or theme fields.
 
 Both actions verify the current PIN; import requires a hold after previewing timestamp, source, selections and today's effect. Selecting PIN requires proving knowledge of the source PIN and ends the parent session on success. Selecting pairing always generates a new random grant key, restores the device ID/URL, and requires phone re-pairing. Without pairing selected, the local key is preserved. Played time, non-TV usage, buffer eligibility and the current replay ledger remain local.
 
@@ -691,4 +691,4 @@ The four actions are code, buffer, details, and PIN-protected parent entry; a re
 
 ## Parent schedule combined layout
 
-Today's Schedule combines the B status-first summary on the left with the A action layout on the right. Quick add spans the first row; set allowance, unlimited today and clear adjustment share the next three-column row. Eye/bedtime skips and buffer/TV waiver occupy two further rows. All eight protocol identities, unavailable reasons, PIN and hold confirmations remain intact. Guardian targets and action cards share their draw/touch geometry; directional navigation follows the visible rows and enters the existing footer from the bottom. Host checks cover containment, non-overlap, operation identities, disabled paths and navigation.
+Today's Schedule combines the B status-first summary on the left with the A action layout on the right. Quick add spans the first row; set allowance, unlimited today and clear adjustment share the next three-column row. Blocked-hour (bedtime/school) skip, eye-care skip, buffer and TV waiver occupy two further rows. All underlying protocol identities, unavailable reasons, PIN and hold confirmations remain intact. Guardian targets and action cards share their draw/touch geometry; directional navigation follows the visible rows and enters the existing footer from the bottom. Host checks cover containment, non-overlap, operation identities, disabled paths and navigation.

@@ -52,6 +52,8 @@ public:
     int preview_focus_ = 1;
     int confirm_focus_ = 1;
     PtcScheduleWindow parent_school_window_{};
+    uint64_t parent_bedtime_window_id_ = 0;
+    char parent_notice_[160]{};
     int result_focus_ = 0;
     int keypad_nav_focus_ = -1;
     PtcOverlayCountdownWatch countdown_watch_{};
@@ -1210,6 +1212,8 @@ int main(int argc, char **argv) {
                         status.bedtime_active = status.bedtime_skipped = true;
                         status.bedtime_window_instance_id = 123;
                         status.bedtime_skipped_window_available = true;
+                        status.bedtime_skipped_window_instance_id = 123;
+                        view.parent_bedtime_window_id_ = 123;
                     }
                     if (scene == 23 || scene == 24) {
                         view.parent_view_ = ParentView::Result;
@@ -1341,6 +1345,8 @@ int main(int argc, char **argv) {
                 const bool school_scene = std::strcmp(scenes[scene], "overlay-school") == 0;
                 if (school_scene) {
                     status.school.available = status.school.enabled = true;
+                    status.local_clock_available = true;
+                    status.local_second_of_day = 8 * 3600 + 16 * 60;
                     status.school.current = {true, static_cast<uint16_t>(status.day_index),
                         480, 720, 1, PTC_BEDTIME_SOURCE_WEEKLY};
                 }
@@ -1610,6 +1616,20 @@ int main(int argc, char **argv) {
                     if (scene == 17 || scene == 19) {
                         require(view.page_layout_.scroll_max == 0,
                             "quota and recovery parent tabs must fit without scrolling");
+                    }
+                    if (view.parent_view_ == ParentView::Actions && view.parent_tab_ == 1) {
+                        PreviewView both = view;
+                        both.displayed_summary_.bedtime_skipped_window_available = true;
+                        both.displayed_summary_.bedtime_skipped_window_instance_id = 123;
+                        both.displayed_summary_.school.available = both.displayed_summary_.school.enabled = true;
+                        both.displayed_summary_.school.skipped = {true, static_cast<uint16_t>(both.displayed_summary_.day_index),
+                            480, 720, (UINT64_C(1) << 38) | (static_cast<uint64_t>(both.displayed_summary_.day_index) << 22) |
+                            (480ULL << 11) | 720ULL, PTC_BEDTIME_SOURCE_WEEKLY};
+                        require(both.parent_action_reason(PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) == nullptr &&
+                            both.parent_action_reason(PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) == nullptr &&
+                            both.parent_action_label_id(PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) !=
+                            both.parent_action_label_id(PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP),
+                            "bedtime and school skip undo actions stay independent and distinct");
                     }
                     if (view.parent_action_ >= 0 && view.page_layout_.actions[view.parent_action_].h > 0) {
                         view.page_scroll_ = view.page_scroll_target_ = static_cast<float>(ptc_overlay_scroll_to_parent_action(

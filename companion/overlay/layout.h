@@ -243,6 +243,7 @@ static inline const int *ptc_overlay_parent_action_order(void)
         PTC_OVERLAY_PARENT_SKIP_BEDTIME,
         PTC_OVERLAY_PARENT_SKIP_EYE_CARE,
         PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP,
+        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP,
         PTC_OVERLAY_PARENT_DISABLE_BEDTIME,
         PTC_OVERLAY_PARENT_WAIVE_DOCK,
         PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT
@@ -254,7 +255,7 @@ static inline int ptc_overlay_parent_action_group(int slot)
 {
     if (slot < 0 || slot >= PTC_OVERLAY_PARENT_ACTION_COUNT) return -1;
     if (slot < 2) return 0;
-    return slot < 7 ? 1 : 2;
+    return slot < PTC_OVERLAY_PARENT_ACTION_COUNT - 1 ? 1 : 2;
 }
 
 static inline int ptc_overlay_parent_action_slot(int action)

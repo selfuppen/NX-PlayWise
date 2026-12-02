@@ -258,7 +258,7 @@ bool process_restore_install_snapshot(PtcSysmodule *sysmodule, const PtcRequest 
 void write_disable_flag(PtcSysmodule *sysmodule, const char *reason);
 PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *request,
     const PtcRules *rules,
-    PtcRuntimeState *runtime_state, PtcClockSnapshot now);
+    PtcRuntimeState *runtime_state, PtcClockSnapshot now, bool *rolled_back_out);
 bool process_grant_request_surface(
     PtcSysmodule *sysmodule,
     const PtcRequest *request,

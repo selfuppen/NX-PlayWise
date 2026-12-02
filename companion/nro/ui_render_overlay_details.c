@@ -44,7 +44,7 @@ static const char *detail_condition_label(PtcUiCondition condition)
 
 static const unsigned DETAIL_REASON_PRIORITY[] = {PTC_UI_STOP_BEDTIME, PTC_UI_STOP_SCHOOL, PTC_UI_STOP_EYE,
     PTC_UI_STOP_DOCK, PTC_UI_STOP_DAILY, PTC_UI_STOP_DAY_END};
-static const PtcUiTextId DETAIL_REASON_LABELS[] = {PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_SCHOOL_TITLE, PTC_UI_T_DETAIL_REST,
+static const PtcUiTextId DETAIL_REASON_LABELS[] = {PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_DETAIL_STOP_SCHOOL, PTC_UI_T_DETAIL_REST,
     PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_DAY_END};
 
 static void detail_reasons(unsigned reasons, char *out, size_t size)
@@ -111,6 +111,114 @@ static void detail_current(const PtcUiModel *model, const PtcUiTodayProjection *
     else if (strcmp(model->setup_phase, "active") == 0 && model->temporary_unlocked)
         snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_OVERVIEW_TEMP_UNLOCK_TITLE));
     else snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_DETAIL_PENDING));
+}
+
+static bool detail_school_span_skipped(const PtcUiModel *model, PtcSchoolWindow span)
+{
+    if (!model) return false;
+    if (model->school_status.skipped.active &&
+        model->school_status.skipped.start_day_index == model->day_index &&
+        model->school_status.skipped.start_minute == span.start_minute &&
+        model->school_status.skipped.end_minute == span.end_minute) return true;
+    return false;
+}
+
+static bool detail_format_school_summary(const PtcUiModel *model, uint16_t target_day, bool is_today,
+                                         char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return false;
+    out[0] = '\0';
+    if (!model || !model->school_policy.enabled) return false;
+    if (is_today && model->school_status.current.active) {
+        snprintf(out, out_size, ptc_ui_text(PTC_UI_T_DETAIL_RULE_SCHOOL_RANGE),
+                 (unsigned)(model->school_status.current.start_minute / 60u),
+                 (unsigned)(model->school_status.current.start_minute % 60u),
+                 (unsigned)(model->school_status.current.end_minute / 60u),
+                 (unsigned)(model->school_status.current.end_minute % 60u));
+        return true;
+    }
+    if (is_today && model->school_status.skipped.active) {
+        snprintf(out, out_size, ptc_ui_text(PTC_UI_T_SCHOOL_SKIPPED_FMT),
+                 (unsigned)(model->school_status.skipped.start_minute / 60u),
+                 (unsigned)(model->school_status.skipped.start_minute % 60u),
+                 (unsigned)(model->school_status.skipped.end_minute / 60u),
+                 (unsigned)(model->school_status.skipped.end_minute % 60u));
+        return true;
+    }
+    PtcRules rules;
+    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &rules);
+    const PtcSchoolDay *sch = ptc_school_resolve_day(&rules, target_day,
+                                                     ptc_weekday_from_day_index(target_day), NULL);
+    if (!sch || sch->count == 0) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
+        return true;
+    }
+    if (sch->count == 1) {
+        snprintf(out, out_size, ptc_ui_text(PTC_UI_T_DETAIL_RULE_SCHOOL_RANGE),
+                 (unsigned)(sch->windows[0].start_minute / 60u),
+                 (unsigned)(sch->windows[0].start_minute % 60u),
+                 (unsigned)(sch->windows[0].end_minute / 60u),
+                 (unsigned)(sch->windows[0].end_minute % 60u));
+        return true;
+    }
+    snprintf(out, out_size, ptc_ui_text(PTC_UI_T_SCHOOL_COUNT), (unsigned)sch->count);
+    return true;
+}
+
+static void detail_format_block_card(const PtcUiModel *model, uint16_t target_day, bool is_today,
+                                     char *big, size_t big_size, char *desc, size_t desc_size)
+{
+    PtcRules rules;
+    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &rules);
+    uint8_t wd = ptc_weekday_from_day_index(target_day);
+    PtcEffectiveBedtime eff_bed = ptc_bedtime_resolve_start_day(&rules, target_day, wd);
+    const PtcSchoolDay *sch = rules.school.enabled ? ptc_school_resolve_day(&rules, target_day, wd, NULL) : NULL;
+    char sch_desc[96] = "";
+    bool has_sch = detail_format_school_summary(model, target_day, is_today, sch_desc, sizeof(sch_desc));
+    bool has_sch_today = rules.school.enabled && ((is_today && (model->school_status.current.active || model->school_status.skipped.active)) || (sch && sch->count > 0));
+    bool has_bed = rules.bedtime.enabled && eff_bed.window.enabled;
+
+    if (is_today && model->school_status.current.active && !(model->bedtime_active && !model->bedtime_skipped)) {
+        snprintf(big, big_size, "%02u:%02u ~ %02u:%02u",
+                 (unsigned)(model->school_status.current.start_minute / 60u),
+                 (unsigned)(model->school_status.current.start_minute % 60u),
+                 (unsigned)(model->school_status.current.end_minute / 60u),
+                 (unsigned)(model->school_status.current.end_minute % 60u));
+        snprintf(desc, desc_size, ptc_ui_text(PTC_UI_T_SCHOOL_END),
+                 (unsigned)(model->school_status.current.end_minute / 60u),
+                 (unsigned)(model->school_status.current.end_minute % 60u));
+        return;
+    }
+    if (has_bed) {
+        unsigned b_st = eff_bed.window.start_minute;
+        unsigned b_en = eff_bed.window.end_minute;
+        char s1[64], s2[64];
+        snprintf(big, big_size, "%02u:%02u ~ %02u:%02u", b_st / 60u, b_st % 60u, b_en / 60u, b_en % 60u);
+        snprintf(s1, sizeof(s1), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_START), b_st / 60u, b_st % 60u);
+        if (has_sch_today && has_sch) {
+            snprintf(desc, desc_size, "%s | %s", s1, sch_desc);
+        } else {
+            snprintf(s2, sizeof(s2), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_NEXT), b_en / 60u, b_en % 60u);
+            snprintf(desc, desc_size, "%s / %s", s1, s2);
+        }
+        return;
+    }
+    if (has_sch) {
+        snprintf(big, big_size, "%s", sch_desc);
+        if (sch && sch->count > 1) {
+            snprintf(desc, desc_size, ptc_ui_text(PTC_UI_T_DETAIL_RULE_SCHOOL_RANGE),
+                     (unsigned)(sch->windows[0].start_minute / 60u),
+                     (unsigned)(sch->windows[0].start_minute % 60u),
+                     (unsigned)(sch->windows[0].end_minute / 60u),
+                     (unsigned)(sch->windows[0].end_minute % 60u));
+        } else {
+            snprintf(desc, desc_size, "%s",
+                     ptc_ui_text(rules.bedtime.enabled ? PTC_UI_T_BLOCK_BOTH_ON : PTC_UI_T_BLOCK_SCHOOL_ONLY));
+        }
+        return;
+    }
+    snprintf(big, big_size, "%s", ptc_ui_text(PTC_UI_T_DETAIL_SLEEP_NONE));
+    snprintf(desc, desc_size, "%s", ptc_ui_text(PTC_UI_T_DETAIL_RULE_SCHOOL_OFF));
 }
 
 
@@ -312,6 +420,32 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
                 sleep_labels_below = true;
             }
         }
+        if (model->school_policy.enabled) {
+            PtcRules sch_rules;
+            ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &sch_rules);
+            const PtcSchoolDay *sch = ptc_school_resolve_day(&sch_rules, model->day_index,
+                ptc_weekday_from_day_index(model->day_index), NULL);
+            if (sch) {
+                for (unsigned j = 0; j < sch->count; ++j) {
+                    PtcSchoolWindow span = sch->windows[j];
+                    int sx = track.x + (int)span.start_minute * track.width / 1440;
+                    int ex = track.x + (int)span.end_minute * track.width / 1440;
+                    if (ex <= sx) continue;
+                    bool skipped = detail_school_span_skipped(model, span);
+                    fill_round_rect(pixels, stride, (UiRect){sx, track.y, ex - sx, track.height},
+                                    ex - sx >= 8 ? 4 : (ex - sx) / 2, skipped ? UI_SUCCESS_SOFT : UI_ACCENT);
+                    snprintf(text, sizeof(text), "%02u:%02u-%02u:%02u",
+                             (unsigned)(span.start_minute / 60u), (unsigned)(span.start_minute % 60u),
+                             (unsigned)(span.end_minute / 60u), (unsigned)(span.end_minute % 60u));
+                    int lw = measure_text(text, 11);
+                    if (lw + 8 <= ex - sx) {
+                        int baseline = track.y + (track.height + 11) / 2 - 3;
+                        draw_text(pixels, stride, sx + (ex - sx - lw) / 2, baseline, text, 11,
+                                  skipped ? UI_SUCCESS : UI_ON_ACCENT);
+                    }
+                }
+            }
+        }
         static const int ticks[] = {0, 6 * 3600, 12 * 3600, 18 * 3600, 24 * 3600};
         for (int i = 0; i < 5; ++i) {
             detail_time(ticks[i], text, sizeof(text));
@@ -332,9 +466,38 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
         draw_text_center(pixels, stride, (UiRect){bubble_x, track.y - 22, bubble_width, 20}, text, 12, UI_ON_ACCENT);
         draw_line(pixels, stride, now_x, track.y - 2, now_x, track.y + track.height, 2, UI_ACCENT);
     }
+    char sch_summary[96] = "", block_footer[384] = "";
+    PtcUiTextId block_badge = status->policies.bedtime.badge;
+    PtcPolicyDisplayState block_state = status->policies.bedtime.state;
+    if (!p->fresh) {
+        snprintf(block_footer, sizeof(block_footer), "%s", status->policies.bedtime.detail);
+    } else if (!model->bedtime_policy.enabled && !model->school_policy.enabled) {
+        snprintf(block_footer, sizeof(block_footer), "%s", ptc_ui_text(PTC_UI_T_BLOCK_NONE));
+        block_badge = PTC_UI_T_DISABLED_2;
+        block_state = PTC_POLICY_OFF;
+    } else {
+        detail_format_school_summary(model, model->day_index, true, sch_summary, sizeof(sch_summary));
+        if (model->bedtime_active && !model->bedtime_skipped) {
+            snprintf(block_footer, sizeof(block_footer), "%s", status->policies.bedtime.detail);
+        } else if (model->school_status.current.active) {
+            snprintf(block_footer, sizeof(block_footer), "%s", sch_summary);
+            block_badge = PTC_UI_T_RESTRICTED;
+            block_state = PTC_POLICY_ACTIVE;
+        } else if (!model->bedtime_policy.enabled) {
+            snprintf(block_footer, sizeof(block_footer), "%s", sch_summary);
+            block_badge = model->school_status.skipped.active ? PTC_UI_T_SKIPPED : PTC_UI_T_ENABLED;
+            block_state = model->school_status.skipped.active ? PTC_POLICY_SKIPPED : PTC_POLICY_AVAILABLE;
+        } else if (!model->school_policy.enabled) {
+            snprintf(block_footer, sizeof(block_footer), "%s", status->policies.bedtime.detail);
+        } else {
+            snprintf(block_footer, sizeof(block_footer), "%s | %s", status->policies.bedtime.detail, sch_summary);
+            if (model->school_status.skipped.active && block_badge == PTC_UI_T_ENABLED)
+                block_badge = PTC_UI_T_SKIPPED;
+        }
+    }
     int sleep_detail_inset = sleep_labels_below ? 12 : 30;
     detail_text(pixels, stride, (UiRect){sleep.x + 24, sleep.y + sleep.height - sleep_detail_inset, sleep.width - 48, 20},
-                status->policies.bedtime.detail, 13, UI_MUTED, 1);
+                block_footer, 13, UI_MUTED, 1);
 
     UiRect prediction = to_uirect(ptc_ui_today_details_panel_rect(model, 2));
     detail_panel(pixels, stride, prediction);
@@ -417,10 +580,10 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     detail_panel(pixels, stride, guards);
     support_draw_heart(pixels, stride, guards.x + 22, guards.y + 22, 6, UI_ACCENT);
     draw_text_bold(pixels, stride, guards.x + 40, guards.y + 29, ptc_ui_text(PTC_UI_T_DETAIL_HEALTH), 17, UI_INK);
-    const PtcUiTextId titles[] = {PTC_UI_T_DETAIL_HEALTH_EYE, PTC_UI_T_DETAIL_HEALTH_BEDTIME, PTC_UI_T_DETAIL_HEALTH_DOCK};
-    const PtcUiTextId badges[] = {status->eye_badge, status->policies.bedtime.badge, status->policies.dock.badge};
-    const PtcPolicyDisplayState states[] = {status->eye_state, status->policies.bedtime.state, status->policies.dock.state};
-    const char *details[] = {status->eye, status->policies.bedtime.detail, status->policies.dock.compact};
+    const PtcUiTextId titles[] = {PTC_UI_T_DETAIL_HEALTH_EYE, PTC_UI_T_PLAY_BLOCK_SCHEDULE, PTC_UI_T_DETAIL_HEALTH_DOCK};
+    const PtcUiTextId badges[] = {status->eye_badge, block_badge, status->policies.dock.badge};
+    const PtcPolicyDisplayState states[] = {status->eye_state, block_state, status->policies.dock.state};
+    const char *details[] = {status->eye, block_footer, status->policies.dock.compact};
     int row_height = (guards.height - 58) / 3;
     for (int i = 0; i < 3; ++i) {
         UiRect row = {guards.x + 14, guards.y + 42 + i * row_height, guards.width - 28, row_height - 8};
@@ -453,7 +616,7 @@ static void draw_rules_conditions_gate(uint32_t *pixels, uint32_t stride,
                                       const PtcUiTodayDecision *decision,
                                       int x, int y, int full_w, int full_h,
                                       int target_minutes, int played_minutes, int remaining_minutes,
-                                      uint8_t target_weekday, bool is_today,
+                                      uint16_t target_day_index, uint8_t target_weekday, bool is_today,
                                       bool total_known, bool total_unlimited,
                                       const PtcUiCondition *conditions)
 {
@@ -579,12 +742,13 @@ static void draw_rules_conditions_gate(uint32_t *pixels, uint32_t stride,
                 draw_text(pixels, stride, c.x + 14, sub_y, ptc_ui_effective_rule_label(decision->effective.source), 10, UI_MUTED);
             }
         } else if (i == 1) {
-            unsigned b_st = model->bedtime_policy.week[target_weekday].start_minute;
-            unsigned b_en = model->bedtime_policy.week[target_weekday].end_minute;
-            char bt_msg[64];
-            snprintf(bt_msg, sizeof(bt_msg), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_START), b_st / 60, b_st % 60);
+            char bt_msg[96], bt_sub[192];
+            (void)target_weekday;
+            detail_format_block_card(model, target_day_index, is_today, bt_msg, sizeof(bt_msg),
+                                     bt_sub, sizeof(bt_sub));
+            fit_text(bt_msg, sizeof(bt_msg), bt_msg, 14, c.width - 28);
             draw_text_bold(pixels, stride, c.x + 14, metric_y, bt_msg, 14, is_block ? UI_DANGER : domain_color);
-            snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_NEXT), b_en / 60, b_en % 60);
+            fit_text(text, sizeof(text), bt_sub, 10, c.width - 28);
             draw_text(pixels, stride, c.x + 14, sub_y, text, 10, UI_MUTED);
         } else if (i == 2) {
             char eye_msg[64];
@@ -888,7 +1052,6 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
     int target_minutes = (int)model->forecast[0].minutes;
     int played_minutes = (int)model->played_minutes;
-    uint8_t wd = ptc_weekday_from_day_index(model->day_index);
     bool available = detail_available(model, p);
     bool blocked = p->fresh && p->active_reasons != 0;
 
@@ -1026,18 +1189,13 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
             } else if (i == 1) {
                 if (is_off) {
                     snprintf(big, sizeof(big), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_OFF_VALUE));
-                    snprintf(desc, sizeof(desc), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_BEDTIME_OFF_DESC));
+                    snprintf(desc, sizeof(desc), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_PLAY_BLOCK_OFF_DESC));
                 } else if (is_unknown) {
                     snprintf(big, sizeof(big), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
                     snprintf(desc, sizeof(desc), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_STALE_DESC));
                 } else {
-                    unsigned b_st = model->bedtime_policy.week[wd].start_minute;
-                    unsigned b_en = model->bedtime_policy.week[wd].end_minute;
-                    char s1[64], s2[64];
-                    snprintf(big, sizeof(big), "%02u:%02u ~ %02u:%02u", b_st / 60, b_st % 60, b_en / 60, b_en % 60);
-                    snprintf(s1, sizeof(s1), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_START), b_st / 60, b_st % 60);
-                    snprintf(s2, sizeof(s2), ptc_ui_text(PTC_UI_T_DETAIL_RULE_BEDTIME_NEXT), b_en / 60, b_en % 60);
-                    snprintf(desc, sizeof(desc), "%s / %s", s1, s2);
+                    detail_format_block_card(model, model->day_index, true, big, sizeof(big),
+                                             desc, sizeof(desc));
                 }
             } else if (i == 2) {
                 if (is_off) {
@@ -1588,7 +1746,7 @@ static void draw_forecast_day_details(uint32_t *pixels, uint32_t stride, const P
     /* 6. 区块 ② 综合把关：现在能不能开机玩 (y = 330, h = 244) */
     draw_rules_conditions_gate(pixels, stride, model, &decision, 108, 330, 1064, 244,
                                target_minutes, played_minutes, remaining_minutes,
-                               weekday, is_today, total_known, total_unlimited, conditions);
+                               target_day_index, weekday, is_today, total_known, total_unlimited, conditions);
 
     /* 7. 底部说明卡片: 日历属性解读 (y = 578, h = 32) */
     UiRect cal_card = {108, 578, 1064, 32};
@@ -1598,8 +1756,10 @@ static void draw_forecast_day_details(uint32_t *pixels, uint32_t stride, const P
     draw_text(pixels, stride, cal_card.x + 36, cal_card.y + 20, ptc_ui_text(PTC_UI_T_CALENDAR_EXPLAIN_TITLE), 11, UI_INK);
     draw_line(pixels, stride, cal_card.x + 130, cal_card.y + 5, cal_card.x + 130, cal_card.y + 27, 1, UI_BORDER);
     snprintf(cal_desc, sizeof(cal_desc), ptc_ui_text(PTC_UI_T_CALENDAR_EXPLAIN_DESC), date_buf, type_label);
-    PtcRules timeline_rules;
-    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &timeline_rules);
+    PtcRules timeline_rules = {0};
+    timeline_rules.bedtime = model->bedtime_policy;
+    timeline_rules.school = model->school_policy;
+    timeline_rules.calendar = model->calendar;
     PtcBedtimeSource school_source;
     const PtcSchoolDay *school_day = ptc_school_resolve_day(&timeline_rules, target_day_index, weekday, &school_source);
     if (school_day && school_day->count) {

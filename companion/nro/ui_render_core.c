@@ -157,6 +157,12 @@ static UiActiveRuleBadge get_active_rule_badge(const PtcUiModel *model)
         badge.bg_color = UI_DANGER_SOFT;
         return badge;
     }
+    if (model->school_status.current.active) {
+        badge.label = ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE);
+        badge.color = UI_DANGER;
+        badge.bg_color = UI_DANGER_SOFT;
+        return badge;
+    }
     if (!model->status_loaded) {
         badge.label = ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED);
         badge.color = UI_MUTED;
@@ -202,8 +208,10 @@ void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
     ptc_ui_project_time_status(model, now, &status);
     bool show_bedtime = model && (model->bedtime_policy.enabled || model->bedtime_status_enabled);
+    bool show_school = model && (model->school_policy.enabled || model->school_status.enabled || model->school_status.current.active);
+    bool show_schedule = show_bedtime || show_school;
     bool show_dock = model && (model->dock_policy.force_docked || model->dock_policy.undocked_limit_enabled);
-    bool show_policy = show_bedtime || show_dock;
+    bool show_policy = show_schedule || show_dock;
     color = time_projection_color(status.state);
     badge = get_active_rule_badge(model);
     if (!ptc_ui_status_is_fresh(model, now)) {
@@ -337,17 +345,53 @@ void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         PtcPolicyStatus policies;
         ptc_ui_render_policy_status(model, &policies);
         int width = box.width - 28;
-        int column_width = show_bedtime && show_dock ? (width - 10) / 2 : width;
+        int column_width = show_schedule && show_dock ? (width - 10) / 2 : width;
         int text_y = box.y + (show_eye_cycle ? 77 : 61);
         int column_x = box.x + 14;
         for (int index = 0; index < 2; ++index) {
-            if ((index == 0 && !show_bedtime) || (index == 1 && !show_dock)) continue;
-            const PtcPolicyDisplay *policy = index == 0 ? &policies.bedtime : &policies.dock;
+            if ((index == 0 && !show_schedule) || (index == 1 && !show_dock)) continue;
             char text[256], fitted[256];
-            snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(index == 0 ?
-                PTC_UI_T_POLICY_BED_LABEL : PTC_UI_T_POLICY_DOCK_LABEL), policy->compact);
+            uint32_t col;
+            if (index == 0) {
+                bool fresh = ptc_ui_status_is_fresh(model, now);
+                if (fresh && model->school_status.current.active && !(model->bedtime_active && !model->bedtime_skipped)) {
+                    unsigned end = model->school_status.current.end_minute;
+                    char end_msg[96];
+                    snprintf(end_msg, sizeof(end_msg), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
+                    snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE), end_msg);
+                    col = UI_DANGER;
+                } else if (!show_bedtime && show_school) {
+                    char sch_msg[96];
+                    if (!fresh) {
+                        snprintf(sch_msg, sizeof(sch_msg), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
+                        col = UI_MUTED;
+                    } else if (model->school_status.skipped.active) {
+                        unsigned st = model->school_status.skipped.start_minute;
+                        unsigned ed = model->school_status.skipped.end_minute;
+                        snprintf(sch_msg, sizeof(sch_msg), ptc_ui_text(PTC_UI_T_SCHOOL_SKIPPED_FMT),
+                                 st / 60u, st % 60u, ed / 60u, ed % 60u);
+                        col = UI_SUCCESS;
+                    } else if (model->school_status.next.active) {
+                        unsigned st = model->school_status.next.start_minute;
+                        unsigned ed = model->school_status.next.end_minute;
+                        snprintf(sch_msg, sizeof(sch_msg), ptc_ui_text(PTC_UI_T_SCHOOL_NEXT_FMT),
+                                 st / 60u, st % 60u, ed / 60u, ed % 60u);
+                        col = UI_ACCENT;
+                    } else {
+                        snprintf(sch_msg, sizeof(sch_msg), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
+                        col = UI_MUTED;
+                    }
+                    snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE), sch_msg);
+                } else {
+                    snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_POLICY_BED_LABEL), policies.bedtime.compact);
+                    col = policy_display_color(policies.bedtime.state);
+                }
+            } else {
+                snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_POLICY_DOCK_LABEL), policies.dock.compact);
+                col = policy_display_color(policies.dock.state);
+            }
             fit_text(fitted, sizeof(fitted), text, 11, column_width);
-            draw_text(pixels, stride, column_x, text_y, fitted, 11, policy_display_color(policy->state));
+            draw_text(pixels, stride, column_x, text_y, fitted, 11, col);
             column_x += column_width + 10;
         }
     }

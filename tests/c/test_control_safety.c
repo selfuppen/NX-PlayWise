@@ -1,10 +1,12 @@
 #include "../../sysmodule/sysmodule_internal.h"
+#include "../../platform/config_backup.h"
 #include "../../platform/host/mem_storage.h"
 #include "../../platform/host/pctl_stub.h"
 #include "../../platform/host/operation_mode_file.h"
 #include "../../platform/host/fake_time.h"
 #include "../../platform/switch/fs_storage.h"
 #include "../../companion/result_summary.h"
+#include "../../companion/request_client.h"
 #include "../../companion/overlay/bridge.h"
 #include "../../companion/nro/eden_timer.h"
 #include "../../third_party/cjson/cJSON.h"
@@ -799,6 +801,180 @@ static void test_school_schedule_and_recovery(void)
     request(&f, "school-bedtime-skip", "skip_bedtime", payload);
     expect(result_has(&f, "school-bedtime-skip", "\"status\":\"ok\"") && f.pctl.status.limited_today &&
         f.pctl.configured_minutes == 75, "bedtime skip after handoff uses the latest quota");
+    free(f.mem);
+}
+
+static void test_school_makeup_rollback_and_backup(void)
+{
+    Fixture f;
+    PtcRules rules;
+    PtcRuntimeState state;
+    init_fixture(&f);
+
+    /* 1. Makeup workday uses Monday schedule; statutory holiday pauses; date exception wins. */
+    uint16_t makeup = 0, holiday = 0;
+    expect(ptc_day_index_from_date(2026, 10, 10, &makeup) &&
+        ptc_day_index_from_date(2026, 10, 1, &holiday), "2026 holiday and makeup dates convert");
+    expect(load_rules(&f.core, &rules), "load rules for makeup school check");
+    rules.school.enabled = true;
+    rules.school.pause_on_holidays = true;
+    rules.school.week[1] = (PtcSchoolDay){1, {{500, 680}}};
+    rules.school.week[6] = (PtcSchoolDay){0};
+    PtcBedtimeSource source = PTC_BEDTIME_SOURCE_WEEKLY;
+    const PtcSchoolDay *resolved = ptc_school_resolve_day(&rules, makeup,
+        ptc_weekday_from_day_index(makeup), &source);
+    expect(resolved && resolved->count == 1 && resolved->windows[0].start_minute == 500 &&
+        source == PTC_BEDTIME_SOURCE_MAKEUP_WORKDAY,
+        "Saturday makeup workday inherits Monday school hours");
+    resolved = ptc_school_resolve_day(&rules, holiday, ptc_weekday_from_day_index(holiday), &source);
+    expect(resolved == NULL && source == PTC_BEDTIME_SOURCE_STATUTORY_HOLIDAY,
+        "statutory holiday pauses school hours");
+    rules.school.date_mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
+    rules.school.date_start = makeup;
+    rules.school.date_end = makeup;
+    rules.school.date_windows = (PtcSchoolDay){1, {{600, 700}}};
+    resolved = ptc_school_resolve_day(&rules, makeup, ptc_weekday_from_day_index(makeup), &source);
+    expect(resolved && resolved->windows[0].start_minute == 600 &&
+        source == PTC_BEDTIME_SOURCE_SCHEDULED_OVERRIDE,
+        "date exception overrides makeup workday");
+    free(f.mem);
+
+    /* 2. Interactive disable_bedtime failure with verified rollback must NOT write disable.flag. */
+    init_fixture(&f);
+    expect(load_rules(&f.core, &rules), "load rules for interactive rollback");
+    rules.bedtime.enabled = true;
+    rules.bedtime.calendar_enabled = false;
+    for (unsigned i = 0; i < 7; ++i) rules.bedtime.week[i] = (PtcBedtimeWindow){true, 1260, 420};
+    expect(save_rules(&f.core, &rules), "save bedtime for rollback test");
+    school_test_time(&f, 1300);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.blocked_today, "enter bedtime");
+    /* Advance past midnight so disable_bedtime restores via apply_target rather than same-day snapshot. */
+    f.clock.snapshot.day_index += 1;
+    school_test_time(&f, 300);
+    f.pctl.write_error = PTC_ERR_PCTL_WRITE_FAILED;
+    request(&f, "bedtime-disable-fail", "disable_bedtime", "{}");
+    expect(result_has(&f, "bedtime-disable-fail", "\"status\":\"error\"") &&
+        !f.mem->storage.vtable->exists(&f.mem->storage, "app/flags/disable.flag"),
+        "interactive restore failure with verified rollback does not disable control");
+    f.pctl.write_error = PTC_ERR_OK;
+    request(&f, "bedtime-disable-retry", "disable_bedtime", "{}");
+    expect(result_has(&f, "bedtime-disable-retry", "\"status\":\"ok\""),
+        "disable_bedtime succeeds cleanly on retry after rollback");
+    free(f.mem);
+
+    /* 3. Removing bedtime via set_bedtime_policy while school is active persists schedule_recompose. */
+    init_fixture(&f);
+    expect(load_rules(&f.core, &rules), "load rules for bedtime-to-school handoff");
+    uint16_t day = f.clock.snapshot.day_index;
+    uint8_t weekday = ptc_weekday_from_day_index(day);
+    rules.bedtime.enabled = true;
+    rules.bedtime.calendar_enabled = false;
+    for (unsigned i = 0; i < 7; ++i) rules.bedtime.week[i] = (PtcBedtimeWindow){true, 1260, 600};
+    rules.school.enabled = true;
+    rules.school.week[weekday] = (PtcSchoolDay){1, {{500, 620}}};
+    expect(save_rules(&f.core, &rules), "save overlapping bedtime and morning school");
+    school_test_time(&f, 520);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.blocked_today,
+        "bedtime enforced at 08:40");
+    {
+        PtcBedtimePolicy next_bed = rules.bedtime;
+        char bed_req[2048];
+        next_bed.enabled = false;
+        expect(ptc_companion_set_bedtime_policy_request_json(
+            bed_req, sizeof(bed_req), "edit-bedtime-off", 1, &next_bed, true) > 0,
+            "format set_bedtime_policy request");
+        process_request_text(&f.core, bed_req, "edit-bedtime-off");
+    }
+    expect(result_has(&f, "edit-bedtime-off", "\"status\":\"ok\"") &&
+        load_state(&f.core, &state) && state.schedule_recompose && f.pctl.status.blocked_today,
+        "disabling bedtime during school persists schedule_recompose immediately");
+    request(&f, "school-quota-change", "set_today_limit", "{\"minutes\":85}");
+    expect(result_has(&f, "school-quota-change", "\"status\":\"ok\"") && f.pctl.status.blocked_today,
+        "quota change while school remains active stays blocked");
+    school_test_time(&f, 620);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.limited_today &&
+        f.pctl.configured_minutes == 85,
+        "school expiry after bedtime handoff restores latest 85-min quota");
+    free(f.mem);
+
+    /* 4. Backup restore reloads new calendar before pruning school_skips and recomposes target. */
+    init_fixture(&f);
+    expect(ptc_day_index_from_date(2028, 3, 1, &makeup), "convert 2028-03-01 test date");
+    f.clock.snapshot.day_index = makeup;
+    f.clock.snapshot.minute_of_day = 540;
+    f.clock.snapshot.unix_seconds = 1835514000;
+    uint8_t wd28 = ptc_weekday_from_day_index(makeup);
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/environment.json",
+        "{\"read_ok\":true,\"hos\":\"22.5.0\",\"model\":\"mariko-oled\",\"atmosphere\":true}"),
+        "seed environment for backup restore");
+    expect(load_rules(&f.core, &rules), "load destination rules");
+    rules.bedtime.confirmation_version = 1;
+    rules.bedtime.official_setting_confirmed_at = 1;
+    rules.bedtime.unverified_overlay_risk_accepted = true;
+    expect(sysmodule_environment_fingerprint(&f.core, rules.bedtime.confirmed_environment),
+        "compute environment fingerprint");
+    rules.bedtime.enabled = true;
+    rules.bedtime.calendar_enabled = false;
+    for (unsigned i = 0; i < 7; ++i) rules.bedtime.week[i] = (PtcBedtimeWindow){true, 480, 300};
+    rules.school.enabled = true;
+    rules.school.pause_on_holidays = true;
+    rules.school.week[wd28] = (PtcSchoolDay){1, {{520, 620}}};
+    expect(save_rules(&f.core, &rules), "save initial bedtime + school before staging");
+    school_test_time(&f, 540);
+    expect(ptc_sysmodule_enforce_tick(&f.core) == 1 && f.pctl.status.blocked_today, "enter bedtime block");
+    /* Seed backup with holiday on 2028-03-01, bedtime disabled, school enabled, and new 90-min quota. */
+    static const char *cal_2028 =
+        "{\"format_version\":1,\"region_id\":\"T28\",\"region_name\":\"Test28\",\"year\":2028,"
+        "\"holidays\":[{\"name\":\"TestDay\",\"from\":\"2028-03-01\",\"to\":\"2028-03-01\"}],\"workdays\":[]}";
+    PtcCalendarIndex *cal_idx = malloc(sizeof(*cal_idx));
+    PtcCalendarIndex *cal_sel = malloc(sizeof(*cal_sel));
+    char cal_hash[65], stage[256], digest[65];
+    expect(cal_idx && cal_sel, "alloc calendar structs");
+    ptc_calendar_sha256_hex(cal_2028, strlen(cal_2028), cal_hash);
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/auth.json",
+        "{\"version\":1,\"pin_hash\":\"\",\"pin_salt\":\"\"}"), "seed auth for backup");
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/credentials.json",
+        "{\"version\":1,\"grant_secret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"),
+        "seed hex credentials for backup");
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage,
+        "app/calendar-import/T28-2028.json", cal_2028) &&
+        ptc_calendar_index_load(&f.mem->storage, "app", false, cal_idx, NULL) &&
+        ptc_calendar_import_file(&f.mem->storage, "app", "T28-2028.json", cal_hash, cal_idx) &&
+        ptc_calendar_index_save(&f.mem->storage, "app", false, cal_idx) &&
+        ptc_calendar_build_selection(cal_idx, "T28", cal_sel) &&
+        ptc_calendar_index_save(&f.mem->storage, "app", true, cal_sel),
+        "seed 2028 holiday calendar for backup stage");
+    rules.bedtime.enabled = false;
+    for (unsigned i = 0; i < 7; ++i) rules.week[i].minutes = 90;
+    expect(save_rules(&f.core, &rules) &&
+        ptc_config_stage_path(stage, sizeof(stage), "app", "stage-cal") &&
+        ptc_config_stage_create(&f.mem->storage, "app", stage, 1) &&
+        ptc_config_manifest_digest(&f.mem->storage, stage, digest),
+        "stage backup with new calendar, bedtime off, 90m quota");
+    /* Restore destination to no-calendar, bedtime active, 120m quota, and an active school skip. */
+    expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/calendars/active.json",
+        "{\"option_id\":\"builtin-cn\",\"entries\":[]}"), "clear destination active calendar");
+    invalidate_all_caches(&f.core);
+    expect(load_rules(&f.core, &rules), "reload rules without calendar");
+    rules.bedtime.enabled = true;
+    for (unsigned i = 0; i < 7; ++i) rules.week[i].minutes = 120;
+    expect(save_rules(&f.core, &rules), "restore destination rules");
+    PtcScheduleEvaluation win = ptc_schedule_evaluate(&rules, makeup, wd28, 540, 0, NULL);
+    expect(load_state(&f.core, &state), "load destination state");
+    state.school_skips.ids[0] = win.school.window_instance_id;
+    state.bedtime_enforced = true;
+    state.schedule_recompose = false;
+    expect(save_state(&f.core, &state, f.clock.snapshot.unix_seconds), "seed skip on destination");
+    char restore_payload[512];
+    snprintf(restore_payload, sizeof(restore_payload),
+        "{\"groups\":%u,\"stage_id\":\"stage-cal\",\"sha256\":\"%s\"}",
+        (unsigned)(PTC_CONFIG_WEEK | PTC_CONFIG_HOLIDAY | PTC_CONFIG_BEDTIME | PTC_CONFIG_SCHOOL), digest);
+    request(&f, "restore-cal-school", "restore_config_backup", restore_payload);
+    expect(result_has(&f, "restore-cal-school", "\"status\":\"ok\"") &&
+        load_state(&f.core, &state) && state.school_skips.ids[0] == 0 &&
+        !state.bedtime_enforced && f.pctl.status.limited_today && f.pctl.configured_minutes == 90,
+        "backup restore reloads new calendar to prune skips and applies 90-min quota without replaying old bedtime snapshot");
+    free(cal_idx); free(cal_sel);
     free(f.mem);
 }
 
@@ -2995,6 +3171,7 @@ int ptc_test_control_safety(void)
     test_cross_night_bedtime_does_not_start_timer();
     test_same_day_bedtime_timer_recovery();
     test_school_schedule_and_recovery();
+    test_school_makeup_rollback_and_backup();
     test_no_blocked_activation_and_recovery_ui();
     return failures;
 }

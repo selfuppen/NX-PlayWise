@@ -1020,6 +1020,9 @@
             const auto &vp = page_layout_.viewport;
             const int active_tab = parent_tab_ < 0 ? 0 : parent_tab_ > 2 ? 2 : parent_tab_;
             const int *order = ptc_overlay_parent_action_order();
+            if (parent_notice_[0]) {
+                flow_text(renderer, parent_notice_, PTC_OVERLAY_FONT_BODY, pal.warning);
+            }
 
             auto render_action_card = [&](int index, bool promoted) {
                 const auto action = static_cast<PtcOverlayParentAction>(index);
@@ -1313,14 +1316,20 @@
                     : (stale || (summary.remaining_available && summary.unrestricted_today != 1 && summary.remaining_minutes <= 10))
                         ? pal.warning
                     : summary.valid ? pal.success : pal.text_disabled;
-                const auto bed_col = bedtime_policy_color(policies.bedtime);
+                const auto bed_col = !summary.valid ? pal.text_disabled
+                    : (bedtime_restricted() || school_restricted()) ? pal.danger
+                    : (policies.bedtime.state != PTC_POLICY_OFF && policies.bedtime.state != PTC_POLICY_UNKNOWN)
+                        ? bedtime_policy_color(policies.bedtime)
+                    : summary.school.enabled
+                        ? (summary.school.skipped.active ? pal.success : summary.school.next.active ? pal.accent : pal.success)
+                    : bedtime_policy_color(policies.bedtime);
                 const auto eye_col = eye_care_restricted() ? pal.danger
                     : eye.warning ? pal.warning
                     : summary.eye_care_enabled ? pal.success : pal.text_secondary;
                 const auto dock_col = policy_color(policies.dock);
                 const PtcUiTextId guard_ids[4] = {
                     PTC_UI_T_OVERLAY_GUARD_QUOTA,
-                    PTC_UI_T_OVERLAY_GUARD_BEDTIME,
+                    PTC_UI_T_OVERLAY_GUARD_BLOCK,
                     PTC_UI_T_OVERLAY_GUARD_EYE,
                     PTC_UI_T_OVERLAY_GUARD_DOCK,
                 };
@@ -1383,19 +1392,51 @@
                 ChildCardKind kind;
                 bool active;
             };
-            const DetailRuleItem items[3] = {
-                {ptc_ui_text(PTC_UI_T_OVERLAY_EYE_LABEL), eye.compact, eye.detail,
-                    eye.warning ? pal.warning : summary.eye_care_enabled ? pal.success : pal.text_secondary,
-                    ChildCardKind::Eye, eye_care_restricted()},
-                {ptc_ui_text(PTC_UI_T_POLICY_BED_LABEL), policies.bedtime.detail, nullptr,
-                    bedtime_policy_color(policies.bedtime),
-                    ChildCardKind::Bedtime, policies.bedtime.state == PTC_POLICY_ACTIVE},
-                {ptc_ui_text(PTC_UI_T_POLICY_DOCK_LABEL), policies.dock.detail, nullptr,
-                    policy_color(policies.dock),
-                    ChildCardKind::Dock, summary.dock_restriction_active},
+            char school_val[96] = "";
+            tsl::Color school_col = pal.text_secondary;
+            if (summary.school.enabled) {
+                if (summary.school.current.active) {
+                    std::snprintf(school_val, sizeof(school_val), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_ACTIVE_ITEM),
+                        summary.school.current.start_minute / 60u, summary.school.current.start_minute % 60u,
+                        summary.school.current.end_minute / 60u, summary.school.current.end_minute % 60u);
+                    school_col = pal.danger;
+                } else if (summary.school.skipped.active) {
+                    std::snprintf(school_val, sizeof(school_val), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_SKIPPED_ITEM),
+                        summary.school.skipped.start_minute / 60u, summary.school.skipped.start_minute % 60u,
+                        summary.school.skipped.end_minute / 60u, summary.school.skipped.end_minute % 60u);
+                    school_col = pal.success;
+                } else if (summary.school.next.active) {
+                    std::snprintf(school_val, sizeof(school_val), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_NEXT_ITEM),
+                        summary.school.next.start_minute / 60u, summary.school.next.start_minute % 60u,
+                        summary.school.next.end_minute / 60u, summary.school.next.end_minute % 60u);
+                    school_col = pal.accent;
+                } else {
+                    std::snprintf(school_val, sizeof(school_val), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
+                    school_col = pal.text_secondary;
+                }
+            }
+            DetailRuleItem items[4] = {
+                {nullptr, nullptr, nullptr, pal.text_secondary, ChildCardKind::Eye, false},
+                {nullptr, nullptr, nullptr, pal.text_secondary, ChildCardKind::Eye, false},
+                {nullptr, nullptr, nullptr, pal.text_secondary, ChildCardKind::Eye, false},
+                {nullptr, nullptr, nullptr, pal.text_secondary, ChildCardKind::Eye, false},
             };
+            int item_count = 0;
+            items[item_count++] = {ptc_ui_text(PTC_UI_T_OVERLAY_EYE_LABEL), eye.compact, eye.detail,
+                eye.warning ? pal.warning : summary.eye_care_enabled ? pal.success : pal.text_secondary,
+                ChildCardKind::Eye, eye_care_restricted()};
+            items[item_count++] = {ptc_ui_text(PTC_UI_T_POLICY_BED_LABEL), policies.bedtime.detail, nullptr,
+                bedtime_policy_color(policies.bedtime),
+                ChildCardKind::Bedtime, policies.bedtime.state == PTC_POLICY_ACTIVE};
+            if (summary.school.enabled) {
+                items[item_count++] = {ptc_ui_text(PTC_UI_T_OVERLAY_GUARD_SCHOOL), school_val, nullptr,
+                    school_col, ChildCardKind::Bedtime, school_restricted()};
+            }
+            items[item_count++] = {ptc_ui_text(PTC_UI_T_POLICY_DOCK_LABEL), policies.dock.detail, nullptr,
+                policy_color(policies.dock),
+                ChildCardKind::Dock, summary.dock_restriction_active};
             for (int pass = 0; pass < 2; ++pass) {
-                for (int i = 0; i < 3; ++i) {
+                for (int i = 0; i < item_count; ++i) {
                     if (items[i].active == (pass == 0)) {
                         child_rule(renderer, items[i].label, items[i].val, items[i].sub,
                             items[i].color, items[i].kind);
@@ -1926,6 +1967,12 @@
                 hero_progress = 1000;
             } else if (bedtime) {
                 if (policies.bedtime.state == PTC_POLICY_ACTIVE) hero_progress = 1000;
+            } else if (school) {
+                const int start_s = static_cast<int>(summary.school.current.start_minute) * 60;
+                const int end_s = static_cast<int>(summary.school.current.end_minute) * 60;
+                if (confirmed && summary.local_clock_available && end_s > start_s)
+                    hero_progress = std::clamp((end_s - second) * 1000 / (end_s - start_s), 0, 1000);
+                else hero_progress = 1000;
             } else if (confirmed && summary.unrestricted_today != 1 && summary.remaining_available) {
                 if (summary.daily_rule_available && summary.daily_rule_minutes > 0) {
                     const int denom = std::max(summary.daily_rule_minutes, summary.remaining_minutes);
@@ -2052,13 +2099,36 @@
             {ptc_ui_text(PTC_UI_T_POLICY_BED_LABEL), bed_text, bed_color, child_rule_level(bed_on, bed_color)},
             {ptc_ui_text(policies.mode == PTC_UI_T_STATUS_TO_CONFIRM ? PTC_UI_T_POLICY_DOCK_LABEL : policies.mode),
                 dock_text, dock_color, child_rule_level(dock_on, dock_color)}};
-        ChildRuleRow rows[3] = {};
+        ChildRuleRow rows[4] = {};
         int count = 0;
         for (int i = 0; i < 3; ++i) {
             // The rule that caused the restriction is already the banner.
             if (!control_disabled() && ((bedtime && i == 1) ||
                 (eye_restricted && i == 0) || (dock_restricted && i == 2))) continue;
             rows[count++] = all_rows[i];
+        }
+        char school_text[160] = {};
+        if (summary.school.enabled && !school) {
+            tsl::Color school_color = pal.text_secondary;
+            if (!confirmed) {
+                std::snprintf(school_text, sizeof(school_text), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
+            } else if (summary.school.skipped.active) {
+                const unsigned st = summary.school.skipped.start_minute;
+                const unsigned ed = summary.school.skipped.end_minute;
+                std::snprintf(school_text, sizeof(school_text), ptc_ui_text(PTC_UI_T_SCHOOL_SKIPPED_FMT),
+                    st / 60u, st % 60u, ed / 60u, ed % 60u);
+                school_color = pal.success;
+            } else if (summary.school.next.active) {
+                const unsigned st = summary.school.next.start_minute;
+                const unsigned ed = summary.school.next.end_minute;
+                std::snprintf(school_text, sizeof(school_text), ptc_ui_text(PTC_UI_T_SCHOOL_NEXT_FMT),
+                    st / 60u, st % 60u, ed / 60u, ed % 60u);
+                school_color = pal.accent;
+            } else {
+                std::snprintf(school_text, sizeof(school_text), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
+            }
+            rows[count++] = {ptc_ui_text(PTC_UI_T_SCHOOL_LEGEND_CLASS), school_text, school_color,
+                child_rule_level(true, school_color)};
         }
         if (restricted) {
             const int rules_h = measure_child_rule_chain_height(renderer, rows, count, true);
@@ -2217,6 +2287,7 @@
                     spec.action_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_HOLD_A);
                     spec.action_color = pal.danger;
                 } else if (selected == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
+                           selected == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP ||
                            selected == PTC_OVERLAY_PARENT_WAIVE_DOCK) {
                     spec.action_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_CONTINUE);
                     spec.action_color = pal.accent;
@@ -2229,8 +2300,7 @@
             if (parent_view_ == ParentView::Confirm) {
                 spec.left_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_CANCEL);
                 const auto action = static_cast<PtcOverlayParentAction>(parent_action_);
-                const bool immediate = parent_action_ != PTC_OVERLAY_PARENT_WAIVE_DOCK &&
-                    displayed_summary_.bedtime_active && displayed_summary_.bedtime_skipped;
+                const bool immediate = parent_confirm_immediate();
                 if (parent_action_reason(action) != nullptr) {
                     spec.action_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_UNAVAILABLE);
                     spec.action_color = pal.warning;

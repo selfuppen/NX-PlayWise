@@ -274,8 +274,16 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     }
     if (!out->fresh) return;
     int school_second = 86400;
-    if (model->school_status.next.active && model->school_status.next.start_day_index == local_day_index)
-        school_second = model->school_status.next.start_minute * 60;
+    bool school_crossed = false;
+    if (model->school_status.next.active && model->school_status.next.start_day_index == local_day_index) {
+        int start = model->school_status.next.start_minute * 60;
+        if (start < second_of_day) {
+            school_second = second_of_day;
+            school_crossed = true;
+        } else {
+            school_second = start;
+        }
+    }
     const int schedule_second = today_min(bedtime_second, school_second);
     /* Forecast carries today's allowance even while the system timer is capped
        by a health rule or temporarily unlocked. Neither changes that allowance. */
@@ -305,9 +313,13 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     if (model->dock_restriction_active) out->active_reasons |= PTC_UI_STOP_DOCK;
     out->conditions[0] = out->active_reasons & PTC_UI_STOP_DAILY ? PTC_UI_CONDITION_BLOCK :
         !out->total_known ? PTC_UI_CONDITION_UNKNOWN : out->total_unlimited ? PTC_UI_CONDITION_OFF : PTC_UI_CONDITION_PASS;
+    bool school_skipped_now = model->school_status.skipped.active &&
+        model->school_status.skipped.start_day_index == local_day_index &&
+        second_of_day >= model->school_status.skipped.start_minute * 60 &&
+        second_of_day < model->school_status.skipped.end_minute * 60;
     out->conditions[1] = !rules.bedtime.enabled && !rules.school.enabled ? PTC_UI_CONDITION_OFF :
         out->active_reasons & (PTC_UI_STOP_BEDTIME | PTC_UI_STOP_SCHOOL) ? PTC_UI_CONDITION_BLOCK :
-        model->bedtime_skipped ? PTC_UI_CONDITION_WAIVED : PTC_UI_CONDITION_PASS;
+        (model->bedtime_skipped || school_skipped_now) ? PTC_UI_CONDITION_WAIVED : PTC_UI_CONDITION_PASS;
     out->conditions[2] = !rules.eye_care.enabled ? PTC_UI_CONDITION_OFF :
         out->active_reasons & PTC_UI_STOP_EYE ? PTC_UI_CONDITION_BLOCK :
         strcmp(model->eye_care_phase, "playing") == 0 ? PTC_UI_CONDITION_PASS : PTC_UI_CONDITION_UNKNOWN;
@@ -347,6 +359,10 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     } else if (eye_on && (strcmp(model->eye_care_phase, "playing") != 0 ||
         model->eye_care_used_minutes >= rules.eye_care.play_minutes)) return;
     if ((model->blocked_today == 1 || model->restricted_now == 1) && !out->active_reasons) return;
+    if (school_crossed) {
+        out->pending_reason = PTC_UI_ESTIMATE_REFRESH;
+        return;
+    }
     total = out->total_unlimited ? INT_MAX : out->total_remaining * 60;
     dock = dock_counts ? out->undocked_remaining * 60 : INT_MAX;
     eye = eye_on ? (rules.eye_care.play_minutes - (first_rest ? 0 : model->eye_care_used_minutes)) * 60 : INT_MAX;
@@ -580,8 +596,10 @@ const char *ptc_ui_today_action_unavailable_reason(const PtcUiModel *model,
     if (index != 4) return NULL;
     bool clear;
     if (model->parent_page == PTC_UI_PARENT_TODAY && ptc_ui_today_school_action(model, &clear).active) return NULL;
+    if (!model->bedtime_policy.enabled && !model->school_policy.enabled)
+        return ptc_ui_text(PTC_UI_T_BLOCK_SCHEDULE_IS_TURNED_OFF_NO_SKIP);
     if (!model->bedtime_policy.enabled)
-        return ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE_IS_TURNED_OFF_NO_SKIP);
+        return ptc_ui_text(PTC_UI_T_PLAY_BLOCK_NO_UPCOMING_WINDOW);
     if (model->bedtime_active) {
         if (model->bedtime_skipped) return ptc_ui_text(PTC_UI_T_THIS_BEDTIME_HAS_BEEN_SKIPPED);
         return model->bedtime_window_instance_id != 0 ? NULL :
@@ -710,9 +728,11 @@ const char *ptc_ui_runtime_notice_summary(const PtcUiModel *model)
     if (model->temporary_unlocked_available && model->temporary_unlocked)
         return ptc_ui_text(PTC_UI_T_THERE_IS_NO_TIMER_DURING_THE_TEMPORARY);
     if (model->apply_pending_confirmation) return ptc_ui_text(PTC_UI_T_THE_SETTING_IS_WAITING_FOR_CONFIRMATION_TO);
+    if (model->bedtime_active && !model->bedtime_skipped)
+        return ptc_ui_text(PTC_UI_T_BEDTIME_RESTRICTIONS_ARE_IN_EFFECT);
+    if (model->school_status.current.active) return ptc_ui_text(PTC_UI_T_SCHOOL_GRANTS_BLOCKED);
     if (model->eye_care_policy.enabled && strcmp(model->eye_care_phase, "resting") == 0)
         return ptc_ui_text(PTC_UI_T_EYE_CARE_RESTING);
-    if (model->school_status.current.active) return ptc_ui_text(PTC_UI_T_SCHOOL_GRANTS_BLOCKED);
     if (model->dock_restriction_active) return ptc_ui_text(PTC_UI_T_DOCK_BLOCKED);
     if (model->restricted_now == 1) return ptc_ui_text(PTC_UI_T_HAS_ENTERED_THE_TIME_LIMIT_YOU_CAN);
     if (model->remaining_available && model->remaining_minutes == 0 && model->unrestricted_today != 1)
@@ -780,6 +800,12 @@ void ptc_ui_project_notice(const PtcUiModel *model, PtcUiNoticeProjection *out)
     } else if (model->apply_pending_confirmation) {
         snprintf(out->details, sizeof(out->details),
                  "%s", ptc_ui_text(PTC_UI_T_THE_BACKGROUND_IS_CONFIRMING_WHETHER_THE_SETTINGS));
+    } else if (model->bedtime_active && !model->bedtime_skipped) {
+        snprintf(out->details, sizeof(out->details), "%s",
+                 ptc_ui_text(PTC_UI_T_BEDTIME_ACTIVE_PLAY_RESTRICTED_EVEN_IF_LIMIT));
+    } else if (model->school_status.current.active) {
+        snprintf(out->details, sizeof(out->details), "%s",
+                 ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE_PLAY_RESTRICTED_EVEN_IF_LIMIT));
     } else if (model->eye_care_policy.enabled && strcmp(model->eye_care_phase, "resting") == 0) {
         snprintf(out->details, sizeof(out->details), "%s",
                  ptc_ui_text(PTC_UI_T_EYE_CARE_INDEPENDENT_RULE));
@@ -862,9 +888,10 @@ void ptc_ui_project_time_status(const PtcUiModel *model, int64_t now, PtcUiTimeP
     }
 
     if (model->status_loaded && !ptc_ui_status_is_fresh(model, now)) {
-        const char *last = model->bedtime_active && !model->bedtime_skipped ? (ptc_ui_text(PTC_UI_T_BEDTIME_2)) :
-            (model->unrestricted_today == 1 ? (ptc_ui_text(PTC_UI_T_ADJUST_BADGE_UNLIMITED)) :
-             (model->limited_today == 1 ? (ptc_ui_text(PTC_UI_T_LIMITED)) : (ptc_ui_text(PTC_UI_T_UNKNOWN_2))));
+        const char *last = (model->bedtime_active && !model->bedtime_skipped) ? (ptc_ui_text(PTC_UI_T_BEDTIME_2)) :
+            (model->school_status.current.active ? (ptc_ui_text(PTC_UI_T_STATUS_SCHOOL_ACTIVE_LAST)) :
+             (model->unrestricted_today == 1 ? (ptc_ui_text(PTC_UI_T_ADJUST_BADGE_UNLIMITED)) :
+              (model->limited_today == 1 ? (ptc_ui_text(PTC_UI_T_LIMITED)) : (ptc_ui_text(PTC_UI_T_UNKNOWN_2)))));
         snprintf(out->remaining_text, sizeof(out->remaining_text),
                  ptc_ui_text(PTC_UI_T_LAST_CONFIRMED_S_PRESS_Y_TO_REFRESH), last);
     }
@@ -1126,6 +1153,14 @@ void ptc_ui_format_parent_status_summary(
         else if (age < 3600) snprintf(out, out_size, ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM_LAST_SUCCESS_LLDM_AGO), (long long)(age / 60));
         else if (age < 86400) snprintf(out, out_size, ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM_LAST_SUCCESS_LLDH_AGO), (long long)(age / 3600));
         else snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM_LAST_SUCCESS_OVER_1));
+        return;
+    }
+    if (model->bedtime_active && !model->bedtime_skipped) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_PARENT_SUMMARY_BEDTIME_RESTRICTED));
+        return;
+    }
+    if (model->school_status.current.active) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_PARENT_SUMMARY_SCHOOL_RESTRICTED));
         return;
     }
     if (model->eye_care_policy.enabled && strcmp(model->eye_care_phase, "resting") == 0) {

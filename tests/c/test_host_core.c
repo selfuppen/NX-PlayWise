@@ -1232,9 +1232,19 @@ static void test_overlay_parent_actions_and_input(void)
     summary.bedtime_skipped = true;
     summary.bedtime_skipped_window_available = true;
     summary.bedtime_skipped_window_instance_id = 202;
+    summary.school.available = true;
+    summary.school.enabled = true;
+    summary.school.skipped = (PtcScheduleWindow){true, 2380, 480, 720, (UINT64_C(1) << 38) | ((uint64_t)2380 << 22) | ((uint64_t)480 << 11) | 720, PTC_BEDTIME_SOURCE_WEEKLY};
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) == NULL,
         "parent can restore the saved skipped bedtime window");
+    check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
+        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) == NULL,
+        "parent can restore the saved skipped school window independently");
+    summary.school.skipped = (PtcScheduleWindow){0};
+    check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
+        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) != NULL,
+        "school undo reports unavailable without a skipped school period");
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_ADD_MINUTES) == NULL,
         "daily actions become available after bedtime skip");
@@ -1462,7 +1472,7 @@ static void test_overlay_layout_geometry(void)
         check_int(ptc_overlay_parent_action_move(next, -1), action, "overlay up reverses down in visual order");
         action = next;
     }
-    check_int(visited, 255, "all eight overlay actions remain reachable");
+    check_int(visited, (1u << PTC_OVERLAY_PARENT_ACTION_COUNT) - 1u, "all nine overlay actions remain reachable");
     check_int(action, PTC_OVERLAY_PARENT_ADD_MINUTES, "overlay action traversal wraps");
     check_int(ptc_overlay_parent_action_move(PTC_OVERLAY_PARENT_WAIVE_DOCK, 1),
         PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT, "TV waiver precedes dangerous recovery group");
@@ -1828,6 +1838,15 @@ static void test_overlay_child_quota_and_restriction_details(void)
         "bedtime active shows prominent restriction guidance");
 
     summary.bedtime_active = false;
+    summary.school.current.active = true;
+    ptc_overlay_format_child_restriction_summary(&summary, line, sizeof(line));
+    check_true(strstr(line, "上课限制生效中") != NULL && strstr(line, "就寝") == NULL,
+        "school active summary identifies school block without mislabeling bedtime");
+    ptc_overlay_format_child_restriction_detail(&summary, line, sizeof(line));
+    check_true(strstr(line, "上课限制生效中") != NULL && strstr(line, "就寝") == NULL,
+        "school active detail identifies school block without mislabeling bedtime");
+    summary.school.current.active = false;
+
     summary.eye_care_enabled = true;
     summary.eye_care_rest_remaining_seconds = 119;
     snprintf(summary.eye_care_phase, sizeof(summary.eye_care_phase), "resting");
@@ -4383,6 +4402,27 @@ static void test_imported_region_calendar(void)
     check_int(quota.rule.minutes, 75, "workday quota uses imported classification");
     check_true(bedtime.window.enabled && bedtime.window.start_minute == 21 * 60,
         "workday bedtime uses same classification");
+    {
+        PtcBedtimeSource school_source;
+        PtcSchoolStatus projected;
+        rules.school.enabled = true;
+        rules.school.pause_on_holidays = true;
+        rules.school.week[1] = (PtcSchoolDay){1, {{510, 690}}};
+        const PtcSchoolDay *holiday_school = ptc_school_resolve_day(&rules, leap,
+            ptc_weekday_from_day_index(leap), &school_source);
+        check_true(holiday_school == NULL && school_source == PTC_BEDTIME_SOURCE_STATUTORY_HOLIDAY,
+            "statutory holiday pauses school when holiday switch is on");
+        const PtcSchoolDay *workday_school = ptc_school_resolve_day(&rules, workday,
+            ptc_weekday_from_day_index(workday), &school_source);
+        check_true(workday_school == &rules.school.week[1] &&
+            school_source == PTC_BEDTIME_SOURCE_MAKEUP_WORKDAY &&
+            workday_school->count == 1 && workday_school->windows[0].start_minute == 510,
+            "makeup workday automatically uses Monday school schedule");
+        ptc_school_project_status(&rules, workday, ptc_weekday_from_day_index(workday), 480, NULL, &projected);
+        check_true(projected.available && projected.enabled && !projected.current.active &&
+            projected.next.active && projected.next.start_minute == 510 && projected.forecast_count[0] == 1,
+            "single-pass school status projection matches resolved schedule");
+    }
     check_true(mem->storage.vtable->write_text_atomic(&mem->storage,
         "app/calendar-import/JP-2028.json", jp_updated), "stage same-year replacement");
     ptc_calendar_sha256_hex(jp_updated, strlen(jp_updated), hash);

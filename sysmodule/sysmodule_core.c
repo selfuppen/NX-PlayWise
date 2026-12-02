@@ -350,12 +350,11 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     /* The snapshot belongs to the continuous block, not its displayed window. */
     bool restore_bedtime = runtime_state.bedtime_enforced && !bedtime_should_enforce;
     if (restore_bedtime) {
+        bool rolled_back = false;
         observation.sampled = false;
-        err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now);
+        err = restore_bedtime_base(sysmodule, request, &rules, &runtime_state, now, &rolled_back);
         if (err != PTC_ERR_OK) {
-            if (runtime_state.schedule_recompose && recovery_owned_by(sysmodule, request))
-                (void)recovery_rollback(sysmodule);
-            write_disable_flag(sysmodule, "bedtime_restore_failed\n");
+            if (!request || !rolled_back) write_disable_flag(sysmodule, "bedtime_restore_failed\n");
             append_event(sysmodule, NULL, "pctl_apply_failed", PTC_ERR_BEDTIME_RECOVERY_FAILED,
                 "bedtime_exit");
             return 0;

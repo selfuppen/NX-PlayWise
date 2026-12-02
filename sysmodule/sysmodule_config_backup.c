@@ -168,12 +168,14 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
     if (!ok) return error;
     invalidate_all_caches(sysmodule);
     if (control) {
+        if (!load_rules_for_day(sysmodule, now.day_index, &restored)) return PTC_ERR_RULES_INVALID;
         uint8_t weekday = ptc_weekday_from_day_index(now.day_index);
         for (unsigned i = 0; i < PTC_SCHOOL_SKIP_CAPACITY; ++i) {
             uint64_t id = state.school_skips.ids[i];
             if (id && !ptc_school_find_window(&restored, now.day_index, weekday, now.minute_of_day, id).active)
                 state.school_skips.ids[i] = 0;
         }
+        if (state.bedtime_enforced) state.schedule_recompose = true;
         state.last_enforced_mode = 0; /* Force validation of the newly composed target. */
         if (!save_state(sysmodule, &state, now.unix_seconds)) return PTC_ERR_STORAGE_WRITE_FAILED;
         if (!ptc_sysmodule_enforce_request(sysmodule, request) || !recovery_owned_by(sysmodule, request) ||

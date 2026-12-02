@@ -238,8 +238,12 @@ void ptc_ui_format_bedtime_quota_notice(const PtcUiModel *model, int64_t now,
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_BEDTIME_NOTICE_PENDING));
     } else if (model->bedtime_active && !model->bedtime_skipped) {
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_BEDTIME_NOTICE_ACTIVE));
+    } else if (model->school_status.current.active) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_SCHOOL_NOTICE_ACTIVE));
     } else if (model->bedtime_active && model->bedtime_skipped) {
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_BEDTIME_NOTICE_SKIPPED));
+    } else if (model->school_status.skipped.active) {
+        snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_SCHOOL_NOTICE_SKIPPED));
     } else if (model->bedtime_next_available &&
                model->bedtime_next_start_day_index == model->day_index) {
         char time_text[8];
@@ -611,6 +615,13 @@ void ptc_ui_format_today_adjustment_status(const PtcUiModel *model, int64_t now,
             else
                 format_ui_text_number(PTC_UI_T_ADJUST_DETAIL_BEDTIME_MINUTES, "minutes",
                     model->today_override_rule.minutes, detail, detail_size);
+        } else if (model->school_status.current.active) {
+            copy_ui_text(PTC_UI_T_ADJUST_BADGE_SCHOOL, badge, badge_size);
+            if (model->today_override_rule.mode == PTC_RULE_MODE_UNLIMITED)
+                copy_ui_text(PTC_UI_T_ADJUST_DETAIL_SCHOOL_UNLIMITED, detail, detail_size);
+            else
+                format_ui_text_number(PTC_UI_T_ADJUST_DETAIL_SCHOOL_MINUTES, "minutes",
+                    model->today_override_rule.minutes, detail, detail_size);
         } else {
             copy_ui_text(model->today_override_rule.mode == PTC_RULE_MODE_UNLIMITED
                 ? PTC_UI_T_ADJUST_BADGE_UNLIMITED : PTC_UI_T_ADJUST_BADGE_ACTIVE, badge, badge_size);
@@ -624,12 +635,16 @@ void ptc_ui_format_today_adjustment_status(const PtcUiModel *model, int64_t now,
         copy_ui_text(PTC_UI_T_ADJUST_BADGE_CLEARED, badge, badge_size);
         if (model->bedtime_active && !model->bedtime_skipped)
             format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_BEDTIME_SOURCE, "source", source, detail, detail_size);
+        else if (model->school_status.current.active)
+            format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_SCHOOL_SOURCE, "source", source, detail, detail_size);
         else
             format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_NOW_SOURCE, "source", source, detail, detail_size);
     } else {
         copy_ui_text(PTC_UI_T_ADJUST_BADGE_NOT_SET, badge, badge_size);
         if (model->bedtime_active && !model->bedtime_skipped)
             format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_BEDTIME_SOURCE, "source", source, detail, detail_size);
+        else if (model->school_status.current.active)
+            format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_SCHOOL_SOURCE, "source", source, detail, detail_size);
         else
             format_ui_text_string(PTC_UI_T_ADJUST_DETAIL_SOURCE, "source", source, detail, detail_size);
     }

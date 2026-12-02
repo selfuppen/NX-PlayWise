@@ -50,6 +50,8 @@ public:
     int preview_focus_ = 1;
     int confirm_focus_ = 1;
     PtcScheduleWindow parent_school_window_{};
+    uint64_t parent_bedtime_window_id_ = 0;
+    char parent_notice_[160]{};
     int result_focus_ = 0;
     int keypad_nav_focus_ = -1;
 #include "../../companion/overlay/source/render_methods.hpp"

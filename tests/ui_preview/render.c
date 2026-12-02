@@ -1724,6 +1724,9 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             PtcUiModel school = school_preview(&model);
             school.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
             school.bedtime_dirty = false;
+            school.bedtime_policy.enabled = true;
+            for (int day = 0; day < 7; ++day)
+                school.bedtime_policy.week[day] = (PtcBedtimeWindow){true, 1320, 420};
             school.school_editor_day = ptc_weekday_from_day_index(school.day_index);
             school.selected_index = PTC_UI_SCHOOL_ENABLE;
             school.draft_school_policy.enabled = true;

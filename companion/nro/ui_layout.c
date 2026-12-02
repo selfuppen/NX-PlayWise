@@ -305,6 +305,7 @@ PtcUiRect ptc_ui_time_status_bar_for_model(const PtcUiModel *model)
         return rect;
     }
     bool policy = model->bedtime_policy.enabled || model->bedtime_status_enabled ||
+        model->school_policy.enabled || model->school_status.enabled || model->school_status.current.active ||
         model->dock_policy.force_docked || model->dock_policy.undocked_limit_enabled;
     rect.h += (model->eye_care_policy.enabled ? 12 : 0) + (policy ? 16 : 0);
     /* 保持状态胶囊与顶部通栏底分界线(Y=104)之间至少留出 10px 舒适呼吸空间 (即底边缘不超过 Y=94) */
@@ -765,21 +766,29 @@ bool ptc_ui_school_field_visible(const PtcUiModel *model, int field)
 PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
 {
     if (section == PTC_UI_BEDTIME_SCHOOL) {
-        if (index >= 0 && index <= PTC_UI_SCHOOL_DAY_LAST) return (PtcUiRect){54 + index * 111, 228, 102, 44};
+        if (index >= 0 && index <= PTC_UI_SCHOOL_DAY_LAST) {
+            int slot = (index == 0 ? 6 : index - 1);
+            return (PtcUiRect){54 + slot * 111, 228, 102, 82};
+        }
         if (index >= PTC_UI_SCHOOL_TIME_FIRST && index <= PTC_UI_SCHOOL_TIME_LAST) {
-            int field = index - PTC_UI_SCHOOL_TIME_FIRST;
-            return (PtcUiRect){54 + (field % 3) * 259, 348 + (field / 3) * 57, 250, 48};
+            int part = index - PTC_UI_SCHOOL_TIME_FIRST;
+            int row = part / 3;
+            int col = part % 3;
+            int y = 442 + row * 58;
+            if (col == 0) return (PtcUiRect){124, y, 250, 46};
+            if (col == 1) return (PtcUiRect){402, y, 250, 46};
+            return (PtcUiRect){666, y, 138, 46};
         }
         switch (index) {
         case PTC_UI_SCHOOL_ENABLE: return (PtcUiRect){54, 168, 560, 48};
-        case PTC_UI_SCHOOL_COPY: return (PtcUiRect){54, 284, 382, 48};
-        case PTC_UI_SCHOOL_EDIT_DATE: return (PtcUiRect){441, 284, 381, 48};
-        case PTC_UI_SCHOOL_HOLIDAYS: return (PtcUiRect){838, 228, 388, 44};
-        case PTC_UI_SCHOOL_DATE_MODE: return (PtcUiRect){838, 284, 388, 48};
-        case PTC_UI_SCHOOL_DATE_START: return (PtcUiRect){838, 343, 388, 36};
-        case PTC_UI_SCHOOL_DATE_LENGTH: return (PtcUiRect){838, 390, 388, 36};
-        case PTC_UI_SCHOOL_SKIP: return (PtcUiRect){838, 490, 388, 37};
-        case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){838, 533, 388, 37};
+        case PTC_UI_SCHOOL_COPY: return (PtcUiRect){446, 334, 174, 36};
+        case PTC_UI_SCHOOL_EDIT_DATE: return (PtcUiRect){630, 334, 176, 36};
+        case PTC_UI_SCHOOL_HOLIDAYS: return (PtcUiRect){854, 264, 356, 44};
+        case PTC_UI_SCHOOL_DATE_MODE: return (PtcUiRect){854, 316, 356, 38};
+        case PTC_UI_SCHOOL_DATE_START: return (PtcUiRect){854, 362, 172, 48};
+        case PTC_UI_SCHOOL_DATE_LENGTH: return (PtcUiRect){1038, 362, 172, 48};
+        case PTC_UI_SCHOOL_SKIP: return (PtcUiRect){854, 520, 172, 36};
+        case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){1038, 520, 172, 36};
         case PTC_UI_SCHOOL_DISCARD: return (PtcUiRect){838, 578, 180, 54};
         case PTC_UI_SCHOOL_SAVE: return (PtcUiRect){1030, 578, 196, 54};
         default: return (PtcUiRect){0, 0, 0, 0};

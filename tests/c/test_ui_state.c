@@ -107,6 +107,26 @@ static void test_parent_status_summary(void)
                "parent footer prioritizes protection state guidance");
 
     memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    model.status_loaded = true;
+    model.status_updated_at = 1000;
+    model.school_status.current.active = true;
+    ptc_ui_format_parent_status_summary(&model, 1010, summary, sizeof(summary));
+    check_true(strstr(summary, "上课限制") != NULL && strstr(summary, "就寝") == NULL,
+               "parent footer reports school restriction without mislabeling bedtime");
+    check_true(strstr(ptc_ui_runtime_notice_summary(&model), "上课期间不能加时") != NULL,
+               "runtime notice reports blocked grants during active school window");
+    ptc_ui_project_notice(&model, &notice);
+    check_true(notice.visible && strstr(notice.summary, "上课期间不能加时") != NULL &&
+               strstr(notice.details, "上课限制生效中") != NULL,
+               "parent notice projection highlights active school block");
+    model.bedtime_active = true;
+    model.bedtime_skipped = false;
+    ptc_ui_format_parent_status_summary(&model, 1010, summary, sizeof(summary));
+    check_true(strstr(summary, "就寝限制") != NULL,
+               "active bedtime retains priority over active school restriction");
+
+    memset(&model, 0, sizeof(model));
     check_true(!ptc_ui_operation_feedback_visible(&model),
                "idle pages do not reserve an operation feedback strip");
     model.waiting = true;
@@ -732,6 +752,16 @@ static void test_bedtime_save_restriction_projection(void)
     check_true(strstr(text, "调整额度不会立即解除限制") != NULL,
         "active bedtime warning overrides the daily quota estimate");
     model.bedtime_active = false;
+    model.school_status.current.active = true;
+    ptc_ui_format_bedtime_quota_notice(&model, 1000, text, sizeof(text));
+    check_true(strstr(text, "上课时段") != NULL && strstr(text, "就寝") == NULL,
+        "active school warning reports school hours rather than bedtime");
+    model.school_status.current.active = false;
+    model.school_status.skipped.active = true;
+    ptc_ui_format_bedtime_quota_notice(&model, 1000, text, sizeof(text));
+    check_true(strstr(text, "本段上课限制已跳过") != NULL,
+        "skipped school notice explains remaining limits");
+    model.school_status.skipped.active = false;
     model.bedtime_next_available = false;
 
     model.bedtime_section = PTC_UI_BEDTIME_SCHEDULED;
@@ -2368,6 +2398,30 @@ static void test_user_state_mapping(void)
     check_true(ptc_ui_apply_result_json(&model, limit_safe), "safe today-limit result parses");
     check_true(strstr(model.message, "当前状态已刷新") != NULL && model.feedback_detail[0] == '\0',
                "today-limit result with remaining time keeps the ordinary success message");
+    check_true(ptc_ui_apply_result_json(&model,
+        "{\"version\":1,\"request_id\":\"school-save\",\"type\":\"set_school_policy\",\"status\":\"ok\","
+        "\"state\":{\"day_index\":1,\"limited_today\":1,\"blocked_today\":0,\"unrestricted_today\":0,"
+        "\"remaining_available\":true,\"remaining_minutes\":40,\"played_minutes_available\":true,"
+        "\"played_minutes\":20,\"play_timer_enabled\":1,\"restricted_now\":0},\"completed_at\":115}"),
+        "set_school_policy result parses");
+    check_true(strstr(model.message, "上课时段已保存") != NULL,
+               "set_school_policy maps to school policy saved message");
+    check_true(ptc_ui_apply_result_json(&model,
+        "{\"version\":1,\"request_id\":\"school-skip\",\"type\":\"skip_school\",\"status\":\"ok\","
+        "\"state\":{\"day_index\":1,\"limited_today\":1,\"blocked_today\":0,\"unrestricted_today\":0,"
+        "\"remaining_available\":true,\"remaining_minutes\":40,\"played_minutes_available\":true,"
+        "\"played_minutes\":20,\"play_timer_enabled\":1,\"restricted_now\":0},\"completed_at\":116}"),
+        "skip_school result parses");
+    check_true(strstr(model.message, "本段上课限制已跳过") != NULL,
+               "skip_school maps to school skip saved message");
+    check_true(ptc_ui_apply_result_json(&model,
+        "{\"version\":1,\"request_id\":\"school-unskip\",\"type\":\"clear_school_skip\",\"status\":\"ok\","
+        "\"state\":{\"day_index\":1,\"limited_today\":1,\"blocked_today\":0,\"unrestricted_today\":0,"
+        "\"remaining_available\":true,\"remaining_minutes\":40,\"played_minutes_available\":true,"
+        "\"played_minutes\":20,\"play_timer_enabled\":1,\"restricted_now\":0},\"completed_at\":117}"),
+        "clear_school_skip result parses");
+    check_true(strstr(model.message, "本段上课跳过已撤销") != NULL,
+               "clear_school_skip maps to school unskip saved message");
 }
 
 static void test_redemption_history_state(void)
@@ -2773,7 +2827,23 @@ static void test_home_redesign(void)
 
         reason = ptc_ui_today_action_unavailable_reason(&state, 4, 1000);
         check_true(reason && strstr(reason, "已关闭") != NULL,
-                   "closed bedtime plan explains why skip is unavailable");
+                   "closed play-block plan explains why skip is unavailable");
+        state.school_policy.enabled = true;
+        state.parent_page = PTC_UI_PARENT_TODAY;
+        reason = ptc_ui_today_action_unavailable_reason(&state, 4, 1000);
+        check_true(reason && strstr(reason, "暂无可跳过") != NULL,
+                   "enabled school schedule without a window explains why skip is unavailable");
+        state.school_status.current.active = true;
+        state.school_status.current.window_instance_id = 77;
+        check_true(ptc_ui_today_action_unavailable_reason(&state, 4, 1000) == NULL,
+                   "active school window enables today block-skip action");
+        state.school_status.current.active = false;
+        state.school_status.next.active = true;
+        state.school_status.next.window_instance_id = 78;
+        check_true(ptc_ui_today_action_unavailable_reason(&state, 4, 1000) == NULL,
+                   "upcoming school window enables today block-skip action");
+        state.school_status.next.active = false;
+        state.school_policy.enabled = false;
         state.bedtime_policy.enabled = true;
         reason = ptc_ui_today_action_unavailable_reason(&state, 4, 1000);
         check_true(reason && strstr(reason, "没有可跳过") != NULL,
@@ -3533,6 +3603,18 @@ static void test_today_decision_and_plan_review(void)
     model.bedtime_active = false;
     model.today_override_present = true;
 
+    model.school_status.current.active = true;
+    ptc_ui_format_today_adjustment_status(&model, 1000, badge, sizeof(badge), detail, sizeof(detail));
+    check_true(strcmp(badge, "上课限制中") == 0 && strstr(detail, "上课限制中") != NULL &&
+               strstr(detail, "就寝") == NULL,
+               "active school restriction uses school badge on today card with override");
+    model.today_override_present = false;
+    ptc_ui_format_today_adjustment_status(&model, 1000, badge, sizeof(badge), detail, sizeof(detail));
+    check_true(strstr(detail, "上课限制中") != NULL && strstr(detail, "周计划") != NULL,
+               "active school restriction reports weekly fallback on today card");
+    model.school_status.current.active = false;
+    model.today_override_present = true;
+
     model.apply_pending_confirmation = true;
     ptc_ui_format_today_adjustment_status(&model, 1000, badge, sizeof(badge), detail, sizeof(detail));
     check_true(strcmp(badge, "等待生效") == 0, "pending apply is not advertised as already active");
@@ -3930,6 +4012,14 @@ static void test_global_time_projection_and_direct_inputs(void)
     check_true(strstr(status.remaining_text, "上次确认：就寝限制") != NULL,
                "stale bedtime state takes priority over the quota category");
     model.bedtime_active = false;
+    model.school_status.current.active = true;
+    ptc_ui_project_time_status(&model, 1121, &status);
+    check_true(strstr(status.remaining_text, "上次确认：上课限制") != NULL,
+               "stale school state projects school restriction label");
+    ptc_ui_project_time_status(&model, 1000, &status);
+    check_true(status.state == PTC_UI_TIME_DANGER && strcmp(status.remaining_text, "现在是上课时间") == 0,
+               "fresh active school restriction displays school blocked label");
+    model.school_status.current.active = false;
     model.unrestricted_today = 0;
     snprintf(model.result_status, sizeof(model.result_status), "error");
     ptc_ui_project_time_status(&model, 1001, &status);
@@ -5290,6 +5380,31 @@ static void test_today_projection(void)
     ptc_ui_project_overview(&m, 1000, m.day_index, start, &overview);
     check_true(strcmp(overview.title, ptc_ui_text(PTC_UI_T_CONTROL_IS_DISABLED)) == 0,
                "disable flag takes priority over temporary unlock in overview");
+
+    /* Crossing an unrefreshed school.next start while resting keeps cursor monotonic. */
+    m = today_projection_model();
+    snprintf(m.eye_care_phase, sizeof(m.eye_care_phase), "resting");
+    m.eye_care_rest_remaining_seconds = 600;
+    m.eye_care_break_id = 7;
+    m.school_policy.enabled = true;
+    m.school_status.available = m.school_status.enabled = true;
+    m.school_status.next = (PtcScheduleWindow){true, m.day_index, 14 * 60, 15 * 60,
+        (UINT64_C(1) << 38) | ((uint64_t)m.day_index << 22) | ((uint64_t)(14 * 60) << 11) | (15 * 60),
+        PTC_BEDTIME_SOURCE_WEEKLY};
+    ptc_ui_project_today(&m, 1000, m.day_index, 14 * 3600 + 60, &p);
+    check_true(!p.simulation_available && p.pending_reason == PTC_UI_ESTIMATE_REFRESH &&
+        p.stop_second >= 14 * 3600 + 60,
+        "crossing stale school.next boundary suppresses backward cursor and requests refresh");
+
+    /* Active skipped school period marks schedule condition as WAIVED. */
+    m = today_projection_model();
+    m.school_policy.enabled = true;
+    m.school_status.available = m.school_status.enabled = true;
+    m.school_status.skipped = (PtcScheduleWindow){true, m.day_index, 14 * 60, 15 * 60,
+        (UINT64_C(1) << 38) | ((uint64_t)m.day_index << 22) | ((uint64_t)(14 * 60) << 11) | (15 * 60),
+        PTC_BEDTIME_SOURCE_WEEKLY};
+    ptc_ui_project_today(&m, 1000, m.day_index, 14 * 3600 + 60, &p);
+    check_int(p.conditions[1], PTC_UI_CONDITION_WAIVED, "skipped active school window shows waived");
 }
 
 static void test_today_details_navigation(void)

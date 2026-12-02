@@ -22,7 +22,7 @@ Import Files always shows brief steps, the SD directory, the separate apply step
 | `workdays` | Required array of date strings, possibly empty, for special working days. |
 | `source_note` | Optional nonempty source description, at most 128 bytes. |
 
-Dates must be real dates in `YYYY-MM-DD` format belonging to `year`. Holiday start must not follow end. Holiday ranges, working dates and their intersections must not overlap or duplicate. At most 64 holiday groups are allowed; file size must not exceed 16 KiB. Filenames consist of 1–75 letters, digits, `-`, `_` or `.` followed by `.json`, without separators or `..`. No quota, bedtime or timezone fields belong in the file. Dates refer to full local days on the Switch; configure quotas and bedtime in Time Plans.
+Dates must be real dates in `YYYY-MM-DD` format belonging to `year`. Holiday start must not follow end. Holiday ranges, working dates and their intersections must not overlap or duplicate. At most 64 holiday groups are allowed; file size must not exceed 16 KiB. Filenames consist of 1–75 letters, digits, `-`, `_` or `.` followed by `.json`, without separators or `..`. No quota, bedtime, school-hours or timezone fields belong in the file. Dates refer to full local days on the Switch; configure quotas, bedtime and school hours (including optional holiday-pause and make-up workday overrides) in Time Plans / Play-block Schedule.
 
 ## Complete example
 
