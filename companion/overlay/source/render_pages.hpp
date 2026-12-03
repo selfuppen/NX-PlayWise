@@ -1191,18 +1191,21 @@
         }
         if (parent_view_ == ParentView::Confirm) {
             const bool waive = parent_action_ == PTC_OVERLAY_PARENT_WAIVE_DOCK;
-            const bool immediate = parent_confirm_immediate();
+            const bool requires_hold = parent_confirm_requires_hold();
             const auto action = static_cast<PtcOverlayParentAction>(parent_action_);
+            const bool skip_school = parent_school_window_.active && action == PTC_OVERLAY_PARENT_SKIP_BEDTIME;
+            const auto body = action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP ? PTC_UI_T_SCHOOL_UNSKIP_MAY_RESTRICT :
+                skip_school ? PTC_UI_T_SCHOOL_EFFECT : waive ? PTC_UI_T_DOCK_WAIVE_BODY : requires_hold ?
+                PTC_UI_T_CURRENTLY_DURING_BEDTIME_CONFIRMING_WILL_RESTRICT_USE :
+                PTC_UI_T_SKIP_WILL_BE_CLEARED_BEDTIME_RESTRICTIONS_WILL;
             // Confirm answers three questions in order: what will change, what
             // still applies, and (only when relevant) why it is risky. The
             // current-state banner stays on the actions page; repeating it here
             // can contradict the warning (e.g. bedtime already skipped).
-            dashboard_panel(renderer, {{ptc_ui_text(parent_action_label_id(parent_action_)),
-                PTC_OVERLAY_FONT_TITLE, immediate ? pal.danger : pal.accent},
-                {ptc_ui_text(parent_school_window_.active ? PTC_UI_T_SCHOOL_EFFECT : waive ? PTC_UI_T_DOCK_WAIVE_BODY : immediate ?
-                    PTC_UI_T_CURRENTLY_DURING_BEDTIME_CONFIRMING_WILL_RESTRICT_USE : PTC_UI_T_SKIP_WILL_BE_CLEARED_BEDTIME_RESTRICTIONS_WILL),
-                PTC_OVERLAY_FONT_BODY_LG, immediate ? pal.danger : pal.text_primary}},
-                immediate ? pal.danger : pal.accent);
+            dashboard_panel(renderer, {{ptc_ui_text(skip_school ? PTC_UI_T_SCHOOL_SKIP : parent_action_label_id(parent_action_)),
+                PTC_OVERLAY_FONT_TITLE, requires_hold ? pal.danger : pal.accent},
+                {ptc_ui_text(body), PTC_OVERLAY_FONT_BODY_LG, requires_hold ? pal.danger : pal.text_primary}},
+                requires_hold ? pal.danger : pal.accent);
             if (parent_school_window_.active) {
                 const auto &span = parent_school_window_;
                 uint16_t year = 0;
@@ -1218,16 +1221,16 @@
             if (reason) flow_text(renderer, reason, PTC_OVERLAY_FONT_BODY, pal.warning);
             end_page(renderer);
             const char *cancel_label = ptc_ui_text(PTC_UI_T_B_CANCEL_2);
-            const char *confirm_label = ptc_ui_text(immediate ? PTC_UI_T_HOLD_A_1S_TO_RESTORE :
-                waive ? PTC_UI_T_A_CONFIRM : PTC_UI_T_A_CONFIRM_RESTORE);
+            const char *confirm_label = ptc_ui_text(requires_hold ? PTC_UI_T_HOLD_A_1S_TO_RESTORE :
+                skip_school ? PTC_UI_T_A_CONFIRM_SCHOOL_SKIP : waive ? PTC_UI_T_A_CONFIRM : PTC_UI_T_A_CONFIRM_RESTORE);
             draw_button(renderer, page_layout_.secondary, cancel_label, pal.text_primary, false,
                 fit_rail_button_size(renderer, cancel_label, page_layout_.secondary.w),
                 confirm_focus_ == 0);
             draw_button(renderer, page_layout_.primary, confirm_label,
-                reason ? pal.text_disabled : immediate ? pal.danger : pal.accent, true,
+                reason ? pal.text_disabled : requires_hold ? pal.danger : pal.accent, true,
                 fit_rail_button_size(renderer, confirm_label, page_layout_.primary.w),
                 confirm_focus_ == 1);
-            if (immediate) draw_hold(renderer, page_layout_.primary, pal.danger);
+            if (requires_hold) draw_hold(renderer, page_layout_.primary, pal.danger);
             return;
         }
         // Result page: one verdict first, then what changed, then the current
@@ -2306,11 +2309,10 @@
             if (parent_view_ == ParentView::Confirm) {
                 spec.left_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_CANCEL);
                 const auto action = static_cast<PtcOverlayParentAction>(parent_action_);
-                const bool immediate = parent_confirm_immediate();
                 if (parent_action_reason(action) != nullptr) {
                     spec.action_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_UNAVAILABLE);
                     spec.action_color = pal.warning;
-                } else if (immediate) {
+                } else if (parent_confirm_requires_hold()) {
                     spec.action_text = ptc_ui_text(PTC_UI_T_OVERLAY_NAV_HOLD_A);
                     spec.action_color = pal.danger;
                 } else {

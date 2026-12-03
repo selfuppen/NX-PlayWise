@@ -343,6 +343,7 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
                                ? PTC_UI_T_SUPPORT_LAYOUT_MISMATCH_NEXT
                                : PTC_UI_T_SUGGESTION_SELECT_RETRY_REPAIR) :
                            recommended == 4 ? ptc_ui_text(PTC_UI_T_SUGGESTION_EXPORT_DIAGNOSTIC_PACKAGE_AND_KEEP_PROBLEM) :
+                           recommended == 5 ? ptc_ui_text(PTC_UI_T_SUPPORT_LOAD_BACKEND) :
                            (model->waiting || model->apply_pending_confirmation || ptc_ui_setup_activating_grace(model)
                                ? ptc_ui_text(PTC_UI_T_PLEASE_WAIT_FOR_THE_RESULT_AND_THEN)
                                : (temp_unlocked
@@ -868,7 +869,7 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
         fill_round_rect(pixels, stride, badge, 6, au_bg);
         draw_rect_outline(pixels, stride, badge, 6, 1, au_bd);
         draw_text_center(pixels, stride, badge, state_label, 12, state_color);
-    } else if (model->parent_page == PTC_UI_PARENT_SUPPORT && index == 5 &&
+    } else if (model->parent_page == PTC_UI_PARENT_SUPPORT && index == 5 && !ptc_ui_support_can_load_backend(model) &&
                model->update_status == PTC_UPDATE_AVAILABLE && model->update_version[0]) {
         const char *state_label = ptc_ui_text(PTC_UI_T_UPDATE_NEW_VERSION_BADGE);
         uint32_t state_color = UI_ACCENT;
@@ -905,9 +906,15 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         action = ptc_ui_runtime_fingerprint_reconfirmation_needed(model)
             ? &RECONFIRM_ENVIRONMENT_ACTION : &RESUME_CONTROL_ACTION;
     }
-    if (model->parent_page == PTC_UI_PARENT_SUPPORT && index == 5 &&
+    char update_subtitle[96];
+    if (model->parent_page == PTC_UI_PARENT_SUPPORT && index == 5 && ptc_ui_support_can_load_backend(model)) {
+        dynamic_action = *action;
+        dynamic_action.title = ptc_ui_text(PTC_UI_T_SUPPORT_LOAD_BACKEND);
+        dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_SUPPORT_BACKEND_LOAD_PENDING);
+        dynamic_action.accent = UI_WARNING_TEXT;
+        action = &dynamic_action;
+    } else if (model->parent_page == PTC_UI_PARENT_SUPPORT && index == 5 &&
         model->update_status == PTC_UPDATE_AVAILABLE && model->update_version[0]) {
-        static char update_subtitle[96];
         dynamic_action = *action;
         snprintf(update_subtitle, sizeof(update_subtitle), ptc_ui_text(PTC_UI_T_UPDATE_AVAILABLE_TARGET), model->update_version);
         dynamic_action.subtitle = update_subtitle;

@@ -195,8 +195,17 @@ static void test_policy_status(void)
     cJSON_ReplaceItemInObjectCaseSensitive(clock, "day_index", cJSON_CreateNumber(2479));
     cJSON_ReplaceItemInObjectCaseSensitive(clock, "captured_at", cJSON_CreateNumber(1792001086));
     check_true(cJSON_PrintPreallocated(root, json, sizeof(json), false) &&
+        ptc_companion_result_summary_parse(json, &s) && s.local_clock_available &&
+        s.local_second_of_day == 23 * 3600 && s.completed_at == 1792001087,
+        "cross-second result keeps the original civil sample and final completion time");
+    cJSON_ReplaceItemInObjectCaseSensitive(clock, "captured_at", cJSON_CreateNumber(1792001085));
+    check_true(cJSON_PrintPreallocated(root, json, sizeof(json), false) &&
         ptc_companion_result_summary_parse(json, &s) && !s.local_clock_available,
         "civil clock cannot bind to another result timestamp");
+    cJSON_ReplaceItemInObjectCaseSensitive(clock, "captured_at", cJSON_CreateNumber(1792001088));
+    check_true(cJSON_PrintPreallocated(root, json, sizeof(json), false) &&
+        ptc_companion_result_summary_parse(json, &s) && !s.local_clock_available,
+        "civil capture cannot follow result completion");
     cJSON_DeleteItemFromObjectCaseSensitive(wire_state, "clock");
     check_true(cJSON_PrintPreallocated(root, json, sizeof(json), false) &&
         ptc_companion_result_summary_parse(json, &s) && !s.local_clock_available,

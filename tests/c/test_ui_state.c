@@ -3760,6 +3760,22 @@ static void test_support_next_step(void)
     model.temporary_unlocked = false;
     check_true(strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_THERE_ARE_CURRENTLY_NO_PENDING_ISSUES)) == 0,
                "clearing temporary unlock restores healthy support summary");
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SUPPORT;
+    model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
+    check_true(ptc_ui_support_can_load_backend(&model) && ptc_ui_support_recommended_action(&model) == 5 &&
+                   strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_SUPPORT_BACKEND_LOAD_PENDING)) == 0,
+               "manual installation advertises the pending backend load directly in support");
+    model.parent_support_only = true;
+    check_true(!ptc_ui_support_can_load_backend(&model), "read-only support cannot trigger hot reload");
+    model.parent_support_only = false;
+    model.hot_reload_capture_restart = true;
+    check_true(!ptc_ui_support_can_load_backend(&model), "capture restart does not appear as a new version");
+    model.hot_reload_capture_restart = false;
+    model.waiting = true;
+    check_true(!ptc_ui_support_can_load_backend(&model), "in-flight requests block the support shortcut");
+    model.waiting = false;
+    model.hot_reload_status = PTC_UI_HOT_RELOAD_CURRENT;
     model.temporary_unlocked = true;
     model.disable_flag_present = true;
     check_true(strcmp(ptc_ui_support_problem(&model), ptc_ui_text(PTC_UI_T_CONTROL_IS_DISABLED)) == 0,

@@ -2750,7 +2750,7 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
 
     /* 1. Support & Recovery right health panel + 4-step full-page Troubleshooting Guide */
-    for (int state = 0; state < 2; ++state) {
+    for (int state = 0; state < 3; ++state) {
         PtcUiModel model = *baseline;
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_SUPPORT;
@@ -2758,6 +2758,7 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.disable_flag_present = (state == 1);
         model.recent_events_available = (state == 1);
         model.recent_event_count = (state == 1) ? 2 : 0;
+        if (state == 2) model.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
         if (state == 1) {
             snprintf(model.recent_events[0], sizeof(model.recent_events[0]), "%s", ptc_ui_text(PTC_UI_T_RULE_SAVE_INCOMPLETE_PLEASE_VIEW_DETAILS));
             snprintf(model.recent_events[1], sizeof(model.recent_events[1]), "%s", ptc_ui_text(PTC_UI_T_EMERGENCY_DEACTIVATION_CONTROL));
@@ -2768,6 +2769,8 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         ptc_ui_graphics_draw(&model, &theme);
         action_trace.enabled = false;
         failed += check_action_text((UiRect){842, 176, 384, 452}, NULL);
+        if (state == 2)
+            failed += check_action_text(to_uirect(ptc_ui_support_card_rect(5)), ptc_ui_text(PTC_UI_T_SUPPORT_LOAD_BACKEND));
     }
     for (int page = 0; page < 4; ++page) {
         PtcUiModel model = *baseline;
@@ -3121,6 +3124,46 @@ static int check_batch8_pages_text(const PtcUiModel *baseline, int dark, int sty
     return failed;
 }
 
+static int check_child_school_next(const PtcUiModel *baseline, int dark, int style)
+{
+    int failed = 0;
+    PtcUiModel model = *baseline;
+    PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+        (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    static const unsigned offsets[] = {0, 1, 3};
+    model.school_policy.enabled = true;
+    model.school_status.available = model.school_status.enabled = true;
+    model.school_status.next = (PtcScheduleWindow){.active = true, .start_minute = 480, .end_minute = 720};
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        unsigned offset = offsets[i];
+        model.school_status.next.start_day_index = model.day_index + offset;
+        char expected[64];
+        if (offset > 1) {
+            uint16_t year;
+            uint8_t month, day;
+            if (!ptc_date_from_day_index(model.day_index + offset, &year, &month, &day)) return 1;
+            snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_DATE_FMT), (unsigned)month, (unsigned)day, 8u, 0u);
+        } else {
+            snprintf(expected, sizeof(expected), ptc_ui_text(offset == 1 ? PTC_UI_T_CHILD_RULE_SCHOOL_TOMORROW_FMT :
+                 PTC_UI_T_CHILD_RULE_SCHOOL_NEXT_FMT), 8u, 0u);
+        }
+        memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+        ptc_ui_graphics_draw(&model, &theme);
+        action_trace.enabled = false;
+        bool shown = false;
+        for (int j = 0; j < action_trace.count; ++j) {
+            UiRect bounds = action_trace.bounds[j];
+            if (strcmp(action_trace.text[j], expected) == 0 && bounds.x >= 0 && bounds.x + bounds.width <= 1280)
+                shown = true;
+        }
+        if (!shown) {
+            fprintf(stderr, "FAIL: missing full child school next period '%s'\n", expected);
+            ++failed;
+        }
+    }
+    return failed;
+}
+
 static int check_action_confirmations(const PtcUiModel *baseline, const char *directory)
 {
     int failed = 0;
@@ -3138,6 +3181,7 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                 failed += check_batch4_pages_text(baseline, dark, style);
                 failed += check_batch5_pages_text(baseline, dark, style);
                 failed += check_batch6_pages_text(baseline, dark, style);
+                failed += check_child_school_next(baseline, dark, style);
                 failed += check_batch8_pages_text(baseline, dark, style);
                 for (int state = 0; state < 5; ++state) {
                     PtcUiModel model = *baseline;

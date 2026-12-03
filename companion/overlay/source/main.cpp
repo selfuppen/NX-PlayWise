@@ -28,6 +28,7 @@ extern "C" {
 #include "../../notification_preferences.h"
 #include "third_party/cjson/cJSON.h"
 #include "common/crypto/sha256.h"
+#include "common/protocol/error_code.h"
 #include "common/time/ptc_time.h"
 #include "platform/switch/fs_storage.h"
 #include "platform/ultrahand_config.h"
@@ -517,7 +518,13 @@ public:
                     usage_snapshot_tick_ = request_started_tick_;
                     has_status_snapshot_ = true;
                     last_refresh_tick_ = armGetSystemTick();
+                } else if (submitted_school_window_id_ != 0 &&
+                           bridge_->summary.error_code == PTC_ERR_SCHOOL_INSTANCE_NOT_ACTIVE) {
+                    // Keep the rejection visible until navigation performs one status refresh.
+                    invalidate_school_window(submitted_school_window_id_);
+                    countdown_recheck_pending_ = false;
                 }
+                submitted_school_window_id_ = 0;
                 parent_view_ = ParentView::Result;
                 clear_locked_parent_windows();
                 parent_action_succeeded_ = bridge_->summary.ok;
@@ -543,6 +550,7 @@ public:
             ptc_overlay_input_init(input_);
         } else if (is_access_recovery_request(active_request_kind_)) {
             parent_view_ = ParentView::Result;
+            submitted_school_window_id_ = 0;
             clear_locked_parent_windows();
             parent_action_succeeded_ = false;
             error_ = true;
@@ -887,6 +895,7 @@ public:
         active_request_kind_ = kind;
         last_request_kind_ = kind;
         parent_view_ = ParentView::Result;
+        submitted_school_window_id_ = status == PTC_COMPANION_OK ? parent_school_window_.window_instance_id : 0;
         clear_locked_parent_windows();
         parent_action_succeeded_ = false;
         ptc_overlay_hold_reset(&confirm_hold_);
@@ -1275,15 +1284,15 @@ public:
             return true;
         }
         if (parent_view_ == ParentView::Confirm) {
-            const bool immediate = parent_confirm_immediate();
             if (!(keysHeld & HidNpadButton_A)) parent_confirm_armed_ = true;
+            bool touch_confirm = false;
             if (touch_pressed) {
                 if (page_hit(page_layout_.secondary, tx, ty)) {
                     confirm_focus_ = 0;
                     keysDown |= HidNpadButton_B;
-                } else if (page_hit(page_layout_.primary, tx, ty) && !immediate && parent_confirm_armed_) {
+                } else if (page_hit(page_layout_.primary, tx, ty) && !parent_confirm_requires_hold() && parent_confirm_armed_) {
                     confirm_focus_ = 1;
-                    keysDown |= HidNpadButton_A;
+                    touch_confirm = true;
                 }
             }
             if (keysDown & (HidNpadButton_Left | HidNpadButton_Right)) {
@@ -1298,12 +1307,9 @@ public:
                 clear_locked_parent_windows();
                 ptc_overlay_hold_reset(&confirm_hold_);
             } else if (!parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) &&
-                       !immediate && parent_confirm_armed_ && (keysDown & HidNpadButton_A) && confirm_focus_ == 1) {
-                (void)submit_parent_action();
-            } else if (!parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) &&
-                       immediate && parent_confirm_armed_ && !(gesture_.active && gesture_.dragged) &&
-                       (keysHeld & HidNpadButton_A) && confirm_focus_ == 1) {
-                if (ptc_overlay_hold_update(&confirm_hold_, true, elapsed_ms, 1000))
+                       parent_confirm_armed_ && confirm_focus_ == 1) {
+                const bool held = (keysHeld & HidNpadButton_A) && !(gesture_.active && gesture_.dragged);
+                if (parent_confirm_requested((keysDown & HidNpadButton_A) != 0, held, touch_confirm, elapsed_ms))
                     (void)submit_parent_action();
             } else {
                 ptc_overlay_hold_reset(&confirm_hold_);
@@ -1494,6 +1500,7 @@ private:
     bool parent_authorized_ = false;
     bool parent_confirm_armed_ = false;
     PtcScheduleWindow parent_school_window_{};
+    uint64_t submitted_school_window_id_ = 0;
     uint64_t parent_bedtime_window_id_ = 0;
     char parent_notice_[160]{};
     bool parent_action_succeeded_ = false;

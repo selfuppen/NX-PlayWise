@@ -527,6 +527,12 @@ void handle_parent_action(UiState *ui)
             ptc_ui_text(PTC_UI_T_DIAGNOSTICS_MAY_CONTAIN_DEVICE_IDS_AND_FILE));
         break;
     case 5:
+#ifndef PLAYWISE_EDEN
+        if (ptc_ui_support_can_load_backend(&ui->model)) {
+            open_hot_reload_confirmation(ui);
+            break;
+        }
+#endif
         open_version_update(ui, 0);
         break;
     default:

@@ -574,36 +574,31 @@
         return {};
     }
 
-    bool school_window_is_active_now(const PtcScheduleWindow &window) const
+    bool parent_confirm_requires_hold() const
     {
-        if (!window.active || !displayed_summary_.valid ||
-            window.start_day_index != displayed_summary_.day_index) return false;
-        int minute = -1;
-        if (displayed_summary_.local_clock_available && displayed_summary_.local_second_of_day >= 0) {
-            const u64 tick = armGetSystemTick();
-            const int64_t elapsed = (last_refresh_tick_ != 0 && tick >= last_refresh_tick_)
-                ? static_cast<int64_t>(armTicksToNs(tick - last_refresh_tick_) / 1000000000ULL)
-                : 0;
-            int64_t sec = displayed_summary_.local_second_of_day + elapsed;
-            if (sec >= 86400) return false;
-            minute = static_cast<int>(sec / 60);
-        } else {
-            const std::time_t now = std::time(nullptr);
-            std::tm local{};
-            if (localtime_r(&now, &local)) minute = local.tm_hour * 60 + local.tm_min;
-        }
-        return minute >= static_cast<int>(window.start_minute) &&
-            minute < static_cast<int>(window.end_minute);
-    }
-
-    bool parent_confirm_immediate() const
-    {
-        if (parent_action_ == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP)
-            return school_window_is_active_now(parent_school_window_);
+        // A skipped school period may already be active when the backend handles the request.
+        if (parent_action_ == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) return true;
         if (parent_action_ != PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) return false;
         if (parent_bedtime_window_id_ != 0 &&
             displayed_summary_.bedtime_window_instance_id != parent_bedtime_window_id_) return false;
         return displayed_summary_.bedtime_active && displayed_summary_.bedtime_skipped;
+    }
+
+    bool parent_confirm_requested(bool pressed, bool held, bool touched, int elapsed_ms)
+    {
+        if (parent_confirm_requires_hold())
+            return ptc_overlay_hold_update(&confirm_hold_, held, elapsed_ms, 1000);
+        ptc_overlay_hold_reset(&confirm_hold_);
+        return pressed || touched;
+    }
+
+    void invalidate_school_window(uint64_t instance_id)
+    {
+        auto &school = displayed_summary_.school;
+        for (auto *window : {&school.current, &school.next, &school.skipped}) {
+            if (window->window_instance_id == instance_id) *window = {};
+        }
+        last_refresh_tick_ = 0;
     }
 
     bool is_keypad_mode() const
@@ -615,7 +610,8 @@
     {
         if (bridge_->waiting) return ptc_ui_text(PTC_UI_T_BACKGROUND_PROCESSING);
         if (action != PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT &&
-            (!has_status_snapshot_ || status_is_stale())) return ptc_ui_text(PTC_UI_T_PLEASE_REFRESH_THE_STATUS_FIRST);
+            (!has_status_snapshot_ || last_refresh_tick_ == 0 || status_is_stale()))
+            return ptc_ui_text(PTC_UI_T_PLEASE_REFRESH_THE_STATUS_FIRST);
         return ptc_overlay_parent_action_unavailable_reason(&displayed_summary_, action);
     }
 

@@ -66,6 +66,38 @@ static void require(bool value, const char *message)
     if (!value) throw std::runtime_error(message);
 }
 
+static void test_school_confirmation()
+{
+    PreviewView view;
+    auto &summary = view.displayed_summary_;
+    summary.valid = true;
+    summary.day_index = 2528;
+    auto &school = summary.school;
+    school.enabled = true;
+    school.skipped = {true, 2528, 600, 660, 123, PTC_BEDTIME_SOURCE_WEEKLY};
+    school.next = {true, 2528, 720, 780, 124, PTC_BEDTIME_SOURCE_WEEKLY};
+    view.parent_action_ = PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP;
+    view.parent_school_window_ = view.school_action_window(view.parent_action_);
+    require(view.parent_school_window_.window_instance_id == 123, "confirm binds the displayed skip");
+    require(!view.parent_confirm_requested(false, false, true, 1000), "touch cannot confirm with missing clock");
+    require(!view.parent_confirm_requested(true, true, false, 80), "a short press cannot confirm with missing clock");
+    require(!view.parent_confirm_requested(false, false, false, 0), "releasing A cancels hold progress");
+    summary.local_clock_available = true;
+    summary.local_second_of_day = 600 * 60 - 1;
+    require(!view.parent_confirm_requested(true, true, false, 500), "upcoming skip still requires hold");
+    summary.local_second_of_day = 600 * 60 + 1;
+    require(!view.parent_confirm_requested(false, true, false, 499), "crossing into the period cannot lower the threshold");
+    summary.local_clock_available = false;
+    require(view.parent_confirm_requested(false, true, false, 1), "continuous one-second hold confirms the bound skip");
+    require(!view.parent_confirm_requested(false, true, false, 1000), "one hold can confirm only once");
+    require(view.parent_school_window_.window_instance_id == 123, "clock changes cannot change the confirmed instance");
+    view.invalidate_school_window(123);
+    require(!school.skipped.active && school.next.window_instance_id == 124 && view.needs_refresh(),
+        "expiry invalidates only the rejected period and calls for a fresh snapshot");
+    view.parent_action_ = PTC_OVERLAY_PARENT_SKIP_BEDTIME;
+    require(view.parent_confirm_requested(false, false, true, 0), "ordinary skip can still be confirmed by touch");
+}
+
 static void test_child_policy_freshness()
 {
     PreviewView view;
@@ -1110,6 +1142,7 @@ int main(int argc, char **argv) {
         const bool no_write = std::strcmp(argv[2], "--check-all-scenes") == 0;
         if (!no_write) {
             test_child_policy_freshness();
+            test_school_confirmation();
             test_disabled_status(argv[1]);
             test_child_restriction_refresh(renderer);
             test_concurrent_school_rule(renderer);

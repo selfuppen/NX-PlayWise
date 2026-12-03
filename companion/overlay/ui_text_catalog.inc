@@ -250,6 +250,8 @@ PTC_OVERLAY_TEXT(PTC_UI_T_DISABLED_2, "PTC_UI_T_DISABLED_2", "已关闭", "已�
 PTC_OVERLAY_TEXT(PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE, "PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE", "恢复安装前设置并停用 PlayWise", "恢復安裝前設定并停用 PlayWise", "Restore Pre-Install Settings & Deactivate")
 PTC_OVERLAY_TEXT(PTC_UI_T_HOLD_A_1S_TO_RESTORE, "PTC_UI_T_HOLD_A_1S_TO_RESTORE", "长按 A 1 秒恢复", "長按 A 1 秒恢復", "Hold A 1s to Restore")
 PTC_OVERLAY_TEXT(PTC_UI_T_A_CONFIRM_RESTORE, "PTC_UI_T_A_CONFIRM_RESTORE", "A 确认恢复", "A 確認恢復", "A  Confirm Restore")
+PTC_OVERLAY_TEXT(PTC_UI_T_A_CONFIRM_SCHOOL_SKIP, "PTC_UI_T_A_CONFIRM_SCHOOL_SKIP", "A 确认跳过", "A 確認跳過", "A Confirm Skip")
+PTC_OVERLAY_TEXT(PTC_UI_T_SCHOOL_UNSKIP_MAY_RESTRICT, "PTC_UI_T_SCHOOL_UNSKIP_MAY_RESTRICT", "撤销跳过可能立即恢复上课限制。", "撤銷跳過可能立即恢復上課限制。", "Undoing the skip may restrict play immediately.")
 PTC_OVERLAY_TEXT(PTC_UI_T_FAILED, "PTC_UI_T_FAILED", "失败", "失敗", "failed")
 PTC_OVERLAY_TEXT(PTC_UI_T_REQUEST_FAILED_PLEASE_TRY_AGAIN_LATER, "PTC_UI_T_REQUEST_FAILED_PLEASE_TRY_AGAIN_LATER", "请求失败，请稍后重试", "請求失敗，請稍后重試", "Request failed, please try again later")
 PTC_OVERLAY_TEXT(PTC_UI_T_FAILED_TO_WRITE_REQUEST_PLEASE_CHECK_SD, "PTC_UI_T_FAILED_TO_WRITE_REQUEST_PLEASE_CHECK_SD", "请求写入失败，请检查 SD 卡", "請求寫入失敗，請檢查 SD 卡", "Failed to write request, please check SD card")

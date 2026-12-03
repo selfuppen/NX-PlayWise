@@ -801,6 +801,12 @@ static void test_school_schedule_and_recovery(void)
     request(&f, "school-bedtime-skip", "skip_bedtime", payload);
     expect(result_has(&f, "school-bedtime-skip", "\"status\":\"ok\"") && f.pctl.status.limited_today &&
         f.pctl.configured_minutes == 75, "bedtime skip after handoff uses the latest quota");
+    snprintf(payload, sizeof(payload), "{\"window_instance_id\":%llu}", (unsigned long long)block.school.window_instance_id);
+    applies = f.pctl.apply_target_calls;
+    request(&f, "school-skip-expired", "clear_school_skip", payload);
+    expect(result_has(&f, "school-skip-expired", "school_instance_not_active") &&
+        f.pctl.apply_target_calls == applies && f.pctl.status.limited_today,
+        "expired school instance is refused at the exact end without a control write");
     free(f.mem);
 }
 

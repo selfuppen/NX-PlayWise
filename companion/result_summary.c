@@ -123,13 +123,14 @@ bool ptc_companion_result_summary_parse_document(const char *result_json,
         const cJSON *day = cJSON_GetObjectItemCaseSensitive(clock, "day_index");
         const cJSON *second = cJSON_GetObjectItemCaseSensitive(clock, "second_of_day");
         const cJSON *captured = cJSON_GetObjectItemCaseSensitive(clock, "captured_at");
-        /* Bind civil time to this result; an unrelated timestamp cannot renew it. */
+        /* The final backend sample may finish one second after civil time was captured. */
         if (cJSON_IsNumber(day) && out->day_index >= 0 && out->day_index <= 65535 &&
             day->valuedouble == out->day_index && cJSON_IsNumber(second) &&
             second->valuedouble >= 0 && second->valuedouble < 86400 &&
             second->valuedouble == (double)second->valueint &&
-            cJSON_IsNumber(captured) && out->completed_at > 0 &&
-            captured->valuedouble == (double)out->completed_at) {
+            cJSON_IsNumber(captured) && captured->valuedouble > 0 && out->completed_at > 0 &&
+            (captured->valuedouble == (double)out->completed_at ||
+             captured->valuedouble == (double)(out->completed_at - 1))) {
             out->local_clock_available = true;
             out->local_second_of_day = second->valueint;
         }

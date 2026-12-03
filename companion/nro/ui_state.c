@@ -571,7 +571,18 @@ const char *ptc_ui_support_problem(const PtcUiModel *model)
         ? PTC_UI_T_SETUP_CONTROLS_INACTIVE : PTC_UI_T_FIRST_TIME_SETUP_NOT_COMPLETED_YET);
     if (model->temporary_unlocked_available && model->temporary_unlocked)
         return ptc_ui_text(PTC_UI_T_SUPPORT_TEMP_UNLOCK_PROBLEM);
+    if (ptc_ui_support_can_load_backend(model)) return ptc_ui_text(PTC_UI_T_SUPPORT_BACKEND_LOAD_PENDING);
     return ptc_ui_text(PTC_UI_T_THERE_ARE_CURRENTLY_NO_PENDING_ISSUES);
+}
+
+bool ptc_ui_support_can_load_backend(const PtcUiModel *model)
+{
+    return model && model->parent_page == PTC_UI_PARENT_SUPPORT &&
+        model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING && !model->hot_reload_capture_restart &&
+        !model->waiting && !model->recovery_active && !model->apply_pending_confirmation &&
+        model->update_status != PTC_UPDATE_RECOVERY_REQUIRED &&
+        model->update_status != PTC_UPDATE_AWAITING_REOPEN && model->update_status != PTC_UPDATE_RECONFIRM &&
+        ptc_ui_update_action_enabled(model, 5);
 }
 
 int ptc_ui_support_recommended_action(const PtcUiModel *model)
@@ -585,6 +596,7 @@ int ptc_ui_support_recommended_action(const PtcUiModel *model)
     if (strcmp(model->setup_phase, "protection") == 0 || strcmp(model->setup_phase, "failed") == 0) return 1;
     if (model->disable_flag_present) return 0;
     if (model->error_code || !model->status_loaded) return 4;
+    if (ptc_ui_support_can_load_backend(model)) return 5;
     return ptc_ui_safety_action_available(model, 0) != PTC_UI_ACTION_DISABLED ? 0 : -1;
 }
 

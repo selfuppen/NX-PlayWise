@@ -492,13 +492,26 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
                 snprintf(chips[chip_count].text, sizeof(chips[chip_count].text), "%s",
                          ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_SKIPPED));
             } else if (model->school_status.next.active) {
+                const PtcScheduleWindow *next = &model->school_status.next;
+                unsigned hour = next->start_minute / 60u;
+                unsigned minute = next->start_minute % 60u;
+                uint16_t year;
+                uint8_t month, day;
                 chips[chip_count].bg = UI_ACCENT_SOFT;
                 chips[chip_count].bd = UI_ACCENT;
                 chips[chip_count].fg = UI_ACCENT;
-                snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
-                         ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_NEXT_FMT),
-                         (unsigned)(model->school_status.next.start_minute / 60u),
-                         (unsigned)(model->school_status.next.start_minute % 60u));
+                if (next->start_day_index == model->day_index) {
+                    snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
+                             ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_NEXT_FMT), hour, minute);
+                } else if ((unsigned)next->start_day_index == (unsigned)model->day_index + 1u) {
+                    snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
+                             ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_TOMORROW_FMT), hour, minute);
+                } else if (ptc_date_from_day_index(next->start_day_index, &year, &month, &day)) {
+                    snprintf(chips[chip_count].text, sizeof(chips[chip_count].text),
+                             ptc_ui_text(PTC_UI_T_CHILD_RULE_SCHOOL_DATE_FMT), (unsigned)month, (unsigned)day, hour, minute);
+                } else {
+                    snprintf(chips[chip_count].text, sizeof(chips[chip_count].text), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+                }
             } else {
                 chips[chip_count].bg = UI_RAISED;
                 chips[chip_count].bd = UI_BORDER;
