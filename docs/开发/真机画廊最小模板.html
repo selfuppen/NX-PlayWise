@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>禁玩时段真机画廊 · 最小模板</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 1rem/1.6 system-ui, "Microsoft YaHei", sans-serif; }
+    main { max-width: 64rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); }
+    nav, footer { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+    section { margin-block: 2rem; }
+    figure { margin: 0; border: 1px solid GrayText; border-radius: .5rem; overflow: hidden; }
+    figcaption { padding: 1rem; }
+    h3, p { margin: 0 0 .5rem; }
+    .finding { border: 2px solid #a53d20; }
+    .original-slot { margin: 0; padding: .75rem 1rem; background: ButtonFace; }
+    img { display: block; width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>禁玩时段真机画廊</h1>
+    <p>任我玩浮窗 · 2026 年 12 月 2 日 · 2 张图卡示例</p>
+    <p>拍摄时间按采集端 UTC+8 显示。规则时段以 Switch 与同期回执为准。以下为填写示例。</p>
+    <nav aria-label="场景目录">
+      <a href="#skip">上课跳过</a>
+      <a href="#overlap">上课与就寝并发</a>
+      <a href="#frame-02">查看实拍差异</a>
+    </nav>
+  </header>
+
+  <section id="skip">
+    <h2>上课跳过</h2>
+    <figure id="frame-01">
+      <figcaption>
+        <h3>01　确认跳过当前上课段</h3>
+        <p>拍摄时间 <time datetime="2026-12-02T07:17:49+00:00">2026-12-02 15:17:49</time>（UTC+8）</p>
+        <p><strong>预期</strong>　同实例的 <code>skip_school</code> 回执应成功，后续后台状态应显示当前上课段已跳过，原有就寝限制继续生效。</p>
+        <p><strong>机器核验</strong>　跳过回执成功，后续状态确认上课段已跳过且就寝继续生效。截图留档，未判读。</p>
+        <!-- 正式稿在这里链接当批的跳过回执与状态回执。 -->
+      </figcaption>
+      <p class="original-slot">原图位置</p>
+    </figure>
+  </section>
+
+  <section id="overlap">
+    <h2>上课与就寝并发</h2>
+    <figure id="frame-02" class="finding">
+      <figcaption>
+        <h3>02　并发限制浮窗刷新后</h3>
+        <p>拍摄时间 <time datetime="2026-12-02T07:18:56+00:00">2026-12-02 15:18:56</time>（UTC+8）</p>
+        <p><strong>预期</strong>　主标题显示「到睡觉时间啦」及 15:21 结束，上课一栏显示 15:19–15:22 正在生效。</p>
+        <p><strong>实拍差异</strong>　同期回执确认两项限制都生效。为核对上课文案，查看刷新后的这一帧。主标题正确，上课一栏实际写成「今日无待生效上课段」。</p>
+        <!-- 正式稿在这里链接同期状态回执。证据仍不足时，填写「待复核」及缺口。 -->
+      </figcaption>
+      <p class="original-slot">原图位置</p>
+    </figure>
+  </section>
+
+  <!-- 正式稿将每个原图位置换成对应的原图链接及图片，例如
+  <a href="screens/02-after-refresh.jpg">
+    <img src="screens/02-after-refresh.jpg" alt="并发限制浮窗刷新后，查看原图" loading="lazy">
+  </a>
+  -->
+  <footer aria-label="原始证据">
+    <!-- 按当批实际路径启用机器核验清单、来源索引和已有的独立人工复核记录。
+    <a href="summary.json">机器核验清单</a>
+    <a href="来源索引.json">来源索引（原图路径、时间、阶段与 SHA-256）</a>
+    -->
+  </footer>
+</main>
+</body>
+</html>
