@@ -147,10 +147,16 @@ class MirrorTests(unittest.TestCase):
         downloads = self.api.downloads
         self.assertEqual(self.run_sync(), feed)
         self.assertEqual(self.api.downloads, downloads)
+        offline_html = b"<!doctype html><title>PlayWise Offline</title>"
+        filename = "playwise-offline.html"
+        self.api.asset(stable, filename, offline_html)
         self.api.asset(beta, "empty-extra.txt", b"")
         self.assertEqual(self.run_sync(), feed)
-        self.assertEqual(self.api.uploads, 5)
+        self.assertEqual(self.api.uploads, 6)
         self.assertEqual(self.api.deletes, 0)
+        self.assertEqual(self.api.bytes[public_url("gitee", stable["tag_name"], filename)], offline_html)
+        digest = self.git.state["releases"][stable["tag_name"]]["assets"][filename]["sha256"]
+        self.assertEqual(digest, hashlib.sha256(offline_html).hexdigest())
 
     def test_requires_reboot_marker_in_release_body(self) -> None:
         normal = self.api.release("v3.3.1")

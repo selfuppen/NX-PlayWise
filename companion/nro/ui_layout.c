@@ -544,7 +544,7 @@ int ptc_ui_grant_offline_html_source(const PtcUiModel *model)
 const char *ptc_ui_grant_offline_html_url(const PtcUiModel *model)
 {
     return ptc_ui_grant_offline_html_source(model) == 1
-        ? PLAYWISE_GITEE_OFFLINE_HTML_URL
+        ? PLAYWISE_GITEE_OFFLINE_PACKAGE_URL
         : PLAYWISE_GITHUB_OFFLINE_HTML_URL;
 }
 

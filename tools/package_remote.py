@@ -22,6 +22,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import tempfile
 import time
 import zipfile
 
@@ -400,7 +401,7 @@ def verify_device_lab_zip(path: Path) -> None:
             expected_title=DEVICE_LAB_OVERLAY_TITLE, expected_version=lab_version)
 
 
-def verify_complete_package(path: Path, standard_package: Path, offline_html: Path = OFFLINE_HTML) -> None:
+def verify_complete_package(path: Path, standard_package: Path, offline_html: Path = OFFLINE_HTML) -> bytes:
     expected = {standard_package.name, "playwise-offline.html"}
     with zipfile.ZipFile(path) as package:
         names = safe_zip_members(package)
@@ -415,6 +416,19 @@ def verify_complete_package(path: Path, standard_package: Path, offline_html: Pa
         raise PackageError(f"{path.name}: embedded standard package differs from {standard_package.name}")
     if embedded_html != offline_html.read_bytes():
         raise PackageError(f"{path.name}: embedded playwise-offline.html differs from the generated standalone page")
+    return embedded_html
+
+
+def write_offline_release_asset(path: Path, verified_html: bytes) -> None:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}-", delete=False) as output:
+            temporary = Path(output.name)
+            output.write(verified_html)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def verify_flat_sysmodule(path: Path, manifest: dict, *, release: bool) -> None:
@@ -756,6 +770,7 @@ def build_and_verify(
             raise PackageError("manual device verification requires a release package and nonempty model, HOS and Atmosphère")
     overall_t0 = time.perf_counter()
     package_dir = ROOT / "build" / "packages"
+    offline_release_asset = package_dir / OFFLINE_HTML.name
     device_lab_dir = ROOT / "build" / "device-lab"
     eden_dir = ROOT / "build" / "eden-test"
     preview_scope = _resolve_preview_scope(only, preview_scope)
@@ -790,6 +805,8 @@ def build_and_verify(
     else:
         raise PackageError(f"unknown package target: {only}")
 
+    if "playwise" in target_pkgs:
+        offline_release_asset.unlink(missing_ok=True)
     stage_timer.clear_timing_records()
     if clean:
         clean_package_results(package_dir)
@@ -874,6 +891,7 @@ def build_and_verify(
         package_pctl_capture.verify()
         print(f"PASS: internal PCTL capture staging -> {package_pctl_capture.ZIP}")
 
+    verified_offline_html = None
     if only != "previews":
         packages = latest_packages(package_dir, target_pkgs)
 
@@ -891,7 +909,7 @@ def build_and_verify(
 
         if "complete" in target_pkgs:
             t0 = time.perf_counter()
-            verify_complete_package(packages["complete"], packages["playwise"])
+            verified_offline_html = verify_complete_package(packages["complete"], packages["playwise"])
             stage_timer.write_timing_record("playwise-complete", "verify", time.perf_counter() - t0)
 
         if "device_lab" in target_pkgs:
@@ -911,6 +929,10 @@ def build_and_verify(
             eden_manifest = json.loads(eden_manifest_path.read_text(encoding="utf-8"))
             verify_eden_nro(eden_dir / EDEN_NRO, eden_manifest)
             stage_timer.write_timing_record("eden-test", "verify", time.perf_counter() - t0)
+
+    if verified_offline_html is not None:
+        write_offline_release_asset(offline_release_asset, verified_offline_html)
+        print(f"PASS: standalone offline HTML release asset -> {offline_release_asset}")
 
     records = stage_timer.read_timing_records()
     overall_wall_time = time.perf_counter() - overall_t0

@@ -61,7 +61,7 @@ The script cleans existing build artifacts in a single SSH session, executes C h
 
 Distribution gate assertions:
 
-- `build/packages/` contains only the current version's standard install package `playwise-v<version>.zip` and complete delivery package `playwise-complete-v<version>.zip`;
+- Complete delivery builds produce the current standard package, complete delivery package, and standalone `playwise-offline.html` in `build/packages/`. The standalone release asset is written after verification and matches the member of the same name inside the complete package byte for byte.
 - Standard install Zip contains only standard distribution sysmodule, NRO, Overlay, `boot2.flag`, `build.json`, `package-artifacts.json`, immutable `defaults/*.json`, and empty runtime directories. It must not contain the six mutable root seeds, installers, or the offline web page; the manifest must match exact sizes and SHA-256 hashes of the three runtime binaries;
 - Device Lab Zip retains the `atmosphere/contents/4200000000BD23F0/flags/` directory entry without including `boot2.flag`; first-time long-press toggle must atomically create the Lab flag even if the directory does not initially exist. When simulating an interrupted state with `standard_disabled` journal, standard flag staged, and Lab flag not yet created, Lab NRO does not connect to `pwtl:u` and displays recovery, while standard NRO does not connect to `pctc:u` when its flag is missing; neither may black-screen;
 - Complete delivery Zip contains only the byte-identical standard package and `playwise-offline.html`, rejecting missing, duplicate, extra, path-traversal, or inconsistent entries;

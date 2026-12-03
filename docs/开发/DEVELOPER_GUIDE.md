@@ -243,6 +243,8 @@ When preparing a release, run the unified release script in a clean workspace:
 python tools/release_version.py <version>
 ```
 
+A verified full build (`--full-package`) produces `build/packages/playwise-offline.html` for direct download. Upload it to the GitHub release draft alongside the standard and complete ZIPs, and include its SHA-256 in `SHA256SUMS.txt`. After publication, verify anonymous downloads and matching hashes on GitHub and its Gitee release mirror.
+
 When primary features have been manually verified on default hardware and OS versions, pass `--manual-device-verified`; details and overrides are covered in the [Development Environment Guide](DEVELOPMENT_ENVIRONMENT_GUIDE.md#full-switch-build).
 
 The script rejects invalid versions and existing `v<version>` tags, updates `common/version.h` and `common/version.mk` in lockstep, runs full package verification, and creates release commits and annotated tags. After tagging, the patch version automatically increments to the next development cycle (e.g. `1.0.0` to `1.0.1-alpha`) with an alpha commit, ensuring release tags point to clean releases while branch HEAD continues development. `--no-verify` is reserved for testing the release tool in isolation; official releases must never bypass verification or force-move existing tags.

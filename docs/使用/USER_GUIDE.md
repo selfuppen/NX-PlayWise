@@ -434,7 +434,7 @@ The parental web generator calculates 8-digit codes locally inside your browser,
 #### Method 1 (Recommended): Online QR Code Pairing
 
 1. Connect your trusted phone or PC to the internet and ensure you can access the [Public Parental Web App](https://selfuppen.github.io/NX-PlayWise/). Hosted on GitHub Pages, this URL may be unreachable in some network environments; you can also deploy `tools/ptc_frontend` to your own trusted HTTPS static host.
-2. In Switch Parent Zone, navigate to "Offline Grants → Phone/PC Generator", verify PlayWise PIN, and view the QR code displayed on screen. If using a self-hosted web app, configure its HTTPS URL under "Offline Grants → Generator Settings → Edit QR Code Target URL" first.
+2. In the Switch Parent Zone, open "Offline Grants → QR Code Pairing" and press `A` to reveal the code. If you use a self-hosted web app, set its HTTPS URL under "Offline Grants → Generator Settings → Edit QR Code Target URL" first.
 3. Scan the QR code with your parental device to open the web page, verify the device ID, and tap "Import This Device". If the browser already has a key for the same device ID, verify the device and confirm the update. The QR code contains your grant secret and must only be scanned by trusted parental devices.
 4. Select the Switch local date and duration, generate the 8-digit code, and share it via phone, message, or in person. Children redeem codes completely offline on the Switch.
 
@@ -444,9 +444,11 @@ The QR code shown in the image uses a public demo configuration and cannot be us
 
 #### Method 2 (Fallback): Standalone Offline Single-File HTML
 
-1. Extract `playwise-offline.html` from the complete delivery bundle (`playwise-complete-<version>.zip`). **`parent-import.json` is not bundled in installation packages and will not appear automatically**. In Switch Parent Zone, open "Offline Grants → Phone/PC Generator", press `A` to "Export Config File" (PIN verification is completed upon entering the page; exporting does not ask for PIN again; entering via "Generator Settings → Export Phone/PC Config" requires PIN), and confirm the on-screen success message and file path.
-2. Copy the exported file from SD card `/switch/playwise/parent-import.json`, and transfer it along with `playwise-offline.html` to your trusted phone or PC. If export failed, inspect SD card write permissions and retry. Save files locally on your phone first, then open HTML in a standard system browser (avoid in-app webviews inside chat apps or cloud drives).
+1. In the Switch Parent Zone, open "Offline Grants → Config File Pairing" and press `A` to export `parent-import.json` and `playwise-offline.html`. Check the export confirmation, then copy the files from `/switch/playwise/` on the SD card to your trusted phone or PC. If export fails, check that the SD card is writable and retry.
+2. A connected phone can also scan "Download Offline Page". With GitHub, tap the filename on the download page to save the HTML. With Gitee, download the complete delivery ZIP and extract `playwise-offline.html`. Both options still require the `parent-import.json` exported by your Switch. On a phone, save the files and open the HTML in your system browser.
 3. On the webpage, tap "Import Config File", choose `parent-import.json`, verify device ID, and confirm import. Then pick the Switch date and duration to generate 8-digit codes offline; redeeming on the Switch requires no network.
+
+You can also download `playwise-offline.html` directly from the release assets. For older releases without a standalone asset, extract the file of the same name from the complete delivery ZIP.
 
 ![Earlier standalone offline webpage (demo secret)](../images/usage/parent-offline-demo.png)
 

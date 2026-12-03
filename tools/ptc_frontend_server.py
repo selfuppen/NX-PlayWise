@@ -23,6 +23,8 @@ STATIC_ASSETS = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon-maskable.svg": ("icon-maskable.svg", "image/svg+xml"),
     "/playwise-offline.html": ("playwise-offline.html", "text/html; charset=utf-8"),
+    "/download-offline.html": ("download-offline.html", "text/html; charset=utf-8"),
+    "/download-offline.css": ("download-offline.css", "text/css; charset=utf-8"),
 }
 
 

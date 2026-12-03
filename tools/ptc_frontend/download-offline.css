@@ -1,0 +1,18 @@
+@supports (color: light-dark(white, black)) {
+  :root.offline-download-page {
+    color-scheme: light dark;
+    --bg-page: light-dark(#f3f4f6, #111111);
+    --bg-surface: light-dark(#fcfcfd, #222222);
+    --text-primary: light-dark(#171a20, #eeeeee);
+    --muted: light-dark(#545b68, #bbbbbb);
+    --border: light-dark(#dde0e5, #444444);
+    --accent: light-dark(#2f5fd0, #88aaee);
+    --on-accent: light-dark(#ffffff, #112233);
+  }
+}
+
+.offline-download-page .primary {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}

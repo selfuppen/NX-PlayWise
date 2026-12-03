@@ -34,11 +34,16 @@ def test_build_and_verify() -> None:
         root = Path(tmp_dir)
         standard = root / package_remote.STANDARD_PACKAGE
         html = root / "source.html"
+        attachment = root / "playwise-offline.html"
         output = root / package_remote.COMPLETE_PACKAGE
         standard.write_bytes(b"standard zip bytes")
         html.write_bytes(b"<!doctype html><title>offline</title>")
         package_delivery.build_delivery_package(standard, html, output)
-        package_remote.verify_complete_package(output, standard, html)
+        verified_html = package_remote.verify_complete_package(output, standard, html)
+        package_remote.write_offline_release_asset(attachment, verified_html)
+        with zipfile.ZipFile(output) as package:
+            require(attachment.read_bytes() == package.read(attachment.name) == html.read_bytes(),
+                    "standalone release attachment must match the verified complete package")
         first = output.read_bytes()
         package_delivery.build_delivery_package(standard, html, output)
         require(output.read_bytes() == first, "complete package generation must be deterministic")

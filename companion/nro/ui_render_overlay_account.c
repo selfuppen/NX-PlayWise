@@ -829,7 +829,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
         fill_round_rect(pixels, stride, address, 10, UI_PAGE);
         draw_rect_outline(pixels, stride, address, 10, 1, UI_BORDER);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCAN_THE_CODE_ONLY_WHEN_THE_WEB), 12, address.width - 24);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_PAIRING_PAGE_ADDRESS), 12, address.width - 24);
         draw_text(pixels, stride, address.x + 12, address.y + 20, fitted, 12, UI_MUTED);
         draw_wrapped_text(pixels, stride, address.x + 12, address.y + 40,
                           model->pairing_base_url, 13, address.width - 24, 16, 2, UI_ACCENT);
@@ -913,7 +913,10 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             UiRect qr_canvas = to_uirect(ptc_ui_grant_offline_qr_rect());
             int src = ptc_ui_grant_offline_html_source(model);
             const char *dl_url = ptc_ui_grant_offline_html_url(model);
-            static const char *SRC_LABELS[2] = {"GitHub", "Gitee"};
+            static const char *SRC_LABELS[2] = {"GitHub (HTML)", "Gitee (ZIP)"};
+            PtcUiTextId download_hint = src == 1
+                ? PTC_UI_T_GRANT_OFFLINE_QR_GITEE_HINT
+                : PTC_UI_T_GRANT_OFFLINE_QR_GITHUB_HINT;
 
             fill_round_rect(pixels, stride, qr_card, 12, UI_RAISED);
             draw_rect_outline(pixels, stride, qr_card, 12, 1, UI_BORDER);
@@ -936,7 +939,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             draw_url_qr_code(pixels, stride, qr_canvas, dl_url);
 
             draw_wrapped_text_centered(pixels, stride, qr_card.x + qr_card.width / 2, qr_card.y + 256,
-                                       ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_DESC), 12,
+                                       ptc_ui_text(download_hint), 12,
                                        qr_card.width - 20, 16, 2, UI_INK);
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_SWITCH), 11, qr_card.width - 16);
             draw_text_center(pixels, stride, (UiRect){qr_card.x + 8, qr_card.y + qr_card.height - 22, qr_card.width - 16, 18},

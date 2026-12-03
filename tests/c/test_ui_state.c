@@ -4543,15 +4543,18 @@ static void test_language_and_short_weekly_limits(void)
             ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_SIMPLIFIED);
             check_int(ptc_ui_grant_offline_html_source(&model), 1,
                 "Chinese UI defaults offline HTML QR download to Gitee");
-            check_true(strstr(ptc_ui_grant_offline_html_url(&model), "gitee.com") != NULL &&
-                       strstr(ptc_ui_grant_offline_html_url(&model), "playwise-offline.html") != NULL,
-                "Gitee offline HTML URL points to playwise-offline.html");
+            check_true(strcmp(ptc_ui_grant_offline_html_url(&model),
+                       "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.0/playwise-complete-3.4.0.zip") == 0,
+                "Gitee QR downloads the published package containing offline HTML");
+            ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_TRADITIONAL);
+            check_int(ptc_ui_grant_offline_html_source(&model), 1,
+                "Traditional Chinese UI defaults offline HTML QR download to Gitee");
             ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_ENGLISH);
             check_int(ptc_ui_grant_offline_html_source(&model), 0,
                 "English UI defaults offline HTML QR download to GitHub");
-            check_true(strstr(ptc_ui_grant_offline_html_url(&model), "github.io") != NULL &&
-                       strstr(ptc_ui_grant_offline_html_url(&model), "playwise-offline.html") != NULL,
-                "GitHub offline HTML URL points to playwise-offline.html");
+            check_true(strcmp(ptc_ui_grant_offline_html_url(&model),
+                       "https://selfuppen.github.io/NX-PlayWise/download-offline.html") == 0,
+                "GitHub QR opens the offline HTML download page");
             model.grant_offline_html_source = 2;
             check_int(ptc_ui_grant_offline_html_source(&model), 1,
                 "manual Gitee override beats English default");

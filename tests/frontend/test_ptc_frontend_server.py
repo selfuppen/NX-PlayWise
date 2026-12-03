@@ -120,6 +120,17 @@ def test_http_surface() -> None:
             assert_equal(headers["referrer-policy"], "no-referrer", f"referrer policy for {path}")
             assert_true("default-src 'self'" in headers["content-security-policy"], f"CSP for {path}")
 
+        _, _, download_page = request(base_url + "/download-offline.html")
+        assert_true(
+            b'href="./playwise-offline.html" download="playwise-offline.html"' in download_page,
+            "QR landing page offers a same-origin download with the standalone filename",
+        )
+        _, _, downloaded_html = request(base_url + "/playwise-offline.html")
+        assert_true(
+            downloaded_html == (STATIC_ROOT / "playwise-offline.html").read_bytes(),
+            "download target serves the verified standalone HTML bytes",
+        )
+
         status, _, body = request(base_url + "/styles.css", method="HEAD")
         assert_equal(status, 200, "HEAD asset status")
         assert_equal(body, b"", "HEAD has no body")
