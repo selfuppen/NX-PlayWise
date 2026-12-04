@@ -608,6 +608,35 @@ static void test_incremental_setup_options(void)
         "first wizard successful configuration prevents duplicate supplemental language prompt");
 }
 
+static void test_block_section_navigation(void)
+{
+    UiState ui = {0};
+    ui.pending_bedtime_section = -1;
+    ui.pending_parent_page = -1;
+    select_bedtime_section(&ui, PTC_UI_BEDTIME_SCHEDULED);
+    check(ui.model.last_bedtime_sub_section == PTC_UI_BEDTIME_SCHEDULED,
+          "date tab is remembered for the night scene");
+    ui.model.draft_bedtime_policy.enabled = true;
+    select_bedtime_section(&ui, PTC_UI_BEDTIME_SCHOOL);
+    check(ui.model.overlay == PTC_UI_OVERLAY_BEDTIME_LEAVE &&
+          ui.model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED &&
+          ui.pending_bedtime_section == PTC_UI_BEDTIME_SCHOOL,
+          "switching scenes preserves the dirty night editor until confirmation");
+    cancel_bedtime_navigation(&ui);
+    ptc_ui_cancel_overlay(&ui.model);
+    check(ui.model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED && ui.model.draft_bedtime_policy.enabled,
+          "cancelling a switch retains the night draft");
+    select_bedtime_section(&ui, PTC_UI_BEDTIME_SCHOOL);
+    discard_bedtime_draft(&ui);
+    ptc_ui_cancel_overlay(&ui.model);
+    finish_bedtime_navigation(&ui);
+    check(ui.model.bedtime_section == PTC_UI_BEDTIME_SCHOOL &&
+          !ui.model.draft_bedtime_policy.enabled, "discard completes the pending switch");
+    select_bedtime_section(&ui, ui.model.last_bedtime_sub_section);
+    check(ui.model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED,
+          "switching back restores the last night sub-tab");
+}
+
 static void test_notification_environment_and_preview(void)
 {
     static PtcMemStorage mem;
@@ -616,6 +645,19 @@ static void test_notification_environment_and_preview(void)
     PtcStorage *s = &mem.storage;
     const uint64_t now = (uint64_t)fixed_time * 1000;
     open_notification_preferences(&ui);
+    ui.model.overlay_selection = PTC_UI_NOTIFICATION_PROBE;
+    handle_notification_preferences_input(&ui, HidNpadButton_A);
+    check(ui.model.notification_checked &&
+          !strcmp(ui.model.reason_test_message, ptc_ui_text(PTC_UI_T_NOTICE_PROBED_MISSING)),
+          "environment check reports missing overlay and enables recheck");
+    s->vtable->write_text_atomic(s, "sdmc:/switch/.overlays/playwise.ovl", "overlay sentinel");
+    handle_notification_preferences_input(&ui, HidNpadButton_A);
+    check(ui.model.notification_checked && ui.model.reason_overlay_installed &&
+          !strcmp(ui.model.reason_test_message, ptc_ui_text(PTC_UI_T_NOTICE_PROBED_NEED_HIDE)),
+          "recheck reads the changed environment without reopening the page");
+    open_notification_preferences(&ui);
+    check(!ui.model.notification_checked && !ui.model.reason_test_message[0],
+          "a new visit starts with the initial check label");
     check(ui.model.reason_external_notifications == -1 && !ui.model.reason_detail_ready,
         "missing optional dependencies remain unknown without blocking setup");
     test_notification(&ui);
@@ -1087,6 +1129,7 @@ int main(void)
     test_notification_preferences();
     test_incremental_setup_options();
     test_notification_environment_and_preview();
+    test_block_section_navigation();
     static PtcMemStorage mem;
     UiState ui, reopened;
     char text[8192];

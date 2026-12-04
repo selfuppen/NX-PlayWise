@@ -63,6 +63,7 @@ void open_notification_preferences(UiState *ui)
 {
     probe_notification_environment(ui);
     ui->model.reason_test_message[0] = '\0';
+    ui->model.notification_checked = false;
     ui->model.overlay = PTC_UI_OVERLAY_NOTIFICATIONS;
     ui->model.overlay_selection = 0;
     ui->model.notification_preview = 0;
@@ -166,8 +167,11 @@ void handle_notification_preferences_input(UiState *ui, u64 down)
     } else if (down & HidNpadButton_A) {
         if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_PROBE) {
             probe_notification_environment(ui);
-            snprintf(ui->model.reason_test_message, sizeof(ui->model.reason_test_message), "%s",
-                     ptc_ui_text(ui->model.reason_app_muted ? PTC_UI_T_NOTICE_PROBED_MUTED : PTC_UI_T_NOTICE_PROBED));
+            ui->model.notification_checked = true;
+            PtcUiTextId result = ui->model.reason_app_muted ? PTC_UI_T_NOTICE_PROBED_MUTED :
+                !ui->model.reason_overlay_installed ? PTC_UI_T_NOTICE_PROBED_MISSING :
+                !ui->model.reason_detail_ready ? PTC_UI_T_NOTICE_PROBED_NEED_HIDE : PTC_UI_T_NOTICE_PROBED;
+            snprintf(ui->model.reason_test_message, sizeof(ui->model.reason_test_message), "%s", ptc_ui_text(result));
         } else if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TEST) test_notification(ui);
         else if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TOGGLE) {
             ui->model.message[0] = '\0';

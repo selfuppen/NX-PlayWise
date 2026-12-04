@@ -928,7 +928,7 @@ void draw_notice(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
         UiRect detail_btn = to_uirect(ptc_ui_notice_details_rect_for_model(model));
         fill_round_rect(pixels, stride, detail_btn, 8, danger ? UI_DANGER_SOFT : (warning ? UI_WARNING_SOFT : UI_ACCENT_SOFT));
         draw_rect_outline(pixels, stride, detail_btn, 8, 1, danger ? UI_DANGER_BORDER : (warning ? UI_WARNING_BORDER : UI_ACCENT));
-        draw_text_center(pixels, stride, detail_btn, ptc_ui_text(PTC_UI_T_X_DETAILS), 13, (danger || warning) ? UI_ON_ACCENT : UI_ACCENT);
+        draw_text_center(pixels, stride, detail_btn, ptc_ui_text(PTC_UI_T_X_DETAILS), 13, danger ? UI_DANGER : (warning ? UI_WARNING_TEXT : UI_ACCENT));
     }
 
     int max_text_w = box.width - 50 - (notice.has_details ? 88 : 16);

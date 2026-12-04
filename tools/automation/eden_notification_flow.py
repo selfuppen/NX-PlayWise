@@ -112,6 +112,14 @@ def verify_notifications(output: Path) -> None:
             "own disable changed manager setting or unrelated bytes")
     require(read(output / "checkpoints/setup.json")["ui"]["setup_review_active"] is False,
             "supplemental setup guide was not resolved")
+    if controls.get("recheck_evidence_version") is not None:
+        before_ui = read(output / "notification-evidence/phases/controls-probed.json")["ui"]
+        after_ui = read(output / "checkpoints/notification-rechecked.json")["ui"]
+        require(type(controls["recheck_evidence_version"]) is int and controls["recheck_evidence_version"] == 1 and
+                before_ui["notification_checked"] is True and before_ui["reason_overlay_installed"] is False and
+                after_ui["notification_checked"] is True and after_ui["reason_overlay_installed"] is True and
+                after_ui["notification_feedback"] == 1 and after_ui["notification_preview"] == before_ui["notification_preview"],
+                "notification recheck did not pick up the isolated overlay fixture")
     version = controls.get("phase_evidence_version")
     if version is None:
         # Previously sealed four-journey reports keep their original scope.
@@ -181,7 +189,8 @@ class NotificationFlow(MainFlow):
     def notification_controls(self) -> None:
         self.page(3)
         self.action(target="card_1")
-        self.wait_ui(overlay=48, notification_preview=0, overlay_selection=0, reason_notifications_enabled=False)
+        self.wait_ui(overlay=48, notification_preview=0, overlay_selection=0,
+                     reason_notifications_enabled=False, notification_checked=False)
         rules = read(self.app / "rules.json")
         writes = self.write_ids()
         sound = read(self.app / "config.json")["sound_effects_enabled"]
@@ -214,6 +223,18 @@ class NotificationFlow(MainFlow):
         self.wait_ui(overlay_selection=1)
         self.action(button="A")
         self.notification_phase("controls-probed")
+        self.wait_ui(notification_checked=True, reason_overlay_installed=False)
+        overlay = self.runtime / "user/sdmc/switch/.overlays/playwise.ovl"
+        overlay.parent.mkdir(parents=True, exist_ok=True)
+        with overlay.open("xb") as fixture:
+            fixture.write(b"Eden notification environment fixture")
+        try:
+            self.action(target="notification_1")
+            self.wait_ui(notification_checked=True, reason_overlay_installed=True,
+                         notification_feedback=1, notification_preview=1)
+            self.capture("notification-rechecked")
+        finally:
+            overlay.unlink()
         self.action(button="Up")
         self.wait_ui(overlay_selection=0)
         self.action(button="A")
@@ -227,10 +248,11 @@ class NotificationFlow(MainFlow):
             "manager config prepared and read back", "pad navigation sends before checking the environment",
             "standalone test keeps automatic hints off and forces the brief example",
             "example switches retain feedback; publication is not receiver display",
+            "touch recheck of the same page reads the changed overlay installation state",
             "rules, write requests and sound stay unchanged"],
             rules_before=rules, rules_after=read(self.app / "rules.json"), writes_before=writes,
             writes_after=self.write_ids(), sound_before=sound, sound_after=after["sound_effects_enabled"],
-            receiver_display_verified=False, phase_evidence_version=1)
+            receiver_display_verified=False, phase_evidence_version=1, recheck_evidence_version=1)
 
     def notification_themes(self) -> None:
         for mode, desired in (("light", 1), ("dark", 2)):

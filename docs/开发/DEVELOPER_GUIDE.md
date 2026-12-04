@@ -243,7 +243,7 @@ When preparing a release, run the unified release script in a clean workspace:
 python tools/release_version.py <version>
 ```
 
-A verified full build (`--full-package`) produces `build/packages/playwise-offline.html` for direct download. Upload it to the GitHub release draft alongside the standard and complete ZIPs, and include its SHA-256 in `SHA256SUMS.txt`. After publication, verify anonymous downloads and matching hashes on GitHub and its Gitee release mirror.
+A verified full build (`--full-package`) produces `build/packages/playwise-offline.html` for direct download. Upload it to the GitHub release draft alongside the standard and complete ZIPs, and include its SHA-256 in `SHA256SUMS.txt`. The Gitee download QR targets the attachment for the app’s release version. After publication, verify anonymous downloads and matching hashes on GitHub and its Gitee release mirror.
 
 When primary features have been manually verified on default hardware and OS versions, pass `--manual-device-verified`; details and overrides are covered in the [Development Environment Guide](DEVELOPMENT_ENVIRONMENT_GUIDE.md#full-switch-build).
 

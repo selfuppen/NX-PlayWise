@@ -153,10 +153,7 @@ def verify_school(output: Path) -> None:
 class SchoolFlow(MainFlow):
     def open_school(self) -> None:
         self.plan(3, page=3)
-        section = self.observe()["ui"]["bedtime_section"]
-        for offset in range((section - 3) % 4):
-            self.action(button="L")
-            self.wait_ui(bedtime_section=(section - offset - 1) % 4)
+        self.action(button="R")
         self.wait_ui(bedtime_section=3, overlay=0, waiting=False)
 
     def school_receipt(self, name: str, kind: str, before: set[str]) -> dict:
@@ -290,10 +287,6 @@ class SchoolOverlapFlow(SchoolFlow):
 
     def toggle_bedtime(self) -> None:
         self.plan(3, page=3)
-        section = self.observe()["ui"]["bedtime_section"]
-        for target in range(section - 1, -1, -1):
-            self.action(button="L")
-            self.wait_ui(bedtime_section=target)
         self.wait_ui(bedtime_section=0)
         self.action(target="bedtime_master")
         before = self.ids()

@@ -1029,3 +1029,15 @@ void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const ch
         }
     }
 }
+
+void draw_icon_moon(uint32_t *pixels, uint32_t stride, int cx, int cy, int r, uint32_t color, uint32_t bg)
+{
+    fill_round_rect(pixels, stride, (UiRect){cx - r, cy - r, r * 2, r * 2}, r, color);
+    fill_round_rect(pixels, stride, (UiRect){cx - r + r * 3 / 5, cy - r - 1, r * 2 - 1, r * 2 - 1}, r, bg);
+}
+
+void draw_icon_school(uint32_t *pixels, uint32_t stride, int cx, int cy, uint32_t color)
+{
+    draw_rect_outline(pixels, stride, (UiRect){cx - 6, cy - 5, 12, 10}, 2, 1, color);
+    draw_line(pixels, stride, cx, cy - 5, cx, cy + 5, 1, color);
+}

@@ -2140,7 +2140,7 @@ static void notification_shade(uint32_t *pixels, uint32_t stride, UiRect rect, u
             blend_pixel(pixels, stride, x, y, packed, alpha);
 }
 
-static void draw_notification_example(uint32_t *pixels, uint32_t stride, UiRect screen, bool detail)
+static void draw_notification_example(uint32_t *pixels, uint32_t stride, UiRect screen, bool detail, const char *shortcut)
 {
     const PtcUiPalette *dark = ptc_ui_theme_palette(PTC_UI_RESOLVED_DARK);
     uint32_t ink = UI_RGB(dark->text_primary), muted = UI_RGB(dark->text_secondary);
@@ -2215,7 +2215,7 @@ static void draw_notification_example(uint32_t *pixels, uint32_t stride, UiRect 
             ptc_ui_text(PTC_UI_T_B_BACK), compact ? 9 : 11, ink);
     } else {
         /* Match the observed receiver's upper-left notice; themes can vary. */
-        UiRect notice = notification_scene_rect(screen, 24, 28, 448, 180);
+        UiRect notice = notification_scene_rect(screen, 24, 28, 512, 226);
         char fitted[128];
         fill_round_rect(pixels, stride, notice, 5, UI_RGB(dark->surface));
         draw_rect_outline(pixels, stride, notice, 5, 1, UI_RGB(dark->border_control));
@@ -2228,8 +2228,16 @@ static void draw_notification_example(uint32_t *pixels, uint32_t stride, UiRect 
         draw_wrapped_text(pixels, stride, notice.x + (compact ? 14 : 20), notice.y + (compact ? 29 : 43),
             ptc_ui_text(PTC_UI_T_NOTIFY_EYE), compact ? 9 : 12,
             notice.width - (compact ? 20 : 32), compact ? 12 : 17, compact ? 1 : 2, ink);
-        draw_text(pixels, stride, notice.x + (compact ? 14 : 20), notice.y + notice.height - (compact ? 6 : 12),
+        int text_x = notice.x + (compact ? 14 : 20);
+        draw_text(pixels, stride, text_x, notice.y + (compact ? 41 : 59),
                   "05:00", compact ? 10 : 13, warning);
+        char entry[128];
+        snprintf(entry, sizeof(entry), "%s%s", shortcut,
+                 ptc_ui_text(*shortcut ? PTC_UI_T_NOTIFY_SHORTCUT : PTC_UI_T_NOTIFY_OPEN));
+        fit_text(fitted, sizeof(fitted), entry, compact ? 8 : 11,
+                 notice.x + notice.width - text_x - 6);
+        draw_text(pixels, stride, text_x, notice.y + notice.height - (compact ? 4 : 8),
+                  fitted, compact ? 8 : 11, ink);
     }
     draw_rect_outline(pixels, stride, screen, 10, 1, UI_CONTROL);
 }
@@ -2255,9 +2263,9 @@ static void draw_notification_verification(uint32_t *pixels, uint32_t stride, co
         draw_rect_outline(pixels, stride, button, 10, selected ? 2 : 1, selected ? UI_ACCENT : UI_BORDER);
         if (selected) draw_focus_ring(pixels, stride, button, 10);
         draw_notification_step(pixels, stride, button.x + 12, button.y + 11, i, selected);
-        fit_text(fitted, sizeof(fitted),
-                 ptc_ui_text(i == PTC_UI_NOTIFICATION_PROBE ? PTC_UI_T_NOTICE_PROBE : PTC_UI_T_NOTICE_TEST),
-                 15, button.width - 52);
+        PtcUiTextId label = i == PTC_UI_NOTIFICATION_TEST ? PTC_UI_T_NOTICE_TEST :
+            (m->notification_checked ? PTC_UI_T_NOTICE_RECHECK : PTC_UI_T_NOTICE_PROBE);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(label), 15, button.width - 52);
         draw_text_bold(pixels, stride, button.x + 42, button.y + 28, fitted, 15,
                        selected ? UI_ACCENT : UI_INK);
     }
@@ -2301,6 +2309,75 @@ static void draw_notification_channel_chip(uint32_t *pixels, uint32_t stride,
     snprintf(fitted, sizeof(fitted), "%s: %s", label, state);
     fit_text(fitted, sizeof(fitted), fitted, 13, rect.width - 30);
     draw_text_bold(pixels, stride, rect.x + 24, rect.y + 24, fitted, 13, state_fg);
+}
+
+static void draw_notification_detail_guide(uint32_t *pixels, uint32_t stride, UiRect box,
+                                           const PtcUiModel *model, bool preload_active)
+{
+    PtcUiTextId title, body;
+    uint32_t bg, fg;
+    const char *shortcut = model->reason_overlay_shortcut;
+    bool can_preload = model->reason_notifications_enabled && model->reason_preload_supported;
+    char formatted[512], fitted[160];
+    if (!model->reason_overlay_installed) {
+        title = PTC_UI_T_NOTICE_GUIDE_MISSING_TITLE;
+        body = PTC_UI_T_NOTICE_GUIDE_MISSING_BODY;
+        bg = UI_DANGER_SOFT;
+        fg = UI_DANGER;
+    } else if (model->reason_detail_ready && model->reason_notifications_enabled) {
+        title = PTC_UI_T_NOTICE_GUIDE_READY_TITLE;
+        body = PTC_UI_T_NOTICE_GUIDE_READY_BODY;
+        bg = UI_SUCCESS_SOFT;
+        fg = UI_SUCCESS;
+    } else if (preload_active) {
+        title = PTC_UI_T_NOTICE_GUIDE_PRELOAD_TITLE;
+        body = PTC_UI_T_NOTICE_GUIDE_PRELOAD_BODY;
+        bg = UI_ACCENT_SOFT;
+        fg = UI_ACCENT;
+    } else {
+        title = can_preload ? PTC_UI_T_NOTICE_GUIDE_HIDE_TITLE_2WAY : PTC_UI_T_NOTICE_GUIDE_HIDE_TITLE_1WAY;
+        body = can_preload
+            ? (*shortcut ? PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_COMBO : PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_NOCOMBO)
+            : (*shortcut ? PTC_UI_T_NOTICE_GUIDE_HIDE_1WAY_COMBO : PTC_UI_T_NOTICE_GUIDE_HIDE_1WAY_NOCOMBO);
+        bg = UI_WARNING_SOFT;
+        fg = UI_WARNING_TEXT;
+    }
+    const char *description = ptc_ui_text(body);
+    if (body == PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_COMBO || body == PTC_UI_T_NOTICE_GUIDE_HIDE_1WAY_COMBO) {
+        snprintf(formatted, sizeof(formatted), description, shortcut, shortcut);
+        description = formatted;
+    }
+    fill_round_rect(pixels, stride, box, 10, bg);
+    fill_round_rect(pixels, stride, (UiRect){box.x + 5, box.y + 8, 4, box.height - 16}, 2, fg);
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(title), 13, box.width - 32);
+    draw_text_bold(pixels, stride, box.x + 18, box.y + 19, fitted, 13, fg);
+    draw_wrapped_text(pixels, stride, box.x + 18, box.y + 37, description,
+                      12, box.width - 32, 16, 3, UI_INK);
+}
+
+static void draw_notification_brief_guide(uint32_t *pixels, uint32_t stride, UiRect box,
+                                          const PtcUiModel *model, bool ultrahand)
+{
+    char tip[224];
+    const char *shortcut = model->reason_overlay_shortcut;
+    PtcUiTextId status = model->reason_app_muted ? PTC_UI_T_NOTICE_PROBED_MUTED :
+        !model->reason_notifications_enabled ? PTC_UI_T_NOTICE_BRIEF_GUIDE_OFF :
+        model->reason_external_notifications != 1 ? PTC_UI_T_NOTICE_BRIEF_GUIDE_UNAVAILABLE :
+        PTC_UI_T_NOTICE_CARD2_DESC;
+    bool warning = status == PTC_UI_T_NOTICE_PROBED_MUTED ||
+                   status == PTC_UI_T_NOTICE_BRIEF_GUIDE_UNAVAILABLE;
+    fill_round_rect(pixels, stride, box, 10, warning ? UI_WARNING_SOFT : UI_RAISED);
+    draw_wrapped_text(pixels, stride, box.x + 14, box.y + 19, ptc_ui_text(status),
+                      12, box.width - 28, 16, 2, warning ? UI_WARNING_TEXT : UI_INK);
+    if (!model->reason_overlay_installed) return;
+    if (*shortcut) {
+        snprintf(tip, sizeof(tip), ptc_ui_text(PTC_UI_T_NOTICE_BRIEF_TIP_COMBO), shortcut);
+    } else {
+        snprintf(tip, sizeof(tip), "%s", ptc_ui_text(ultrahand
+            ? PTC_UI_T_NOTICE_BRIEF_TIP_SUGGEST : PTC_UI_T_NOTICE_NO_SHORTCUT_GEN));
+    }
+    draw_wrapped_text(pixels, stride, box.x + 14, box.y + 52, tip,
+                      12, box.width - 28, 16, 2, *shortcut ? UI_SUCCESS : UI_ACCENT);
 }
 
 static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, const PtcUiModel *m)
@@ -2366,16 +2443,27 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
     int left_max_w = detail_chip.x - (row.x + 22) - 14;
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REASON_NOTIFICATIONS), 19, left_max_w);
     draw_text_bold(pixels, stride, row.x + 22, row.y + 34, fitted, 19, UI_INK);
-    if (m->reason_manager_label[0]) {
-        snprintf(buf, sizeof(buf), "%s%s | %s", m->reason_overlay_shortcut,
-                 ptc_ui_text(m->reason_overlay_shortcut[0] ? PTC_UI_T_NOTIFY_SHORTCUT : PTC_UI_T_NOTIFY_OPEN),
-                 m->reason_manager_label);
+    bool ultrahand = m->reason_preload_supported || strstr(m->reason_manager_label, "Ultrahand") != NULL;
+    const char *shortcut = m->reason_overlay_installed ? m->reason_overlay_shortcut : "";
+    const char *shortcut_hint;
+    uint32_t shortcut_color = UI_ACCENT;
+    if (!m->reason_overlay_installed) {
+        shortcut_hint = ptc_ui_text(PTC_UI_T_NOTICE_MISSING_OVL_HINT);
+        shortcut_color = UI_DANGER;
+    } else if (*shortcut) {
+        int length = snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_NOTICE_SHORTCUT_FMT), shortcut);
+        if (length >= 0 && (size_t)length < sizeof(buf) && m->reason_manager_label[0])
+            snprintf(buf + length, sizeof(buf) - (size_t)length, " | %s", m->reason_manager_label);
+        shortcut_hint = buf;
     } else {
-        snprintf(buf, sizeof(buf), "%s%s", m->reason_overlay_shortcut,
-                 ptc_ui_text(m->reason_overlay_shortcut[0] ? PTC_UI_T_NOTIFY_SHORTCUT : PTC_UI_T_NOTIFY_OPEN));
+        shortcut_hint = ptc_ui_text(ultrahand ? PTC_UI_T_NOTICE_NO_SHORTCUT_UH : PTC_UI_T_NOTICE_NO_SHORTCUT_GEN);
+        shortcut_color = ultrahand ? UI_WARNING_TEXT : UI_MUTED;
     }
-    fit_text(fitted, sizeof(fitted), buf, 13, left_max_w);
-    draw_text(pixels, stride, row.x + 22, row.y + 58, fitted, 13, UI_ACCENT);
+    fit_text(fitted, sizeof(fitted), shortcut_hint, 13, left_max_w);
+    draw_text(pixels, stride, row.x + 22, row.y + 58, fitted, 13, shortcut_color);
+
+    bool preload_active = enabled && m->reason_overlay_preload_enabled && m->reason_preload_state == 1;
+    bool preload_actionable = enabled && m->reason_preload_supported;
 
     /* --- 2. Middle side-by-side dual-mode comparison cards (no L/R toggle required) --- */
     for (int i = 0; i < 2; ++i) {
@@ -2394,16 +2482,14 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
         const char *pill_txt;
         uint32_t pill_bg, pill_bd, pill_fg;
         if (is_detail) {
-            bool preload_active = m->reason_notifications_enabled &&
-                m->reason_overlay_preload_enabled && m->reason_preload_state == 1;
             pill = to_uirect(ptc_ui_notification_preload_rect());
             pill_txt = ptc_ui_text(preload_active ? PTC_UI_T_NOTICE_PRELOAD_ON : PTC_UI_T_NOTICE_PRELOAD_OFF);
             pill_bg = preload_active ? UI_SUCCESS_SOFT :
-                      (m->reason_preload_supported ? UI_ACCENT_SOFT : UI_PAGE);
+                      (preload_actionable ? UI_ACCENT_SOFT : UI_PAGE);
             pill_bd = preload_active ? UI_SUCCESS_BORDER :
-                      (m->reason_preload_supported ? UI_ACCENT : UI_BORDER);
+                      (preload_actionable ? UI_ACCENT : UI_BORDER);
             pill_fg = preload_active ? UI_SUCCESS :
-                      (m->reason_preload_supported ? UI_ACCENT : UI_MUTED);
+                      (preload_actionable ? UI_ACCENT : UI_MUTED);
         } else {
             pill_txt = ptc_ui_text(PTC_UI_T_NOTICE_CARD2_PILL);
             int pw = measure_text(pill_txt, 12) + 20;
@@ -2422,11 +2508,9 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
         fit_text(fitted, sizeof(fitted), card_title, 16, pill.x - (card.x + 16) - 10);
         draw_text_bold(pixels, stride, card.x + 16, card.y + 28, fitted, 16, UI_INK);
 
-        draw_notification_example(pixels, stride, screen, is_detail);
-
-        draw_wrapped_text(pixels, stride, desc.x, desc.y + 16,
-                          ptc_ui_text(is_detail ? PTC_UI_T_NOTICE_CARD1_DESC : PTC_UI_T_NOTICE_CARD2_DESC),
-                          13, desc.width, 18, 2, UI_MUTED);
+        draw_notification_example(pixels, stride, screen, is_detail, shortcut);
+        if (is_detail) draw_notification_detail_guide(pixels, stride, desc, m, preload_active);
+        else draw_notification_brief_guide(pixels, stride, desc, m, ultrahand);
     }
 
     /* --- 3. Bottom one-click self-check & test strip --- */

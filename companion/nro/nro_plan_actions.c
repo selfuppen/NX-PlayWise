@@ -185,6 +185,21 @@ void cancel_bedtime_navigation(UiState *ui)
     ui->pending_leave_parent = false;
 }
 
+static void apply_bedtime_section(UiState *ui, int section)
+{
+    ui->model.bedtime_section = (PtcUiBedtimeSection)section;
+    if (section != PTC_UI_BEDTIME_SCHOOL)
+        ui->model.last_bedtime_sub_section = (PtcUiBedtimeSection)section;
+    ui->model.selected_index = (section == PTC_UI_BEDTIME_SCHOOL) ? PTC_UI_SCHOOL_ENABLE : 0;
+    if (section == PTC_UI_BEDTIME_SCHOOL && !ui->model.school_dirty) {
+        ui->model.school_editor_day = ui->model.day_index
+            ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
+    }
+    ui->model.bedtime_section_focused = false;
+    ui->model.parent_footer_focused = false;
+    update_bedtime_dirty(ui);
+}
+
 void finish_bedtime_navigation(UiState *ui)
 {
     int section;
@@ -193,15 +208,7 @@ void finish_bedtime_navigation(UiState *ui)
     ui->pending_bedtime_section = -1;
     ui->model.bedtime_switch_pending = false;
     if (section >= PTC_UI_BEDTIME_WEEKLY && section <= PTC_UI_BEDTIME_SCHOOL) {
-        ui->model.bedtime_section = (PtcUiBedtimeSection)section;
-        ui->model.selected_index = (section == PTC_UI_BEDTIME_SCHOOL) ? PTC_UI_SCHOOL_ENABLE : 0;
-        if (section == PTC_UI_BEDTIME_SCHOOL && !ui->model.school_dirty) {
-            ui->model.school_editor_day = ui->model.day_index
-                ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
-        }
-        ui->model.bedtime_section_focused = false;
-        ui->model.parent_footer_focused = false;
-        update_bedtime_dirty(ui);
+        apply_bedtime_section(ui, section);
     } else if (ui->pending_parent_page >= 0 || ui->pending_leave_parent) {
         apply_pending_navigation(ui);
     }
@@ -294,9 +301,8 @@ void save_bedtime_from_page(UiState *ui)
 void select_bedtime_section(UiState *ui, int section)
 {
     if (!ui) return;
+    if (ui->waiting || section < PTC_UI_BEDTIME_WEEKLY || section > PTC_UI_BEDTIME_SCHOOL) return;
     ui->model.bedtime_master_focused = false;
-    if (section < PTC_UI_BEDTIME_WEEKLY) section = PTC_UI_BEDTIME_SCHOOL;
-    if (section > PTC_UI_BEDTIME_SCHOOL) section = PTC_UI_BEDTIME_WEEKLY;
     if (section == (int)ui->model.bedtime_section) return;
     update_bedtime_dirty(ui);
     if (ui->model.bedtime_dirty) {
@@ -310,15 +316,7 @@ void select_bedtime_section(UiState *ui, int section)
             "%s", ptc_ui_text(PTC_UI_T_SAVE_AND_SWITCH_ABANDON_AND_SWITCH_OR));
         return;
     }
-    ui->model.bedtime_section = (PtcUiBedtimeSection)section;
-    ui->model.selected_index = (section == PTC_UI_BEDTIME_SCHOOL) ? PTC_UI_SCHOOL_ENABLE : 0;
-    if (section == PTC_UI_BEDTIME_SCHOOL && !ui->model.school_dirty) {
-        ui->model.school_editor_day = ui->model.day_index
-            ? ptc_weekday_from_day_index(ui->model.day_index) : 1;
-    }
-    ui->model.bedtime_section_focused = false;
-    ui->model.parent_footer_focused = false;
-    update_bedtime_dirty(ui);
+    apply_bedtime_section(ui, section);
 }
 
 static PtcSchoolDay *school_editor_day(PtcUiModel *model)
@@ -376,7 +374,7 @@ void school_page_action(UiState *ui, int field)
 {
     PtcUiModel *model = &ui->model;
     PtcSchoolPolicy *draft = &model->draft_school_policy;
-    if (ui->waiting || field < 0 || field >= PTC_UI_SCHOOL_FIELD_COUNT) return;
+    if (ui->waiting || !ptc_ui_school_field_visible(model, field)) return;
     model->selected_index = field;
     if (field == PTC_UI_SCHOOL_SKIP || field == PTC_UI_SCHOOL_UNSKIP) {
         request_school_skip(ui, field == PTC_UI_SCHOOL_UNSKIP, false);
@@ -412,7 +410,7 @@ void school_page_action(UiState *ui, int field)
             edit_date_range_span(ui, draft->date_start, &draft->date_end)) school_mark_dirty(ui);
         return;
     case PTC_UI_SCHOOL_EDIT_DATE:
-        if (draft->date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM) model->school_edit_date = !model->school_edit_date;
+        model->school_edit_date = !model->school_edit_date;
         model->school_copy_active = false;
         return;
     case PTC_UI_SCHOOL_COPY:

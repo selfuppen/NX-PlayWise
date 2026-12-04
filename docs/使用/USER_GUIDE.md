@@ -445,7 +445,7 @@ The QR code shown in the image uses a public demo configuration and cannot be us
 #### Method 2 (Fallback): Standalone Offline Single-File HTML
 
 1. In the Switch Parent Zone, open "Offline Grants → Config File Pairing" and press `A` to export `parent-import.json` and `playwise-offline.html`. Check the export confirmation, then copy the files from `/switch/playwise/` on the SD card to your trusted phone or PC. If export fails, check that the SD card is writable and retry.
-2. A connected phone can also scan "Download Offline Page". With GitHub, tap the filename on the download page to save the HTML. With Gitee, download the complete delivery ZIP and extract `playwise-offline.html`. Both options still require the `parent-import.json` exported by your Switch. On a phone, save the files and open the HTML in your system browser.
+2. A connected phone can also scan "Download Offline Page". With GitHub, tap the filename on the download page to save the HTML. With Gitee, download `playwise-offline.html` from the release matching the app version. Select GitHub if that release is still pending. Both options still require the `parent-import.json` exported by your Switch. On a phone, save the files and open the HTML in your system browser.
 3. On the webpage, tap "Import Config File", choose `parent-import.json`, verify device ID, and confirm import. Then pick the Switch date and duration to generate 8-digit codes offline; redeeming on the Switch requires no network.
 
 You can also download `playwise-offline.html` directly from the release assets. For older releases without a standalone asset, extract the file of the same name from the complete delivery ZIP.

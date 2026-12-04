@@ -912,7 +912,8 @@ static void draw_bedtime_bulk_overlay(uint32_t *pixels, uint32_t stride, const P
 {
     UiRect dialog;
     const char *LABELS[] = {ptc_ui_text(PTC_UI_T_MONDAY_TO_FRIDAY), ptc_ui_text(PTC_UI_T_SATURDAY_SUNDAY)};
-    draw_dialog_shell(pixels, stride, model, &dialog, 700, 370);
+    PtcUiRect bounds = ptc_ui_dialog_for(model->overlay);
+    draw_dialog_shell(pixels, stride, model, &dialog, bounds.w, bounds.h);
     for (int i = 0; i < 2; ++i) {
         UiRect option = {dialog.x + 46 + i * 304, dialog.y + 138, 284, 82};
         draw_candidate_button(pixels, stride, (PtcUiRect){option.x, option.y, option.width, option.height},
@@ -927,9 +928,11 @@ static void draw_bedtime_bulk_overlay(uint32_t *pixels, uint32_t stride, const P
 static void draw_bedtime_leave_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect dialog;
-    draw_dialog_shell(pixels, stride, model, &dialog, 780, 390);
-    draw_text(pixels, stride, dialog.x + 48, dialog.y + 164,
-        ptc_ui_text(PTC_UI_T_THE_DRAFT_REMAINS_UNTIL_SAVED_OR_EXPLICITLY), 17, UI_MUTED);
+    PtcUiRect bounds = ptc_ui_dialog_for(model->overlay);
+    draw_dialog_shell(pixels, stride, model, &dialog, bounds.w, bounds.h);
+    draw_wrapped_text(pixels, stride, dialog.x + 44, dialog.y + 164,
+        ptc_ui_text(PTC_UI_T_THE_DRAFT_REMAINS_UNTIL_SAVED_OR_EXPLICITLY),
+        17, dialog.width - 88, 24, 3, UI_MUTED);
     draw_candidate_button(pixels, stride, ptc_ui_discard_rect(model->overlay),
         model->bedtime_switch_pending ? ptc_ui_text(PTC_UI_T_X_GIVE_UP_AND_SWITCH) : ptc_ui_text(PTC_UI_T_X_GIVE_UP_AND_LEAVE),
         UI_DANGER_SOFT, UI_DANGER, model->overlay_selection == 1, false);

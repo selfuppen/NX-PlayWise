@@ -323,6 +323,7 @@ void handle_parent_action(UiState *ui)
             ui->model.bedtime_dirty = false;
             ui->model.bedtime_switch_pending = false;
             ui->model.bedtime_section = PTC_UI_BEDTIME_WEEKLY;
+            ui->model.last_bedtime_sub_section = PTC_UI_BEDTIME_WEEKLY;
             ui->model.bedtime_editor_day = ptc_ui_weekday_for_display_slot(0);
             ui->model.school_editor_day = ui->model.day_index
                 ? ptc_weekday_from_day_index(ui->model.day_index) : 1;

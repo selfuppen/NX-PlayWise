@@ -96,6 +96,8 @@ static inline int ptc_eden_rule_source(const char *source)
 /* Fixed result IDs only; never export the model's free-form feedback text. */
 static inline int ptc_eden_notification_feedback(const PtcUiModel *m)
 {
+    if (!strcmp(m->reason_test_message, ptc_ui_text(PTC_UI_T_NOTICE_PROBED_MISSING)) ||
+        !strcmp(m->reason_test_message, ptc_ui_text(PTC_UI_T_NOTICE_PROBED_NEED_HIDE))) return 1;
     const PtcUiTextId keys[] = {PTC_UI_T_NOTICE_PROBED, PTC_UI_T_NOTICE_TEST_NEEDS_CONFIG,
         PTC_UI_T_NOTICE_TEST_SENT, PTC_UI_T_NOTICE_TEST_FAILED, PTC_UI_T_REASON_NOTICE_SAVE_FAILED};
     for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i)
@@ -159,7 +161,7 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "\"setup_review_active\":%s,\"setup_review_option\":%d,"
         "\"notification_preview\":%d,\"reason_notifications_enabled\":%s,"
         "\"reason_external_notifications\":%d,\"reason_detail_ready\":%s,"
-        "\"reason_overlay_installed\":%s,\"notification_feedback\":%d,"
+        "\"reason_overlay_installed\":%s,\"notification_feedback\":%d,\"notification_checked\":%s,"
         "\"grant_hub_mode\":%d,\"grant_qr_visible\":%s,\"grant_has_code\":%s,"
         "\"grant_offline_html_source\":%d,\"parent_export_html_written\":%s,",
         m->auth_cooldown_seconds, m->parent_support_only ? "true" : "false",
@@ -171,6 +173,7 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         m->notification_preview, m->reason_notifications_enabled ? "true" : "false",
         m->reason_external_notifications, m->reason_detail_ready ? "true" : "false",
         m->reason_overlay_installed ? "true" : "false", ptc_eden_notification_feedback(m),
+        m->notification_checked ? "true" : "false",
         ptc_ui_grant_hub_active_mode(m), ptc_ui_pairing_qr_visible(m) ? "true" : "false",
         m->grant_has_code ? "true" : "false",
         ptc_ui_grant_offline_html_source(m), m->parent_export_html_written ? "true" : "false");
@@ -252,11 +255,19 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         snprintf(key, sizeof(key), "bedtime_field_%d", i);
         if (!ptc_eden_target(out, size, &used, key, ptc_ui_bedtime_field_rect(m->bedtime_section, i))) goto fail;
     }
+    if (m->plan_page == PTC_UI_PLAN_PAGE_BEDTIME && m->bedtime_section != PTC_UI_BEDTIME_SCHOOL) {
+        for (int i = PTC_UI_BEDTIME_WEEKLY; i <= PTC_UI_BEDTIME_SCHEDULED; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "bedtime_section_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_bedtime_section_rect(i))) goto fail;
+        }
+    }
     if (m->bedtime_section == PTC_UI_BEDTIME_SCHOOL && m->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) {
         for (int i = 0; i < PTC_UI_SCHOOL_FIELD_COUNT; ++i) {
             char key[24];
             snprintf(key, sizeof(key), "school_field_%d", i);
-            if (!ptc_eden_target(out, size, &used, key, ptc_ui_bedtime_field_rect(m->bedtime_section, i))) goto fail;
+            if (ptc_ui_school_field_visible(m, i) &&
+                !ptc_eden_target(out, size, &used, key, ptc_ui_school_field_rect(m, i))) goto fail;
         }
     }
     for (int i = 0; i < 5; ++i) {
@@ -276,6 +287,7 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         !ptc_eden_target(out, size, &used, "setup_notifications", ptc_ui_setup_notifications_rect()) ||
         !ptc_eden_target(out, size, &used, "header_language", ptc_ui_header_language_rect()) ||
         !ptc_eden_target(out, size, &used, "settings_language", ptc_ui_settings_language_rect()) ||
+        !ptc_eden_target(out, size, &used, "settings_help_cta", ptc_ui_settings_help_cta_rect()) ||
         !ptc_eden_target(out, size, &used, "child_code", ptc_ui_child_submit_rect()) ||
         !ptc_eden_target(out, size, &used, "pin_confirm", ptc_ui_pin_confirm_rect()) ||
         !ptc_eden_target(out, size, &used, "parent_status_footer", ptc_ui_parent_status_footer_rect(m))) goto fail;

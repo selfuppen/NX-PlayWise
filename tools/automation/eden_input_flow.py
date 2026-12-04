@@ -109,7 +109,7 @@ class InputFlow(PlanFlow):
         self.plan(3, page=3)
         self.wait_ui(bedtime_section=0, bedtime_dirty=False)
         if special:
-            self.action(button="R")
+            self.action(target="bedtime_section_1")
             self.wait_ui(bedtime_section=1)
             self.action(target="bedtime_field_1")
             self.wait_ui(overlay=32)

@@ -3,6 +3,5 @@
 
 #include "ui_layout.h"
 
-PtcUiRect ptc_ui_dialog_for(PtcUiOverlay overlay);
 
 #endif

@@ -325,6 +325,8 @@ void home_button(uint32_t *pixels, uint32_t stride, PtcUiRect target,
                  const char *label, bool primary, bool selected, bool disabled);
 extern const UiAction GRANT_MANAGER_ACTIONS[];
 
+void draw_icon_moon(uint32_t *pixels, uint32_t stride, int cx, int cy, int r, uint32_t color, uint32_t bg);
+void draw_icon_school(uint32_t *pixels, uint32_t stride, int cx, int cy, uint32_t color);
 void draw_dialog_shell(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
                        UiRect *dialog, int width, int height);
 void draw_minutes_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);

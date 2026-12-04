@@ -1740,6 +1740,13 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             school.school_edit_date = school.school_dirty = true;
             school.selected_index = PTC_UI_SCHOOL_DATE_MODE;
             failed |= save_preview(directory, "school", "school-date", &school, dark);
+            school.overlay = PTC_UI_OVERLAY_BEDTIME_LEAVE;
+            school.bedtime_switch_pending = true;
+            snprintf(school.overlay_title, sizeof(school.overlay_title),
+                ptc_ui_text(PTC_UI_T_SAVE_S_DRAFT_BEFORE_SWITCHING), ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+            snprintf(school.overlay_body, sizeof(school.overlay_body), "%s",
+                ptc_ui_text(PTC_UI_T_SAVE_AND_SWITCH_ABANDON_AND_SWITCH_OR));
+            failed |= save_preview(directory, "school", "school-leave", &school, dark);
         }
         {
             PtcUiModel pending_off = model;
@@ -1889,6 +1896,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             snprintf(settings_dlg.overlay_body, sizeof(settings_dlg.overlay_body), "%s", ptc_ui_text(PTC_UI_T_REASON_NOTICE_EXPERIMENT));
             failed |= save_preview(directory, "settings", "settings-notifications", &settings_dlg, dark);
             settings_dlg.reason_external_notifications = 1;
+            settings_dlg.reason_detail_ready = true;
             failed |= save_preview(directory, "settings", "settings-notifications-ready", &settings_dlg, dark);
             settings_dlg.reason_notifications_enabled = false;
             failed |= save_preview(directory, "settings", "settings-notifications-off", &settings_dlg, dark);
@@ -1912,6 +1920,11 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             failed |= save_preview(directory, "settings", "settings-notifications-unknown", &settings_dlg, dark);
             settings_dlg.notification_preview = 1;
             failed |= save_preview(directory, "settings", "settings-notifications-short", &settings_dlg, dark);
+            settings_dlg.notification_preview = 0;
+            settings_dlg.reason_overlay_installed = settings_dlg.reason_preload_supported = true;
+            settings_dlg.reason_external_notifications = 1;
+            snprintf(settings_dlg.reason_manager_label, sizeof(settings_dlg.reason_manager_label), "Ultrahand");
+            failed |= save_preview(directory, "settings", "settings-notifications-no-shortcut", &settings_dlg, dark);
             settings_dlg = model;
             settings_dlg.overlay = PTC_UI_OVERLAY_SHORTCUT_MANAGER;
             settings_dlg.setup_shortcut_index = 0;
@@ -2480,7 +2493,7 @@ static int check_batch3_pages_text(const PtcUiModel *baseline, bool dark, int st
         action_trace.enabled = false;
         failed += check_action_text(to_uirect(ptc_ui_bedtime_master_switch_rect()), NULL);
         for (int t = 0; t < 3; ++t) failed += check_action_text(to_uirect(ptc_ui_bedtime_section_rect(t)), NULL);
-        failed += check_action_text((UiRect){838, 228, 388, 338}, NULL);
+        failed += check_action_text((UiRect){838, 172, 388, 394}, NULL);
         if (sec == PTC_UI_BEDTIME_WEEKLY) {
             for (int d = 0; d < 7; ++d) failed += check_action_text(to_uirect(ptc_ui_bedtime_field_rect(0, d)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_bedtime_inline_editor_rect()), NULL);
@@ -3272,11 +3285,45 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                     if (style == 0 && option == PTC_UI_SETUP_OPTION_NOTIFICATIONS)
                         failed |= save_preview(folder, "setup", "setup-review", &review, dark);
                 }
+                PtcUiModel block = *baseline;
+                block.view = PTC_UI_PARENT;
+                block.parent_page = PTC_UI_PARENT_PLAN;
+                block.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
+                block.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
+                PtcUiThemeView block_theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+                    (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+                for (int date = 0; date < 2; ++date) {
+                    block.draft_school_policy.date_mode = date ? PTC_BEDTIME_OVERRIDE_CUSTOM : PTC_BEDTIME_OVERRIDE_INHERIT;
+                    ptc_ui_graphics_draw(&block, &block_theme);
+                    memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+                    draw_parent_plan_surface(preview_pixels, 1280, &block);
+                    action_trace.enabled = false;
+                    failed += check_action_text(to_uirect(ptc_ui_block_primary_track_rect()), NULL);
+                    failed += check_action_text((UiRect){54, 172, 768, 460}, NULL);
+                    failed += check_action_text((UiRect){838, 172, 388, 460}, NULL);
+                    if (action_trace_has_text(ptc_ui_text(PTC_UI_T_SCHOOL_EDIT_DATES_SHORT)) != (date != 0)) {
+                        fprintf(stderr, "FAIL: school date edit visibility lang=%d date=%d\n", lang, date);
+                        ++failed;
+                    }
+                }
+                block.overlay = block.rendered_overlay = PTC_UI_OVERLAY_BEDTIME_LEAVE;
+                block.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+                block.bedtime_switch_pending = true;
+                snprintf(block.overlay_title, sizeof(block.overlay_title),
+                    ptc_ui_text(PTC_UI_T_SAVE_S_DRAFT_BEFORE_SWITCHING), ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
+                snprintf(block.overlay_body, sizeof(block.overlay_body), "%s",
+                    ptc_ui_text(PTC_UI_T_SAVE_AND_SWITCH_ABANDON_AND_SWITCH_OR));
+                memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+                draw_plan_overlay_surface(preview_pixels, 1280, &block);
+                action_trace.enabled = false;
+                failed += check_action_text(to_uirect(ptc_ui_dialog_for(block.overlay)), NULL);
+
                 const PtcUiTextId notification_results[] = {PTC_UI_T_NOTICE_TEST_NEEDS_CONFIG,
                     PTC_UI_T_NOTICE_TEST_SENT, PTC_UI_T_NOTICE_PROBED, PTC_UI_T_NOTICE_TEST_FAILED,
                     PTC_UI_T_NOTICE_RESULT_IDLE, PTC_UI_T_REASON_NOTICE_PREPARE_FAILED,
-                    PTC_UI_T_REASON_NOTICE_PREPARED, PTC_UI_T_REASON_NOTICE_SAVE_FAILED};
-                for (int scenario = 0; scenario < 8; ++scenario)
+                    PTC_UI_T_REASON_NOTICE_PREPARED, PTC_UI_T_REASON_NOTICE_SAVE_FAILED,
+                    PTC_UI_T_NOTICE_PROBED_NEED_HIDE, PTC_UI_T_NOTICE_PROBED_MISSING};
+                for (int scenario = 0; scenario < (int)(sizeof(notification_results) / sizeof(notification_results[0])); ++scenario)
                 for (int preview = 0; preview < 2; ++preview) {
                     PtcUiModel model = *baseline;
                     model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NOTIFICATIONS;
@@ -3285,12 +3332,19 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                     model.reason_external_notifications = scenario == 0 ? 0 : scenario == 3 ? -1 : 1;
                     model.overlay_selection = scenario % PTC_UI_NOTIFICATION_OPTION_COUNT;
                     model.notification_preview = preview;
-                    model.reason_overlay_installed = scenario != 0;
+                    model.notification_checked = scenario == 2 || scenario >= 8;
+                    model.reason_overlay_installed = scenario != 0 && scenario != 9;
                     model.reason_detail_ready = scenario == 2 || scenario == 6;
+                    model.reason_preload_supported = scenario == 3 || scenario == 7 || scenario == 8;
+                    model.reason_overlay_preload_enabled = scenario == 7;
+                    model.reason_preload_state = scenario == 7 ? 1 : 0;
+                    model.reason_app_muted = scenario == 5;
+                    if (model.reason_preload_supported)
+                        snprintf(model.reason_manager_label, sizeof(model.reason_manager_label), "Ultrahand 2.5.3");
                     snprintf(model.reason_test_message, sizeof(model.reason_test_message), "%s",
                         scenario == 4 ? "" : ptc_ui_text(notification_results[scenario]));
                     snprintf(model.reason_overlay_shortcut, sizeof(model.reason_overlay_shortcut), "%s",
-                        scenario == 0 ? "" : scenario == 3 ? "ZL＋ZR＋↓＋−" : "L＋↓");
+                        scenario == 0 || scenario >= 8 ? "" : scenario == 3 ? "ZL＋ZR＋↓＋−" : "L＋↓");
                     snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_ALERT_PREFERENCES));
                     snprintf(model.overlay_body, sizeof(model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_REASON_NOTICE_EXPERIMENT));
                     PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
@@ -3304,7 +3358,10 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                        illustrations and the surrounding settings page independently. */
                     PtcUiRect screen0 = ptc_ui_notification_preview_screen_rect(0);
                     PtcUiRect screen1 = ptc_ui_notification_preview_screen_rect(1);
-                    bool title_on_left0 = false, title_on_left1 = false;
+                    bool title_on_left0 = false, title_on_left1 = false, brief_entry_visible = false;
+                    char entry[128];
+                    snprintf(entry, sizeof(entry), "%s%s", model.reason_overlay_shortcut,
+                        ptc_ui_text(model.reason_overlay_shortcut[0] ? PTC_UI_T_NOTIFY_SHORTCUT : PTC_UI_T_NOTIFY_OPEN));
                     for (int i = 0; i < action_trace.count; ++i) {
                         UiRect b = action_trace.bounds[i];
                         if (ptc_ui_rect_contains(screen0, b.x, b.y)) {
@@ -3318,12 +3375,13 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                                 b.x + b.width < screen1.x + screen1.w / 2 &&
                                 b.y + b.height < screen1.y + screen1.h / 3)
                                 title_on_left1 = true;
+                            if (!strcmp(action_trace.text[i], entry)) brief_entry_visible = true;
                             action_trace.bounds[i] = (UiRect){-2000, -2000, 0, 0};
                         }
                     }
-                    if (!title_on_left0 || !title_on_left1) {
-                        fprintf(stderr, "FAIL: notification dual preview not upper-left lang=%d preview=%d (%d,%d)\n",
-                                lang, model.notification_preview, title_on_left0, title_on_left1);
+                    if (!title_on_left0 || !title_on_left1 || !brief_entry_visible) {
+                        fprintf(stderr, "FAIL: notification preview lang=%d scenario=%d detail=%d brief=%d entry=%d\n",
+                                lang, scenario, title_on_left0, title_on_left1, brief_entry_visible);
                         ++failed;
                     }
                     failed += check_action_text((UiRect){54, 168, 1172, 476}, NULL);
@@ -3338,17 +3396,38 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                         for (const char *p = action_trace.text[i]; *p && used + 1 < sizeof(all); ++p)
                             if (*p != ' ' && *p != '\n' && *p != '\t') all[used++] = *p;
                     all[used] = '\0';
+                    PtcUiTextId detail_title = !model.reason_overlay_installed ? PTC_UI_T_NOTICE_GUIDE_MISSING_TITLE :
+                        model.reason_detail_ready ? PTC_UI_T_NOTICE_GUIDE_READY_TITLE :
+                        scenario == 7 ? PTC_UI_T_NOTICE_GUIDE_PRELOAD_TITLE :
+                        model.reason_preload_supported ? PTC_UI_T_NOTICE_GUIDE_HIDE_TITLE_2WAY :
+                        PTC_UI_T_NOTICE_GUIDE_HIDE_TITLE_1WAY;
+                    PtcUiTextId detail_body = !model.reason_overlay_installed ? PTC_UI_T_NOTICE_GUIDE_MISSING_BODY :
+                        model.reason_detail_ready ? PTC_UI_T_NOTICE_GUIDE_READY_BODY :
+                        scenario == 7 ? PTC_UI_T_NOTICE_GUIDE_PRELOAD_BODY :
+                        scenario == 8 ? PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_NOCOMBO :
+                        scenario == 3 ? PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_COMBO : PTC_UI_T_NOTICE_GUIDE_HIDE_1WAY_COMBO;
                     PtcUiTextId paragraphs[] = {
                         PTC_UI_T_NOTICE_SUBTITLE_B,
-                        PTC_UI_T_NOTICE_CARD1_TITLE, PTC_UI_T_NOTICE_CARD1_DESC,
-                        PTC_UI_T_NOTICE_CARD2_TITLE, PTC_UI_T_NOTICE_CARD2_DESC,
-                        PTC_UI_T_NOTICE_PROBE, PTC_UI_T_NOTICE_TEST,
-                        PTC_UI_T_NOTICE_FOOTER_SAFE,
+                        PTC_UI_T_NOTICE_CARD1_TITLE, detail_title, detail_body,
+                        PTC_UI_T_NOTICE_CARD2_TITLE,
+                        scenario == 0 ? PTC_UI_T_NOTICE_BRIEF_GUIDE_OFF :
+                        scenario == 3 ? PTC_UI_T_NOTICE_BRIEF_GUIDE_UNAVAILABLE :
+                        scenario == 5 ? PTC_UI_T_NOTICE_PROBED_MUTED : PTC_UI_T_NOTICE_CARD2_DESC,
+                        scenario == 8 ? PTC_UI_T_NOTICE_BRIEF_TIP_SUGGEST : PTC_UI_T_NOTICE_CARD2_TITLE,
+                        model.notification_checked ? PTC_UI_T_NOTICE_RECHECK : PTC_UI_T_NOTICE_PROBE,
+                        PTC_UI_T_NOTICE_TEST, PTC_UI_T_NOTICE_FOOTER_SAFE,
                         notification_results[scenario]
                     };
                     for (unsigned i = 0; i < sizeof(paragraphs)/sizeof(paragraphs[0]); ++i) {
-                        char required[1024]; size_t count = 0;
-                        for (const char *p = ptc_ui_text(paragraphs[i]); *p && count + 1 < sizeof(required); ++p)
+                        char required[1024], formatted[512]; size_t count = 0;
+                        const char *paragraph = ptc_ui_text(paragraphs[i]);
+                        if (paragraphs[i] == PTC_UI_T_NOTICE_GUIDE_HIDE_2WAY_COMBO ||
+                            paragraphs[i] == PTC_UI_T_NOTICE_GUIDE_HIDE_1WAY_COMBO) {
+                            snprintf(formatted, sizeof(formatted), paragraph,
+                                model.reason_overlay_shortcut, model.reason_overlay_shortcut);
+                            paragraph = formatted;
+                        }
+                        for (const char *p = paragraph; *p && count + 1 < sizeof(required); ++p)
                             if (*p != ' ' && *p != '\n' && *p != '\t') required[count++] = *p;
                         required[count] = '\0';
                         if (!strstr(all, required)) {

@@ -94,7 +94,9 @@ class FlowHarness(NotificationFlow):
         self.step += 1
         self.actions.append({"button": button, "target": target})
         if target in ("setup_notifications", "card_1"):
-            self.ui.update(overlay=48, overlay_selection=0, notification_preview=0, notification_feedback=0)
+            self.ui.update(overlay=48, overlay_selection=0, notification_preview=0,
+                           notification_feedback=0, notification_checked=False,
+                           reason_overlay_installed=False)
         elif button == "B" or target == "overlay_back":
             self.ui["overlay"] = 0
         elif button in ("L", "R") or target in ("notice_preview_0", "notice_preview_1"):
@@ -114,7 +116,8 @@ class FlowHarness(NotificationFlow):
                     self.manager.write_bytes(self.manager.read_bytes().replace(b"notifications=false", b"notifications=true"))
                     self.ui["reason_external_notifications"] = 1
             elif selection == 1:
-                self.ui["notification_feedback"] = 1
+                self.ui.update(notification_feedback=1, notification_checked=True,
+                               reason_overlay_installed=(self.runtime / "user/sdmc/switch/.overlays/playwise.ovl").is_file())
             else:
                 self.ui["notification_preview"] = 1
                 self.ui["notification_feedback"] = (2 if self.ui["reason_external_notifications"] == 0 else
@@ -190,6 +193,7 @@ def test_notification_journeys_and_phase_rejection() -> None:
             ("controls-short", "ui", "notification_feedback", 0),
             ("reopen-details", "ui", "notification_feedback", 3),
             ("controls-probed", "ui", "notification_preview", 0),
+            ("controls-probed", "ui", "notification_checked", False),
             ("reopen-test", "ui", "waiting", True),
             ("setup-pad-back", "ui", "setup_step", 3),
             ("setup-touch-back", "ui", "overlay", 48),

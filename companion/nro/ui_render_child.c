@@ -25,23 +25,11 @@ static void draw_child_eye_icon(uint32_t *pixels, uint32_t stride, int cx, int c
     draw_circle_outline(pixels, stride, cx, cy, 2, 1, color);
 }
 
-static void draw_child_moon_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, int r, uint32_t color, uint32_t bg)
-{
-    fill_round_rect(pixels, stride, (UiRect){cx - r, cy - r, r * 2, r * 2}, r, color);
-    fill_round_rect(pixels, stride, (UiRect){cx - r + r * 3 / 5, cy - r - 1, r * 2 - 1, r * 2 - 1}, r, bg);
-}
-
 static void draw_child_tv_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, uint32_t color)
 {
     draw_rect_outline(pixels, stride, (UiRect){cx - 7, cy - 5, 14, 9}, 2, 1, color);
     draw_line(pixels, stride, cx, cy + 4, cx, cy + 6, 1, color);
     draw_line(pixels, stride, cx - 3, cy + 6, cx + 3, cy + 6, 1, color);
-}
-
-static void draw_child_school_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, uint32_t color)
-{
-    draw_rect_outline(pixels, stride, (UiRect){cx - 6, cy - 5, 12, 10}, 2, 1, color);
-    draw_line(pixels, stride, cx, cy - 5, cx, cy + 5, 1, color);
 }
 
 static void draw_child_action_icon_mini(uint32_t *pixels, uint32_t stride, int cx, int cy,
@@ -582,8 +570,8 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
         int icx = pill.x + 13;
         int icy = pill.y + 12;
         if (chips[i].icon == 0) draw_child_eye_icon(pixels, stride, icx, icy, chips[i].fg);
-        else if (chips[i].icon == 1) draw_child_moon_icon(pixels, stride, icx, icy, 5, chips[i].fg, chips[i].bg);
-        else if (chips[i].icon == 3) draw_child_school_icon(pixels, stride, icx, icy, chips[i].fg);
+        else if (chips[i].icon == 1) draw_icon_moon(pixels, stride, icx, icy, 5, chips[i].fg, chips[i].bg);
+        else if (chips[i].icon == 3) draw_icon_school(pixels, stride, icx, icy, chips[i].fg);
         else draw_child_tv_icon(pixels, stride, icx, icy, chips[i].fg);
         draw_text_bold(pixels, stride, pill.x + 24, pill.y + 16, chips[i].text, 12, chips[i].fg);
         cursor_x += pw + 6;
@@ -1266,7 +1254,7 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             if (has_bed && right_edge - left_x >= 44) {
                 char bed_t[16];
                 snprintf(bed_t, sizeof(bed_t), "%02u:%02u", (unsigned)(bed_min / 60), (unsigned)(bed_min % 60));
-                draw_child_moon_icon(pixels, stride, left_x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
+                draw_icon_moon(pixels, stride, left_x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
                 draw_text(pixels, stride, left_x + 13, bar.y - 6, bed_t, 11, UI_MUTED);
                 left_x += 13 + measure_text(bed_t, 11) + 6;
             }

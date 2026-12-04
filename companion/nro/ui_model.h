@@ -434,6 +434,7 @@ typedef struct {
     bool today_settings_origin;
     int today_settings_selection;
     PtcUiBedtimeSection bedtime_section;
+    PtcUiBedtimeSection last_bedtime_sub_section;
     int selected_index;
     bool waiting;
     bool status_loaded;
@@ -636,6 +637,7 @@ typedef struct {
     bool reason_preload_supported;
     int reason_preload_state;
     int notification_preview;
+    bool notification_checked;
     char reason_test_message[384];
     char reason_overlay_shortcut[96];
     char reason_manager_label[48];

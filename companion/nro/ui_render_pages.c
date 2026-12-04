@@ -232,6 +232,11 @@ static void draw_tabs(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
                 PtcUiTextArg args[] = {PTC_UI_TEXT_STRING("name", name)};
                 (void)ptc_ui_text_format(PTC_UI_T_TODAY_SETTINGS_PATH_NAMED, path, sizeof(path), args, 1);
             } else snprintf(path, sizeof(path), ptc_ui_text(PTC_UI_T_TIME_PLANS_S), name);
+            if (model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) {
+                char fitted[96];
+                fit_text(fitted, sizeof(fitted), path, 22, ptc_ui_block_primary_track_rect().x - 278 - 22);
+                snprintf(path, sizeof(path), "%s", fitted);
+            }
             draw_subpage_nav(pixels, stride,
                 ptc_ui_text(model->today_settings_origin ? PTC_UI_T_BACK_TO_TODAY : PTC_UI_T_B_BACK_TO_PLANS), path);
         }
@@ -1697,7 +1702,8 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
     draw_settings_dynamic_preview(pixels, stride, model, preview_box, sel);
 
     /* Primary CTA pill */
-    UiRect hint_box = {help.x + 20, help.y + 354, help.width - 40, 44};
+    UiRect hint_box = to_uirect(ptc_ui_settings_help_cta_rect());
+    draw_card_shadow(pixels, stride, hint_box, 10);
     fill_round_rect(pixels, stride, hint_box, 10, UI_ACCENT);
     draw_button_label(pixels, stride, hint_box, action_hint, 15, UI_ON_ACCENT);
 
@@ -1749,6 +1755,11 @@ static void draw_parent_footer(uint32_t *pixels, uint32_t stride, const PtcUiMod
             model->parent_footer_focused && model->parent_footer_selection == 0, model->waiting);
     }
     draw_parent_status_footer(pixels, stride, model);
+    if (plan_subpage && model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME &&
+        !ptc_ui_parent_footer_feedback(model) && !ptc_ui_parent_footer_status_visible(model)) {
+        const char *hint = ptc_ui_text(PTC_UI_T_BLOCK_FOOTER_LR);
+        draw_text(pixels, stride, 1226 - measure_text(hint, 14), 692, hint, 14, UI_MUTED);
+    }
     if (ptc_ui_parent_footer_shortcuts(model)) {
         const PtcUiRect rects[] = {ptc_ui_parent_footer_details_rect(), ptc_ui_parent_footer_rules_rect()};
         const PtcUiTextId labels[] = {PTC_UI_T_VIEW_DETAILS, PTC_UI_T_VIEW_RULES_FOOTER};

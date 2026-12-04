@@ -392,6 +392,11 @@ PtcUiRect ptc_ui_settings_language_rect(void)
     return (PtcUiRect){54, 568, 768, 60};
 }
 
+PtcUiRect ptc_ui_settings_help_cta_rect(void)
+{
+    return (PtcUiRect){860, 528, 346, 44};
+}
+
 PtcUiRect ptc_ui_notification_option_rect(int index)
 {
     if (index < 0 || index >= PTC_UI_NOTIFICATION_OPTION_COUNT) return (PtcUiRect){0, 0, 0, 0};
@@ -409,8 +414,8 @@ PtcUiRect ptc_ui_notification_preview_card_rect(int index)
 PtcUiRect ptc_ui_notification_preview_screen_rect(int index)
 {
     if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
-    /* Exact 16:9 (384x216) centered inside each 578px comparison card. */
-    return (PtcUiRect){151 + index * 594, 292, 384, 216};
+    /* Exact 16:9, centered above the instructions. */
+    return (PtcUiRect){183 + index * 594, 290, 320, 180};
 }
 
 PtcUiRect ptc_ui_notification_preview_group_rect(void)
@@ -433,13 +438,13 @@ PtcUiRect ptc_ui_notification_preload_rect(void)
 {
     /* Interactive Stage-B opt-in pill in top-right of Card 1 (Detail overlay). */
     PtcUiRect card = ptc_ui_notification_preview_card_rect(0);
-    return (PtcUiRect){card.x + card.w - 16 - 210, card.y + 10, 210, 24};
+    return (PtcUiRect){card.x + card.w - 16 - 224, card.y + 8, 224, 26};
 }
 
 PtcUiRect ptc_ui_notification_info_rect(int index)
 {
-    if (index == 0) return (PtcUiRect){70, 512, 546, 44};
-    if (index == 1) return (PtcUiRect){664, 512, 546, 44};
+    if (index == 0) return (PtcUiRect){70, 478, 546, 76};
+    if (index == 1) return (PtcUiRect){664, 478, 546, 76};
     if (index == 2) return (PtcUiRect){574, 582, 636, 52};
     return (PtcUiRect){0, 0, 0, 0};
 }
@@ -544,7 +549,7 @@ int ptc_ui_grant_offline_html_source(const PtcUiModel *model)
 const char *ptc_ui_grant_offline_html_url(const PtcUiModel *model)
 {
     return ptc_ui_grant_offline_html_source(model) == 1
-        ? PLAYWISE_GITEE_OFFLINE_PACKAGE_URL
+        ? PLAYWISE_GITEE_OFFLINE_HTML_URL
         : PLAYWISE_GITHUB_OFFLINE_HTML_URL;
 }
 
@@ -734,10 +739,28 @@ PtcUiRect ptc_ui_forecast_day_row_rect(int index)
     return (PtcUiRect){834, 210 + index * 51, 382, 44};
 }
 
+PtcUiRect ptc_ui_block_primary_track_rect(void)
+{
+    return (PtcUiRect){658, 116, 568, 44};
+}
+
+PtcUiRect ptc_ui_block_shoulder_key_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){668 + index * 514, 124, 34, 28};
+}
+
+PtcUiRect ptc_ui_block_primary_tab_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){710 + index * 236, 120, 228, 36};
+}
+
 PtcUiRect ptc_ui_bedtime_section_rect(int index)
 {
-    if (index < 0 || index > PTC_UI_BEDTIME_SCHOOL) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){634 + index * 148, 172, 144, 40};
+    if (index == PTC_UI_BEDTIME_SCHOOL) return ptc_ui_block_primary_tab_rect(1);
+    if (index < 0 || index > PTC_UI_BEDTIME_SCHEDULED) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){418 + index * 135, 176, 130, 40};
 }
 
 PtcUiRect ptc_ui_bedtime_inline_editor_rect(void)
@@ -752,6 +775,8 @@ PtcUiRect ptc_ui_bedtime_inline_timeline_rect(void)
 
 bool ptc_ui_school_field_visible(const PtcUiModel *model, int field)
 {
+    if (field == PTC_UI_SCHOOL_EDIT_DATE)
+        return model->draft_school_policy.date_mode == PTC_BEDTIME_OVERRIDE_CUSTOM || model->school_edit_date;
     if (field == PTC_UI_SCHOOL_DATE_START || field == PTC_UI_SCHOOL_DATE_LENGTH)
         return model->draft_school_policy.date_mode != PTC_BEDTIME_OVERRIDE_INHERIT;
     if (field < PTC_UI_SCHOOL_TIME_FIRST || field > PTC_UI_SCHOOL_TIME_LAST)
@@ -763,12 +788,20 @@ bool ptc_ui_school_field_visible(const PtcUiModel *model, int field)
     return part / 3u < day->count || (part / 3u == day->count && part % 3u == 0);
 }
 
+PtcUiRect ptc_ui_school_field_rect(const PtcUiModel *model, int field)
+{
+    PtcUiRect rect = ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_SCHOOL, field);
+    if (field == PTC_UI_SCHOOL_COPY && !ptc_ui_school_field_visible(model, PTC_UI_SCHOOL_EDIT_DATE))
+        rect.x = ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_SCHOOL, PTC_UI_SCHOOL_EDIT_DATE).x;
+    return rect;
+}
+
 PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
 {
     if (section == PTC_UI_BEDTIME_SCHOOL) {
         if (index >= 0 && index <= PTC_UI_SCHOOL_DAY_LAST) {
             int slot = (index == 0 ? 6 : index - 1);
-            return (PtcUiRect){54 + slot * 111, 228, 102, 82};
+            return (PtcUiRect){54 + slot * 111, 232, 102, 82};
         }
         if (index >= PTC_UI_SCHOOL_TIME_FIRST && index <= PTC_UI_SCHOOL_TIME_LAST) {
             int part = index - PTC_UI_SCHOOL_TIME_FIRST;
@@ -780,22 +813,22 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
             return (PtcUiRect){666, y, 138, 46};
         }
         switch (index) {
-        case PTC_UI_SCHOOL_ENABLE: return (PtcUiRect){54, 168, 560, 48};
+        case PTC_UI_SCHOOL_ENABLE: return (PtcUiRect){54, 172, 768, 48};
         case PTC_UI_SCHOOL_COPY: return (PtcUiRect){446, 334, 174, 36};
         case PTC_UI_SCHOOL_EDIT_DATE: return (PtcUiRect){630, 334, 176, 36};
-        case PTC_UI_SCHOOL_HOLIDAYS: return (PtcUiRect){854, 264, 356, 44};
-        case PTC_UI_SCHOOL_DATE_MODE: return (PtcUiRect){854, 316, 356, 38};
-        case PTC_UI_SCHOOL_DATE_START: return (PtcUiRect){854, 362, 172, 48};
-        case PTC_UI_SCHOOL_DATE_LENGTH: return (PtcUiRect){1038, 362, 172, 48};
-        case PTC_UI_SCHOOL_SKIP: return (PtcUiRect){854, 520, 172, 36};
-        case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){1038, 520, 172, 36};
+        case PTC_UI_SCHOOL_HOLIDAYS: return (PtcUiRect){854, 208, 356, 46};
+        case PTC_UI_SCHOOL_DATE_MODE: return (PtcUiRect){854, 264, 356, 38};
+        case PTC_UI_SCHOOL_DATE_START: return (PtcUiRect){854, 312, 172, 50};
+        case PTC_UI_SCHOOL_DATE_LENGTH: return (PtcUiRect){1038, 312, 172, 50};
+        case PTC_UI_SCHOOL_SKIP: return (PtcUiRect){854, 518, 172, 36};
+        case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){1038, 518, 172, 36};
         case PTC_UI_SCHOOL_DISCARD: return (PtcUiRect){838, 578, 180, 54};
         case PTC_UI_SCHOOL_SAVE: return (PtcUiRect){1030, 578, 196, 54};
         default: return (PtcUiRect){0, 0, 0, 0};
         }
     }
     if (section == PTC_UI_BEDTIME_WEEKLY) {
-        if (index >= 0 && index < 7) return (PtcUiRect){54 + index * 111, 228, 102, 114};
+        if (index >= 0 && index < 7) return (PtcUiRect){54 + index * 111, 232, 102, 110};
         if (index == 11) return (PtcUiRect){420, 366, 112, 36};
         if (index == 7) return (PtcUiRect){540, 366, 130, 36};
         if (index == 8) return (PtcUiRect){678, 366, 128, 36};
@@ -823,7 +856,7 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
 
 PtcUiRect ptc_ui_bedtime_master_switch_rect(void)
 {
-    return (PtcUiRect){54, 168, 560, 48};
+    return (PtcUiRect){54, 172, 348, 48};
 }
 
 PtcUiRect ptc_ui_eye_care_page_master_rect(void)
@@ -1235,6 +1268,14 @@ static void dialog_dims(PtcUiOverlay overlay, int *width, int *height)
         *width = 920;
         *height = 650;
         break;
+    case PTC_UI_OVERLAY_BEDTIME_BULK:
+        *width = 700;
+        *height = 370;
+        break;
+    case PTC_UI_OVERLAY_BEDTIME_LEAVE:
+        *width = 860;
+        *height = 360;
+        break;
     case PTC_UI_OVERLAY_WEEKLY_LEAVE:
         *width = 860;
         *height = 350;
@@ -1580,9 +1621,18 @@ static bool settings_page_overlay(PtcUiOverlay overlay)
            overlay == PTC_UI_OVERLAY_GRANT_MANAGER || overlay == PTC_UI_OVERLAY_NOTIFICATIONS;
 }
 
+static PtcUiRect bedtime_leave_button_rect(PtcUiRect dialog, int column)
+{
+    const int margin = 40, gap = 24, height = 52;
+    int width = (dialog.w - 2 * margin - 2 * gap) / 3;
+    return (PtcUiRect){dialog.x + margin + column * (width + gap),
+        dialog.y + dialog.h - height - 24, width, height};
+}
+
 PtcUiRect ptc_ui_confirm_rect(PtcUiOverlay overlay)
 {
     PtcUiRect dialog = ptc_ui_dialog_for(overlay);
+    if (overlay == PTC_UI_OVERLAY_BEDTIME_LEAVE) return bedtime_leave_button_rect(dialog, 2);
     if (settings_page_overlay(overlay)) {
         /* The album, activity, notifications and grant manager pages have no single
            "confirm" action; their A key acts on the focused control instead. */
@@ -1616,6 +1666,7 @@ PtcUiRect ptc_ui_confirm_rect(PtcUiOverlay overlay)
 PtcUiRect ptc_ui_cancel_rect(PtcUiOverlay overlay)
 {
     PtcUiRect dialog = ptc_ui_dialog_for(overlay);
+    if (overlay == PTC_UI_OVERLAY_BEDTIME_LEAVE) return bedtime_leave_button_rect(dialog, 1);
     if (settings_page_overlay(overlay) || overlay == PTC_UI_OVERLAY_SCHEDULED ||
         overlay == PTC_UI_OVERLAY_AUTONOMY || overlay == PTC_UI_OVERLAY_QR ||
         overlay == PTC_UI_OVERLAY_GRANT_LOCAL || overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY)
@@ -1660,6 +1711,8 @@ PtcUiRect ptc_ui_setup_pctl_step_rect(int index)
 PtcUiRect ptc_ui_discard_rect(PtcUiOverlay overlay)
 {
     PtcUiRect dialog = ptc_ui_dialog_for(overlay);
+    if (overlay == PTC_UI_OVERLAY_BEDTIME_LEAVE) return bedtime_leave_button_rect(dialog, 0);
+    if (overlay == PTC_UI_OVERLAY_BEDTIME_BULK) return (PtcUiRect){0, 0, 0, 0};
     if (overlay == PTC_UI_OVERLAY_SCHEDULED)
         return (PtcUiRect){820, 582, 188, 54};
     if (overlay == PTC_UI_OVERLAY_AUTONOMY)

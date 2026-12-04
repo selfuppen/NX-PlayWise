@@ -245,20 +245,29 @@ class PlanFlow(MainFlow):
         before = read(self.app / "rules.json")
         ids = self.write_ids()
         self.edit_window(section, "discard")
-        self.action(button="R")
+        if section == 2:
+            self.action(button="R")
+        else:
+            self.action(target=f"bedtime_section_{section + 1}")
         self.wait_ui(overlay=33, bedtime_section=section, bedtime_dirty=True)
         self.action(button="B")
         self.wait_ui(overlay=0, bedtime_section=section, bedtime_dirty=True)
         cancelled = read(self.app / "rules.json")
         self.capture(f"bedtime-{name}-cancel")
-        self.action(button="R")
+        if section == 2:
+            self.action(button="R")
+        else:
+            self.action(target=f"bedtime_section_{section + 1}")
         self.wait_ui(overlay=33)
         self.action(button="X")
         self.wait_ui(overlay=0, bedtime_section=section + 1, bedtime_dirty=False)
         save(self.output / f"plan-evidence/{name}-navigation.json", {"rules_before": before, "rules_after_cancel": cancelled,
              "rules_after_discard": read(self.app / "rules.json"), "write_ids_before": ids, "write_ids_after": self.write_ids()})
         require(read(self.app / "rules.json") == cancelled == before and self.write_ids() == ids, "navigation saved a draft")
-        self.action(button="L")
+        if section == 2:
+            self.action(button="L")
+        else:
+            self.action(target=f"bedtime_section_{section}")
         self.wait_ui(bedtime_section=section, overlay=0)
 
     def save_partition(self, section: int, name: str) -> None:
@@ -289,12 +298,12 @@ class PlanFlow(MainFlow):
         self.save_partition(0, "week")
 
     def bedtime_calendar(self) -> None:
-        self.action(button="R")
+        self.action(target="bedtime_section_1")
         self.wait_ui(bedtime_section=1)
         self.save_partition(1, "calendar")
 
     def bedtime_scheduled(self) -> None:
-        self.action(button="R")
+        self.action(target="bedtime_section_2")
         self.wait_ui(bedtime_section=2)
         self.save_partition(2, "scheduled")
         self.action(button="B")
@@ -311,10 +320,10 @@ class PlanFlow(MainFlow):
         self.plan(3, page=3)
         self.wait_ui(bedtime_section=0, bedtime_dirty=False)
         self.capture("bedtime-week-reopened")
-        self.action(button="R")
+        self.action(target="bedtime_section_1")
         self.wait_ui(bedtime_section=1, bedtime_dirty=False)
         self.capture("bedtime-calendar-reopened")
-        self.action(button="R")
+        self.action(target="bedtime_section_2")
         self.wait_ui(bedtime_section=2, bedtime_dirty=False, bedtime_draft_present=True)
         self.capture("bedtime-scheduled-reopened")
         for name in ("calendars",):

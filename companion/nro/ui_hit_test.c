@@ -785,17 +785,22 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_BEDTIME) {
-        for (i = 0; i <= PTC_UI_BEDTIME_SCHOOL; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_bedtime_section_rect(i), x, y))
-                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i);
+        for (i = 0; i < 2; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_block_primary_tab_rect(i), x, y) ||
+                ptc_ui_rect_contains(ptc_ui_block_shoulder_key_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i == 0
+                    ? model->last_bedtime_sub_section : PTC_UI_BEDTIME_SCHOOL);
         }
         if (model->bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
             for (i = 0; i < PTC_UI_SCHOOL_FIELD_COUNT; ++i)
                 if (ptc_ui_school_field_visible(model, i) &&
-                    ptc_ui_rect_contains(ptc_ui_bedtime_field_rect(model->bedtime_section, i), x, y))
+                    ptc_ui_rect_contains(ptc_ui_school_field_rect(model, i), x, y))
                     return make_hit(PTC_UI_HIT_BEDTIME_FIELD, i);
             return make_hit(PTC_UI_HIT_NONE, 0);
         }
+        for (i = 0; i <= PTC_UI_BEDTIME_SCHEDULED; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_bedtime_section_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i);
         for (int i = 0; i < 2; ++i)
             if (ptc_ui_rect_contains(ptc_ui_bedtime_manage_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_BEDTIME_MANAGE, i);
@@ -861,9 +866,13 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
             }
         }
     }
-    if (model->parent_page == PTC_UI_PARENT_SETTINGS &&
-        ptc_ui_rect_contains(ptc_ui_settings_language_rect(), x, y)) {
-        return make_hit(PTC_UI_HIT_PARENT_CARD, 6);
+    if (model->parent_page == PTC_UI_PARENT_SETTINGS) {
+        if (ptc_ui_rect_contains(ptc_ui_settings_language_rect(), x, y))
+            return make_hit(PTC_UI_HIT_PARENT_CARD, 6);
+        if (ptc_ui_rect_contains(ptc_ui_settings_help_cta_rect(), x, y)) {
+            int selected = model->selected_index;
+            return make_hit(PTC_UI_HIT_PARENT_CARD, selected >= 0 && selected <= 6 ? selected : 0);
+        }
     }
     if (model->parent_page == PTC_UI_PARENT_GRANT) {
         int active_mode = ptc_ui_grant_hub_active_mode(model);

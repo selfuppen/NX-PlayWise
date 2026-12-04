@@ -11,6 +11,7 @@
 #include "../../common/protocol/error_code.h"
 #include "../../common/protocol/result_builder.h"
 #include "../../common/update/update.h"
+#include "../../common/version.h"
 #include "../../companion/result_summary.h"
 #include "../../third_party/cjson/cJSON.h"
 
@@ -3799,6 +3800,74 @@ static void test_support_next_step(void)
                "other protection errors retain generic security-check summary");
 }
 
+static void test_reworked_settings_and_block_targets(void)
+{
+    PtcUiModel model = {0};
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SETTINGS;
+    PtcUiRect cta = ptc_ui_settings_help_cta_rect();
+    for (int i = 0; i <= 6; ++i) {
+        model.selected_index = i;
+        check_hit(hit_center(&model, cta), PTC_UI_HIT_PARENT_CARD, i,
+            "settings help CTA invokes the selected setting");
+        PtcUiRect setting = i == 6 ? ptc_ui_settings_language_rect() : ptc_ui_settings_card_rect(i);
+        check_true(!rects_overlap(cta, setting), "settings help CTA does not overlap the settings list");
+    }
+
+    model.parent_page = PTC_UI_PARENT_PLAN;
+    model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
+    model.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
+    model.last_bedtime_sub_section = PTC_UI_BEDTIME_CALENDAR;
+    const PtcUiRect primary[] = {
+        ptc_ui_block_shoulder_key_rect(0), ptc_ui_block_primary_tab_rect(0),
+        ptc_ui_block_primary_tab_rect(1), ptc_ui_block_shoulder_key_rect(1)
+    };
+    for (int i = 0; i < 4; ++i) {
+        check_hit(hit_center(&model, primary[i]), PTC_UI_HIT_BEDTIME_SECTION,
+            i < 2 ? PTC_UI_BEDTIME_CALENDAR : PTC_UI_BEDTIME_SCHOOL, "primary block tab and shoulder cap are touchable");
+        for (int j = 0; j < i; ++j)
+            check_true(!rects_overlap(primary[i], primary[j]), "primary block navigation targets do not overlap");
+    }
+    check_hit(hit_center(&model, ptc_ui_bedtime_section_rect(PTC_UI_BEDTIME_CALENDAR)),
+        PTC_UI_HIT_BEDTIME_FIELD, PTC_UI_SCHOOL_ENABLE, "school switch owns the space used by night sub-tabs");
+    PtcUiRect edit = ptc_ui_school_field_rect(&model, PTC_UI_SCHOOL_EDIT_DATE);
+    check_true(!ptc_ui_school_field_visible(&model, PTC_UI_SCHOOL_EDIT_DATE),
+        "edit dates is hidden without a custom exception");
+    check_hit(hit_center(&model, edit), PTC_UI_HIT_BEDTIME_FIELD, PTC_UI_SCHOOL_COPY,
+        "copy uses the rightmost slot when edit dates is hidden");
+    model.draft_school_policy.date_mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
+    check_hit(hit_center(&model, edit), PTC_UI_HIT_BEDTIME_FIELD, PTC_UI_SCHOOL_EDIT_DATE,
+        "custom exception exposes edit dates");
+
+    const PtcUiOverlay dialogs[] = {PTC_UI_OVERLAY_BEDTIME_LEAVE, PTC_UI_OVERLAY_BEDTIME_BULK};
+    for (int i = 0; i < 2; ++i) {
+        model.overlay = dialogs[i];
+        PtcUiRect dialog = ptc_ui_dialog_for(model.overlay);
+        const PtcUiRect buttons[] = {ptc_ui_confirm_rect(model.overlay), ptc_ui_cancel_rect(model.overlay),
+            ptc_ui_discard_rect(model.overlay)};
+        const PtcUiHitKind hits[] = {PTC_UI_HIT_OVERLAY_CONFIRM, PTC_UI_HIT_OVERLAY_CANCEL, PTC_UI_HIT_OVERLAY_DISCARD};
+        for (int b = 0; b < (i == 0 ? 3 : 2); ++b) {
+            PtcUiRect r = buttons[b];
+            check_true(ptc_ui_rect_contains(dialog, r.x, r.y) &&
+                ptc_ui_rect_contains(dialog, r.x + r.w - 1, r.y + r.h - 1), "dialog contains its action buttons");
+            check_hit(hit_center(&model, r), hits[b], 0, "dialog action uses its visible rectangle");
+            for (int j = 0; j < b; ++j)
+                check_true(!rects_overlap(r, buttons[j]), "dialog buttons do not overlap");
+        }
+    }
+
+    model.overlay = PTC_UI_OVERLAY_NOTIFICATIONS;
+    check_hit(hit_center(&model, ptc_ui_notification_preload_rect()),
+        PTC_UI_HIT_NOTIFICATION_PRELOAD, 0, "preload takes priority over the preview tab");
+    for (int i = 0; i < 2; ++i) {
+        PtcUiRect screen = ptc_ui_notification_preview_screen_rect(i);
+        PtcUiRect guide = ptc_ui_notification_info_rect(i);
+        check_true(screen.w == 320 && screen.h == 180 && screen.w * 9 == screen.h * 16 &&
+            !rects_overlap(screen, guide), "16:9 notification screen leaves space for its guide");
+        check_hit(hit_center(&model, guide), PTC_UI_HIT_NONE, 0, "notification guide is read-only");
+    }
+}
+
 static void test_time_menu_modal_touch_guards(void)
 {
     static const PtcUiOverlay plus_primary_modals[] = {
@@ -4544,8 +4613,8 @@ static void test_language_and_short_weekly_limits(void)
             check_int(ptc_ui_grant_offline_html_source(&model), 1,
                 "Chinese UI defaults offline HTML QR download to Gitee");
             check_true(strcmp(ptc_ui_grant_offline_html_url(&model),
-                       "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.0/playwise-complete-3.4.0.zip") == 0,
-                "Gitee QR downloads the published package containing offline HTML");
+                       "https://gitee.com/selfuppen/nx-playwise/releases/download/v" PLAYWISE_VERSION "/playwise-offline.html") == 0,
+                "Gitee QR targets the same-version standalone HTML attachment");
             ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_TRADITIONAL);
             check_int(ptc_ui_grant_offline_html_source(&model), 1,
                 "Traditional Chinese UI defaults offline HTML QR download to Gitee");
@@ -5990,6 +6059,7 @@ int main(void)
     test_quota_recheck_decisions();
     test_global_time_projection_and_direct_inputs();
     test_time_menu_modal_touch_guards();
+    test_reworked_settings_and_block_targets();
     test_visual_action_boundaries();
     test_plan_polish();
     test_today_decision_and_plan_review();

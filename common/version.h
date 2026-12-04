@@ -5,8 +5,8 @@
 #define PLAYWISE_REPOSITORY_URL "https://github.com/selfuppen/NX-PlayWise"
 #define PLAYWISE_GITEE_REPOSITORY_URL "https://gitee.com/selfuppen/nx-playwise"
 #define PLAYWISE_GITHUB_OFFLINE_HTML_URL "https://selfuppen.github.io/NX-PlayWise/download-offline.html"
-/* Keep pointing to a published attachment that contains the offline page. */
-#define PLAYWISE_GITEE_OFFLINE_PACKAGE_URL PLAYWISE_GITEE_REPOSITORY_URL "/releases/download/v3.4.0/playwise-complete-3.4.0.zip"
+/* Publish the standalone HTML alongside each version mirrored to Gitee. */
+#define PLAYWISE_GITEE_OFFLINE_HTML_URL PLAYWISE_GITEE_REPOSITORY_URL "/releases/download/v" PLAYWISE_VERSION "/playwise-offline.html"
 #define PLAYWISE_RELEASE_TITLE_ID "4200000000BD2300"
 #define PLAYWISE_RELEASE_IPC_SERVICE "pctc:u"
 #define PLAYWISE_RELEASE_SD_ROOT "sdmc:/switch/playwise"
