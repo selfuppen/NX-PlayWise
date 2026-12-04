@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 任我玩 PlayWise 3.4.0\n\n- 新增上课禁玩时段，可按星期配置多段时间，也可为指定日期安排例外。支持内置节假日和调休日历，家长可通过七日预报核对每天实际执行的安排。\n- 上课和就寝统一在「禁玩时段」管理。孩子区和浮窗显示各项并发限制，下一段上课跨日时显示「明天」或日期。\n- 修复 Tesla 浮窗的上课跳过流程。跳过确认使用「确认跳过」，撤销须长按 A 一秒。时段已结束或发生变化时，保留后台拒绝结果并刷新孩子区状态。\n- 手动安装新版后，家长可以在「支持与恢复」直接查看后台待加载提示，并进入正常的新版加载确认。\n\n## 下载与校验\n\n- `playwise-3.4.0.zip` 是标准安装包。\n- `playwise-complete-3.4.0.zip` 包含标准安装包和家长离线发码网页。\n- `SHA256SUMS.txt` 列出两个公开安装包的 SHA-256。\n\n## 验证范围\n\n标准包、完整包、Device Lab 和 Eden NRO 已完成干净构建及产物校验。最终 Eden NRO 通过主流程、计划、上课、并发和支持与恢复五组共 41 项场景。\n\n冻结标准包已在 Nintendo Switch OLED 上验证正常后台交接、上课限制生效、原规则和计时器恢复，以及正常整机重启后自动运行。完整真机资格仍为 `pending`。新版浮窗的短按、触摸、长按和到期交互已完成 Host 回归，最终包的对应真机交互、维护直达入口画面、自然跨日和实体底座仍待补验。\n",
+      "notes": "## 任我玩 PlayWise 3.4.1\n\n- 离线加时配对分为扫码配对、导出配置文件和主机发码三个入口。家长可下载独立离线网页，导入配对后在浏览器生成当天加时码。应用内的 Gitee 下载二维码指向同版本附件。\n- 提醒设置可以在原页重新检查环境，并显示更新后的浮窗安装状态和检查结果。安全与偏好页面改善触控操作。\n- 就寝和上课禁玩时段改善手柄及触摸导航。离开尚未保存的编辑页时，可继续编辑、放弃草稿或保存，返回后保留相应入口。\n\n## 下载与校验\n\n- `playwise-3.4.1.zip` 是 Switch 标准安装包。\n- `playwise-complete-3.4.1.zip` 包含标准安装包和家长离线网页。\n- `playwise-offline.html` 可单独下载，用浏览器打开后在本地配对与发码。\n- `SHA256SUMS.txt` 列出以上三个附件的 SHA-256。\n\n## 验证范围\n\n干净标签通过标准包、完整包、Device Lab 和 Eden NRO 构建及产物校验。冻结 Eden NRO 通过主流程 17/17、提醒 4/4、计划 7/7、上课 5/5、网页配对与兑换 5/5。本批真机未执行，生产清单资格为 `pending`。\n",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.0/playwise-3.4.0.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.0/playwise-3.4.0.zip",
-        "md5": "655f4b8548c38a37d2607375a22eca7a",
-        "name": "playwise-3.4.0.zip",
-        "sha256": "d6595fdaf45b2a2be720e84c060d3ec7c4515f63498be5ae58a798e6ceea7688",
-        "size": 3959160
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.1/playwise-3.4.1.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.1/playwise-3.4.1.zip",
+        "md5": "3176746f464b64c7fac8948a5948eec2",
+        "name": "playwise-3.4.1.zip",
+        "sha256": "77c90cb39d05d9cc61278e38c23e90e4d9ed586f0024d5545faa9c4d5c486e27",
+        "size": 3963735
       },
       "prerelease": false,
-      "tag": "v3.4.0",
-      "version": "3.4.0"
+      "tag": "v3.4.1",
+      "version": "3.4.1"
     },
     {
       "notes": "这是 **3.1.8-beta.2 预发行测试版**。完整真机资格仍为 `pending`，面向愿意反馈问题的用户。\n\n## 本版变化\n\n- 优化主机应用、游戏内浮窗和离线家长网页的文案与操作流程，孩子页更清楚地展示受限提醒。\n- 修复任我玩驻留时简要提示的接收与清屏问题，优化隐藏浮窗唤醒、详情入口及重复提醒处理。\n- 减少后台轮询、通知续租、SD 文件读取和浮窗绘制的重复工作。\n- 修复英文护眼说明的单屏溢出，并同步“检查更新与版本”入口及安装包校验。\n\n## 验证范围\n\n最终 clean 候选为 `1cbf8a49c40add88beab59c92a4004e3413e4014`，构建身份为 `playwise-3.1.8-beta.2+1cbf8a49c40a.03190e8a8162f633`。统一 devkitPro 发布构建的 C／Python／UI 回归、标准包／完整包／Device Lab 校验及 Eden NRO 构建校验通过。\n\n同一最终 Eden NRO 完成首次设置、PIN、离线码与持久化等主场景 17/17、通知场景 4/4、离线家长网页及真实浏览器兑换场景 5/5；本批进程健康退出，证据封存并离线复核，所属运行目录按正式执行器清理。\n\n最终 beta.2 已在 Nintendo Switch OLED（HOS 22.5.0、Atmosphère 1.11.2）通过正常家长 PIN 的不同版本后台安全交接、新 boot 浮窗握手、孩子页和浮窗打开退出，以及约 62 秒的1952累计增长观察。限时窗口结束后恢复原30分钟周计划，完整0x44设置与原有效政策一致；额度耗尽后系统停止计时、累计保持稳定，操作者确认额度耗尽状态可见。标准采集以正常终末结束，三次完整原流一致且两段间隔均超过7秒。该烟测未重复最终版本的游戏、跨午夜、休眠或底座测试。\n\n版本前的主体候选已在 Nintendo Switch OLED、HOS 22.5.0、Atmosphère 1.11.2 上验证后台交接、浮窗正常打开退出、Woodo 的实际限制与恢复操控，以及原限时规则下的自然午夜累计归零和次日额度切换。历史证据按原候选范围引用，上",
