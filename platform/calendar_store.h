@@ -39,6 +39,7 @@ struct cJSON;
 /* A nonnegative result counts imported years. -1 denotes feed format, -2 storage or allocation. */
 int ptc_calendar_import_published(PtcStorage *storage, const char *root, const struct cJSON *feed);
 bool ptc_calendar_file_name_valid(const char *name);
+bool ptc_calendar_library_path_valid(const char *relative);
 void ptc_calendar_sha256_hex(const char *text, size_t length, char out[65]);
 bool ptc_calendar_index_load(PtcStorage *storage, const char *root, bool active,
                              PtcCalendarIndex *out, char digest[65]);

@@ -276,7 +276,7 @@ static bool allowed_path(const char *p)
     static const char *fixed[] = {"config.json", "rules.json", "auth.json", "credentials.json", "calendars/catalog.json", "calendars/active.json"};
     if (!p) return false;
     for (size_t i = 0; i < 6; ++i) if (!strcmp(p, fixed[i])) return true;
-    return !strncmp(p, "calendars/library/", 18) && ptc_calendar_file_name_valid(p + 18) && !strchr(p + 18, '/');
+    return ptc_calendar_library_path_valid(p);
 }
 
 static bool descriptor_valid(const cJSON *m)

@@ -23,8 +23,7 @@ bool config_backup_rollback_files(PtcSysmodule *sysmodule)
         "recovery/active/config-added.json", PTC_CONFIG_BACKUP_MANIFEST_SIZE);
     bool ok = cJSON_IsArray(list);
     for (const cJSON *v = ok ? list->child : NULL; v; v = v->next) {
-        if (!cJSON_IsString(v) || strncmp(v->valuestring, "calendars/library/", 18) ||
-            !ptc_calendar_file_name_valid(v->valuestring + 18)) { ok = false; break; }
+        if (!cJSON_IsString(v) || !ptc_calendar_library_path_valid(v->valuestring)) { ok = false; break; }
         snprintf(path, sizeof(path), "%s/%s", sysmodule->app_root, v->valuestring);
         if (sysmodule->storage->vtable->exists(sysmodule->storage, path))
             ok = sysmodule->storage->vtable->remove_path(sysmodule->storage, path) && ok;

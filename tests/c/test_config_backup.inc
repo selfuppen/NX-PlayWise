@@ -178,23 +178,31 @@ static void test_config_backup(void)
     /* Calendars include all saved catalog references and the independent active selection. */
     for (int fault = 0; fault < 3; ++fault) {
         backup_fixture(mem, &pctl, &clock, core);
-        const char *calendar = "{\"format_version\":1,\"region_id\":\"JP\",\"region_name\":\"Japan test\",\"year\":2028,\"holidays\":[],\"workdays\":[]}";
+        const char *region = "PW-UI-TEST-12345";
+        const char *calendar = "{\"format_version\":1,\"region_id\":\"PW-UI-TEST-12345\",\"region_name\":\"Backup test\",\"year\":2028,\"holidays\":[],\"workdays\":[]}";
         PtcCalendarIndex catalog = {0}, active = {0}; char hash[65], library[256];
         ptc_calendar_sha256_hex(calendar, strlen(calendar), hash);
-        check_true(mem->storage.vtable->write_text_atomic(&mem->storage,"app/calendar-import/JP-2028.json",calendar) &&
-            ptc_calendar_import_file(&mem->storage,"app","JP-2028.json",hash,&catalog) &&
+        check_true(mem->storage.vtable->write_text_atomic(&mem->storage,"app/calendar-import/test-2028.json",calendar) &&
+            ptc_calendar_import_file(&mem->storage,"app","test-2028.json",hash,&catalog) &&
             ptc_calendar_index_save(&mem->storage,"app",false,&catalog) &&
-            ptc_calendar_build_selection(&catalog,"JP",&active) && ptc_calendar_index_save(&mem->storage,"app",true,&active), "save catalog and selected calendar");
-        check_true(ptc_config_stage_create(&mem->storage,"app",stage,1) && ptc_config_manifest_digest(&mem->storage,stage,digest), "backup calendar documents");
-        snprintf(library,sizeof(library),"app/calendars/library/JP-2028-%s.json",hash);
+            ptc_calendar_build_selection(&catalog,region,&active) && ptc_calendar_index_save(&mem->storage,"app",true,&active), "save catalog and selected calendar");
+        process_request_text(core,
+            "{\"version\":1,\"request_id\":\"backup-stage\",\"type\":\"create_config_backup\",\"created_at\":1,\"payload\":{}}", "backup-stage");
+        check_true(mem->storage.vtable->read_text(&mem->storage,"app/results/backup-stage.json",text,sizeof(text)) &&
+            strstr(text,"\"status\":\"ok\""), "backup request accepts maximum length calendar region");
+        check_true(ptc_config_archive_save(&mem->storage,stage,"app/backups/calendar-test.json") &&
+            ptc_config_archive_load(&mem->storage,"app/backups/calendar-test.json",stage,digest),
+            "long calendar path survives update backup archive round trip");
+        snprintf(library,sizeof(library),"app/calendars/library/%s-2028-%s.json",region,hash);
         check_true(mem->storage.vtable->remove_path(&mem->storage,library) && mem->storage.vtable->remove_path(&mem->storage,"app/calendars/catalog.json") &&
             mem->storage.vtable->remove_path(&mem->storage,"app/calendars/active.json"), "destination uses builtin calendar");
         if (fault == 1) mem->fail_write_path_contains_once = "app/calendars/active.json";
         if (fault == 2) mem->fail_write_path_contains_once = "results/restore-calendar.json";
         backup_restore_request(core,"restore-calendar","backup-stage",digest,PTC_CONFIG_HOLIDAY);
         check_true(ptc_calendar_index_load(&mem->storage,"app",true,&active,NULL) &&
-            !strcmp(active.option_id,fault ? "builtin-cn" : "JP"), "calendar restore or complete rollback");
+            !strcmp(active.option_id,fault ? "builtin-cn" : region), "calendar restore or complete rollback");
         check_true(mem->storage.vtable->exists(&mem->storage,library) == !fault, "calendar additions are journaled and removed on rollback");
+        check_true(!recovery_path_exists(core), "calendar restore and rollback clear recovery");
     }
     backup_fixture(mem,&pctl,&clock,core);
     check_true(ptc_config_stage_create(&mem->storage,"app",stage,1), "validation snapshot");
@@ -206,6 +214,17 @@ static void test_config_backup(void)
     cJSON *file = cJSON_GetArrayItem(files,0); cJSON_ReplaceItemInObjectCaseSensitive(file,"path",cJSON_CreateString("../config.json"));
     check_true(ptc_config_write_json(&mem->storage,stage,"manifest.json",manifest) && !ptc_config_stage_validate(&mem->storage,stage,NULL), "path traversal refused");
     cJSON_Delete(manifest);
+    const char *hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    snprintf(text, sizeof(text), "calendars/library/PW-UI-TEST-12345-2028-%s.json", hash);
+    check_true(ptc_calendar_library_path_valid(text) &&
+        !ptc_calendar_file_name_valid(text + sizeof("calendars/library/") - 1),
+        "library and import filenames have independent bounds");
+    snprintf(text, sizeof(text), "calendars/library/../PW-UI-TEST-2028-%s.json", hash);
+    check_true(!ptc_calendar_library_path_valid(text), "library traversal refused");
+    snprintf(text, sizeof(text), "calendars/library/PW-UI-TEST-123456-2028-%s.json", hash);
+    check_true(!ptc_calendar_library_path_valid(text), "oversized library region refused");
+    snprintf(text, sizeof(text), "calendars/library/PW-UI-TEST-2028-A%s.json", hash + 1);
+    check_true(!ptc_calendar_library_path_valid(text), "noncanonical library hash refused");
     cJSON *duplicates = cJSON_Parse("{\"week\":[],\"week\":[]}");
     check_true(!ptc_config_json_valid(duplicates,0), "duplicate keys refused"); cJSON_Delete(duplicates);
     cJSON *invalid = cJSON_Parse("{\"version\":1,\"device_id\":\"kid\",\"theme\":\"invalid\"}");

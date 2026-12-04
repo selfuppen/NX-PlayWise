@@ -50,6 +50,35 @@ bool ptc_calendar_file_name_valid(const char *name)
     return true;
 }
 
+bool ptc_calendar_library_path_valid(const char *relative)
+{
+    static const char prefix[] = "calendars/library/";
+    static const char extension[] = ".json";
+    char region[PTC_CALENDAR_REGION_ID_SIZE], sha256[65];
+    const size_t date_length = sizeof("-YYYY-") - 1;
+    const size_t extension_offset = date_length + sizeof(sha256) - 1;
+    const size_t suffix_length = extension_offset + sizeof(extension) - 1;
+    if (!relative || strncmp(relative, prefix, sizeof(prefix) - 1)) return false;
+    const char *name = relative + sizeof(prefix) - 1;
+    size_t length = strlen(name);
+    /* Library names include the full hash and can exceed the import filename limit. */
+    if (length <= suffix_length || length - suffix_length >= sizeof(region)) return false;
+    size_t region_length = length - suffix_length;
+    memcpy(region, name, region_length);
+    region[region_length] = '\0';
+    const char *suffix = name + region_length;
+    if (!ptc_calendar_region_id_valid(region) || suffix[0] != '-' || suffix[date_length - 1] != '-' ||
+        strcmp(suffix + extension_offset, extension)) return false;
+    unsigned year = 0;
+    for (size_t i = 1; i < date_length - 1; ++i) {
+        if (suffix[i] < '0' || suffix[i] > '9') return false;
+        year = year * 10 + (unsigned)(suffix[i] - '0');
+    }
+    memcpy(sha256, suffix + date_length, sizeof(sha256) - 1);
+    sha256[sizeof(sha256) - 1] = '\0';
+    return year >= 2020 && year <= 2198 && hash_valid(sha256);
+}
+
 static bool index_path(char *out, size_t size, const char *root, bool active)
 {
     int n = snprintf(out, size, "%s/calendars/%s.json", root, active ? "active" : "catalog");
