@@ -913,7 +913,7 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             UiRect qr_canvas = to_uirect(ptc_ui_grant_offline_qr_rect());
             int src = ptc_ui_grant_offline_html_source(model);
             const char *dl_url = ptc_ui_grant_offline_html_url(model);
-            static const char *SRC_LABELS[2] = {"GitHub (HTML)", "Gitee (ZIP)"};
+            static const char *SRC_LABELS[2] = {"GitHub (HTML)", "Gitee (HTML)"};
             PtcUiTextId download_hint = src == 1
                 ? PTC_UI_T_GRANT_OFFLINE_QR_GITEE_HINT
                 : PTC_UI_T_GRANT_OFFLINE_QR_GITHUB_HINT;
