@@ -1010,6 +1010,187 @@ static void test_parent_cards(tsl::gfx::Renderer &renderer)
     }
 }
 
+static void test_parent_tab_action_placement(tsl::gfx::Renderer &renderer)
+{
+    PtcOverlayBridge bridge{};
+    PtcOverlayInput input{};
+    ptc_overlay_input_init(&input);
+    PreviewView view;
+    view.bridge_ = &bridge;
+    view.input_ = &input;
+    view.preview_clock_ = false;
+    view.last_refresh_tick_ = view.usage_snapshot_tick_ = armGetSystemTick();
+    auto &s = view.displayed_summary_;
+    s.valid = s.ok = s.local_clock_available = true;
+    s.day_index = 2530;
+    s.local_second_of_day = 10 * 3600;
+    s.completed_at = 1796455200;
+    s.dock_available = s.undocked_limit_enabled = s.dock_restriction_active = true;
+    s.bedtime_available = s.bedtime_enabled = s.bedtime_active = true;
+    s.bedtime_start_day_index = s.day_index - 1;
+    s.bedtime_start_minute = 21 * 60;
+    s.bedtime_end_minute = 12 * 60;
+    s.bedtime_window_instance_id =
+        (static_cast<uint64_t>(s.bedtime_start_day_index) << 16) | s.bedtime_start_minute;
+
+    for (const int promoted : {static_cast<int>(PTC_OVERLAY_PARENT_WAIVE_DOCK),
+             static_cast<int>(PTC_OVERLAY_PARENT_SKIP_BEDTIME)}) {
+        view.parent_view_ = ParentView::Actions;
+        view.promoted_parent_action_ = promoted;
+        view.parent_tab_ = view.parent_action_tab(promoted);
+        view.parent_action_ = promoted;
+        require(view.parent_tab_ == 1, "restriction waivers belong to the rules tab");
+        require(view.parent_first_action_for_tab(1) == promoted,
+            "promoted action becomes the default focus in its own tab");
+        view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+            PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+        const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
+        int vis[PTC_OVERLAY_PARENT_ACTION_COUNT];
+        const int vis_count = view.parent_visible_actions(vis);
+        require(vis_count > 0 && vis[0] == promoted,
+            "promoted action stays first inside its own tab below the tab bar");
+        for (int i = 0; i < vis_count; ++i) {
+            require(view.page_layout_.actions[vis[i]].y >= tab_bottom,
+                "all action cards in promoted tab must render below the tab bar");
+        }
+
+        for (const int other_tab : {0, 2}) {
+            view.parent_tab_ = other_tab;
+            view.parent_action_ = view.parent_first_action_for_tab(other_tab);
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            const int other_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
+            const int other_count = view.parent_visible_actions(vis);
+            require(other_count > 0, "other tabs keep their own actions");
+            for (int i = 0; i < other_count; ++i) {
+                require(vis[i] != promoted,
+                    "promoted action must not float above unrelated tabs");
+                require(view.page_layout_.actions[vis[i]].y >= other_bottom,
+                    "all action cards in other tabs must render below the tab bar");
+            }
+        }
+    }
+
+    // Even if a promoted action becomes unavailable on refresh, it remains stable below the tab bar.
+    view.parent_view_ = ParentView::Actions;
+    view.promoted_parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
+    view.parent_tab_ = 1;
+    view.parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
+    s.dock_restriction_active = false;
+    s.dock_waived_today = true;
+    view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+        PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+    const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
+    require(view.parent_action_reason(PTC_OVERLAY_PARENT_WAIVE_DOCK) != nullptr &&
+        view.page_layout_.actions[PTC_OVERLAY_PARENT_WAIVE_DOCK].y >= tab_bottom,
+        "stale or satisfied promoted action stays below the tab bar without disappearing");
+    std::puts("PASS: Parent promoted actions stay below the tab bar in their owning tab");
+}
+
+static void test_child_school_next_date(tsl::gfx::Renderer &renderer)
+{
+    const auto saved_language = ptc_ui_language_get_resolved();
+    for (const auto language : {PTC_UI_LANGUAGE_SIMPLIFIED, PTC_UI_LANGUAGE_TRADITIONAL, PTC_UI_LANGUAGE_ENGLISH}) {
+        ptc_ui_language_set_resolved(language);
+        auto make_view = [&](PtcOverlayBridge &bridge, PtcOverlayInput &input) {
+            ptc_overlay_input_init(&input);
+            PreviewView view;
+            view.bridge_ = &bridge;
+            view.input_ = &input;
+            view.preview_clock_ = false;
+            view.last_refresh_tick_ = view.usage_snapshot_tick_ = armGetSystemTick();
+            auto &s = view.displayed_summary_;
+            s.valid = s.ok = s.local_clock_available = s.temporary_unlocked_available = true;
+            s.day_index = 2530; // 2026-12-05 (Saturday)
+            s.local_second_of_day = 7 * 3600;
+            s.completed_at = 1796444400;
+            s.remaining_available = true;
+            s.remaining_minutes = 60;
+            s.school.available = s.school.enabled = true;
+            return view;
+        };
+        auto check_text_and_color = [&](PreviewView &view, const char *expected, tsl::Color expected_color) {
+            bool found = false;
+            for (const auto &run : renderer.text_runs) {
+                if (run.text == expected && view.same_color(run.color, expected_color)) {
+                    found = true;
+                    break;
+                }
+            }
+            require(found, "child overview and details must show unambiguous school next date and semantic color");
+        };
+
+        struct Case {
+            uint16_t offset;
+            tsl::Color color;
+            const char *expected_zh_hans;
+            const char *expected_zh_hant;
+            const char *expected_en;
+        };
+        const Case cases[] = {
+            {0, DARK_OVERLAY_PALETTE.accent, "今日 08:00-12:00", "今日 08:00-12:00", "Today 08:00-12:00"},
+            {1, DARK_OVERLAY_PALETTE.text_secondary, "明天 08:00-12:00", "明天 08:00-12:00", "Tomorrow 08:00-12:00"},
+            {2, DARK_OVERLAY_PALETTE.text_secondary, "周一 08:00-12:00", "週一 08:00-12:00", "Mon 08:00-12:00"},
+            {7, DARK_OVERLAY_PALETTE.text_secondary, "12月12日 08:00-12:00", "12月12日 08:00-12:00", "12/12 08:00-12:00"},
+        };
+        for (const auto &tc : cases) {
+            PtcOverlayBridge bridge{};
+            PtcOverlayInput input{};
+            auto view = make_view(bridge, input);
+            view.displayed_summary_.school.next = {true, static_cast<uint16_t>(2530u + tc.offset),
+                480, 720, 1, PTC_BEDTIME_SOURCE_WEEKLY};
+            const char *expected = language == PTC_UI_LANGUAGE_SIMPLIFIED ? tc.expected_zh_hans
+                : language == PTC_UI_LANGUAGE_TRADITIONAL ? tc.expected_zh_hant : tc.expected_en;
+
+            renderer.text_runs.clear();
+            view.status_expanded_ = false;
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            require(view.page_layout_.scroll_max == 0, "school next date on child overview must fit on one screen");
+            check_text_and_color(view, expected, tc.color);
+
+            renderer.text_runs.clear();
+            view.status_expanded_ = true;
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            check_text_and_color(view, expected, tc.color);
+        }
+
+        // No school in next 7 days -> explicit no-school text in muted color
+        {
+            PtcOverlayBridge bridge{};
+            PtcOverlayInput input{};
+            auto view = make_view(bridge, input);
+            renderer.text_runs.clear();
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            require(view.page_layout_.scroll_max == 0, "no-school overview must fit on one screen");
+            check_text_and_color(view, ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE), DARK_OVERLAY_PALETTE.text_secondary);
+        }
+
+        // Concurrent restriction (eye care resting) + Saturday looking ahead to Monday -> still fits on one screen
+        {
+            PtcOverlayBridge bridge{};
+            PtcOverlayInput input{};
+            auto view = make_view(bridge, input);
+            view.displayed_summary_.restricted_now = 1;
+            view.displayed_summary_.eye_care_available = view.displayed_summary_.eye_care_enabled = true;
+            view.displayed_summary_.eye_care_break_id = 55;
+            view.displayed_summary_.eye_care_play_minutes = 40;
+            view.displayed_summary_.eye_care_rest_minutes = 10;
+            view.displayed_summary_.eye_care_rest_remaining_seconds = 300;
+            std::snprintf(view.displayed_summary_.eye_care_phase, sizeof(view.displayed_summary_.eye_care_phase), "resting");
+            view.displayed_summary_.school.next = {true, 2532, 480, 720, 1, PTC_BEDTIME_SOURCE_WEEKLY};
+            renderer.text_runs.clear();
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            require(view.page_layout_.scroll_max == 0, "restricted overview with weekday school must fit on one screen");
+        }
+    }
+    ptc_ui_language_set_resolved(saved_language);
+    std::puts("PASS: Child overview and details disambiguate school next day across all three languages");
+}
+
 static void test_surface_outline(tsl::gfx::Renderer &renderer)
 {
     PreviewView view;
@@ -1150,6 +1331,8 @@ int main(int argc, char **argv) {
             test_child_reminder_home(renderer);
             test_child_cards(renderer);
             test_parent_cards(renderer);
+            test_parent_tab_action_placement(renderer);
+            test_child_school_next_date(renderer);
             test_surface_outline(renderer);
             test_child_header_controls(argv[1]);
             test_dynamic_footer_hints(argv[1]);
@@ -1237,6 +1420,7 @@ int main(int argc, char **argv) {
                     status.undocked_limit_enabled = true;
                     status.dock_restriction_active = true;
                     view.promoted_parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
+                    view.parent_tab_ = view.parent_action_tab(view.promoted_parent_action_);
                     view.parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
                 } else if (scene == 4) {
                     status.bedtime_active = true; status.bedtime_enabled = true;
@@ -1711,14 +1895,16 @@ int main(int argc, char **argv) {
                     int vis_actions[PTC_OVERLAY_PARENT_ACTION_COUNT];
                     const int vis_count = view.parent_visible_actions(vis_actions);
                     require(vis_count > 0, "active parent tab must expose at least one action");
-                    int previous_bottom = view.page_layout_.viewport.y;
+                    const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
+                    int previous_bottom = tab_bottom;
                     for (int i = 0; i < vis_count; ++i) {
                         const int index = vis_actions[i];
                         const auto rect = view.page_layout_.actions[index];
                         const bool compact_disabled = view.parent_action_ != index &&
                             view.parent_action_reason(static_cast<PtcOverlayParentAction>(index)) != nullptr;
                         const int min_h = compact_disabled ? PTC_OVERLAY_PARENT_CARD_COMPACT_H : PTC_OVERLAY_PARENT_CARD_MIN_H;
-                        require(rect.h >= min_h && rect.y >= previous_bottom, "measured action cards must not overlap");
+                        require(rect.h >= min_h && rect.y >= previous_bottom && rect.y >= tab_bottom,
+                            "measured action cards must sit below the tab bar and not overlap");
                         const int offset = ptc_overlay_scroll_to_parent_action(&view.page_layout_, index, 0);
                         require(rect.y - offset >= view.page_layout_.viewport.y &&
                             rect.y + rect.h - offset <= view.page_layout_.viewport.y + view.page_layout_.viewport.h,

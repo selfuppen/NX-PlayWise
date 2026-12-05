@@ -481,6 +481,40 @@
         }
     }
 
+    void format_overlay_school_next(const PtcScheduleWindow &next, int today_day_index,
+        char *out, size_t out_size, bool *out_is_today = nullptr) const
+    {
+        if (out_is_today) *out_is_today = false;
+        if (!out || out_size == 0) return;
+        const unsigned sh = next.start_minute / 60u;
+        const unsigned sm = next.start_minute % 60u;
+        const unsigned eh = next.end_minute / 60u;
+        const unsigned em = next.end_minute % 60u;
+        if (today_day_index >= 0 && static_cast<int>(next.start_day_index) == today_day_index) {
+            if (out_is_today) *out_is_today = true;
+            std::snprintf(out, out_size, ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_TODAY_NEXT_FMT), sh, sm, eh, em);
+            return;
+        }
+        if (today_day_index >= 0 && static_cast<unsigned>(next.start_day_index) == static_cast<unsigned>(today_day_index) + 1u) {
+            std::snprintf(out, out_size, ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_TOMORROW_NEXT_FMT), sh, sm, eh, em);
+            return;
+        }
+        if (today_day_index >= 0 && static_cast<int>(next.start_day_index) > today_day_index &&
+            static_cast<unsigned>(next.start_day_index - today_day_index) < 7u) {
+            const char *weekday = ptc_ui_weekday_label(ptc_weekday_from_day_index(next.start_day_index));
+            std::snprintf(out, out_size, ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_WEEKDAY_NEXT_FMT), weekday, sh, sm, eh, em);
+            return;
+        }
+        uint16_t year = 0;
+        uint8_t month = 0, dom = 0;
+        if (ptc_date_from_day_index(next.start_day_index, &year, &month, &dom)) {
+            std::snprintf(out, out_size, ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_DATE_NEXT_FMT),
+                static_cast<unsigned>(month), static_cast<unsigned>(dom), sh, sm, eh, em);
+            return;
+        }
+        std::snprintf(out, out_size, ptc_ui_text(PTC_UI_T_SCHOOL_NEXT_FMT), sh, sm, eh, em);
+    }
+
     static const char *transport_stage(const PtcOverlayBridge *bridge)
     {
         if (bridge->waiting) {

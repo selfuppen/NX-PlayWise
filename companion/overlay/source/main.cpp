@@ -1120,9 +1120,9 @@ public:
                     // Freeze the order during this parent session so a refresh cannot move a focused action.
                     promoted_parent_action_ = priority != PTC_OVERLAY_PARENT_ADD_MINUTES && !parent_action_reason(priority)
                         ? static_cast<int>(priority) : -1;
-                    parent_tab_ = 0;
+                    parent_tab_ = promoted_parent_action_ >= 0 ? parent_action_tab(promoted_parent_action_) : 0;
                     parent_unavailable_expanded_ = false;
-                    parent_action_ = promoted_parent_action_ >= 0 ? promoted_parent_action_ : parent_first_action_for_tab(0);
+                    parent_action_ = promoted_parent_action_ >= 0 ? promoted_parent_action_ : parent_first_action_for_tab(parent_tab_);
                     reset_page_scroll();
                     parent_view_ = ParentView::Actions;
                     pin_message_[0] = '\0';

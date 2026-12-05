@@ -22,7 +22,8 @@
     {
         int count = 0;
         const int tab = parent_tab_ < 0 ? 0 : parent_tab_ > 2 ? 2 : parent_tab_;
-        if (promoted_parent_action_ >= 0 && promoted_parent_action_ < PTC_OVERLAY_PARENT_ACTION_COUNT) {
+        if (promoted_parent_action_ >= 0 && promoted_parent_action_ < PTC_OVERLAY_PARENT_ACTION_COUNT &&
+            parent_action_tab(promoted_parent_action_) == tab) {
             out_actions[count++] = promoted_parent_action_;
         }
         const int *order = ptc_overlay_parent_action_order();
@@ -58,6 +59,10 @@
     int parent_first_action_for_tab(int tab) const
     {
         const int clamped = tab < 0 ? 0 : tab > 2 ? 2 : tab;
+        if (promoted_parent_action_ >= 0 && promoted_parent_action_ < PTC_OVERLAY_PARENT_ACTION_COUNT &&
+            parent_action_tab(promoted_parent_action_) == clamped) {
+            return promoted_parent_action_;
+        }
         const int *order = ptc_overlay_parent_action_order();
         int fallback = -1;
         for (int slot = 0; slot < PTC_OVERLAY_PARENT_ACTION_COUNT; ++slot) {
@@ -68,7 +73,7 @@
             if (parent_action_reason(static_cast<PtcOverlayParentAction>(idx)) == nullptr) return idx;
         }
         if (fallback >= 0) return fallback;
-        return promoted_parent_action_ >= 0 ? promoted_parent_action_ : order[0];
+        return order[0];
     }
 
     PtcRestrictionReason child_home_reason() const
@@ -434,7 +439,10 @@
         const int raw_w = vp.w - 12;
         const int content_w = raw_w - 28;
         const int icon_space = 30;
-        const int text_w = content_w - icon_space;
+        const bool has_value = (value != nullptr && value[0] != '\0');
+        const bool show_chevron = !disabled && !has_value;
+        const int chevron_space = show_chevron ? 18 : 0;
+        const int text_w = content_w - icon_space - chevron_space;
         const int text_x = (vp.x + 4) + 14 + icon_space;
 
         /* Unfocused unavailable rule cards fold into a compact single-line row so
@@ -470,7 +478,6 @@
         const int label_w = static_cast<int>(measure_localized(renderer, label, label_size).first);
         const int label_h = overlay_text_height(renderer, label, text_w, label_size);
 
-        const bool has_value = (value != nullptr && value[0] != '\0');
         const int value_w = has_value ? static_cast<int>(measure_localized(renderer, value, value_size).first) : 0;
         const int value_h = has_value ? overlay_text_height(renderer, value, text_w, value_size) : 0;
         const bool inline_value = has_value && (label_w + value_w + 16 <= text_w);
@@ -539,6 +546,13 @@
             }
             overlay_text(renderer, note, text_x + direction_width, note_y, note_w, PTC_OVERLAY_FONT_SECONDARY,
                 disabled ? pal.text_disabled : pal.text_secondary);
+        }
+
+        if (show_chevron) {
+            const int chev_x = raw.x + raw.w - 16;
+            const int chev_y = y + height / 2;
+            draw_line_2px(renderer, chev_x - 4, chev_y - 5, chev_x + 1, chev_y, card_tone);
+            draw_line_2px(renderer, chev_x - 4, chev_y + 5, chev_x + 1, chev_y, card_tone);
         }
 
         return raw;
@@ -1066,16 +1080,11 @@
                 }
             };
 
-            // 1. Active restriction override stays pinned above the tab bar
-            if (promoted_parent_action_ >= 0 && promoted_parent_action_ < PTC_OVERLAY_PARENT_ACTION_COUNT) {
-                render_action_card(promoted_parent_action_, true);
-            }
-
-            // 2. Enhanced Switch-native L/R 3-segment folder tab bar
+            // 1. Enhanced Switch-native L/R 3-segment folder tab bar
+            // (Keep the space above the tab bar strictly for read-only status/notice.)
             int tab_avail[3] = {0, 0, 0};
             for (int slot = 0; slot < PTC_OVERLAY_PARENT_ACTION_COUNT; ++slot) {
                 const int idx = order[slot];
-                if (idx == promoted_parent_action_) continue;
                 const int g = ptc_overlay_parent_action_group(slot);
                 if (g >= 0 && g <= 2 && parent_action_reason(static_cast<PtcOverlayParentAction>(idx)) == nullptr) {
                     tab_avail[g]++;
@@ -1102,8 +1111,18 @@
                 flow_y_ += hint_h + 6;
             }
 
-            // 3. Render only the active tab's actions
+            // 2. Render only the active tab's actions, pinning any promoted action
+            // belonging to this tab at the top of its action list (below the tab bar).
+            const bool has_promoted_here = promoted_parent_action_ >= 0 &&
+                promoted_parent_action_ < PTC_OVERLAY_PARENT_ACTION_COUNT &&
+                parent_action_tab(promoted_parent_action_) == active_tab;
+            const bool promoted_available = has_promoted_here &&
+                parent_action_reason(static_cast<PtcOverlayParentAction>(promoted_parent_action_)) == nullptr;
+
             if (active_tab == 0) {
+                if (has_promoted_here) {
+                    render_action_card(promoted_parent_action_, promoted_available);
+                }
                 for (int slot = 0; slot < PTC_OVERLAY_PARENT_ACTION_COUNT; ++slot) {
                     const int idx = order[slot];
                     if (idx == promoted_parent_action_) continue;
@@ -1111,6 +1130,9 @@
                     render_action_card(idx, false);
                 }
             } else if (active_tab == 1) {
+                if (has_promoted_here) {
+                    render_action_card(promoted_parent_action_, promoted_available);
+                }
                 int avail_list[PTC_OVERLAY_PARENT_ACTION_COUNT];
                 int unavail_list[PTC_OVERLAY_PARENT_ACTION_COUNT];
                 int avail_count = 0, unavail_count = 0;
@@ -1170,6 +1192,9 @@
                 }
                 flow_y_ += wh + 8;
 
+                if (has_promoted_here) {
+                    render_action_card(promoted_parent_action_, promoted_available);
+                }
                 for (int slot = 0; slot < PTC_OVERLAY_PARENT_ACTION_COUNT; ++slot) {
                     const int idx = order[slot];
                     if (idx == promoted_parent_action_) continue;
@@ -1324,7 +1349,10 @@
                     : (policies.bedtime.state != PTC_POLICY_OFF && policies.bedtime.state != PTC_POLICY_UNKNOWN)
                         ? bedtime_policy_color(policies.bedtime)
                     : summary.school.enabled
-                        ? (summary.school.skipped.active ? pal.success : summary.school.next.active ? pal.accent : pal.success)
+                        ? (summary.school.skipped.active ? pal.success :
+                           (summary.school.next.active && summary.day_index >= 0 &&
+                            static_cast<int>(summary.school.next.start_day_index) == summary.day_index)
+                            ? pal.accent : pal.success)
                     : bedtime_policy_color(policies.bedtime);
                 const auto eye_col = eye_care_restricted() ? pal.danger
                     : eye.warning ? pal.warning
@@ -1395,10 +1423,13 @@
                 ChildCardKind kind;
                 bool active;
             };
-            char school_val[96] = "";
+            char school_val[160] = "";
             tsl::Color school_col = pal.text_secondary;
             if (summary.school.enabled) {
-                if (summary.school.current.active) {
+                if (!fresh) {
+                    std::snprintf(school_val, sizeof(school_val), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
+                    school_col = pal.text_secondary;
+                } else if (summary.school.current.active) {
                     std::snprintf(school_val, sizeof(school_val), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_ACTIVE_ITEM),
                         summary.school.current.start_minute / 60u, summary.school.current.start_minute % 60u,
                         summary.school.current.end_minute / 60u, summary.school.current.end_minute % 60u);
@@ -1409,10 +1440,9 @@
                         summary.school.skipped.end_minute / 60u, summary.school.skipped.end_minute % 60u);
                     school_col = pal.success;
                 } else if (summary.school.next.active) {
-                    std::snprintf(school_val, sizeof(school_val), ptc_ui_text(PTC_UI_T_OVERLAY_SCHOOL_NEXT_ITEM),
-                        summary.school.next.start_minute / 60u, summary.school.next.start_minute % 60u,
-                        summary.school.next.end_minute / 60u, summary.school.next.end_minute % 60u);
-                    school_col = pal.accent;
+                    bool next_is_today = false;
+                    format_overlay_school_next(summary.school.next, day, school_val, sizeof(school_val), &next_is_today);
+                    school_col = next_is_today ? pal.accent : pal.text_secondary;
                 } else {
                     std::snprintf(school_val, sizeof(school_val), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
                     school_col = pal.text_secondary;
@@ -2128,11 +2158,9 @@
                     st / 60u, st % 60u, ed / 60u, ed % 60u);
                 school_color = pal.success;
             } else if (summary.school.next.active) {
-                const unsigned st = summary.school.next.start_minute;
-                const unsigned ed = summary.school.next.end_minute;
-                std::snprintf(school_text, sizeof(school_text), ptc_ui_text(PTC_UI_T_SCHOOL_NEXT_FMT),
-                    st / 60u, st % 60u, ed / 60u, ed % 60u);
-                school_color = pal.accent;
+                bool next_is_today = false;
+                format_overlay_school_next(summary.school.next, day, school_text, sizeof(school_text), &next_is_today);
+                school_color = next_is_today ? pal.accent : pal.text_secondary;
             } else {
                 std::snprintf(school_text, sizeof(school_text), "%s", ptc_ui_text(PTC_UI_T_SCHOOL_TODAY_NONE));
             }
