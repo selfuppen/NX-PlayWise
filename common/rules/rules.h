@@ -198,6 +198,7 @@ uint64_t ptc_bedtime_window_instance_id(uint16_t start_day_index, uint16_t start
 const char *ptc_bedtime_source_name(PtcBedtimeSource source);
 void ptc_school_policy_default(PtcSchoolPolicy *policy);
 bool ptc_school_policy_is_valid(const PtcSchoolPolicy *policy);
+/* Pass NULL for source when only the resolved school hours are needed. */
 const PtcSchoolDay *ptc_school_resolve_day(const PtcRules *rules, uint16_t day_index,
     uint8_t weekday, PtcBedtimeSource *source);
 static inline bool ptc_schedule_id_is_school(uint64_t id)

@@ -3177,6 +3177,51 @@ static int check_child_school_next(const PtcUiModel *baseline, int dark, int sty
     return failed;
 }
 
+static int check_school_details(const PtcUiModel *baseline, int dark, int style)
+{
+    PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+        (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    char school_range[64];
+    snprintf(school_range, sizeof(school_range), ptc_ui_text(PTC_UI_T_DETAIL_RULE_SCHOOL_RANGE),
+        8u, 0u, 12u, 0u);
+    int failed = 0;
+    const struct {
+        PtcUiView view;
+        int page;
+        const char *expected;
+    } cases[] = {
+        {PTC_UI_CHILD, 0, "08:00-12:00"},
+        {PTC_UI_PARENT, 0, "08:00-12:00"},
+        {PTC_UI_PARENT, 1, school_range},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        PtcUiModel model = *baseline;
+        model.view = cases[i].view;
+        model.parent_page = PTC_UI_PARENT_TODAY;
+        model.school_policy.enabled = true;
+        model.school_status.available = model.school_status.enabled = true;
+        model.school_policy.week[ptc_weekday_from_day_index(model.day_index)] =
+            (PtcSchoolDay){1, {{480, 720}}};
+        if (!ptc_ui_open_home_details_page(&model, cases[i].page)) {
+            fprintf(stderr, "FAIL: cannot open school details view=%d page=%d\n", model.view, cases[i].page);
+            ++failed;
+            continue;
+        }
+        model.rendered_overlay = model.overlay;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        memset(&action_trace, 0, sizeof(action_trace));
+        action_trace.enabled = true;
+        ptc_ui_graphics_draw(&model, &theme);
+        action_trace.enabled = false;
+        if (!action_trace_has_text(cases[i].expected)) {
+            fprintf(stderr, "FAIL: missing school hours '%s' view=%d page=%d\n",
+                cases[i].expected, model.view, cases[i].page);
+            ++failed;
+        }
+    }
+    return failed;
+}
+
 static int check_action_confirmations(const PtcUiModel *baseline, const char *directory)
 {
     int failed = 0;
@@ -3195,6 +3240,7 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                 failed += check_batch5_pages_text(baseline, dark, style);
                 failed += check_batch6_pages_text(baseline, dark, style);
                 failed += check_child_school_next(baseline, dark, style);
+                failed += check_school_details(baseline, dark, style);
                 failed += check_batch8_pages_text(baseline, dark, style);
                 for (int state = 0; state < 5; ++state) {
                     PtcUiModel model = *baseline;

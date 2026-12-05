@@ -340,6 +340,8 @@ bool ptc_school_policy_is_valid(const PtcSchoolPolicy *policy)
 const PtcSchoolDay *ptc_school_resolve_day(const PtcRules *rules, uint16_t day_index,
     uint8_t weekday, PtcBedtimeSource *source)
 {
+    PtcBedtimeSource ignored_source;
+    if (!source) source = &ignored_source;
     *source = PTC_BEDTIME_SOURCE_WEEKLY;
     if (!rules->school.enabled) return NULL;
     if (rules->school.date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&

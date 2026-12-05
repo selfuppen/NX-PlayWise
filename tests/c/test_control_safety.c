@@ -832,9 +832,13 @@ static void test_school_makeup_rollback_and_backup(void)
     expect(resolved && resolved->count == 1 && resolved->windows[0].start_minute == 500 &&
         source == PTC_BEDTIME_SOURCE_MAKEUP_WORKDAY,
         "Saturday makeup workday inherits Monday school hours");
+    expect(ptc_school_resolve_day(&rules, makeup, ptc_weekday_from_day_index(makeup), NULL) == resolved,
+        "makeup school hours resolve without a source output");
     resolved = ptc_school_resolve_day(&rules, holiday, ptc_weekday_from_day_index(holiday), &source);
     expect(resolved == NULL && source == PTC_BEDTIME_SOURCE_STATUTORY_HOLIDAY,
         "statutory holiday pauses school hours");
+    expect(ptc_school_resolve_day(&rules, holiday, ptc_weekday_from_day_index(holiday), NULL) == NULL,
+        "school remains paused on a holiday without a source output");
     rules.school.date_mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
     rules.school.date_start = makeup;
     rules.school.date_end = makeup;
@@ -843,6 +847,8 @@ static void test_school_makeup_rollback_and_backup(void)
     expect(resolved && resolved->windows[0].start_minute == 600 &&
         source == PTC_BEDTIME_SOURCE_SCHEDULED_OVERRIDE,
         "date exception overrides makeup workday");
+    expect(ptc_school_resolve_day(&rules, makeup, ptc_weekday_from_day_index(makeup), NULL) == resolved,
+        "school date exception resolves without a source output");
     free(f.mem);
 
     /* 2. Interactive disable_bedtime failure with verified rollback must NOT write disable.flag. */
