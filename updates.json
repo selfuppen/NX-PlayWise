@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 简体中文\n\n- 文件配对页的 Gitee 下载按钮现在标为 `Gitee (HTML)`，与二维码指向的同版本离线网页一致。下载后保存 HTML 文件，即可用浏览器打开。\n- 推荐下载 `playwise-complete-3.4.3.zip`。只需要 Switch 端时可下载 `playwise-3.4.3.zip`。离线网页也提供独立附件 `playwise-offline.html`。请用 `SHA256SUMS.txt` 核对下载文件。\n- Host 回归和发布包校验通过。Eden 主流程 17 项、网页配对与兑换 5 项通过。本次未执行 Switch 真机验证或手机摄像头扫码。\n\n## English\n\n- The Gitee download button on the file pairing page now reads `Gitee (HTML)`, matching the standalone offline page for this version that the QR code points to. Save the downloaded HTML file and open it in your browser.\n- Download `playwise-complete-3.4.3.zip` for the full package, or `playwise-3.4.3.zip` for the Switch components only. The offline page is also available as `playwise-offline.html`. Use `SHA256SUMS.txt` to verify your downloads.\n- Host regression tests and release package validation passed. All 17 Eden main scenarios and all 5 web pairing and redemption scenarios passed. Physical Switch testing and phone-camera QR scanning were outside this release's test scope.\n",
+      "notes": "## 简体中文\n\n- 修复开启上课禁玩时段后打开详情页可能导致 PlayWise 崩溃的问题。受影响的入口包括儿童区和家长区的 `+` 今日安排详情，以及家长区的 `-` 限时规则。\n- 推荐下载 `playwise-complete-3.4.4.zip`。只需要 Switch 端时可下载 `playwise-3.4.4.zip`。离线发码网页也提供独立附件 `playwise-offline.html`。请用 `SHA256SUMS.txt` 核对下载文件。\n- Host 回归及发布包校验通过。Eden 主流程 17 项、上课专项 6 项通过。上课专项覆盖上述详情入口以及儿童区的 `-` 家长 PIN 入口。Switch 真机复测尚未执行。\n\n## English\n\n- Fixed a crash when opening detail pages with school hours enabled. The affected shortcuts were `+` for today's schedule details in both the child and parent areas, and `-` for time-limit rules in the parent area.\n- Download `playwise-complete-3.4.4.zip` for the full package, or `playwise-3.4.4.zip` for the Switch components. The standalone offline code generator is also available as `playwise-offline.html`. Use `SHA256SUMS.txt` to verify your downloads.\n- Host regression tests and release package validation passed. Eden passed all 17 main scenarios and all 6 school-hour scenarios, including the affected detail shortcuts and the child area's `-` shortcut to the parent PIN screen. Physical Switch retesting is pending.\n",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.3/playwise-3.4.3.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.3/playwise-3.4.3.zip",
-        "md5": "e3706615be0ccc6d2d673b49b068c058",
-        "name": "playwise-3.4.3.zip",
-        "sha256": "d0d1b0f3e13e2091decc4ef2b067894475bd8e37e2d7932728e7ceff8a3b3008",
-        "size": 3964687
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.4/playwise-3.4.4.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.4/playwise-3.4.4.zip",
+        "md5": "291be781403e75c0a7ba6c6df8071840",
+        "name": "playwise-3.4.4.zip",
+        "sha256": "9b572556c8da74574c7e0fdf89f812c281af66cd319aaa8e1ce1d5ea38c97e46",
+        "size": 3964643
       },
       "prerelease": false,
-      "tag": "v3.4.3",
-      "version": "3.4.3"
+      "tag": "v3.4.4",
+      "version": "3.4.4"
     },
     {
       "notes": "这是 **3.1.8-beta.2 预发行测试版**。完整真机资格仍为 `pending`，面向愿意反馈问题的用户。\n\n## 本版变化\n\n- 优化主机应用、游戏内浮窗和离线家长网页的文案与操作流程，孩子页更清楚地展示受限提醒。\n- 修复任我玩驻留时简要提示的接收与清屏问题，优化隐藏浮窗唤醒、详情入口及重复提醒处理。\n- 减少后台轮询、通知续租、SD 文件读取和浮窗绘制的重复工作。\n- 修复英文护眼说明的单屏溢出，并同步“检查更新与版本”入口及安装包校验。\n\n## 验证范围\n\n最终 clean 候选为 `1cbf8a49c40add88beab59c92a4004e3413e4014`，构建身份为 `playwise-3.1.8-beta.2+1cbf8a49c40a.03190e8a8162f633`。统一 devkitPro 发布构建的 C／Python／UI 回归、标准包／完整包／Device Lab 校验及 Eden NRO 构建校验通过。\n\n同一最终 Eden NRO 完成首次设置、PIN、离线码与持久化等主场景 17/17、通知场景 4/4、离线家长网页及真实浏览器兑换场景 5/5；本批进程健康退出，证据封存并离线复核，所属运行目录按正式执行器清理。\n\n最终 beta.2 已在 Nintendo Switch OLED（HOS 22.5.0、Atmosphère 1.11.2）通过正常家长 PIN 的不同版本后台安全交接、新 boot 浮窗握手、孩子页和浮窗打开退出，以及约 62 秒的1952累计增长观察。限时窗口结束后恢复原30分钟周计划，完整0x44设置与原有效政策一致；额度耗尽后系统停止计时、累计保持稳定，操作者确认额度耗尽状态可见。标准采集以正常终末结束，三次完整原流一致且两段间隔均超过7秒。该烟测未重复最终版本的游戏、跨午夜、休眠或底座测试。\n\n版本前的主体候选已在 Nintendo Switch OLED、HOS 22.5.0、Atmosphère 1.11.2 上验证后台交接、浮窗正常打开退出、Woodo 的实际限制与恢复操控，以及原限时规则下的自然午夜累计归零和次日额度切换。历史证据按原候选范围引用，上",
