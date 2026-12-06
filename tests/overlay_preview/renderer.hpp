@@ -187,8 +187,8 @@ public:
                 case 0xE0E5: lookup_code = 'R'; break;
                 case 0xE0E6: lookup_code = 'Z'; break;
                 case 0xE0E7: lookup_code = 'Z'; break;
-                case 0xE0EB: lookup_code = '+'; break;
-                case 0xE0EC: lookup_code = '-'; break;
+                case 0xE0B5: lookup_code = '+'; break;
+                case 0xE0B6: lookup_code = '-'; break;
                 default: break;
                 }
             }

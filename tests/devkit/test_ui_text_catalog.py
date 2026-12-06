@@ -83,6 +83,14 @@ def main() -> None:
         ], "PIN Inspector cooldown must start at the real failure threshold"
         for key in ("PTC_UI_T_EYE_CARE_LOGIC_TITLE_3", "PTC_UI_T_EYE_CARE_LOGIC_DESC_3"):
             assert "1440" not in locale[key], f"obsolete unlimited-day timer proxy explanation: {key}"
+        for key, text in locale.items():
+            assert "\uE0EB" not in text and "\uE0EC" not in text, (
+                f"D-pad glyph E0EB/E0EC must not be used for +/- button prompts: {key}"
+            )
+        for key in ("PTC_UI_T_SWITCH_TO_NUMPAD", "PTC_UI_T_SWITCH_TO_DIAL_PAD"):
+            assert locale[key].startswith("\uE0B6"), (
+                f"PIN keypad toggle must advertise Minus glyph (E0B6): {key}"
+            )
     language_code = (COMPANION / "ui_language.c").read_text(encoding="utf-8")
     assert "ui_language_en.inc" not in language_code and "ui_language_map.inc" not in language_code, (
         "display must not depend on exact Chinese phrase matches or character conversion"

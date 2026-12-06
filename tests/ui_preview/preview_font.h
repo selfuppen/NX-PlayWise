@@ -59,8 +59,8 @@ static inline unsigned long preview_map_pua(stbtt_fontinfo *info, unsigned long 
     case 0xE0E5: return 'R';
     case 0xE0E6: return 'Z';
     case 0xE0E7: return 'Z';
-    case 0xE0EB: return '+';
-    case 0xE0EC: return '-';
+    case 0xE0B5: return '+';
+    case 0xE0B6: return '-';
     default: return code;
     }
 }

@@ -1303,10 +1303,28 @@ static void test_dynamic_footer_hints(const char *font_path)
             require(pin_view.page_layout_.backspace.w == 0 && pin_view.page_layout_.secondary.w == 0 &&
                 pin_view.page_layout_.primary.w == PTC_OVERLAY_CONTENT_W,
                 "standard PIN numpad removes duplicate backspace and B back rail buttons");
+            const auto &num_vp = pin_view.page_layout_.viewport;
+            const auto &num_toggle = pin_view.page_layout_.pin_keys[10];
+            require(num_toggle.w > 0 && num_toggle.h > 0 &&
+                num_toggle.x >= num_vp.x && num_toggle.y >= num_vp.y &&
+                num_toggle.x + num_toggle.w <= num_vp.x + num_vp.w &&
+                num_toggle.y + num_toggle.h <= num_vp.y + num_vp.h,
+                "standard PIN numpad toggle button must fit inside viewport");
             const auto pin_footer = pin_view.current_footer_spec();
             require(std::strcmp(pin_footer.action_text, ptc_ui_text(PTC_UI_T_OVERLAY_NAV_INPUT)) == 0,
                 "numpad PIN footer advertises A Input while focused on keypad");
             pin_view.parent_pin_standard_keypad_ = false;
+            pin_view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            require(pin_view.page_layout_.scroll_max == 0,
+                "dial-pad PIN must fit on one screen without scrolling");
+            const auto &dial_vp = pin_view.page_layout_.viewport;
+            const auto &dial_toggle = pin_view.page_layout_.pin_keys[10];
+            require(dial_toggle.w > 0 && dial_toggle.h > 0 &&
+                dial_toggle.x >= dial_vp.x && dial_toggle.y >= dial_vp.y &&
+                dial_toggle.x + dial_toggle.w <= dial_vp.x + dial_vp.w &&
+                dial_toggle.y + dial_toggle.h <= dial_vp.y + dial_vp.h,
+                "dial-pad PIN toggle button must fit inside viewport");
             const auto dial_footer = pin_view.current_footer_spec();
             require(std::strcmp(dial_footer.action_text, ptc_ui_text(PTC_UI_T_OVERLAY_NAV_VERIFY)) == 0,
                 "dial-pad PIN footer advertises + Verify instead of misleading A OK");

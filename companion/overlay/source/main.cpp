@@ -901,6 +901,19 @@ public:
         return status == PTC_COMPANION_OK;
     }
 
+    void set_parent_pin_keypad_mode(bool standard, HidAnalogStickState left, HidAnalogStickState right)
+    {
+        parent_pin_standard_keypad_ = standard;
+        parent_pin_focus_ = standard ? 1 : 0;
+        page_scroll_ = page_scroll_target_ = 0;
+        if (!standard) {
+            /* Latch sticks currently held off-center so switching back from
+               navigating the numpad never emits a phantom PIN digit. */
+            left_pin_latched_ = ptc_overlay_pin_digit_from_vector(left.x, left.y, 16000);
+            right_pin_latched_ = ptc_overlay_pin_digit_from_vector(right.x, right.y, 16000);
+        }
+    }
+
     void append_pin_digit(int digit)
     {
         if (digit < 0 || digit > 9 || pin_length_ >= PTC_AUTH_PIN_MAX_LEN) return;
@@ -920,8 +933,7 @@ public:
         prev_touch_down_ = touch_down;
         if (parent_view_ == ParentView::Pin) {
             if (keysDown & HidNpadButton_Minus) {
-                parent_pin_standard_keypad_ = !parent_pin_standard_keypad_;
-                parent_pin_focus_ = parent_pin_standard_keypad_ ? 1 : 0;
+                set_parent_pin_keypad_mode(!parent_pin_standard_keypad_, left, right);
                 return true;
             }
             if (!parent_pin_standard_keypad_) {
@@ -1013,7 +1025,7 @@ public:
                 }
                 if (keysDown & HidNpadButton_A) {
                     if (parent_pin_focus_ == 0) {
-                        parent_pin_standard_keypad_ = false;
+                        set_parent_pin_keypad_mode(false, left, right);
                         return true;
                     } else if (parent_pin_focus_ >= 1 && parent_pin_focus_ <= 9) {
                         append_pin_digit(parent_pin_focus_);
@@ -1034,8 +1046,7 @@ public:
             }
             if (touch_pressed) {
                 if (flow_hit(page_layout_.pin_keys[10], tx, ty)) {
-                    parent_pin_standard_keypad_ = !parent_pin_standard_keypad_;
-                    parent_pin_focus_ = parent_pin_standard_keypad_ ? 1 : 0;
+                    set_parent_pin_keypad_mode(!parent_pin_standard_keypad_, left, right);
                     return true;
                 }
                 if (!parent_pin_standard_keypad_) {
