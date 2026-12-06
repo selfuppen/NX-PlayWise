@@ -218,22 +218,40 @@ def main() -> None:
     # presence lease must stay short and be renewed only from neutral input.
     hidden = overlay[overlay.index("bool onHiddenPoll(bool neutral) override"):overlay.index("void onFrameRendered() override")]
     child_open = overlay[overlay.index("void start_child_open()"):overlay.index("void update() override")]
-    require("status_expanded_ = false;" in child_open and "!status_expanded_ && child_detail_page_available()" in child_open and
+    detail_status = (ROOT / "companion/overlay/detail_status.h").read_text(encoding="utf-8")
+    require("status_expanded_ = false;" in child_open and "child_detail_page_available()," in child_open and
+            "!status_expanded_" in child_open and
             "child_drawn_reason_ == offer.reason" in child_open and
-            "ptc_overlay_detail_matches(&offer, &displayed_summary_)" in child_open,
+            "ptc_overlay_detail_open_matches(&offer, &displayed_summary_, s_input_owner.context.boot," in child_open and
+            "strcmp(offer->boot, boot) == 0 && fresh && ptc_overlay_detail_matches(offer, summary)" in detail_status,
             "automatic entry must open home and confirm its drawn cause against the original offer")
     frame_draw = overlay[overlay.index("void draw(tsl::gfx::Renderer *renderer) override"):
                          overlay.index("void layout(u16 parent_x")]
     require(frame_draw.index("!should_draw_()") < frame_draw.index("renderer->clearScreen();") <
             frame_draw.index("renderer->fillScreen(") and
             "!automatic_frame_offer_ || automatic_detail_ready(*automatic_frame_offer_)" in overlay and
-            "status_for_open_ && last_request_kind_ == OverlayRequestKind::Status" in child_open and
+            "!bridge_->waiting && !error_ && status_for_open_" in child_open and
+            "last_request_kind_ == OverlayRequestKind::Status || last_request_kind_ == OverlayRequestKind::OverlayReady" in child_open and
+            "last_refresh_tick_ >= request_started_tick_" in child_open and
+            "started_ms >= offer->issued_ms && now_ms < deadline_ms" in detail_status and
             "child_status_fresh(displayed_summary_, day, second)" in child_open,
             "automatic opening must keep the entire frame transparent until its fresh status matches the offer")
-    require("request_started_tick_ < child_open_tick_ || !child_detail_page_available()" in overlay and
-            "begin_status_refresh(PTC_UI_STATUS_OVERLAY_READY, true)" in overlay and
+    ready_complete = overlay[overlay.index("if (completed_open_status || completing_ready)"):
+                             overlay.index("else if (ptc_overlay_bridge_preview_succeeded(bridge_))")]
+    ready_submit = overlay[overlay.index("bool begin_overlay_ready()"):overlay.index("static bool is_access_recovery_request")]
+    require("!status_for_open_ || !ptc_overlay_open_reply_current(s_owner_visible," in ready_complete and
+            "child_detail_page_available(), request_started_tick_, child_open_tick_)" in ready_complete and
+            "visible && child_page && started_tick >= opened_tick" in detail_status and
+            "remember_status();" in ready_complete and "cancel_child_open();" in ready_complete and
+            "begin_status_refresh(" not in ready_complete and
+            "status_for_open_ = open_status_pending_;" in ready_submit and
+            "ptc_ui_status_trace_record(&s_status_trace, bridge_->request_id, PTC_UI_STATUS_OVERLAY_READY," in ready_submit and
             "manual_open_status" not in overlay,
             "home opening must reuse registration refresh and reject prior-open or protected-page replies")
+    require("active_request_kind_ == OverlayRequestKind::OverlayReady" in child_open and
+            "ptc_overlay_open_reply_ok(&bridge_->summary, registration)" in child_open and
+            hidden.index("gui_->poll_hidden_refresh();") < hidden.index("!gui_->automatic_detail_allowed()"),
+            "a hidden child opening must drain its pending registration or status reply")
     require("ready.expires_ms = ms + 1500;" in hidden and "next_ready_ms_ = ms + 1000;" in hidden,
             "hidden Overlay must keep the 1.5s presence lease renewed every second")
     require(hidden.index("ms >= next_config_ms_") < hidden.index("!automatic_enabled_") <

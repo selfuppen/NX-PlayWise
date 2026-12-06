@@ -123,6 +123,7 @@ typedef struct {
     PtcUiLanguagePreference language_preference;
     PtcUiSystemLanguage system_language;
     volatile bool theme_refresh_pending;
+    bool render_refresh_pending;
     volatile bool status_refresh_pending;
     volatile PtcUiStatusOrigin status_refresh_origin;
     PtcUiStatusTrace status_trace;

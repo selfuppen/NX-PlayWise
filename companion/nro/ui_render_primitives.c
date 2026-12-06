@@ -22,6 +22,9 @@ uint32_t ui_mix_rgb(uint32_t base, uint32_t target, int percent)
     return mixed;
 }
 
+bool g_render_animation_active;
+int g_rendered_breathing_phase = -1;
+
 /* 主题切换过渡：palette 指针变化时快照旧值，320ms 内所有取色向新值缓出混合。
  * 预览构建固定时钟且逐帧切换主题，过渡整体关闭以保证逐像素可复现。 */
 #ifndef PTC_UI_PREVIEW_ANIM_CLOCK_MS
@@ -368,13 +371,20 @@ float ui_ease_out(float t)
     return 1.0f - inv * inv * inv;
 }
 
-int get_breathing_phase(void)
+int ui_breathing_phase_at(int64_t now_ms)
 {
-    int64_t cycle = ptc_ui_anim_now_ms() % UI_BREATHING_CYCLE_MS;
+    int64_t cycle = now_ms % UI_BREATHING_CYCLE_MS;
     int64_t half = UI_BREATHING_CYCLE_MS / 2;
     int phase = (int)((cycle * 16) / half);
     if (cycle >= half) phase = (int)(((UI_BREATHING_CYCLE_MS - cycle) * 16) / half);
     return phase > 15 ? 15 : phase;
+}
+
+int get_breathing_phase(void)
+{
+    int phase = ui_breathing_phase_at(ptc_ui_anim_now_ms());
+    if (g_rendered_breathing_phase < 0) g_rendered_breathing_phase = phase;
+    return phase;
 }
 
 /* 圆角矩形符号距离（负值在内部）。轴对齐带状区域免开方，仅角部走 sqrt。 */

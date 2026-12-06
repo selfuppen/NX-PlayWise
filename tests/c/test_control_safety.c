@@ -8,6 +8,7 @@
 #include "../../companion/result_summary.h"
 #include "../../companion/request_client.h"
 #include "../../companion/overlay/bridge.h"
+#include "../../companion/overlay/detail_status.h"
 #include "../../companion/nro/eden_timer.h"
 #include "../../third_party/cjson/cJSON.h"
 #include <time.h>
@@ -3207,6 +3208,73 @@ static void test_status_completed_at_tracks_post_read_clock(void)
         "backward clock falls back to request clock rather than writing zero");
 }
 
+static void test_overlay_first_open(void)
+{
+    Fixture f;
+    PtcOverlayBridge bridge;
+    PtcRules rules;
+    char fingerprint[65];
+    static const char boot[] = "0123456789abcdef";
+    const uint64_t opened_tick = 1000, started_tick = 1010;
+    init_fixture(&f);
+    ptc_sysmodule_set_boot_id(&f.core, boot);
+    PtcStorage *s = &f.mem->storage;
+    expect(s->vtable->write_text_atomic(s, "app/build.json", "{\"release_id\":\"playwise-fixture\"}") &&
+        s->vtable->write_text_atomic(s, "app/environment.json", "{\"read_ok\":true,\"hos\":\"22.5.0\"}") &&
+        sysmodule_environment_fingerprint(&f.core, fingerprint), "seed first-open registration identity");
+    expect(load_rules(&f.core, &rules), "load first-open school rules");
+    rules.school.enabled = true;
+    rules.school.week[ptc_weekday_from_day_index(f.clock.snapshot.day_index)] = (PtcSchoolDay){1, {{700, 800}}};
+    expect(save_rules(&f.core, &rules) && ptc_sysmodule_enforce_tick(&f.core) == 1 &&
+        f.pctl.status.blocked_today, "first-open receipt carries an active restriction");
+    ptc_overlay_bridge_init(&bridge, "app", s);
+    expect(ptc_overlay_bridge_submit_overlay_ready(&bridge, f.clock.snapshot.unix_seconds, 1,
+        "playwise-fixture", "overlay-fixture", fingerprint) == PTC_COMPANION_OK &&
+        ptc_sysmodule_process_all(&f.core) == 1 &&
+        ptc_overlay_bridge_poll(&bridge, 100, 1000) == PTC_COMPANION_OK, "process one first-open registration");
+    const PtcCompanionResultSummary *summary = &bridge.summary;
+    expect(ptc_overlay_open_reply_current(true, true, started_tick, opened_tick) &&
+        ptc_overlay_open_reply_ok(summary, true) && summary->day_index == f.clock.snapshot.day_index &&
+        summary->school.current.active && ptc_sysmodule_process_all(&f.core) == 0,
+        "manual first opening uses one registration to populate current status");
+
+    PtcReasonDetail offer = {0};
+    strcpy(offer.boot, boot);
+    offer.day = f.clock.snapshot.day_index;
+    offer.reason = PTC_REASON_SCHOOL;
+    offer.instance = summary->school.current.window_instance_id;
+    offer.issued_ms = 100;
+    expect(ptc_overlay_open_reply_current(true, true, started_tick, opened_tick) &&
+        ptc_overlay_detail_open_matches(&offer, summary, boot, 101, 150, 2100, true),
+        "first automatic opening can render and ACK its matching registration snapshot");
+    expect(!ptc_overlay_detail_open_matches(&offer, summary, boot, 99, 150, 2100, true),
+        "registration submitted before the offer cannot authorize a frame");
+    expect(!ptc_overlay_detail_open_matches(&offer, summary, "0123456789abcdee", 101, 150, 2100, true) &&
+        !ptc_overlay_detail_open_matches(&offer, summary, boot, 101, 150, 2100, false) &&
+        !ptc_overlay_detail_open_matches(&offer, summary, boot, 101, 2100, 2100, true),
+        "boot, freshness and draw deadline remain mandatory");
+    ++offer.instance;
+    expect(!ptc_overlay_detail_open_matches(&offer, summary, boot, 101, 150, 2100, true),
+        "the receipt must match the exact restriction instance");
+
+    for (unsigned opening = 0; opening < 2; ++opening) {
+        const bool registration = opening == 0;
+        if (!registration) {
+            expect(ptc_overlay_bridge_submit_status(&bridge, f.clock.snapshot.unix_seconds, 2) == PTC_COMPANION_OK &&
+                ptc_sysmodule_process_all(&f.core) == 1 &&
+                ptc_overlay_bridge_poll(&bridge, 100, 1000) == PTC_COMPANION_OK, "get ordinary status reply for reopen");
+        }
+        expect(ptc_overlay_open_reply_ok(summary, registration) &&
+            !ptc_overlay_open_reply_current(true, true, started_tick, started_tick + 1) &&
+            !ptc_overlay_open_reply_current(true, false, started_tick, opened_tick) &&
+            !ptc_overlay_open_reply_current(false, true, started_tick, opened_tick),
+            "successful earlier-open or protected/hidden reply cannot take over the page");
+    }
+    free(f.mem);
+}
+
+#include "test_sd_logic_baseline.inc"
+
 int ptc_test_control_safety(void)
 {
     failures = 0;
@@ -3235,6 +3303,8 @@ int ptc_test_control_safety(void)
     test_usage_state_validation();
     test_direct_usage_history();
     test_daily_summary_split_and_archive();
+    test_overlay_first_open();
+    test_sd_logic_baseline();
     test_dock_operation_mode_dedup();
     test_cleanup_unbounded_retention();
     test_old_overlay_input_cleanup();

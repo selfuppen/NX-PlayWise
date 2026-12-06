@@ -332,7 +332,8 @@ public:
     {
         preloaded_hidden_ = false;
         finish_refresh_while_hidden_ = false;
-        if (!child_detail_page_available() || (error_ && last_request_kind_ != OverlayRequestKind::Status)) return;
+        if (!child_detail_page_available() || (error_ && last_request_kind_ != OverlayRequestKind::Status &&
+                last_request_kind_ != OverlayRequestKind::OverlayReady)) return;
         child_open_tick_ = armGetSystemTick();
         open_status_pending_ = true;
         status_expanded_ = false;
@@ -348,12 +349,12 @@ public:
         open_status_pending_ = false;
     }
 
-    void on_child_hidden(bool unfinished_automatic)
+    void on_child_hidden()
     {
         cancel_child_open();
-        if (unfinished_automatic && bridge_->waiting && status_for_open_ &&
-            active_request_kind_ == OverlayRequestKind::Status)
-            finish_refresh_while_hidden_ = true;
+        finish_refresh_while_hidden_ = bridge_->waiting &&
+            (active_request_kind_ == OverlayRequestKind::OverlayReady ||
+             (active_request_kind_ == OverlayRequestKind::Status && status_for_open_));
     }
 
     void poll_hidden_refresh()
@@ -361,11 +362,12 @@ public:
         if (!finish_refresh_while_hidden_) return;
         PtcCompanionStatus status = poll_active_request();
         if (status == PTC_COMPANION_PENDING) return;
+        const bool registration = active_request_kind_ == OverlayRequestKind::OverlayReady;
         finish_refresh_while_hidden_ = false;
         active_request_kind_ = OverlayRequestKind::None;
-        if (status == PTC_COMPANION_OK && ptc_overlay_bridge_status_succeeded(bridge_)) {
-            /* Drain the original read-only refresh so a timed-out opening
-               doesn't leave the hidden instance permanently unready. */
+        if (status_for_open_ && child_detail_page_available() && request_started_tick_ >= child_open_tick_ &&
+            status == PTC_COMPANION_OK && ptc_overlay_open_reply_ok(&bridge_->summary, registration)) {
+            // A hidden completion can seed the cache. The next opening still needs its own reply.
             remember_status();
         }
     }
@@ -373,17 +375,14 @@ public:
     bool automatic_detail_ready(const PtcReasonDetail &offer) const
     {
         int day, second;
-        // A registration reply can carry a different restriction. Wait for this
-        // opening's status reply and keep cancelled openings transparent while hiding.
-        return s_owner_visible && !status_expanded_ && child_detail_page_available() &&
-            !bridge_->waiting && !error_ && status_for_open_ && last_request_kind_ == OverlayRequestKind::Status &&
-            request_started_tick_ >= child_open_tick_ &&
+        return ptc_overlay_open_reply_current(s_owner_visible, child_detail_page_available(),
+                request_started_tick_, child_open_tick_) && !status_expanded_ &&
+            !bridge_->waiting && !error_ && status_for_open_ &&
+            (last_request_kind_ == OverlayRequestKind::Status || last_request_kind_ == OverlayRequestKind::OverlayReady) &&
             has_status_snapshot_ && last_refresh_tick_ >= request_started_tick_ &&
-            armTicksToNs(request_started_tick_) / 1000000 >= offer.issued_ms &&
-            armTicksToNs(armGetSystemTick()) / 1000000 < automatic_frame_deadline_ms_ &&
-            std::strcmp(offer.boot, s_input_owner.context.boot) == 0 &&
-            child_status_fresh(displayed_summary_, day, second) &&
-            ptc_overlay_detail_matches(&offer, &displayed_summary_);
+            ptc_overlay_detail_open_matches(&offer, &displayed_summary_, s_input_owner.context.boot,
+                armTicksToNs(request_started_tick_) / 1000000, armTicksToNs(armGetSystemTick()) / 1000000,
+                automatic_frame_deadline_ms_, child_status_fresh(displayed_summary_, day, second));
     }
 
     bool automatic_detail_drawn(const PtcReasonDetail &offer) const
@@ -438,13 +437,12 @@ public:
         const bool completed_open_status = active_request_kind_ == OverlayRequestKind::Status && status_for_open_;
         if (completed_open_status || completing_ready) {
             // A reply from an earlier opening, or one received on a protected page, cannot affect navigation.
-            if (!s_owner_visible || request_started_tick_ < child_open_tick_ || !child_detail_page_available()) {
+            if (!status_for_open_ || !ptc_overlay_open_reply_current(s_owner_visible,
+                    child_detail_page_available(), request_started_tick_, child_open_tick_)) {
                 active_request_kind_ = OverlayRequestKind::None;
                 return;
             }
-            const bool successful_reply = completing_ready ? bridge_->summary.valid && bridge_->summary.ok :
-                ptc_overlay_bridge_status_succeeded(bridge_);
-            if (status != PTC_COMPANION_OK || !successful_reply) {
+            if (status != PTC_COMPANION_OK || !ptc_overlay_open_reply_ok(&bridge_->summary, completing_ready)) {
                 error_ = true;
                 if (completing_ready) cancel_child_open();
                 active_request_kind_ = OverlayRequestKind::None;
@@ -453,12 +451,8 @@ public:
         }
         if (status == PTC_COMPANION_OK) {
             if (completing_ready) {
-                displayed_summary_ = bridge_->summary;
-                usage_snapshot_tick_ = request_started_tick_;
-                has_status_snapshot_ = true;
-                error_ = false;
+                remember_status();
                 cancel_child_open();
-                (void)begin_status_refresh(PTC_UI_STATUS_OVERLAY_READY, true);
             } else if (ptc_overlay_bridge_status_succeeded(bridge_)) {
                 remember_status();
             } else if (ptc_overlay_bridge_preview_succeeded(bridge_)) {
@@ -736,6 +730,8 @@ public:
         PtcCompanionStatus status = ptc_overlay_bridge_submit_overlay_ready(
             bridge_, static_cast<int64_t>(std::time(nullptr)), ++request_nonce_,
             PLAYWISE_BUILD_RELEASE_ID, boot_id, fingerprint);
+        ptc_ui_status_trace_record(&s_status_trace, bridge_->request_id, PTC_UI_STATUS_OVERLAY_READY,
+            armTicksToNs(armGetSystemTick()), -1, status);
         if (status != PTC_COMPANION_OK) {
             error_ = true;
             last_request_kind_ = OverlayRequestKind::OverlayReady;
@@ -743,6 +739,7 @@ public:
         }
         active_request_kind_ = OverlayRequestKind::OverlayReady;
         last_request_kind_ = OverlayRequestKind::OverlayReady;
+        status_for_open_ = open_status_pending_;
         last_elapsed_ms_ = 0;
         error_ = false;
         return true;
@@ -1936,7 +1933,7 @@ public:
 
     void onHide() override
     {
-        if (gui_) gui_->on_child_hidden(s_automatic_detail && !automatic_ack_written_);
+        if (gui_) gui_->on_child_hidden();
         ptc_overlay_hidden_timing_init(&hidden_timing_);
         next_detail_poll_ms_ = 0;
         next_release_check_ms_ = 0;

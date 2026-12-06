@@ -131,13 +131,27 @@ void ptc_ui_graphics_exit(void)
     memset(&g_ui, 0, sizeof(g_ui));
 }
 
-void ptc_ui_graphics_draw(const PtcUiModel *model, const PtcUiThemeView *theme)
+bool ptc_ui_graphics_is_animating(void)
+{
+#ifndef PTC_UI_PREVIEW_ANIM_CLOCK_MS
+    if (g_theme_blending) return true;
+#endif
+    return g_render_animation_active || (g_rendered_breathing_phase >= 0 &&
+        ui_breathing_phase_at(ptc_ui_anim_now_ms()) != g_rendered_breathing_phase);
+}
+
+bool ptc_ui_graphics_is_docked(void)
+{
+    return is_docked_mode();
+}
+
+bool ptc_ui_graphics_draw(const PtcUiModel *model, const PtcUiThemeView *theme)
 {
     uint32_t stride_bytes = 0;
     uint32_t *pixels;
     uint32_t stride;
     if (!model || !theme || !theme->palette || !g_ui.framebuffer_ready) {
-        return;
+        return false;
     }
 #ifdef PLAYWISE_EDEN
     ptc_eden_trace_stage(PTC_EDEN_TRACE_DRAW_BEGIN, 0);
@@ -160,8 +174,14 @@ void ptc_ui_graphics_draw(const PtcUiModel *model, const PtcUiThemeView *theme)
     ptc_eden_trace_stage(PTC_EDEN_TRACE_FRAMEBUFFER_READY, pixels ? 1 : 0);
 #endif
     if (!pixels) {
-        return;
+        return false;
     }
+    g_render_animation_active = false;
+    /* A visible breathing effect requests the next distinct brightness step. */
+    g_rendered_breathing_phase = -1;
+#ifndef PTC_UI_PREVIEW_ANIM_CLOCK_MS
+    const bool was_blending = g_theme_blending;
+#endif
     stride = stride_bytes / sizeof(uint32_t);
     if (!g_background_cache || g_background_palette != g_palette ||
         g_background_docked != is_docked_mode()
@@ -226,6 +246,13 @@ void ptc_ui_graphics_draw(const PtcUiModel *model, const PtcUiThemeView *theme)
     ptc_eden_trace_stage(PTC_EDEN_TRACE_PRESENT_BEGIN, 0);
 #endif
     framebufferEnd(&g_ui.framebuffer);
+#ifndef PTC_UI_PREVIEW_ANIM_CLOCK_MS
+    if (was_blending && !g_theme_blending) {
+        // The blend can reach its endpoint during drawing. Present the settled background next.
+        g_background_palette = NULL;
+        g_render_animation_active = true;
+    }
+#endif
 #ifdef PLAYWISE_EDEN
     ptc_eden_trace_stage(PTC_EDEN_TRACE_PRESENT_DONE, 0);
     /* A settled model is not evidence that its frame has been rendered.
@@ -233,4 +260,5 @@ void ptc_ui_graphics_draw(const PtcUiModel *model, const PtcUiThemeView *theme)
        that is still blocked in framebufferBegin/drawing/framebufferEnd. */
     ptc_eden_observe_ui(model);
 #endif
+    return true;
 }

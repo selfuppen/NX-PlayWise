@@ -125,15 +125,23 @@ def join_receipts(pairs: list[tuple[dict, dict]], traces: list[dict]) -> dict:
                             "monotonic_ns": row["monotonic_ns"], "focus_state": row["focus_state"],
                             "transport_status": row["transport_status"], "trace_sha256": trace["sha256"]}
     records = []
+    matching = 0
     matched = 0
     for row in summary["records"]:
-        source = sources.get(row["request_id"]) if row["type"] == "status" else None
+        source = sources.get(row["request_id"])
+        if row["type"] != "status" and not (
+            row["type"] == "overlay_ready" and source and
+            source["client"] == "overlay" and source["origin"] == "overlay_ready"
+        ):
+            source = None
+        if row["type"] in ("status", "overlay_ready") and row["status"] == "ok":
+            matching += 1
         if source is not None and row["status"] == "ok":
             require(source["transport_status"] == 0, "ok receipt conflicts with failed frontend submission")
             matched += 1
         records.append({**row, "provenance": source})
-    return {"schema_version": 1, "qualified": False, "matching_ok_count": summary["matching_ok_count"],
-            "attributed_ok_count": matched, "all_matching_ok_attributed": matched == summary["matching_ok_count"] > 0,
+    return {"schema_version": 1, "qualified": False, "matching_ok_count": matching,
+            "attributed_ok_count": matched, "all_matching_ok_attributed": matched == matching > 0,
             "records": records, "input_isolation_proved": False, "game_effects_proved": False}
 
 

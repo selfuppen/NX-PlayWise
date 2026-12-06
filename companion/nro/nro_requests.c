@@ -257,6 +257,8 @@ void load_rule_drafts(UiState *ui)
     const cJSON *override_day;
     unsigned int index;
     ptc_rules_default(&rules);
+    /* The model points into calendar_runtime, which is refreshed in place. */
+    ui->render_refresh_pending = true;
     if (ptc_calendar_runtime_load(ui->client.storage, APP_ROOT, ui->model.day_index,
             &ui->calendar_runtime)) {
         ui->model.calendar = &ui->calendar_runtime.set;

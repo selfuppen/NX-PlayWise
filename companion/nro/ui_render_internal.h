@@ -143,6 +143,8 @@ extern uint32_t *g_background_cache;
 extern const PtcUiPalette *g_background_palette;
 extern bool g_background_docked;
 extern int g_font_pixel_size;
+extern bool g_render_animation_active;
+extern int g_rendered_breathing_phase;
 
 #ifndef PTC_UI_PREVIEW_ANIM_CLOCK_MS
 extern PtcUiPalette g_palette_from;
@@ -181,6 +183,7 @@ void draw_ring_progress(uint32_t *pixels, uint32_t stride, int cx, int cy, int r
 void draw_line(uint32_t *pixels, uint32_t stride, int x0, int y0, int x1, int y1, int width, uint32_t color);
 void draw_status_symbol(uint32_t *pixels, uint32_t stride, int x, int y, uint32_t color, int kind);
 float ui_ease_out(float value);
+int ui_breathing_phase_at(int64_t now_ms);
 int get_breathing_phase(void);
 uint32_t ui_darken(uint32_t rgb, int percent);
 void draw_round_rect_shadow(uint32_t *pixels, uint32_t stride, UiRect rect,

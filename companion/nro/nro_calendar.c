@@ -18,6 +18,7 @@ static void load_calendar_view_year(UiState *ui)
     PtcCalendarRuntime *runtime = NULL;
     uint16_t jan1;
     size_t i;
+    ui->render_refresh_pending = true;
     ui->model.holiday_calendar_data = NULL;
     ui->model.holiday_calendar_page = 0;
     if (ui->calendar_view_year_index < 0 ||

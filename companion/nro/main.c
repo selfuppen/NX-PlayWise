@@ -1,14 +1,21 @@
 #include "nro_app_internal.h"
 #include "eden_observe.h"
+#include "render_gate.h"
 
 __attribute__((used)) static const char PLAYWISE_EMBEDDED_MANIFEST[] = PLAYWISE_RELEASE_MANIFEST_JSON;
 
-void draw(UiState *ui)
+static void prepare_draw(UiState *ui)
 {
     refresh_auth_error_cooldown(ui);
     ui->model.waiting = ui->waiting;
     snprintf(ui->model.request_id, sizeof(ui->model.request_id), "%s", ui->active_request_id);
+}
+
+void draw(UiState *ui)
+{
+    prepare_draw(ui);
     ptc_ui_graphics_draw(&ui->model, &ui->theme_view);
+    ui->render_refresh_pending = true;
 }
 
 void retry_error(UiState *ui)
@@ -71,7 +78,7 @@ int main(int argc, char **argv)
 #endif
     AppletHookCookie hook_cookie;
     u64 previous_stick_buttons = 0;
-    int draw_elapsed_ms = DRAW_INTERVAL_MS;
+    static PtcRenderGate render_gate;
     int background_poll_elapsed_ms = BACKGROUND_POLL_INTERVAL_MS;
     (void)argc;
     (void)argv;
@@ -207,6 +214,7 @@ int main(int argc, char **argv)
         HidAnalogStickState right_stick;
         int touch_x = -1;
         int touch_y = -1;
+        const bool resumed = ui.theme_refresh_pending;
         if (ui.theme_refresh_pending) {
             refresh_theme(&ui);
             refresh_language(&ui);
@@ -233,6 +241,18 @@ int main(int argc, char **argv)
             touch_x = (int)touch.touches[0].x;
             touch_y = (int)touch.touches[0].y;
         }
+        PtcRenderSample render_sample = {
+            .buttons = held,
+            .left_direction = stick_buttons,
+            .right_direction = (right_stick.x > STICK_DEADZONE ? HidNpadButton_Right : 0) |
+                (right_stick.x < -STICK_DEADZONE ? HidNpadButton_Left : 0) |
+                (right_stick.y > STICK_DEADZONE ? HidNpadButton_Up : 0) |
+                (right_stick.y < -STICK_DEADZONE ? HidNpadButton_Down : 0),
+            .touch_count = touch_active ? touch.count : 0,
+            .touch_x = touch_x,
+            .touch_y = touch_y,
+        };
+        const bool input_edge = down != 0 || padGetButtonsUp(&pad) != 0;
         if (input_owner_blocks(&ui, down || held || touch_active ||
                 abs(right_stick.x) > STICK_DEADZONE || abs(right_stick.y) > STICK_DEADZONE)) {
             down = held = previous_stick_buttons = 0;
@@ -451,7 +471,6 @@ int main(int argc, char **argv)
             atomic_store(&ui.updater.cancel, true);
             snprintf(ui.model.message, sizeof(ui.model.message), "%s",
                 ptc_ui_text(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK));
-            draw_elapsed_ms = DRAW_INTERVAL_MS;
         }
         if (exit_draining) {
             (void)ptc_online_update_poll(&ui.updater);
@@ -497,11 +516,19 @@ int main(int argc, char **argv)
 #endif
             background_poll_elapsed_ms = 0;
         }
-        draw_elapsed_ms = ptc_loop_add_ms(draw_elapsed_ms, elapsed_ms);
-        if (draw_elapsed_ms >= (ui.animating ? DRAW_INTERVAL_FAST_MS : DRAW_INTERVAL_MS)) {
+        prepare_draw(&ui);
+        render_sample.wall_second = (int64_t)time(NULL);
+        render_sample.language = ptc_ui_language_get_resolved();
+        render_sample.docked = ptc_ui_graphics_is_docked();
+        if (ptc_render_gate_should_draw(&render_gate, &ui.model, &ui.theme_view, &render_sample,
+                input_edge || down != 0 || resumed || ui.render_refresh_pending,
+                ui.animating, ptc_ui_graphics_is_animating())) {
             ui.animating = update_animations(&ui.model);
-            draw(&ui);
-            draw_elapsed_ms = 0;
+            ui.render_refresh_pending = false;
+            if (ptc_ui_graphics_draw(&ui.model, &ui.theme_view))
+                ptc_render_gate_presented(&render_gate, &ui.model, &ui.theme_view, &render_sample);
+            else
+                render_gate.presented = false;
         }
         /* Sample-count holds/repeat must not accelerate during animations. */
         svcSleepThread(INPUT_LOOP_SLEEP_NS);

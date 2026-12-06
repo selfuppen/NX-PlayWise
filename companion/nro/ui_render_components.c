@@ -112,6 +112,7 @@ void draw_toggle_switch(
     if (memo_changed_ms != 0) {
         slide_t = ui_ease_out((float)(ptc_ui_anim_now_ms() - memo_changed_ms) / 120.0f);
         if (slide_t >= 1.0f) memo_changed_ms = 0;
+        else g_render_animation_active = true;
     }
 #endif
     knob_x = off_x + (int)((float)(on_x - off_x) * (is_on ? slide_t : 1.0f - slide_t));

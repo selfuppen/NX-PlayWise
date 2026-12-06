@@ -40,8 +40,9 @@ def reject(call) -> None:
     raise AssertionError("invalid evidence accepted")
 
 
-def pair(qid: str) -> tuple[dict, dict]:
-    return ({"request_id": qid, "type": "status"}, {"request_id": qid, "type": "status", "status": "ok"})
+def pair(qid: str, request_type: str = "status") -> tuple[dict, dict]:
+    accepted = {"request_id": qid, "type": request_type}
+    return accepted, {**accepted, "status": "ok"}
 
 
 def main() -> None:
@@ -68,6 +69,12 @@ def main() -> None:
     assert joined["all_matching_ok_attributed"] and joined["records"][0]["provenance"]["origin"] == "resume_and_focus"
     assert joined["records"][1]["provenance"]["client"] == "overlay"
     assert joined["records"][2]["provenance"]["origin"] == "countdown_end"
+    registration = trace.audit_trace(encoded(rows("overlay", "overlay_ready", "4000-0001")), SUBJECT, RUN)
+    for request_type in ("overlay_ready", "status"):
+        joined_ready = trace.join_receipts([pair("4000-0001", request_type)], [registration])
+        assert joined_ready["records"][0]["provenance"]["origin"] == "overlay_ready"
+        assert joined_ready["all_matching_ok_attributed"]
+    assert trace.join_receipts([pair("2000-0001", "overlay_ready")], [overlay])["records"][0]["provenance"] is None
     assert not joined["qualified"] and not joined["input_isolation_proved"] and not joined["game_effects_proved"]
     missing = trace.join_receipts([pair("unknown")], [nro])
     assert missing["records"][0]["provenance"] is None and not missing["all_matching_ok_attributed"]
