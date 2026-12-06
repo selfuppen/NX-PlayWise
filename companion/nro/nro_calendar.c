@@ -1,17 +1,6 @@
 #include "nro_app_internal.h"
 #include <limits.h>
 
-int holiday_calendar_view_pages(const PtcUiModel *model)
-{
-    size_t count;
-    if (!model) return 1;
-    if (!model->calendar_builtin && !model->holiday_calendar_data) return 1;
-    count = model->holiday_calendar_data
-        ? model->holiday_calendar_data->group_count + model->holiday_calendar_data->workday_count
-        : ptc_holiday_calendar_arrangement_count(model->holiday_calendar_year);
-    return count ? (int)((count + 3u) / 4u) : 1;
-}
-
 static void load_calendar_view_year(UiState *ui)
 {
     PtcCalendarIndex *active = NULL;
@@ -21,6 +10,9 @@ static void load_calendar_view_year(UiState *ui)
     ui->render_refresh_pending = true;
     ui->model.holiday_calendar_data = NULL;
     ui->model.holiday_calendar_page = 0;
+    ui->model.holiday_calendar_year = 0;
+    ui->model.holiday_calendar_has_previous_year = false;
+    ui->model.holiday_calendar_has_next_year = false;
     if (ui->calendar_view_year_index < 0 ||
         ui->calendar_view_year_index >= ui->calendar_view_year_count) return;
     ui->model.holiday_calendar_year = ui->calendar_view_years[ui->calendar_view_year_index];
@@ -52,7 +44,7 @@ done:
     free(active);
 }
 
-static void init_calendar_view_data(UiState *ui)
+void calendar_manager_update_schedule(UiState *ui)
 {
     PtcCalendarIndex *active = NULL;
     const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info();
@@ -121,7 +113,8 @@ done:
 void open_holiday_calendar_view(UiState *ui)
 {
     if (!ui) return;
-    init_calendar_view_data(ui);
+    calendar_manager_update_schedule(ui);
+    ui->model.calendar_manager_tab = 0;
     ui->model.overlay = PTC_UI_OVERLAY_HOLIDAY_CALENDAR;
     ui->model.overlay_selection = 2;
     {
@@ -153,19 +146,10 @@ void holiday_calendar_view_year_step(UiState *ui, int direction)
 
 void holiday_calendar_view_step(UiState *ui, int direction)
 {
-    int next;
     if (!ui || (direction != -1 && direction != 1)) return;
-    next = ui->model.holiday_calendar_page + direction;
-    if (next >= 0 && next < holiday_calendar_view_pages(&ui->model)) {
+    int next = ui->model.holiday_calendar_page + direction;
+    if (next >= 0 && next < ptc_ui_calendar_pages(&ui->model))
         ui->model.holiday_calendar_page = next;
-        return;
-    }
-    next = ui->calendar_view_year_index + direction;
-    if (next < 0 || next >= ui->calendar_view_year_count) return;
-    ui->calendar_view_year_index = next;
-    load_calendar_view_year(ui);
-    if (direction < 0)
-        ui->model.holiday_calendar_page = holiday_calendar_view_pages(&ui->model) - 1;
 }
 
 static void calendar_preview(UiState *ui)
@@ -173,13 +157,14 @@ static void calendar_preview(UiState *ui)
     PtcUiModel *model = &ui->model;
     PtcUiCalendarRow *row;
     PtcImportedCalendarYear *imported = NULL;
-    PtcCalendarIndex *catalog = NULL, *selected = NULL, *active = NULL;
+    PtcCalendarIndex *catalog = NULL, *selected = NULL;
     PtcCalendarRuntime *runtime = NULL;
-    char *text = NULL, path[320], years[96] = {0};
+    char *text = NULL, path[320];
     uint16_t year;
     uint8_t month, day;
     size_t i;
     model->calendar_preview_count = 0;
+    model->calendar_region_preview = (PtcUiCalendarPreview){0};
     model->calendar_pending_file[0] = '\0';
     model->calendar_pending_sha256[0] = '\0';
     model->calendar_pending_option_id[0] = '\0';
@@ -189,14 +174,12 @@ static void calendar_preview(UiState *ui)
     row = &model->calendar_manager_rows[model->calendar_manager_selected];
     catalog = malloc(sizeof(*catalog));
     selected = malloc(sizeof(*selected));
-    active = malloc(sizeof(*active));
     imported = malloc(sizeof(*imported));
     runtime = malloc(sizeof(*runtime));
     text = malloc(PTC_CALENDAR_IMPORT_MAX_BYTES + 1u);
-    if (!catalog || !selected || !active || !imported || !runtime || !text ||
+    if (!catalog || !selected || !imported || !runtime || !text ||
         !ptc_calendar_index_load(ui->client.storage, APP_ROOT, false, catalog,
-            model->calendar_pending_catalog_sha256) ||
-        !ptc_calendar_index_load(ui->client.storage, APP_ROOT, true, active, NULL)) goto done;
+            model->calendar_pending_catalog_sha256)) goto done;
     if (model->calendar_manager_tab == 2) {
         if (!ptc_calendar_file_name_valid(row->id) ||
             snprintf(path, sizeof(path), "%s/calendar-import/%s", APP_ROOT, row->id) >= (int)sizeof(path) ||
@@ -251,14 +234,8 @@ static void calendar_preview(UiState *ui)
         goto done;
     }
     snprintf(model->calendar_pending_option_id, sizeof(model->calendar_pending_option_id), "%s", row->id);
-    if (strcmp(row->id, "builtin-cn") == 0) snprintf(years, sizeof(years), "2026");
-    else for (i = 0; i < selected->count; ++i) {
-        size_t used = strlen(years);
-        snprintf(years + used, sizeof(years) - used, "%s%u",
-            used ? ", " : "", selected->entries[i].year);
-    }
     snprintf(model->calendar_preview_lines[model->calendar_preview_count++], 144,
-        ptc_ui_text(PTC_UI_T_CALENDAR_YEAR_SUMMARY), row->title, years);
+        ptc_ui_text(PTC_UI_T_CALENDAR_YEAR_SUMMARY), row->title, row->detail);
     if (!ptc_date_from_day_index(model->day_index, &year, &month, &day) ||
         !ptc_calendar_runtime_from_selection(ui->client.storage, APP_ROOT, selected,
             model->day_index, runtime)) goto done;
@@ -285,6 +262,9 @@ static void calendar_preview(UiState *ui)
             ptc_weekday_from_day_index(model->day_index));
         bedtime = ptc_bedtime_evaluate(&rules, model->day_index,
             ptc_weekday_from_day_index(model->day_index), minute_of_day);
+        model->calendar_region_preview.available = true;
+        model->calendar_region_preview.quota = today;
+        model->calendar_region_preview.bedtime_active = bedtime.active;
         if (today.mode == PTC_RULE_MODE_UNLIMITED)
             snprintf(quota, sizeof(quota), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
         else snprintf(quota, sizeof(quota), ptc_ui_text(PTC_UI_T_U_MIN), today.minutes);
@@ -305,7 +285,10 @@ static void calendar_preview(UiState *ui)
             kind == PTC_CALENDAR_DAY_STATUTORY_HOLIDAY ? ptc_ui_text(PTC_UI_T_STATUTORY_HOLIDAY) :
             kind == PTC_CALENDAR_DAY_MAKEUP_WORKDAY ? ptc_ui_text(PTC_UI_T_MAKEUP_WORKDAY) :
             ptc_ui_text(PTC_UI_T_WEEKLY_PLAN);
-        if (!ptc_date_from_day_index(date, &y, &m, &d)) break;
+        if (i > UINT16_MAX - (unsigned int)model->day_index ||
+            !ptc_date_from_day_index(date, &y, &m, &d)) break;
+        model->calendar_region_preview.days[model->calendar_region_preview.day_count++] =
+            (PtcUiCalendarPreviewDay){date, kind, covered};
         snprintf(model->calendar_preview_lines[model->calendar_preview_count++], 144,
             "%04u-%02u-%02u  %s", y, m, d, label);
     }
@@ -313,7 +296,6 @@ done:
     free(text);
     free(runtime);
     free(imported);
-    free(active);
     free(selected);
     free(catalog);
 }
@@ -321,6 +303,7 @@ done:
 void calendar_manager_refresh(UiState *ui)
 {
     PtcUiModel *model = &ui->model;
+    if (model->calendar_manager_tab == 0) return;
     PtcCalendarIndex *catalog = malloc(sizeof(*catalog));
     PtcCalendarIndex *active = malloc(sizeof(*active));
     size_t i, count = 0;
@@ -340,6 +323,7 @@ void calendar_manager_refresh(UiState *ui)
                 PtcUiCalendarRow *row;
                 if (!ptc_calendar_file_name_valid(names[i])) continue;
                 row = &model->calendar_manager_rows[model->calendar_manager_count++];
+                row->status = PTC_UI_CALENDAR_ROW_IMPORTED;
                 snprintf(row->id, sizeof(row->id), "%.80s", names[i]);
                 snprintf(row->title, sizeof(row->title), "%.95s", names[i]);
                 snprintf(row->detail, sizeof(row->detail), "%s",
@@ -350,12 +334,20 @@ void calendar_manager_refresh(UiState *ui)
         PtcUiCalendarRow *row = &model->calendar_manager_rows[model->calendar_manager_count++];
         snprintf(row->id, sizeof(row->id), "builtin-cn");
         snprintf(row->title, sizeof(row->title), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_BUILTIN_CHINA));
-        if (strcmp(active->option_id, "builtin-cn") == 0)
-            snprintf(row->detail, sizeof(row->detail), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_ACTIVE));
-        else {
-            const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info();
-            snprintf(row->detail, sizeof(row->detail), "%u-%u", info->first_year, info->last_year);
+        row->status = strcmp(active->option_id, row->id) == 0 ?
+            PTC_UI_CALENDAR_ROW_ACTIVE : PTC_UI_CALENDAR_ROW_BUILTIN;
+        const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info();
+        PtcImportedCalendarYear *published = malloc(sizeof(*published));
+        int used = 0;
+        for (uint16_t year = info->first_year; year <= PTC_CALENDAR_PUBLISHED_MAX_YEAR; ++year) {
+            if (year > info->last_year && (!published ||
+                    !ptc_calendar_published_load(ui->client.storage, APP_ROOT, year, published)))
+                continue;
+            used += snprintf(row->detail + used, sizeof(row->detail) - (size_t)used,
+                "%s%u", used ? ", " : "", year);
+            if ((size_t)used >= sizeof(row->detail)) break;
         }
+        free(published);
         for (i = 0; i < catalog->count && model->calendar_manager_count < 96; ++i) {
             const PtcCalendarIndexEntry *entry = &catalog->entries[i];
             PtcUiCalendarRow *candidate;
@@ -367,34 +359,48 @@ void calendar_manager_refresh(UiState *ui)
             snprintf(candidate->id, sizeof(candidate->id), "%s", entry->region_id);
             snprintf(candidate->title, sizeof(candidate->title), "%s (%s)", entry->region_name,
                 entry->region_id);
-            if (strcmp(active->option_id, entry->region_id) == 0) {
-                size_t matched = 0, total = 0, k;
-                for (k = 0; k < catalog->count; ++k) {
-                    if (strcmp(catalog->entries[k].region_id, entry->region_id) != 0) continue;
-                    ++total;
-                    for (size_t a = 0; a < active->count; ++a)
-                        if (active->entries[a].year == catalog->entries[k].year &&
-                            strcmp(active->entries[a].sha256, catalog->entries[k].sha256) == 0)
+            {
+                uint16_t years[PTC_CALENDAR_MAX_INDEX_ENTRIES];
+                size_t matched = 0, total = 0;
+                bool applied = strcmp(active->option_id, entry->region_id) == 0;
+                for (size_t k = 0; k < catalog->count; ++k) {
+                    const PtcCalendarIndexEntry *version = &catalog->entries[k];
+                    if (strcmp(version->region_id, entry->region_id) != 0) continue;
+                    size_t year_index = total++;
+                    while (year_index > 0 && years[year_index - 1] > version->year) {
+                        years[year_index] = years[year_index - 1];
+                        --year_index;
+                    }
+                    years[year_index] = version->year;
+                    for (size_t a = 0; applied && a < active->count; ++a)
+                        if (active->entries[a].year == version->year &&
+                            strcmp(active->entries[a].sha256, version->sha256) == 0)
                             ++matched;
                 }
-                snprintf(candidate->detail, sizeof(candidate->detail), "%s / %s",
+                candidate->status = !applied ? PTC_UI_CALENDAR_ROW_IMPORTED :
                     matched == total && matched == active->count ?
-                    ptc_ui_text(PTC_UI_T_CALENDAR_ACTIVE) :
-                    ptc_ui_text(PTC_UI_T_CALENDAR_PENDING),
-                    ptc_ui_text(PTC_UI_T_CALENDAR_USER_IMPORT));
-            } else snprintf(candidate->detail, sizeof(candidate->detail), "%s",
-                ptc_ui_text(PTC_UI_T_CALENDAR_USER_IMPORT));
+                    PTC_UI_CALENDAR_ROW_ACTIVE : PTC_UI_CALENDAR_ROW_PENDING;
+                size_t used = 0;
+                for (size_t k = 0; k < total; ++k) {
+                    int n = snprintf(candidate->detail + used, sizeof(candidate->detail) - used,
+                        "%s%u", used ? ", " : "", years[k]);
+                    if (n < 0 || (size_t)n >= sizeof(candidate->detail) - used) break;
+                    used += (size_t)n;
+                }
+            }
         }
     }
 done:
     free(active);
     free(catalog);
-    if (model->calendar_manager_selected >= model->calendar_manager_count)
-        model->calendar_manager_selected = model->calendar_manager_count - 1;
-    if (model->calendar_manager_selected < 0 && model->calendar_manager_count > 0)
-        model->calendar_manager_selected = 0;
-    model->calendar_manager_page = model->calendar_manager_selected < 0 ? 0 :
-        model->calendar_manager_selected / 6;
+    int index = model->calendar_manager_selected;
+    if (index >= model->calendar_manager_count) index = model->calendar_manager_count - 1;
+    if (!ptc_ui_calendar_select_index(model, index < 0 ? 0 : index)) {
+        model->calendar_manager_selected = -1;
+        model->calendar_manager_page = 0;
+        if (model->calendar_sources_focus >= PTC_UI_CALENDAR_FOCUS_FILE)
+            model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_SCAN;
+    }
     calendar_preview(ui);
     if (!loaded) {
         model->calendar_preview_count = 1;
@@ -405,132 +411,110 @@ done:
 
 void open_calendar_manager(UiState *ui)
 {
-    if (!ui || ui->waiting) return;
-    init_calendar_view_data(ui);
-    ui->model.calendar_manager_tab = 0;
-    ui->model.calendar_manager_selected = 0;
-    ui->model.calendar_sources_subpanel = 0;
-    ui->model.overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
-    snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s",
-        ptc_ui_text(PTC_UI_T_REGION_CALENDAR_MANAGER));
-    ui->model.overlay_body[0] = '\0';
-    calendar_manager_refresh(ui);
+    if (!ui || ui->waiting || !ptc_ui_open_calendar_manager(&ui->model)) return;
+    ptc_audio_play(PTC_SE_POPUP);
+    calendar_manager_update_schedule(ui);
     if (!ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL))) submit_status(ui);
 }
 
 void calendar_manager_select_tab(UiState *ui, int tab)
 {
-    if (!ui || tab < 0 || tab > 2) return;
+    if (!ui || tab < 0 || tab > 2 || tab == ui->model.calendar_manager_tab) return;
     ptc_audio_play(PTC_SE_TAB);
     ui->model.calendar_manager_tab = tab;
     ui->model.calendar_manager_selected = 0;
-    ui->model.calendar_sources_subpanel = 0;
-    if (tab == 0) load_calendar_view_year(ui);
-    calendar_manager_refresh(ui);
+    ui->model.calendar_manager_page = 0;
+    ui->model.calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_CHECK;
+    if (tab != 0) calendar_manager_refresh(ui);
+}
+
+void calendar_manager_select_index(UiState *ui, int index)
+{
+    if (!ptc_ui_calendar_select_index(&ui->model, index)) return;
+    ptc_audio_play(PTC_SE_FOCUS);
+    calendar_preview(ui);
 }
 
 void calendar_manager_select_row(UiState *ui, int row)
 {
-    int index;
-    if (!ui || row < 0 || row >= 6) return;
-    index = ui->model.calendar_manager_page * 6 + row;
-    if (index >= ui->model.calendar_manager_count) return;
-    ptc_audio_play(PTC_SE_FOCUS);
-    ui->model.calendar_manager_selected = index;
-    calendar_preview(ui);
+    int index = ptc_ui_calendar_row_index(&ui->model, row);
+    if (index < 0) return;
+    if (ui->model.calendar_manager_tab == 2)
+        ui->model.calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_FILE;
+    calendar_manager_select_index(ui, index);
 }
 
-void calendar_manager_nav(UiState *ui, int action)
+void calendar_manager_nav(UiState *ui, PtcUiCalendarAction action)
 {
-    PtcUiModel *model;
-    if (!ui) return;
-    model = &ui->model;
-    if (action == 5) {
+    PtcUiModel *model = &ui->model;
+    if (!ptc_ui_calendar_action_enabled(model, action, (int64_t)time(NULL))) return;
+    if (ui->waiting && action != PTC_UI_CALENDAR_BACK && action != PTC_UI_CALENDAR_FORMAT &&
+        action != PTC_UI_CALENDAR_PREV_PAGE && action != PTC_UI_CALENDAR_NEXT_PAGE &&
+        action != PTC_UI_CALENDAR_PREV_YEAR && action != PTC_UI_CALENDAR_NEXT_YEAR) return;
+    switch (action) {
+    case PTC_UI_CALENDAR_BACK:
         ptc_audio_play(PTC_SE_CANCEL);
         ptc_ui_cancel_overlay(model);
-        return;
-    }
-    if (action == 3) {
+        break;
+    case PTC_UI_CALENDAR_FORMAT:
+        model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_FORMAT;
         ptc_audio_play(PTC_SE_POPUP);
         model->overlay = PTC_UI_OVERLAY_CALENDAR_FORMAT;
         snprintf(model->overlay_title, sizeof(model->overlay_title), "%s",
             ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_TITLE));
         model->overlay_body[0] = '\0';
-        return;
-    }
-    if (ui->waiting) return;
-    if (model->calendar_manager_tab == 0) {
-        if (action == 0) holiday_calendar_view_step(ui, -1);
-        else if (action == 1) holiday_calendar_view_step(ui, 1);
-        return;
-    }
-    if (model->calendar_manager_tab == 2) {
-        if (model->calendar_sources_subpanel == 0) {
-            if (!ptc_ui_calendar_update_action_enabled(model, action)) return;
-            ptc_audio_play(PTC_SE_CONFIRM);
-            if (action == 2) check_calendar_update(ui);
-            else if (action == 4) {
-                model->calendar_check_on_startup = !model->calendar_check_on_startup;
-                if (!save_ui_preferences(ui))
-                    model->calendar_check_on_startup = !model->calendar_check_on_startup;
-            }
-            return;
+        break;
+    case PTC_UI_CALENDAR_PREV_YEAR:
+    case PTC_UI_CALENDAR_NEXT_YEAR:
+        holiday_calendar_view_year_step(ui, action == PTC_UI_CALENDAR_PREV_YEAR ? -1 : 1);
+        break;
+    case PTC_UI_CALENDAR_PREV_PAGE:
+    case PTC_UI_CALENDAR_NEXT_PAGE: {
+        int direction = action == PTC_UI_CALENDAR_PREV_PAGE ? -1 : 1;
+        if (model->calendar_manager_tab == 0) {
+            ptc_audio_play(PTC_SE_STEP);
+            model->holiday_calendar_page += direction;
         } else {
-            if (action == 4) {
-                ptc_audio_play(PTC_SE_CONFIRM);
-                calendar_manager_refresh(ui);
-                submit_status(ui);
-                return;
-            }
-            if (action == 0 || action == 1) {
-                int page = model->calendar_manager_page + (action == 0 ? -1 : 1);
-                if (page < 0 || page * 6 >= model->calendar_manager_count) return;
-                ptc_audio_play(PTC_SE_STEP);
-                model->calendar_manager_page = page;
-                model->calendar_manager_selected = page * 6;
-                calendar_preview(ui);
-                return;
-            }
-            if (action == 2 && model->calendar_pending_file[0]) {
-                ptc_audio_play(PTC_SE_CONFIRM);
-                open_confirm_overlay(ui, PTC_UI_OPERATION_IMPORT_CALENDAR,
-                    ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_ACTION),
-                    ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_CONFIRM));
-            }
-            return;
+            int page = model->calendar_manager_page + direction;
+            if (model->calendar_manager_tab == 2)
+                model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_FILE;
+            calendar_manager_select_index(ui, page * ptc_ui_calendar_list_page_size(model->calendar_manager_tab));
         }
+        break;
     }
-    // Tab 1: Region Library
-    if (action == 4) {
+    case PTC_UI_CALENDAR_REFRESH:
+    case PTC_UI_CALENDAR_SCAN:
         ptc_audio_play(PTC_SE_CONFIRM);
-        calendar_manager_refresh(ui);
-        submit_status(ui);
-        return;
-    }
-    if (action == 0 || action == 1) {
-        int page = model->calendar_manager_page + (action == 0 ? -1 : 1);
-        if (page < 0 || page * 6 >= model->calendar_manager_count) return;
-        ptc_audio_play(PTC_SE_STEP);
-        model->calendar_manager_page = page;
-        model->calendar_manager_selected = page * 6;
-        calendar_preview(ui);
-        return;
-    }
-    if (action != 2 || model->calendar_manager_selected < 0) return;
-    ptc_audio_play(PTC_SE_CONFIRM);
-    if (model->calendar_pending_option_id[0]) {
-        if (!ptc_ui_status_is_fresh(model, (int64_t)time(NULL))) {
-            submit_status(ui);
-            return;
-        }
-        if (model->disable_flag_present) {
-            snprintf(model->message, sizeof(model->message), "%s",
-                ptc_ui_text(PTC_UI_T_EMERGENCY_DEACTIVATION_IS_ENABLED_AND_LIMIT_MODIFICATION));
-            return;
-        }
+        if (action == PTC_UI_CALENDAR_SCAN) model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_SCAN;
+        if (model->calendar_manager_tab != 0) calendar_manager_refresh(ui);
+        submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+        break;
+    case PTC_UI_CALENDAR_CHECK:
+        model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_CHECK;
+        ptc_audio_play(PTC_SE_CONFIRM);
+        check_calendar_update(ui);
+        break;
+    case PTC_UI_CALENDAR_STARTUP:
+        model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_STARTUP;
+        ptc_audio_play(PTC_SE_TOGGLE);
+        model->calendar_check_on_startup = !model->calendar_check_on_startup;
+        if (!save_ui_preferences(ui))
+            model->calendar_check_on_startup = !model->calendar_check_on_startup;
+        break;
+    case PTC_UI_CALENDAR_APPLY:
+        ptc_audio_play(PTC_SE_CONFIRM);
         open_danger_confirm_overlay(ui, PTC_UI_OPERATION_ACTIVATE_CALENDAR,
             ptc_ui_text(PTC_UI_T_CALENDAR_APPLY_ACTION),
             ptc_ui_text(PTC_UI_T_CALENDAR_APPLY_WARNING));
+        break;
+    case PTC_UI_CALENDAR_IMPORT:
+        model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_IMPORT;
+        ptc_audio_play(PTC_SE_CONFIRM);
+        open_confirm_overlay(ui, PTC_UI_OPERATION_IMPORT_CALENDAR,
+            ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_ACTION),
+            ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_CONFIRM));
+        break;
+    default: break;
     }
 }
 

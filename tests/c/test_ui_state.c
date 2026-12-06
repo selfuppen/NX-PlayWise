@@ -3898,7 +3898,7 @@ static void test_time_menu_modal_touch_guards(void)
 
     for (int section = PTC_UI_BEDTIME_WEEKLY; section <= PTC_UI_BEDTIME_SCHEDULED; ++section) {
         int field_count = section == PTC_UI_BEDTIME_WEEKLY ? 19 :
-            (section == PTC_UI_BEDTIME_CALENDAR ? 5 : 6);
+            (section == PTC_UI_BEDTIME_CALENDAR ? PTC_UI_BEDTIME_CALENDAR_FIELD_COUNT : 6);
         model.bedtime_section = (PtcUiBedtimeSection)section;
         check_hit(hit_center(&model, ptc_ui_bedtime_section_rect(section)),
             PTC_UI_HIT_BEDTIME_SECTION, section, "bedtime section tab is touchable");
@@ -4680,6 +4680,14 @@ static void test_language_and_short_weekly_limits(void)
         "duration set minutes splits hours and minutes cleanly");
 }
 
+static void check_calendar_action(const PtcUiModel *model, PtcUiCalendarAction action,
+                                  bool enabled, int64_t now, const char *label)
+{
+    PtcUiRect rect = ptc_ui_calendar_manager_nav_rect(model->calendar_manager_tab, action);
+    check_hit(ptc_ui_hit_test_at(model, rect.x + rect.w / 2, rect.y + rect.h / 2, now),
+        enabled ? PTC_UI_HIT_CALENDAR_MANAGER_NAV : PTC_UI_HIT_NONE, enabled ? (int)action : 0, label);
+}
+
 static void test_calendar_manager_surface(void)
 {
     PtcUiModel model;
@@ -4689,36 +4697,61 @@ static void test_calendar_manager_surface(void)
     model.plan_page = PTC_UI_PLAN_PAGE_HOLIDAY;
     check_hit(hit_center(&model, ptc_ui_holiday_manage_rect()),
         PTC_UI_HIT_CALENDAR_MANAGER, 0, "calendar manager is touchable on holiday page");
-    model.overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
+    check_true(ptc_ui_open_calendar_manager(&model), "holiday calendar manager opens");
+    model.calendar_builtin = true;
+    model.holiday_calendar_year = 2026;
+    model.holiday_calendar_has_next_year = true;
+    for (int tab = 0; tab < 3; ++tab) {
+        model.calendar_manager_tab = tab;
+        for (int i = 0; i < 3; ++i)
+            check_hit(hit_center(&model, ptc_ui_calendar_manager_tab_rect(i)),
+                PTC_UI_HIT_CALENDAR_MANAGER_TAB, i, "calendar tab touch target");
+        check_hit(hit_center(&model, ptc_ui_calendar_manager_shoulder_rect(-1)),
+            PTC_UI_HIT_CALENDAR_MANAGER_TAB, (tab + 2) % 3, "L touch changes tab");
+        check_hit(hit_center(&model, ptc_ui_calendar_manager_shoulder_rect(1)),
+            PTC_UI_HIT_CALENDAR_MANAGER_TAB, (tab + 1) % 3, "R touch changes tab");
+    }
+    model.calendar_manager_tab = 0;
+    check_hit(hit_center(&model, ptc_ui_calendar_manager_back_rect()),
+        PTC_UI_HIT_CALENDAR_MANAGER_NAV, PTC_UI_CALENDAR_BACK, "navigation back touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_YEAR, false, 1000, "first year cannot step back");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_YEAR, true, 1000, "next year is touchable");
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_PAGE, false, 1000, "first schedule page has no previous");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_PAGE, true, 1000, "next schedule page is touchable");
+    model.holiday_calendar_page = 1;
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_PAGE, true, 1000, "last page can step back");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_PAGE, false, 1000, "schedule paging stops at year boundary");
+    model.holiday_calendar_year = 2027;
+    model.holiday_calendar_has_previous_year = true;
+    model.holiday_calendar_has_next_year = false;
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_YEAR, true, 1000, "previous year is touchable");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_YEAR, false, 1000, "last year cannot step forward");
+
+    model.calendar_manager_tab = 1;
     model.calendar_manager_count = 9;
-    model.calendar_manager_page = 1;
-    model.calendar_manager_selected = 7;
     model.status_loaded = true;
     model.status_updated_at = 1000;
-    check_true(ptc_ui_status_is_fresh(&model, 1120) &&
-        !ptc_ui_status_is_fresh(&model, 1121),
-        "calendar confirmation requires a fresh status at the 120-second boundary");
-    for (int i = 0; i < 3; ++i)
-        check_hit(hit_center(&model, ptc_ui_calendar_manager_tab_rect(i)),
-            PTC_UI_HIT_CALENDAR_MANAGER_TAB, i, "calendar tab touch target");
-    for (int i = 0; i < 6; ++i)
-        check_hit(hit_center(&model, ptc_ui_calendar_manager_row_rect(i)),
-            PTC_UI_HIT_CALENDAR_MANAGER_ROW, i, "calendar row touch target");
-    for (int i = 0; i < 6; ++i)
-        check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(i)),
-            PTC_UI_HIT_CALENDAR_MANAGER_NAV, i, "calendar page/action touch target");
+    for (int row = 0; row < PTC_UI_CALENDAR_REGION_PAGE_SIZE; ++row)
+        check_hit(hit_center(&model, ptc_ui_calendar_manager_row_rect(row)),
+            PTC_UI_HIT_CALENDAR_MANAGER_ROW, row, "each of six region rows has a touch target");
+    check_true(ptc_ui_calendar_select_index(&model, 7), "select second-page region");
+    check_int(model.calendar_manager_page, 1, "region list uses six entries per page");
+    check_int(ptc_ui_calendar_row_index(&model, 1), 7, "row hit uses the displayed page");
+    check_hit(hit_center(&model, ptc_ui_calendar_manager_row_rect(3)), PTC_UI_HIT_NONE, 0,
+        "unpopulated row has no touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_PAGE, true, 1000, "previous region page is touchable");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_PAGE, false, 1000, "last region page has no next page");
+    check_calendar_action(&model, PTC_UI_CALENDAR_APPLY, false, 1000, "invalid selection cannot apply");
+    snprintf(model.calendar_pending_option_id, sizeof(model.calendar_pending_option_id), "example");
+    check_calendar_action(&model, PTC_UI_CALENDAR_APPLY, true, 1120, "apply accepts status aged 120 seconds");
+    check_calendar_action(&model, PTC_UI_CALENDAR_APPLY, false, 1121, "apply rejects stale status");
+    model.disable_flag_present = true;
+    check_calendar_action(&model, PTC_UI_CALENDAR_APPLY, false, 1000, "emergency stop blocks apply");
+    model.disable_flag_present = false;
     model.waiting = true;
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(5)),
-        PTC_UI_HIT_CALENDAR_MANAGER_NAV, 5, "calendar back remains touchable while refreshing");
-    model.overlay = PTC_UI_OVERLAY_CALENDAR_FORMAT;
-    check_hit(hit_center(&model, ptc_ui_cancel_rect(model.overlay)),
-        PTC_UI_HIT_OVERLAY_CANCEL, 0, "calendar format help provides touch back");
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_tab_rect(0)),
-        PTC_UI_HIT_NONE, 0, "format help blocks touches on underlying calendar lists");
-    check_true(ptc_ui_cancel_overlay(&model), "format help can close while refreshing");
-    check_int(model.overlay, PTC_UI_OVERLAY_CALENDAR_MANAGER, "format back restores calendar manager");
-    check_int(model.calendar_manager_selected, 7, "format back preserves selected calendar");
-    check_int(model.calendar_manager_page, 1, "format back preserves calendar page");
+    check_calendar_action(&model, PTC_UI_CALENDAR_APPLY, false, 1000, "apply waits for pending requests");
+    check_calendar_action(&model, PTC_UI_CALENDAR_REFRESH, false, 1000, "refresh is disabled while waiting");
+    check_calendar_action(&model, PTC_UI_CALENDAR_BACK, true, 1000, "footer back works while waiting");
     check_true(ptc_ui_cancel_overlay(&model), "calendar manager can close while refreshing");
     check_int(model.overlay, PTC_UI_OVERLAY_NONE, "calendar back restores holiday editor");
     model.waiting = false;
@@ -4770,21 +4803,111 @@ static void test_calendar_update_tab(void)
     model.view = PTC_UI_PARENT;
     model.overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
     model.calendar_manager_tab = 2;
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_tab_rect(2)), PTC_UI_HIT_CALENDAR_MANAGER_TAB, 2,
-              "calendar update has its own tab");
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(2)), PTC_UI_HIT_CALENDAR_MANAGER_NAV, 2,
-              "calendar update can be checked manually");
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_row_rect(0)), PTC_UI_HIT_NONE, 0,
-              "calendar update has no file-list hit targets");
+
+    check_calendar_action(&model, PTC_UI_CALENDAR_CHECK, true, 1000, "manual check touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_STARTUP, true, 1000, "startup switch touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_FORMAT, true, 1000, "format help touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_SCAN, true, 1000, "rescan touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_REFRESH, true, 1000, "footer refresh touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_IMPORT, false, 1000, "empty list cannot import");
+    check_hit(hit_center(&model, ptc_ui_calendar_import_row_rect(0)), PTC_UI_HIT_NONE, 0,
+        "empty list does not present invisible hit targets");
+
+    ptc_ui_calendar_move_sources_focus(&model, 0, 1);
+    check_int(model.calendar_sources_focus, PTC_UI_CALENDAR_FOCUS_STARTUP, "down focuses startup switch");
+    ptc_ui_calendar_move_sources_focus(&model, 1, 0);
+    check_int(model.calendar_sources_focus, PTC_UI_CALENDAR_FOCUS_SCAN, "empty right panel focuses rescan");
+    ptc_ui_calendar_move_sources_focus(&model, 0, -1);
+    check_int(model.calendar_sources_focus, PTC_UI_CALENDAR_FOCUS_FORMAT, "up reaches format button");
+
+    model.calendar_manager_count = 10;
+    check_true(ptc_ui_calendar_select_index(&model, 4), "select first item on the second import page");
+    check_int(model.calendar_manager_page, 1, "import uses four entries per page");
+    for (int row = 0; row < PTC_UI_CALENDAR_IMPORT_PAGE_SIZE; ++row) {
+        check_int(ptc_ui_calendar_row_index(&model, row), 4 + row, "hit indices use four entries per page");
+        check_hit(hit_center(&model, ptc_ui_calendar_import_row_rect(row)),
+            PTC_UI_HIT_CALENDAR_MANAGER_ROW, row, "each of four file rows is touchable");
+    }
+    check_calendar_action(&model, PTC_UI_CALENDAR_PREV_PAGE, true, 1000, "previous import page touch target");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_PAGE, true, 1000, "next import page touch target");
+    check_true(ptc_ui_calendar_select_index(&model, 8), "list navigation crosses the page boundary");
+    check_int(model.calendar_manager_page, 2, "third import page");
+    check_int(ptc_ui_calendar_row_index(&model, 2), -1, "partial page exposes only existing rows");
+    check_calendar_action(&model, PTC_UI_CALENDAR_NEXT_PAGE, false, 1000, "last import page has no next page");
+    snprintf(model.calendar_pending_file, sizeof(model.calendar_pending_file), "region.json");
+    check_calendar_action(&model, PTC_UI_CALENDAR_IMPORT, true, 1000, "validated import touch target");
     model.update_busy = true;
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(2)), PTC_UI_HIT_NONE, 0,
-              "calendar update shares the transport lock");
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(4)), PTC_UI_HIT_CALENDAR_MANAGER_NAV, 4,
-              "calendar startup preference is independent of the transport");
+    check_calendar_action(&model, PTC_UI_CALENDAR_CHECK, false, 1000, "manual check shares update lock");
+    check_calendar_action(&model, PTC_UI_CALENDAR_STARTUP, true, 1000, "startup preference is independent of updater");
+    check_calendar_action(&model, PTC_UI_CALENDAR_REFRESH, true, 1000, "Y refresh is independent of updater");
     model.update_busy = false;
     model.calendar_check_unavailable = true;
-    check_hit(hit_center(&model, ptc_ui_calendar_manager_nav_rect(2)), PTC_UI_HIT_NONE, 0,
-              "offline test profile disables the network action");
+    check_calendar_action(&model, PTC_UI_CALENDAR_CHECK, false, 1000, "offline profile disables online check");
+    check_calendar_action(&model, PTC_UI_CALENDAR_STARTUP, false, 1000, "offline profile disables startup check");
+    check_calendar_action(&model, PTC_UI_CALENDAR_SCAN, true, 1000, "offline profile can scan SD files");
+    model.waiting = true;
+    check_calendar_action(&model, PTC_UI_CALENDAR_SCAN, false, 1000, "scan waits for pending requests");
+    check_calendar_action(&model, PTC_UI_CALENDAR_IMPORT, false, 1000, "import waits for pending requests");
+    model.overlay = PTC_UI_OVERLAY_CALENDAR_FORMAT;
+    check_hit(hit_center(&model, ptc_ui_cancel_rect(model.overlay)),
+        PTC_UI_HIT_OVERLAY_CANCEL, 0, "format help provides touch back");
+    check_hit(hit_center(&model, ptc_ui_calendar_manager_tab_rect(0)),
+        PTC_UI_HIT_NONE, 0, "format help blocks underlying tab touches");
+    check_true(ptc_ui_cancel_overlay(&model), "format help can close while refreshing");
+    check_int(model.overlay, PTC_UI_OVERLAY_CALENDAR_MANAGER, "format back restores calendar manager");
+    check_int(model.calendar_manager_selected, 8, "format back preserves selected file");
+    check_int(model.calendar_manager_page, 2, "format back preserves file page");
+}
+
+static void test_calendar_rule_editor_entries(void)
+{
+    PtcUiModel model = {0};
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_PLAN;
+    model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
+    model.bedtime_section = PTC_UI_BEDTIME_CALENDAR;
+    model.bedtime_dirty = model.school_dirty = true;
+    model.draft_bedtime_policy.calendar_enabled = true;
+    model.draft_school_policy.pause_on_holidays = true;
+    PtcBedtimePolicy bedtime = model.draft_bedtime_policy;
+    PtcSchoolPolicy school = model.draft_school_policy;
+
+    for (int field = 1; field <= 2; ++field) {
+        model.selected_index = field;
+        ptc_ui_move_bedtime_focus(&model, 0, 1);
+        check_int(model.selected_index, PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD, "down from bedtime rule reaches calendars");
+    }
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 3, "right from calendars reaches discard");
+    ptc_ui_move_bedtime_focus(&model, -1, 0);
+    check_int(model.selected_index, PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD, "left from discard returns to calendars");
+    ptc_ui_move_bedtime_focus(&model, 0, -1);
+    check_int(model.selected_index, 2, "up from calendars returns to a rule");
+
+    for (int i = 0; i < 2; ++i) {
+        bool school_page = i == 1;
+        int field = school_page ? PTC_UI_SCHOOL_CALENDAR : PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD;
+        PtcUiBedtimeSection section = school_page ? PTC_UI_BEDTIME_SCHOOL : PTC_UI_BEDTIME_CALENDAR;
+        model.bedtime_section = section;
+        if (school_page) {
+            model.selected_index = PTC_UI_SCHOOL_HOLIDAYS;
+            check_int(ptc_ui_school_focus_target(&model, 0, -1), field, "up from school holiday switch reaches calendars");
+        }
+        model.selected_index = field;
+        check_hit(hit_center(&model, ptc_ui_bedtime_field_rect(section, field)),
+            PTC_UI_HIT_BEDTIME_FIELD, field, "calendar entry has its own touch target");
+        model.waiting = true;
+        check_true(!ptc_ui_open_calendar_manager(&model), "editor entry waits for pending requests");
+        model.waiting = false;
+        model.disable_flag_present = true;
+        check_true(ptc_ui_open_calendar_manager(&model), "editor entry opens in read-only mode");
+        check_true(ptc_ui_cancel_overlay(&model), "calendar manager returns to its editor");
+        check_int(model.bedtime_section, section, "return preserves editor section");
+        check_int(model.selected_index, field, "return preserves focus");
+        check_true(model.bedtime_dirty && model.school_dirty &&
+            memcmp(&model.draft_bedtime_policy, &bedtime, sizeof(bedtime)) == 0 &&
+            memcmp(&model.draft_school_policy, &school, sizeof(school)) == 0, "calendar round trip preserves both drafts");
+    }
 }
 
 static void test_calendar_nearest_page(void)
@@ -6055,6 +6178,7 @@ int main(void)
     test_calendar_update_tab();
     test_calendar_nearest_page();
     test_calendar_manager_surface();
+    test_calendar_rule_editor_entries();
     test_language_and_short_weekly_limits();
     test_quota_recheck_decisions();
     test_global_time_projection_and_direct_inputs();

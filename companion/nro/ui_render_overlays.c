@@ -9,10 +9,22 @@ void draw_subpage_shell(uint32_t *pixels, uint32_t stride, const PtcUiModel *mod
     draw_header(pixels, stride, page_name, subtitle);
     draw_time_status_bar(pixels, stride, model);
 
-    draw_subpage_nav(pixels, stride, back_label, path);
+    bool calendar = model->overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER;
+    if (calendar) {
+        PtcUiRect back = ptc_ui_calendar_manager_back_rect();
+        int x = back.x + back.w + 20;
+        char fitted[128];
+        fit_text(fitted, sizeof(fitted), path, 18, ptc_ui_calendar_manager_track_rect().x - x - 12);
+        home_button(pixels, stride, back, back_label, false, false, false);
+        draw_text(pixels, stride, x, back.y + 25, fitted, 18, UI_MUTED);
+        fill_rect(pixels, stride, (UiRect){0, 652, SCREEN_WIDTH, 68}, UI_SURFACE);
+        draw_line(pixels, stride, 0, 652, SCREEN_WIDTH - 1, 652, 1, UI_BORDER);
+    } else {
+        draw_subpage_nav(pixels, stride, back_label, path);
+    }
 
     draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(), back_label);
-    if (model->message[0]) {
+    if (!calendar && model->message[0]) {
         char fitted[256];
         fit_text(fitted, sizeof(fitted), model->message, 14, 330);
         draw_text(pixels, stride, 640, 692, fitted, 14, UI_WARNING_TEXT);

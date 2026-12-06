@@ -270,7 +270,15 @@ bool ptc_ui_open_home_details(PtcUiModel *model);
 bool ptc_ui_open_notice_details(PtcUiModel *model);
 bool ptc_ui_home_notice_expanded(const PtcUiModel *model);
 
-bool ptc_ui_calendar_update_action_enabled(const PtcUiModel *model, int action);
+bool ptc_ui_open_calendar_manager(PtcUiModel *model);
+int ptc_ui_calendar_list_page_size(int tab);
+int ptc_ui_calendar_pages(const PtcUiModel *model);
+int ptc_ui_calendar_row_index(const PtcUiModel *model, int row);
+bool ptc_ui_calendar_select_index(PtcUiModel *model, int index);
+void ptc_ui_calendar_move_sources_focus(PtcUiModel *model, int horizontal, int vertical);
+bool ptc_ui_calendar_action_enabled(const PtcUiModel *model, PtcUiCalendarAction action, int64_t now);
+const char *ptc_ui_calendar_region_name(const PtcUiModel *model);
+int ptc_ui_school_focus_target(const PtcUiModel *model, int horizontal, int vertical);
 bool ptc_ui_update_action_enabled(const PtcUiModel *model, int action);
 bool ptc_ui_update_can_resume_backup(const PtcUiModel *model);
 bool ptc_ui_update_badge_visible(const PtcUiModel *model);

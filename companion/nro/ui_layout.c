@@ -824,6 +824,7 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
         case PTC_UI_SCHOOL_UNSKIP: return (PtcUiRect){1038, 518, 172, 36};
         case PTC_UI_SCHOOL_DISCARD: return (PtcUiRect){838, 578, 180, 54};
         case PTC_UI_SCHOOL_SAVE: return (PtcUiRect){1030, 578, 196, 54};
+        case PTC_UI_SCHOOL_CALENDAR: return (PtcUiRect){1086, 178, 124, 26};
         default: return (PtcUiRect){0, 0, 0, 0};
         }
     }
@@ -843,6 +844,7 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
         if (index == 2) return (PtcUiRect){446, 308, 376, 240};
         if (index == 3) return (PtcUiRect){838, 578, 180, 54};
         if (index == 4) return (PtcUiRect){1030, 578, 196, 54};
+        if (index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD) return (PtcUiRect){588, 574, 218, 44};
     } else if (section == PTC_UI_BEDTIME_SCHEDULED) {
         if (index == 0) return (PtcUiRect){68, 240, 740, 48};
         if (index == 1) return (PtcUiRect){68, 338, 362, 56};
@@ -1102,19 +1104,64 @@ PtcUiRect ptc_ui_holiday_manage_rect(void)
 PtcUiRect ptc_ui_calendar_manager_tab_rect(int index)
 {
     if (index < 0 || index > 2) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){110 + index * 205, 113, 191, 42};
+    PtcUiRect track = ptc_ui_calendar_manager_track_rect();
+    return (PtcUiRect){track.x + 54 + index * 184, track.y + 4, 182, track.h - 8};
+}
+
+PtcUiRect ptc_ui_calendar_manager_track_rect(void)
+{
+    return (PtcUiRect){568, 116, 658, 44};
+}
+
+PtcUiRect ptc_ui_calendar_manager_shoulder_rect(int direction)
+{
+    PtcUiRect track = ptc_ui_calendar_manager_track_rect();
+    return (PtcUiRect){track.x + (direction < 0 ? 6 : track.w - 46), track.y + 5, 40, 34};
+}
+
+PtcUiRect ptc_ui_calendar_manager_back_rect(void)
+{
+    return ptc_ui_advanced_back_rect();
 }
 
 PtcUiRect ptc_ui_calendar_manager_row_rect(int index)
 {
-    if (index < 0 || index >= 6) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){110, 176 + index * 68, 520, 60};
+    if (index < 0 || index >= PTC_UI_CALENDAR_REGION_PAGE_SIZE) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){68, 214 + index * 62, 414, 56};
 }
 
-PtcUiRect ptc_ui_calendar_manager_nav_rect(int index)
+PtcUiRect ptc_ui_calendar_import_row_rect(int index)
 {
-    if (index < 0 || index > 5) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){110 + index * 178, 596, 170, 48};
+    if (index < 0 || index >= PTC_UI_CALENDAR_IMPORT_PAGE_SIZE) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){612, 232 + index * 50, 598, 44};
+}
+
+PtcUiRect ptc_ui_calendar_manager_nav_rect(int tab, PtcUiCalendarAction action)
+{
+    if (action == PTC_UI_CALENDAR_BACK) return ptc_ui_settings_page_back_rect();
+    if (action == PTC_UI_CALENDAR_REFRESH) return ptc_ui_settings_page_footer_rect(1);
+    if (action == PTC_UI_CALENDAR_PREV_PAGE || action == PTC_UI_CALENDAR_NEXT_PAGE) {
+        bool next = action == PTC_UI_CALENDAR_NEXT_PAGE;
+        if (tab == 0) return (PtcUiRect){next ? 1104 : 774, 185, 106, 42};
+        if (tab == 1) return (PtcUiRect){next ? 376 : 68, 590, 106, 34};
+        return (PtcUiRect){next ? 1104 : 612, 438, 106, 34};
+    }
+    if (tab == 0) {
+        if (action == PTC_UI_CALENDAR_PREV_YEAR) return (PtcUiRect){520, 185, 50, 42};
+        if (action == PTC_UI_CALENDAR_NEXT_YEAR) return (PtcUiRect){698, 185, 50, 42};
+    } else if (tab == 1) {
+        if (action == PTC_UI_CALENDAR_APPLY) return (PtcUiRect){996, 574, 214, 48};
+    } else if (tab == 2) {
+        switch (action) {
+        case PTC_UI_CALENDAR_CHECK: return (PtcUiRect){70, 358, 492, 48};
+        case PTC_UI_CALENDAR_STARTUP: return (PtcUiRect){70, 426, 492, 62};
+        case PTC_UI_CALENDAR_FORMAT: return (PtcUiRect){926, 186, 136, 34};
+        case PTC_UI_CALENDAR_SCAN: return (PtcUiRect){1072, 186, 138, 34};
+        case PTC_UI_CALENDAR_IMPORT: return (PtcUiRect){962, 568, 248, 50};
+        default: break;
+        }
+    }
+    return (PtcUiRect){0, 0, 0, 0};
 }
 
 PtcUiRect ptc_ui_holiday_page_action_rect(int index)
@@ -1237,9 +1284,12 @@ static void dialog_dims(PtcUiOverlay overlay, int *width, int *height)
         *width = 1120;
         *height = 650;
         break;
+    case PTC_UI_OVERLAY_CALENDAR_MANAGER:
+        *width = 1280;
+        *height = 720;
+        break;
     case PTC_UI_OVERLAY_SCHEDULED:
     case PTC_UI_OVERLAY_DAY_DECISION:
-    case PTC_UI_OVERLAY_CALENDAR_MANAGER:
         *width = 1120;
         *height = 640;
         break;
@@ -1669,7 +1719,8 @@ PtcUiRect ptc_ui_cancel_rect(PtcUiOverlay overlay)
     if (overlay == PTC_UI_OVERLAY_BEDTIME_LEAVE) return bedtime_leave_button_rect(dialog, 1);
     if (settings_page_overlay(overlay) || overlay == PTC_UI_OVERLAY_SCHEDULED ||
         overlay == PTC_UI_OVERLAY_AUTONOMY || overlay == PTC_UI_OVERLAY_QR ||
-        overlay == PTC_UI_OVERLAY_GRANT_LOCAL || overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY)
+        overlay == PTC_UI_OVERLAY_GRANT_LOCAL || overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY ||
+        overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER)
         return ptc_ui_settings_page_back_rect();
     if (overlay == PTC_UI_OVERLAY_SUPPORT_GUIDE)
         return ptc_ui_settings_page_primary_rect();

@@ -174,6 +174,10 @@ void poll_result(UiState *ui, bool force)
         saved_holiday_enabled = ui->model.draft_holiday_enabled;
         saved_holiday_rule = ui->model.draft_holiday_rule;
         saved_makeup_rule = ui->model.draft_makeup_workday_rule;
+        uint16_t previous_day = ui->model.day_index;
+        bool had_status = ui->model.status_loaded;
+        char previous_calendar[sizeof(ui->model.calendar_option_id)];
+        memcpy(previous_calendar, ui->model.calendar_option_id, sizeof(previous_calendar));
         if (!ptc_ui_apply_result_json(&ui->model, ui->last_result)) {
             if (ui->model.setup_activation_pending) {
                 ui->waiting = true;
@@ -350,8 +354,15 @@ void poll_result(UiState *ui, bool force)
             }
         }
 #endif
-        if (ui->model.overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER)
+        if (ui->model.overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER ||
+            ui->model.overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT) {
+            if (strcmp(ui->model.result_status, "ok") == 0 &&
+                (strcmp(ui->model.result_type, "activate_holiday_calendar") == 0 ||
+                 !had_status || previous_day != ui->model.day_index ||
+                 strcmp(previous_calendar, ui->model.calendar_option_id) != 0))
+                calendar_manager_update_schedule(ui);
             calendar_manager_refresh(ui);
+        }
         if (strcmp(ui->model.result_type, "clear_redemption_history") == 0) {
             bool cleared = strcmp(ui->model.result_status, "ok") == 0;
             open_redemption_history(ui);

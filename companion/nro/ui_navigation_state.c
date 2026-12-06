@@ -637,6 +637,27 @@ void ptc_ui_format_dock_preview(const PtcUiModel *model, int64_t now, char *out,
     }
 }
 
+int ptc_ui_school_focus_target(const PtcUiModel *model, int horizontal, int vertical)
+{
+    PtcUiRect from = ptc_ui_school_field_rect(model, model->selected_index);
+    int best = model->selected_index;
+    int best_distance = INT_MAX;
+    for (int index = 0; index < PTC_UI_SCHOOL_FIELD_COUNT; ++index) {
+        if (!ptc_ui_school_field_visible(model, index)) continue;
+        PtcUiRect candidate = ptc_ui_school_field_rect(model, index);
+        int dx = (candidate.x + candidate.w / 2) - (from.x + from.w / 2);
+        int dy = (candidate.y + candidate.h / 2) - (from.y + from.h / 2);
+        int advance = vertical ? dy * vertical : dx * horizontal;
+        if (advance <= 0) continue;
+        int nearest = advance + 3 * abs(vertical ? dx : dy);
+        if (nearest < best_distance) {
+            best = index;
+            best_distance = nearest;
+        }
+    }
+    return best;
+}
+
 void ptc_ui_move_bedtime_focus(PtcUiModel *model, int horizontal, int vertical)
 {
     PtcUiRect current;
@@ -652,7 +673,7 @@ void ptc_ui_move_bedtime_focus(PtcUiModel *model, int horizontal, int vertical)
         model->bedtime_section = PTC_UI_BEDTIME_WEEKLY;
     }
     field_count = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 19 :
-        (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? 5 : 6);
+        (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? PTC_UI_BEDTIME_CALENDAR_FIELD_COUNT : 6);
 
     if (model->bedtime_master_focused) {
         if (horizontal > 0) {

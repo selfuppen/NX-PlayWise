@@ -376,6 +376,11 @@ void school_page_action(UiState *ui, int field)
     PtcSchoolPolicy *draft = &model->draft_school_policy;
     if (ui->waiting || !ptc_ui_school_field_visible(model, field)) return;
     model->selected_index = field;
+    if (field == PTC_UI_SCHOOL_CALENDAR) {
+        model->parent_footer_focused = false;
+        open_calendar_manager(ui);
+        return;
+    }
     if (field == PTC_UI_SCHOOL_SKIP || field == PTC_UI_SCHOOL_UNSKIP) {
         request_school_skip(ui, field == PTC_UI_SCHOOL_UNSKIP, false);
         return;

@@ -707,6 +707,194 @@ static int save_preview(const char *directory, const char *module, const char *n
     return fclose(file) != 0;
 }
 
+static int save_calendar_scene(const char *directory, const char *name, PtcUiModel *model,
+                               bool dark, PtcUiTextId required, UiRect area)
+{
+    int failed;
+    int first = 0;
+    bool found = false;
+    const char *label = ptc_ui_text(required);
+    /* Candidate buttons draw the A keycap and its caption separately. */
+    const char *caption = strncmp(label, "A ", 2) == 0 ? label + 2 : label;
+    memset(&action_trace, 0, sizeof(action_trace));
+    action_trace.enabled = true;
+    failed = save_preview(directory, "holiday", name, model, dark);
+    action_trace.enabled = false;
+    if (!action_trace.count) return failed; /* Scene omitted by preview selection. */
+    if (model->overlay != PTC_UI_OVERLAY_NONE) {
+        const char *title = ptc_ui_text(model->overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT ?
+            PTC_UI_T_CALENDAR_FORMAT_TITLE : PTC_UI_T_REGION_CALENDAR_MANAGER);
+        for (int i = 0; i < action_trace.count; ++i)
+            if (strcmp(action_trace.text[i], title) == 0) first = i;
+    }
+    for (int i = first; i < action_trace.count; ++i) {
+        UiRect a = action_trace.bounds[i];
+        if (a.x < area.x || a.x >= area.x + area.width ||
+            a.y < area.y || a.y >= area.y + area.height) continue;
+        if (strcmp(action_trace.text[i], caption) == 0) found = true;
+        if (a.x + a.width > area.x + area.width || a.y + a.height > area.y + area.height) {
+            fprintf(stderr, "FAIL: %s text outside its area: %s\n", name, action_trace.text[i]);
+            failed = 1;
+        }
+        for (int j = i + 1; j < action_trace.count; ++j) {
+            UiRect b = action_trace.bounds[j];
+            if (a.x < b.x + b.width && a.x + a.width > b.x &&
+                a.y < b.y + b.height && a.y + a.height > b.y) {
+                fprintf(stderr, "FAIL: %s text overlap: %s / %s\n", name, action_trace.text[i], action_trace.text[j]);
+                failed = 1;
+            }
+        }
+    }
+    if (model->overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT) {
+        static const PtcUiTextId links[] = {PTC_UI_T_CALENDAR_FORMAT_DOCUMENT, PTC_UI_T_CALENDAR_FORMAT_DOCUMENT_GITEE};
+        for (unsigned link = 0; link < sizeof(links) / sizeof(links[0]); ++link) {
+            const char *url = ptc_ui_text(links[link]);
+            const char *tail = strchr(url, '\n');
+            bool start_visible = false, end_visible = false;
+            for (int i = first; tail && i < action_trace.count; ++i) {
+                if (strlen(action_trace.text[i]) == (size_t)(tail - url) &&
+                    strncmp(action_trace.text[i], url, (size_t)(tail - url)) == 0) start_visible = true;
+                if (strcmp(action_trace.text[i], tail + 1) == 0) end_visible = true;
+            }
+            if (!start_visible || !end_visible) {
+                fprintf(stderr, "FAIL: %s documentation URL %u clipped\n", name, link);
+                failed = 1;
+            }
+        }
+    }
+    if (!found) {
+        fprintf(stderr, "FAIL: %s missing full label: %s\n", name, ptc_ui_text(required));
+        failed = 1;
+    }
+    return failed;
+}
+
+static int render_calendar_scenes(const char *directory, const PtcUiModel *baseline)
+{
+    int failed = 0;
+    for (int dark = 0; dark < 2; ++dark) {
+        PtcUiModel model = *baseline;
+        UiRect stage = {54, 116, 1172, 592};
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_PLAN;
+        model.plan_page = PTC_UI_PLAN_PAGE_HOLIDAY;
+        model.message[0] = '\0';
+        model.calendar_builtin = true;
+        model.calendar_update_warning = false;
+        model.status_loaded = true;
+        model.status_updated_at = ptc_ui_render_now();
+        (void)ptc_day_index_from_date(2026, 2, 18, &model.day_index);
+        (void)ptc_ui_open_calendar_manager(&model);
+        model.holiday_calendar_year = 2026;
+        model.holiday_calendar_has_next_year = true;
+        failed |= save_calendar_scene(directory, "calendar-schedule", &model, dark,
+            PTC_UI_T_CALENDAR_NAME_SPRING, stage);
+
+        PtcImportedCalendarYear imported = {0};
+        uint16_t jan1 = 0;
+        imported.year = 2026;
+        imported.group_count = 2;
+        imported.holiday_day_count = 4;
+        imported.workday_count = 1;
+        imported.groups[0].first_day_index = model.day_index - 6;
+        imported.groups[0].last_day_index = model.day_index - 5;
+        imported.groups[1].first_day_index = model.day_index;
+        imported.groups[1].last_day_index = model.day_index + 1;
+        snprintf(imported.groups[0].name, sizeof(imported.groups[0].name), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_NAME_NEW_YEAR));
+        snprintf(imported.groups[1].name, sizeof(imported.groups[1].name), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_NAME_SPRING));
+        (void)ptc_day_index_from_date(imported.year, 1, 1, &jan1);
+        imported.days[model.day_index - jan1 + 2] = PTC_CALENDAR_DAY_MAKEUP_WORKDAY;
+        model.calendar_builtin = false;
+        snprintf(model.calendar_region_name, sizeof(model.calendar_region_name), "Custom region");
+        model.holiday_calendar_data = &imported;
+        failed |= save_calendar_scene(directory, "calendar-schedule-imported", &model, dark,
+            PTC_UI_T_MAKEUP_WORKDAY, stage);
+        model.holiday_calendar_data = NULL;
+        model.holiday_calendar_year = 0;
+        model.holiday_calendar_has_next_year = false;
+        model.calendar_update_warning = true;
+        failed |= save_calendar_scene(directory, "calendar-schedule-empty", &model, dark,
+            PTC_UI_T_CALENDAR_SCHEDULE_GUIDE, stage);
+        model.holiday_calendar_year = 2026;
+
+        model.calendar_manager_tab = 1;
+        model.calendar_manager_count = 8;
+        (void)ptc_ui_calendar_select_index(&model, 1);
+        for (int i = 0; i < model.calendar_manager_count; ++i) {
+            PtcUiCalendarRow *row = &model.calendar_manager_rows[i];
+            if (i == 0) snprintf(row->title, sizeof(row->title), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_BUILTIN_CHINA));
+            else snprintf(row->title, sizeof(row->title), "Regional calendar for community %d", i);
+            snprintf(row->detail, sizeof(row->detail), "2026, 2027, 2028");
+            row->status = i == 0 ? PTC_UI_CALENDAR_ROW_ACTIVE : i == 1 ?
+                PTC_UI_CALENDAR_ROW_PENDING : PTC_UI_CALENDAR_ROW_IMPORTED;
+        }
+        snprintf(model.calendar_pending_option_id, sizeof(model.calendar_pending_option_id), "region");
+        model.calendar_region_preview.available = true;
+        model.calendar_region_preview.quota = (PtcDayRule){PTC_RULE_MODE_LIMIT, 60};
+        model.calendar_region_preview.bedtime_active = true;
+        model.calendar_region_preview.day_count = 7;
+        for (unsigned i = 0; i < 7; ++i) {
+            model.calendar_region_preview.days[i] = (PtcUiCalendarPreviewDay){
+                (uint16_t)(model.day_index + i), (PtcCalendarDayType)(i % 3), i < 6
+            };
+        }
+        failed |= save_calendar_scene(directory, "calendar-regions", &model, dark, PTC_UI_T_CALENDAR_APPLY_BUTTON, stage);
+
+        model.calendar_manager_tab = 2;
+        model.calendar_manager_count = 9;
+        model.calendar_check_on_startup = true;
+        (void)ptc_ui_calendar_select_index(&model, 5);
+        model.calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_FILE;
+        for (int i = 0; i < model.calendar_manager_count; ++i)
+            snprintf(model.calendar_manager_rows[i].title, sizeof(model.calendar_manager_rows[i].title),
+                "regional-schedule-and-makeup-days-%d.json", 2026 + i);
+        snprintf(model.calendar_pending_file, sizeof(model.calendar_pending_file), "%.80s", model.calendar_manager_rows[5].title);
+        model.calendar_preview_count = 2;
+        snprintf(model.calendar_preview_lines[0], sizeof(model.calendar_preview_lines[0]), "Community region (region) - 2031");
+        snprintf(model.calendar_preview_lines[1], sizeof(model.calendar_preview_lines[1]),
+            ptc_ui_text(PTC_UI_T_CALENDAR_DATES_SUMMARY), 14u, 2u);
+        failed |= save_calendar_scene(directory, "calendar-import", &model, dark, PTC_UI_T_CALENDAR_IMPORT_BUTTON, stage);
+
+        model.calendar_manager_count = model.calendar_preview_count = 0;
+        model.calendar_manager_page = 0;
+        model.calendar_manager_selected = -1;
+        model.calendar_pending_file[0] = '\0';
+        model.calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_STARTUP;
+        failed |= save_calendar_scene(directory, "calendar-import-empty", &model, dark, PTC_UI_T_CALENDAR_IMPORT_PATH, stage);
+
+        model.overlay = PTC_UI_OVERLAY_CALENDAR_FORMAT;
+        snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_TITLE));
+        failed |= save_calendar_scene(directory, "calendar-format", &model, dark, PTC_UI_T_CALENDAR_FORMAT_REQUIRED,
+            to_uirect(ptc_ui_dialog_for(model.overlay)));
+
+        model.overlay = PTC_UI_OVERLAY_NONE;
+        model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
+        model.bedtime_section = PTC_UI_BEDTIME_CALENDAR;
+        model.calendar_update_warning = false;
+        model.status_loaded = true;
+        model.draft_bedtime_policy.enabled = model.draft_bedtime_policy.calendar_enabled = true;
+        model.selected_index = PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD;
+        model.bedtime_section_focused = model.bedtime_master_focused = model.parent_footer_focused = false;
+        failed |= save_calendar_scene(directory, "calendar-bedtime", &model, dark,
+            PTC_UI_T_CALENDAR_BEDTIME_MANAGE, (UiRect){54, 560, 768, 72});
+        model.calendar_update_warning = true;
+        model.draft_bedtime_policy.enabled = false;
+        failed |= save_calendar_scene(directory, "calendar-bedtime-uncovered", &model, dark,
+            PTC_UI_T_CALENDAR_BEDTIME_MANAGE, (UiRect){54, 560, 768, 72});
+
+        model.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
+        model.selected_index = PTC_UI_SCHOOL_CALENDAR;
+        model.draft_school_policy.enabled = model.draft_school_policy.pause_on_holidays = true;
+        model.calendar_update_warning = false;
+        failed |= save_calendar_scene(directory, "calendar-school", &model, dark,
+            PTC_UI_T_CALENDAR_SCHOOL_MANAGE, (UiRect){838, 172, 388, 224});
+        model.calendar_update_warning = true;
+        failed |= save_calendar_scene(directory, "calendar-school-uncovered", &model, dark,
+            PTC_UI_T_CALENDAR_SCHOOL_WARNING, (UiRect){838, 172, 388, 224});
+    }
+    return failed;
+}
+
 static int check_dock_editor(const PtcUiModel *baseline)
 {
     int failed = 0;
@@ -795,19 +983,8 @@ static int render_visual_matrix(const char *directory, const PtcUiModel *baselin
             model.draft_autonomy_policy.daily_buffer_minutes = 10;
             model.draft_eye_care_policy.play_minutes = 40;
             model.draft_eye_care_policy.rest_minutes = 10;
-            model.calendar_manager_count = 6;
-            model.calendar_manager_selected = 2;
-            snprintf(model.calendar_pending_option_id, sizeof(model.calendar_pending_option_id), "JP");
-            for (int i = 0; i < 6; ++i) {
-                snprintf(model.calendar_manager_rows[i].title, sizeof(model.calendar_manager_rows[i].title),
-                    "JP-%d", 2026 + i);
-                snprintf(model.calendar_manager_rows[i].detail, sizeof(model.calendar_manager_rows[i].detail),
-                    "%s", ptc_ui_text(PTC_UI_T_CALENDAR_USER_IMPORT));
-            }
-            model.calendar_preview_count = 12;
-            for (int i = 0; i < 12; ++i)
-                snprintf(model.calendar_preview_lines[i], sizeof(model.calendar_preview_lines[i]),
-                    "%s", ptc_ui_text(i == 0 ? PTC_UI_T_CALENDAR_BUILTIN_CHINA : PTC_UI_T_CALENDAR_UNCOVERED));
+            model.calendar_builtin = true;
+            model.holiday_calendar_year = 2026;
             model.draft_scheduled_override = (PtcScheduledOverride){true, 2380, 2386, {PTC_RULE_MODE_LIMIT, 120}};
             model.bedtime_policy = rules.bedtime;
             model.draft_bedtime_policy = rules.bedtime;
@@ -827,27 +1004,6 @@ static int render_visual_matrix(const char *directory, const PtcUiModel *baselin
                     qrcodegen_Ecc_LOW, 1, 40, qrcodegen_Mask_AUTO, true)) return 1;
             snprintf(name, sizeof(name), "matrix-overlay-%02d", overlay);
             failed |= save_preview(directory, "matrix", name, &model, dark != 0);
-            if (overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER) {
-                model.calendar_manager_tab = 1;
-                model.calendar_preview_count = 12;
-                snprintf(model.calendar_preview_lines[0], sizeof(model.calendar_preview_lines[0]),
-                    "JP (JP) - 2028");
-                snprintf(model.calendar_preview_lines[1], sizeof(model.calendar_preview_lines[1]),
-                    ptc_ui_text(PTC_UI_T_CALENDAR_DATES_SUMMARY), 14u, 2u);
-                for (int i = 2; i < 12; ++i)
-                    snprintf(model.calendar_preview_lines[i], sizeof(model.calendar_preview_lines[i]),
-                        "2028-%02d-01 - 2028-%02d-02", i, i);
-                for (int i = 0; i < 6; ++i) {
-                    snprintf(model.calendar_manager_rows[i].title,
-                        sizeof(model.calendar_manager_rows[i].title), "JP-%d.json", 2026 + i);
-                    snprintf(model.calendar_manager_rows[i].detail,
-                        sizeof(model.calendar_manager_rows[i].detail), "%s",
-                        ptc_ui_text(PTC_UI_T_CALENDAR_USER_IMPORT));
-                }
-                failed |= save_preview(directory, "holiday", "calendar-import", &model, dark != 0);
-                model.calendar_manager_count = model.calendar_preview_count = 0;
-                failed |= save_preview(directory, "holiday", "calendar-import-empty", &model, dark != 0);
-            }
         }
         for (int parent = 0; parent < 2; ++parent) {
             for (int state = 0; state < 6; ++state) {
@@ -3643,6 +3799,7 @@ static int render_language_pass(const char *root_dir, const char *subdir, PtcUiL
         ptc_ui_theme_set_style((PtcUiThemeStyle)style);
         failed |= render_update_previews(styled_dir, &model);
         failed |= render_all_previews(styled_dir, &model);
+        failed |= render_calendar_scenes(styled_dir, &model);
         failed |= render_eye_care_previews(styled_dir, &model);
         failed |= render_dock_previews(styled_dir, &model);
         failed |= render_config_backup_previews(styled_dir, &model);

@@ -54,6 +54,7 @@ void finish_quota_recheck(UiState *ui, bool success) { (void)ui; (void)success; 
 void finish_today_limit_refresh(UiState *ui, bool success) { (void)ui; (void)success; }
 void show_pending_redemption(UiState *ui) { (void)ui; }
 void calendar_manager_refresh(UiState *ui) { (void)ui; }
+void calendar_manager_update_schedule(UiState *ui) { (void)ui; }
 void open_redemption_history(UiState *ui) { (void)ui; }
 void open_activity_history(UiState *ui) { (void)ui; }
 void open_offline_code_input(UiState *ui) { (void)ui; }

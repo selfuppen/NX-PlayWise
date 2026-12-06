@@ -246,7 +246,6 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_HOLIDAY_CALENDAR:
     case PTC_UI_HIT_CALENDAR_MANAGER:
-        ptc_audio_play(PTC_SE_POPUP);
         ui->model.selected_index = 6;
         open_calendar_manager(ui);
         break;
@@ -758,6 +757,10 @@ void handle_touch(UiState *ui, int x, int y)
                        (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED && hit.index == 5)) {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 save_bedtime_from_page(ui);
+            } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_CALENDAR &&
+                       hit.index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD) {
+                ui->model.parent_footer_focused = false;
+                open_calendar_manager(ui);
             } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_CALENDAR && hit.index == 0) {
                 ptc_audio_play(PTC_SE_TOGGLE);
                 ui->model.draft_bedtime_policy.calendar_enabled =

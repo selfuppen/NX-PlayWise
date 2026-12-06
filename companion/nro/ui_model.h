@@ -102,7 +102,7 @@ typedef enum {
     PTC_UI_SCHOOL_DATE_START, PTC_UI_SCHOOL_DATE_LENGTH, PTC_UI_SCHOOL_EDIT_DATE,
     PTC_UI_SCHOOL_COPY, PTC_UI_SCHOOL_TIME_FIRST, PTC_UI_SCHOOL_TIME_LAST = PTC_UI_SCHOOL_TIME_FIRST + 8,
     PTC_UI_SCHOOL_SKIP, PTC_UI_SCHOOL_UNSKIP, PTC_UI_SCHOOL_DISCARD, PTC_UI_SCHOOL_SAVE,
-    PTC_UI_SCHOOL_FIELD_COUNT
+    PTC_UI_SCHOOL_CALENDAR, PTC_UI_SCHOOL_FIELD_COUNT
 } PtcUiSchoolField;
 
 typedef enum {
@@ -343,11 +343,53 @@ typedef enum {
     PTC_UI_OPERATION_CONFIRM_SCHOOL = 45
 } PtcUiOperation;
 
+enum {
+    PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE = 4,
+    PTC_UI_CALENDAR_REGION_PAGE_SIZE = 6,
+    PTC_UI_CALENDAR_IMPORT_PAGE_SIZE = 4,
+    PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD = 5,
+    PTC_UI_BEDTIME_CALENDAR_FIELD_COUNT = 6
+};
+
+typedef enum {
+    PTC_UI_CALENDAR_PREV_PAGE, PTC_UI_CALENDAR_NEXT_PAGE,
+    PTC_UI_CALENDAR_APPLY, PTC_UI_CALENDAR_FORMAT, PTC_UI_CALENDAR_REFRESH,
+    PTC_UI_CALENDAR_BACK, PTC_UI_CALENDAR_PREV_YEAR, PTC_UI_CALENDAR_NEXT_YEAR,
+    PTC_UI_CALENDAR_CHECK, PTC_UI_CALENDAR_STARTUP,
+    PTC_UI_CALENDAR_SCAN, PTC_UI_CALENDAR_IMPORT, PTC_UI_CALENDAR_ACTION_COUNT
+} PtcUiCalendarAction;
+
+typedef enum {
+    PTC_UI_CALENDAR_FOCUS_CHECK, PTC_UI_CALENDAR_FOCUS_STARTUP,
+    PTC_UI_CALENDAR_FOCUS_FORMAT, PTC_UI_CALENDAR_FOCUS_SCAN,
+    PTC_UI_CALENDAR_FOCUS_FILE, PTC_UI_CALENDAR_FOCUS_IMPORT
+} PtcUiCalendarFocus;
+
+typedef enum {
+    PTC_UI_CALENDAR_ROW_IMPORTED, PTC_UI_CALENDAR_ROW_ACTIVE,
+    PTC_UI_CALENDAR_ROW_PENDING, PTC_UI_CALENDAR_ROW_BUILTIN
+} PtcUiCalendarRowStatus;
+
 typedef struct {
     char id[81];
     char title[96];
     char detail[112];
+    PtcUiCalendarRowStatus status;
 } PtcUiCalendarRow;
+
+typedef struct {
+    uint16_t day_index;
+    PtcCalendarDayType kind;
+    bool covered;
+} PtcUiCalendarPreviewDay;
+
+typedef struct {
+    bool available;
+    PtcDayRule quota;
+    bool bedtime_active;
+    unsigned int day_count;
+    PtcUiCalendarPreviewDay days[7];
+} PtcUiCalendarPreview;
 
 typedef enum {
     PTC_UI_DECISION_UNKNOWN = 0,
@@ -690,7 +732,7 @@ typedef struct {
     bool holiday_calendar_has_next_year;
     int holiday_last_rule;
     int calendar_manager_tab;
-    int calendar_sources_subpanel;
+    PtcUiCalendarFocus calendar_sources_focus;
     int calendar_update_status;
     bool calendar_check_on_startup;
     bool calendar_check_unavailable;
@@ -698,6 +740,7 @@ typedef struct {
     int calendar_manager_selected;
     int calendar_manager_page;
     PtcUiCalendarRow calendar_manager_rows[96];
+    PtcUiCalendarPreview calendar_region_preview;
     char calendar_preview_lines[12][144];
     int calendar_preview_count;
     char calendar_pending_file[81];

@@ -1244,7 +1244,7 @@ static void draw_bedtime_calendar_section(uint32_t *pixels, uint32_t stride, con
     bool focus_active = !model->bedtime_section_focused && !model->parent_footer_focused && !model->bedtime_master_focused;
 
     /* Field 0: Holiday Calendar Switch Card */
-    UiRect master = to_uirect(ptc_ui_bedtime_field_rect(1, 0));
+    UiRect master = to_uirect(ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_CALENDAR, 0));
     bool f0 = focus_active && model->selected_index == 0;
     draw_plan_card(pixels, stride, master, f0);
     UiRect cal_toggle = {master.x + master.width - 74, master.y + (master.height - 28) / 2, 58, 28};
@@ -1256,7 +1256,21 @@ static void draw_bedtime_calendar_section(uint32_t *pixels, uint32_t stride, con
     UiRect st_pill = {cal_toggle.x - st_w - 14, master.y + (master.height - 26) / 2, st_w, 26};
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAY_CALENDAR), 18,
              st_pill.x - (master.x + 18) - 12);
-    draw_text_bold(pixels, stride, master.x + 18, master.y + 40, fitted, 18, UI_INK);
+    draw_text_bold(pixels, stride, master.x + 18, master.y + 27, fitted, 18, UI_INK);
+    char source[256];
+    uint16_t year = model->holiday_calendar_year;
+    uint8_t month, day;
+    (void)ptc_date_from_day_index(model->day_index, &year, &month, &day);
+    if (model->calendar_update_warning)
+        snprintf(source, sizeof(source), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_BEDTIME_WARNING));
+    else if (model->status_loaded)
+        snprintf(source, sizeof(source), ptc_ui_text(PTC_UI_T_CALENDAR_BEDTIME_SOURCE),
+            ptc_ui_calendar_region_name(model), year);
+    else
+        snprintf(source, sizeof(source), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM_PLEASE_REFRESH));
+    fit_text(fitted, sizeof(fitted), source, 12, st_pill.x - master.x - 30);
+    draw_text(pixels, stride, master.x + 18, master.y + 49, fitted, 12,
+        model->calendar_update_warning ? UI_WARNING_TEXT : UI_MUTED);
     fill_round_rect(pixels, stride, st_pill, 13,
                     draft->enabled && draft->calendar_enabled ? UI_SUCCESS_SOFT : UI_RAISED);
     fit_text(fitted, sizeof(fitted), st, 13, st_pill.width - 10);
@@ -1307,19 +1321,18 @@ static void draw_bedtime_calendar_section(uint32_t *pixels, uint32_t stride, con
     UiRect cal_guide = {54, 560, 768, 72};
     fill_round_rect(pixels, stride, cal_guide, 12, !draft->enabled ? UI_WARNING_SOFT : UI_SURFACE);
     draw_rect_outline(pixels, stride, cal_guide, 12, 1, !draft->enabled ? UI_WARNING : UI_BORDER);
-    if (!draft->enabled) {
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_BEDTIME_SWITCH_IS_OFF), 14, cal_guide.width - 32);
-        draw_text_bold(pixels, stride, cal_guide.x + 16, cal_guide.y + 24, fitted, 14, UI_WARNING_TEXT);
-        draw_wrapped_text(pixels, stride, cal_guide.x + 16, cal_guide.y + 44,
-                          ptc_ui_text(PTC_UI_T_SETTINGS_ARE_SAVED_PRESS_OR_TURN_ON),
-                          12, cal_guide.width - 32, 16, 2, UI_MUTED);
-    } else {
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_HOLIDAY_CALENDAR_RULE_PRIORITIES), 14, cal_guide.width - 32);
-        draw_text_bold(pixels, stride, cal_guide.x + 16, cal_guide.y + 24, fitted, 14, UI_INK);
-        draw_wrapped_text(pixels, stride, cal_guide.x + 16, cal_guide.y + 44,
-                          ptc_ui_text(PTC_UI_T_WHEN_ENABLED_HOLIDAYS_AND_WORKDAYS_TAKE_PRIORITY),
-                          12, cal_guide.width - 32, 16, 2, UI_MUTED);
-    }
+    PtcUiRect manage = ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_CALENDAR, PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD);
+    int text_x = cal_guide.x + 16;
+    int text_width = manage.x - text_x - 14;
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(draft->enabled ?
+        PTC_UI_T_HOLIDAY_CALENDAR_RULE_PRIORITIES : PTC_UI_T_BEDTIME_SWITCH_IS_OFF), 14, text_width);
+    draw_text_bold(pixels, stride, text_x, cal_guide.y + 24, fitted, 14, draft->enabled ? UI_INK : UI_WARNING_TEXT);
+    draw_wrapped_text(pixels, stride, text_x, cal_guide.y + 44, ptc_ui_text(draft->enabled ?
+        PTC_UI_T_CALENDAR_BEDTIME_PRIORITY : PTC_UI_T_SETTINGS_ARE_SAVED_PRESS_OR_TURN_ON),
+        12, text_width, 16, 2, UI_MUTED);
+    draw_candidate_button(pixels, stride, manage, ptc_ui_text(PTC_UI_T_CALENDAR_BEDTIME_MANAGE),
+        UI_ACCENT_SOFT, UI_ACCENT,
+        focus_active && model->selected_index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD, model->waiting);
 
     /* Right-column Bottom Actions: Discard (3) & Save (4) */
     draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(1, 3), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
@@ -1753,8 +1766,16 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
     UiRect date_card = {838, 172, 388, 224};
     draw_plan_card(pixels, stride, date_card, false);
     {
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCHOOL_DATE_SECTION), 14, date_card.width - 32);
-        draw_text_bold(pixels, stride, date_card.x + 16, date_card.y + 24, fitted, 14, UI_INK);
+        PtcUiRect manage = ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_CALENDAR);
+        int title_x = date_card.x + 16;
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCHOOL_DATE_SECTION), 14, manage.x - title_x - 12);
+        draw_text_bold(pixels, stride, title_x, date_card.y + 24, fitted, 14, UI_INK);
+        UiRect manage_button = to_uirect(manage);
+        bool manage_focused = focus_active && model->selected_index == PTC_UI_SCHOOL_CALENDAR;
+        fill_round_rect(pixels, stride, manage_button, 8, model->waiting ? UI_RAISED : UI_ACCENT_SOFT);
+        if (manage_focused && !model->waiting) draw_focus_ring(pixels, stride, manage_button, 8);
+        draw_button_label(pixels, stride, manage_button, ptc_ui_text(PTC_UI_T_CALENDAR_SCHOOL_MANAGE),
+            14, model->waiting ? UI_DISABLED : UI_ACCENT);
 
         /* Holiday Pause Switch Row */
         UiRect hol_rect = to_uirect(ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_HOLIDAYS));
@@ -1766,8 +1787,10 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         int hol_max_w = hol_toggle.x - (hol_rect.x + 12) - 10;
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCHOOL_HOLIDAY_PAUSE), 13, hol_max_w);
         draw_text_bold(pixels, stride, hol_rect.x + 12, hol_rect.y + 20, fitted, 13, UI_INK);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCHOOL_MAKEUP_HINT), 10, hol_max_w);
-        draw_text(pixels, stride, hol_rect.x + 12, hol_rect.y + 36, fitted, 10, UI_MUTED);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(model->calendar_update_warning ?
+            PTC_UI_T_CALENDAR_SCHOOL_WARNING : PTC_UI_T_CALENDAR_SCHOOL_SOURCE), 11, hol_max_w);
+        draw_text(pixels, stride, hol_rect.x + 12, hol_rect.y + 36, fitted, 11,
+            model->calendar_update_warning ? UI_WARNING_TEXT : UI_MUTED);
         draw_toggle_switch(pixels, stride, hol_toggle, policy->pause_on_holidays, hol_focused,
                            disabled, NULL, NULL);
 

@@ -36,7 +36,7 @@ static PtcUiHit make_hit(PtcUiHitKind kind, int index)
     return hit;
 }
 
-static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
+static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t now)
 {
     int i;
     if (model->overlay == PTC_UI_OVERLAY_UPGRADE_FLOW) {
@@ -79,21 +79,24 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y)
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER) {
+        int tab = model->calendar_manager_tab;
+        if (ptc_ui_rect_contains(ptc_ui_calendar_manager_back_rect(), x, y))
+            return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_NAV, PTC_UI_CALENDAR_BACK);
         for (i = 0; i < 3; ++i)
             if (ptc_ui_rect_contains(ptc_ui_calendar_manager_tab_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_TAB, i);
-        if (model->calendar_manager_tab == 2) {
-            for (i = 0; i < 6; ++i)
-                if (ptc_ui_calendar_update_action_enabled(model, i) &&
-                    ptc_ui_rect_contains(ptc_ui_calendar_manager_nav_rect(i), x, y))
-                    return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_NAV, i);
-            return make_hit(PTC_UI_HIT_NONE, 0);
-        }
-        for (i = 0; i < 6; ++i)
-            if (ptc_ui_rect_contains(ptc_ui_calendar_manager_row_rect(i), x, y))
+        if (ptc_ui_rect_contains(ptc_ui_calendar_manager_shoulder_rect(-1), x, y))
+            return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_TAB, (tab + 2) % 3);
+        if (ptc_ui_rect_contains(ptc_ui_calendar_manager_shoulder_rect(1), x, y))
+            return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_TAB, (tab + 1) % 3);
+        for (i = 0; tab != 0 && i < ptc_ui_calendar_list_page_size(tab); ++i) {
+            PtcUiRect row = tab == 1 ? ptc_ui_calendar_manager_row_rect(i) : ptc_ui_calendar_import_row_rect(i);
+            if (ptc_ui_calendar_row_index(model, i) >= 0 && ptc_ui_rect_contains(row, x, y))
                 return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_ROW, i);
-        for (i = 0; i < 6; ++i)
-            if (ptc_ui_rect_contains(ptc_ui_calendar_manager_nav_rect(i), x, y))
+        }
+        for (i = 0; i < PTC_UI_CALENDAR_ACTION_COUNT; ++i)
+            if (ptc_ui_calendar_action_enabled(model, i, now) &&
+                ptc_ui_rect_contains(ptc_ui_calendar_manager_nav_rect(tab, i), x, y))
                 return make_hit(PTC_UI_HIT_CALENDAR_MANAGER_NAV, i);
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
@@ -569,7 +572,7 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
     if (ptc_ui_update_badge_visible(model) && rect_contains_with_padding(ptc_ui_update_badge_rect(model), 4, x, y))
         return make_hit(PTC_UI_HIT_UPDATE_BADGE, 0);
     if (model->overlay != PTC_UI_OVERLAY_NONE) {
-        return hit_test_overlay(model, x, y);
+        return hit_test_overlay(model, x, y, now);
     }
     {
         PtcUiNoticeProjection notice;
@@ -794,6 +797,7 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
         if (model->bedtime_section == PTC_UI_BEDTIME_SCHOOL) {
             for (i = 0; i < PTC_UI_SCHOOL_FIELD_COUNT; ++i)
                 if (ptc_ui_school_field_visible(model, i) &&
+                    !(i == PTC_UI_SCHOOL_CALENDAR && model->waiting) &&
                     ptc_ui_rect_contains(ptc_ui_school_field_rect(model, i), x, y))
                     return make_hit(PTC_UI_HIT_BEDTIME_FIELD, i);
             return make_hit(PTC_UI_HIT_NONE, 0);
@@ -808,8 +812,10 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
             return make_hit(PTC_UI_HIT_BEDTIME_MASTER_SWITCH, 0);
         }
         int fields = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 19 :
-            (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? 5 : 6);
+            (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? PTC_UI_BEDTIME_CALENDAR_FIELD_COUNT : 6);
         for (i = 0; i < fields; ++i) {
+            if (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR &&
+                i == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD && model->waiting) continue;
             if (ptc_ui_rect_contains(ptc_ui_bedtime_field_rect(model->bedtime_section, i), x, y)) {
                 return make_hit(PTC_UI_HIT_BEDTIME_FIELD, i);
             }

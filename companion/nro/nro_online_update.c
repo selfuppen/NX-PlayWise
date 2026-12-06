@@ -535,7 +535,8 @@ void poll_online_update(UiState *ui)
 {
 #ifndef PLAYWISE_EDEN
     PtcOnlineUpdater *u = &ui->updater;
-    bool done = ptc_online_update_poll(u);
+    bool calendar_updated = ptc_online_update_poll(u) && u->job == PTC_ONLINE_JOB_CALENDAR &&
+        u->calendar_status == PTC_UPDATE_COMPLETED;
     if (!u->started && !u->worker_live && ui->model.setup_wizard_completed && !ui_busy(ui)) {
         u->started = true;
         if (ui->model.update_check_on_startup && u->status == PTC_UPDATE_IDLE && !u->backup_submitted) {
@@ -571,8 +572,13 @@ void poll_online_update(UiState *ui)
         u->error = PTC_UPDATE_ERROR_BACKUP;
         (void)ptc_online_update_record(u, "backup_unknown");
     }
-    (void)done;
     sync_model(ui);
+    if (calendar_updated &&
+        (ui->model.overlay == PTC_UI_OVERLAY_CALENDAR_MANAGER ||
+         ui->model.overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT)) {
+        calendar_manager_update_schedule(ui);
+        if (ui->model.calendar_manager_tab == 1) calendar_manager_refresh(ui);
+    }
     bool parent_needed = u->status == PTC_UPDATE_BACKUP_PENDING || u->status == PTC_UPDATE_BACKUP_UNKNOWN ||
         u->status == PTC_UPDATE_RECOVERY_REQUIRED || u->status == PTC_UPDATE_AWAITING_REOPEN ||
         u->status == PTC_UPDATE_BACKEND_PENDING || u->status == PTC_UPDATE_RECONFIRM;

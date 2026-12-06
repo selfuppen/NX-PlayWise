@@ -12,6 +12,109 @@
 #include "../../common/rules/holiday_calendar.h"
 #include "../../common/time/ptc_time.h"
 
+bool ptc_ui_open_calendar_manager(PtcUiModel *model)
+{
+    if (!model || model->waiting) return false;
+    model->calendar_manager_tab = 0;
+    model->calendar_manager_selected = 0;
+    model->calendar_manager_count = 0;
+    model->calendar_manager_page = 0;
+    model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_CHECK;
+    model->overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
+    snprintf(model->overlay_title, sizeof(model->overlay_title), "%s",
+        ptc_ui_text(PTC_UI_T_REGION_CALENDAR_MANAGER));
+    model->overlay_body[0] = '\0';
+    return true;
+}
+
+const char *ptc_ui_calendar_region_name(const PtcUiModel *model)
+{
+    if (model->calendar_builtin) return ptc_ui_text(PTC_UI_T_CALENDAR_BUILTIN_CHINA);
+    if (model->calendar_region_name[0]) return model->calendar_region_name;
+    return ptc_ui_text(PTC_UI_T_CALENDAR_INVALID_FILE);
+}
+
+int ptc_ui_calendar_list_page_size(int tab)
+{
+    if (tab == 1) return PTC_UI_CALENDAR_REGION_PAGE_SIZE;
+    if (tab == 2) return PTC_UI_CALENDAR_IMPORT_PAGE_SIZE;
+    return PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE;
+}
+
+int ptc_ui_calendar_pages(const PtcUiModel *model)
+{
+    int count = model->calendar_manager_count;
+    int page_size = ptc_ui_calendar_list_page_size(model->calendar_manager_tab);
+    if (model->calendar_manager_tab == 0) {
+        const PtcImportedCalendarYear *data = model->holiday_calendar_data;
+        count = data ? data->group_count + data->workday_count :
+            model->calendar_builtin ? (int)ptc_holiday_calendar_arrangement_count(model->holiday_calendar_year) : 0;
+    }
+    return count > 0 ? (count + page_size - 1) / page_size : 1;
+}
+
+int ptc_ui_calendar_row_index(const PtcUiModel *model, int row)
+{
+    int page_size = ptc_ui_calendar_list_page_size(model->calendar_manager_tab);
+    int index = model->calendar_manager_page * page_size + row;
+    return model->calendar_manager_tab != 0 && row >= 0 && row < page_size &&
+        index >= 0 && index < model->calendar_manager_count ? index : -1;
+}
+
+bool ptc_ui_calendar_select_index(PtcUiModel *model, int index)
+{
+    if (model->calendar_manager_tab == 0 || index < 0 || index >= model->calendar_manager_count)
+        return false;
+    model->calendar_manager_selected = index;
+    model->calendar_manager_page = index / ptc_ui_calendar_list_page_size(model->calendar_manager_tab);
+    return true;
+}
+
+void ptc_ui_calendar_move_sources_focus(PtcUiModel *model, int horizontal, int vertical)
+{
+    int focus = (int)model->calendar_sources_focus;
+    bool online = focus < PTC_UI_CALENDAR_FOCUS_FORMAT;
+    if (horizontal < 0 && !online) {
+        model->calendar_sources_focus = focus == PTC_UI_CALENDAR_FOCUS_IMPORT ?
+            PTC_UI_CALENDAR_FOCUS_STARTUP : PTC_UI_CALENDAR_FOCUS_CHECK;
+    } else if (horizontal > 0 && online) {
+        model->calendar_sources_focus = model->calendar_manager_count ?
+            PTC_UI_CALENDAR_FOCUS_FILE : PTC_UI_CALENDAR_FOCUS_SCAN;
+    } else if (!horizontal && vertical) {
+        int first = online ? PTC_UI_CALENDAR_FOCUS_CHECK : PTC_UI_CALENDAR_FOCUS_FORMAT;
+        int last = online ? PTC_UI_CALENDAR_FOCUS_STARTUP : model->calendar_manager_count ?
+            PTC_UI_CALENDAR_FOCUS_IMPORT : PTC_UI_CALENDAR_FOCUS_SCAN;
+        int next = focus + vertical;
+        if (next >= first && next <= last) model->calendar_sources_focus = (PtcUiCalendarFocus)next;
+    }
+}
+
+bool ptc_ui_calendar_action_enabled(const PtcUiModel *model, PtcUiCalendarAction action, int64_t now)
+{
+    int tab = model->calendar_manager_tab;
+    int page = tab == 0 ? model->holiday_calendar_page : model->calendar_manager_page;
+    switch (action) {
+    case PTC_UI_CALENDAR_BACK: return true;
+    case PTC_UI_CALENDAR_FORMAT: return tab == 2;
+    case PTC_UI_CALENDAR_PREV_YEAR: return tab == 0 && model->holiday_calendar_has_previous_year;
+    case PTC_UI_CALENDAR_NEXT_YEAR: return tab == 0 && model->holiday_calendar_has_next_year;
+    case PTC_UI_CALENDAR_PREV_PAGE: return page > 0;
+    case PTC_UI_CALENDAR_NEXT_PAGE: return page + 1 < ptc_ui_calendar_pages(model);
+    case PTC_UI_CALENDAR_REFRESH: return !model->waiting;
+    case PTC_UI_CALENDAR_APPLY:
+        return tab == 1 && !model->waiting && !model->disable_flag_present &&
+            model->calendar_pending_option_id[0] && ptc_ui_status_is_fresh(model, now);
+    case PTC_UI_CALENDAR_CHECK:
+        return tab == 2 && !model->waiting && !model->calendar_check_unavailable && !model->update_busy;
+    case PTC_UI_CALENDAR_STARTUP:
+        return tab == 2 && !model->waiting && !model->calendar_check_unavailable;
+    case PTC_UI_CALENDAR_SCAN: return tab == 2 && !model->waiting;
+    case PTC_UI_CALENDAR_IMPORT:
+        return tab == 2 && !model->waiting && model->calendar_pending_file[0];
+    default: return false;
+    }
+}
+
 /* Match the displayed row order; imported workdays follow holiday groups. */
 static void nearest_calendar_row(uint16_t today, uint16_t first, uint16_t last,
     size_t row, int *best_distance, uint16_t *best_day, int *page)
@@ -22,7 +125,7 @@ static void nearest_calendar_row(uint16_t today, uint16_t first, uint16_t last,
         (distance == *best_distance && nearest > *best_day)) {
         *best_distance = distance;
         *best_day = nearest;
-        *page = (int)(row / 4u);
+        *page = (int)(row / PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE);
     }
 }
 

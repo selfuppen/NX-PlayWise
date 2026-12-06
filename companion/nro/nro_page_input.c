@@ -175,24 +175,9 @@ static bool handle_school_page_input(UiState *ui, u64 down)
         school_page_action(ui, PTC_UI_SCHOOL_DISCARD);
     } else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
     else if (down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right)) {
-        PtcUiRect from = ptc_ui_school_field_rect(model, model->selected_index);
-        int best = model->selected_index;
-        int best_distance = 1000000;
-        for (int index = 0; index < PTC_UI_SCHOOL_FIELD_COUNT; ++index) {
-            if (!ptc_ui_school_field_visible(model, index)) continue;
-            PtcUiRect candidate = ptc_ui_school_field_rect(model, index);
-            int dx = (candidate.x + candidate.w / 2) - (from.x + from.w / 2);
-            int dy = (candidate.y + candidate.h / 2) - (from.y + from.h / 2);
-            bool vertical = (down & (HidNpadButton_Up | HidNpadButton_Down)) != 0;
-            int advance = vertical ? dy : dx;
-            if (down & (HidNpadButton_Up | HidNpadButton_Left)) advance = -advance;
-            if (advance <= 0) continue;
-            int nearest = advance + 3 * abs(vertical ? dx : dy);
-            if (nearest < best_distance) {
-                best = index;
-                best_distance = nearest;
-            }
-        }
+        int horizontal = (down & HidNpadButton_Right ? 1 : 0) - (down & HidNpadButton_Left ? 1 : 0);
+        int vertical = (down & HidNpadButton_Down ? 1 : 0) - (down & HidNpadButton_Up ? 1 : 0);
+        int best = ptc_ui_school_focus_target(model, horizontal, vertical);
         if ((down & HidNpadButton_Up) && best == model->selected_index) {
             ptc_audio_play(PTC_SE_FOCUS);
             model->bedtime_section_focused = true;
@@ -357,7 +342,9 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
                 save_bedtime_from_page(ui);
             }
         } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_CALENDAR) {
-            if (ui->model.selected_index == 0) {
+            if (ui->model.selected_index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD) {
+                open_calendar_manager(ui);
+            } else if (ui->model.selected_index == 0) {
                 ptc_audio_play(PTC_SE_TOGGLE);
                 draft->calendar_enabled = !draft->calendar_enabled;
                 update_bedtime_dirty(ui);

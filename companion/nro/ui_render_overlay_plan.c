@@ -1025,6 +1025,8 @@ static bool holiday_is_past_or_today(
     return true;
 }
 
+static const char *calendar_builtin_holiday_name(const PtcHolidayArrangement *entry);
+
 static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect dialog;
@@ -1032,7 +1034,7 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
     if (!year) year = ptc_holiday_calendar_info()->first_year;
     const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info_for_year(year);
     size_t count = ptc_holiday_calendar_arrangement_count(year);
-    const int per_page = 4;
+    const int per_page = PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE;
     int pages = (int)((count + per_page - 1) / per_page);
     int page = model->holiday_calendar_page;
     char line[192];
@@ -1040,6 +1042,8 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
     uint8_t cur_month = 0, cur_day = 0;
     bool has_date = model->status_loaded && ptc_date_from_day_index(model->day_index, &cur_year, &cur_month, &cur_day);
     draw_dialog_shell(pixels, stride, model, &dialog, 1040, 600);
+    draw_text_center(pixels, stride, (UiRect){dialog.x + 34, dialog.y + 84, dialog.width - 68, 32},
+        ptc_ui_text(PTC_UI_T_CALENDAR_LEGACY_HINT), 15, UI_MUTED);
     if (model->holiday_dirty) {
         fill_round_rect(pixels, stride, (UiRect){dialog.x + dialog.width - 330, dialog.y + 24, 290, 34}, 16, UI_WARNING_SOFT);
         draw_text_center(pixels, stride, (UiRect){dialog.x + dialog.width - 330, dialog.y + 24, 290, 34},
@@ -1104,10 +1108,10 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
             (UiRect){dialog.x + 30, dialog.y + 480, dialog.width - 60, 30},
             line, 16, UI_MUTED);
         for (int index = 0; index < 3; ++index) {
-            bool disabled = (index == 0 && page == 0 && !model->holiday_calendar_has_previous_year) ||
-                (index == 1 && page + 1 >= pages && !model->holiday_calendar_has_next_year);
-            const char *label = index == 0 ? ptc_ui_text(PTC_UI_T_L_PREVIOUS_PAGE) :
-                index == 1 ? ptc_ui_text(PTC_UI_T_R_NEXT_PAGE) :
+            bool disabled = (index == 0 && page == 0) ||
+                (index == 1 && page + 1 >= pages);
+            const char *label = index == 0 ? ptc_ui_text(PTC_UI_T_CALENDAR_PREV_PAGE) :
+                index == 1 ? ptc_ui_text(PTC_UI_T_CALENDAR_NEXT_PAGE) :
                 ptc_ui_text(PTC_UI_T_A_B_CLOSE);
             draw_candidate_button(pixels, stride, ptc_ui_holiday_page_action_rect(index), label,
                 index == 2 ? UI_ACCENT : UI_PAGE,
@@ -1132,11 +1136,18 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
         uint32_t line_color = is_today ? UI_INK : (is_past ? UI_DISABLED : UI_MUTED);
         fill_round_rect(pixels, stride, card, 16, bg_color);
         draw_rect_outline(pixels, stride, card, 16, is_today ? 2 : 1, border_color);
-        draw_text(pixels, stride, card.x + 20, card.y + 28, entry->display_name, 21, title_color);
+        const char *state = is_today ? ptc_ui_text(PTC_UI_T_IN_PROGRESS) : ptc_ui_text(PTC_UI_T_ENDED);
+        int badge_width = is_today || is_past ? measure_text(state, 14) + 18 : 0;
+        UiRect badge = {card.x + card.width - badge_width - 20, card.y + 21, badge_width, 28};
+        int left = card.x + 20;
+        char fitted[192];
+        fit_text(fitted, sizeof(fitted), calendar_builtin_holiday_name(entry), 21, (badge.x - left) / 3);
+        draw_text(pixels, stride, left, card.y + 28, fitted, 21, title_color);
+        left += measure_text(fitted, 21) + 18;
         snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_HOLIDAY_U_U_U_U_MAKEUP_WORKDAY),
                  entry->start_month, entry->start_day, entry->end_month, entry->end_day, entry->makeup_workdays);
-        draw_text(pixels, stride, card.x + 150, card.y + 28, line, 18, line_color);
-        UiRect badge = {card.x + card.width - 96, card.y + 21, 76, 28};
+        fit_text(fitted, sizeof(fitted), line, 18, badge.x - left - 12);
+        draw_text(pixels, stride, left, card.y + 28, fitted, 18, line_color);
         if (is_today) {
             fill_round_rect(pixels, stride, badge, 6, UI_ACCENT);
             draw_text_center(pixels, stride, badge, ptc_ui_text(PTC_UI_T_IN_PROGRESS), 14, UI_ON_ACCENT);
@@ -1149,9 +1160,9 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
              year, info->version, info->published_date, page + 1, pages);
     draw_text_center(pixels, stride, (UiRect){dialog.x + 30, dialog.y + 480, dialog.width - 60, 30}, line, 16, UI_MUTED);
     for (int index = 0; index < 3; ++index) {
-        bool disabled = (index == 0 && page == 0 && !model->holiday_calendar_has_previous_year) ||
-            (index == 1 && page + 1 >= pages && !model->holiday_calendar_has_next_year);
-        const char *label = index == 0 ? ptc_ui_text(PTC_UI_T_L_PREVIOUS_PAGE) : (index == 1 ? ptc_ui_text(PTC_UI_T_R_NEXT_PAGE) : ptc_ui_text(PTC_UI_T_A_B_CLOSE));
+        bool disabled = (index == 0 && page == 0) ||
+            (index == 1 && page + 1 >= pages);
+        const char *label = index == 0 ? ptc_ui_text(PTC_UI_T_CALENDAR_PREV_PAGE) : (index == 1 ? ptc_ui_text(PTC_UI_T_CALENDAR_NEXT_PAGE) : ptc_ui_text(PTC_UI_T_A_B_CLOSE));
         draw_candidate_button(pixels, stride, ptc_ui_holiday_page_action_rect(index), label,
                               index == 2 ? UI_ACCENT : UI_PAGE,
                               index == 2 ? UI_ON_ACCENT : UI_ACCENT,
@@ -1159,302 +1170,494 @@ static void draw_holiday_calendar_overlay(uint32_t *pixels, uint32_t stride, con
     }
 }
 
+static void draw_calendar_line(uint32_t *pixels, uint32_t stride, int x, int baseline,
+                               int width, const char *text, int size, uint32_t color, bool bold)
+{
+    char fitted[256];
+    fit_text(fitted, sizeof(fitted), text, size, width);
+    if (bold) draw_text_bold(pixels, stride, x, baseline, fitted, size, color);
+    else draw_text(pixels, stride, x, baseline, fitted, size, color);
+}
+
+static int draw_calendar_pill(uint32_t *pixels, uint32_t stride, int right, int y,
+                              int max_width, const char *label, uint32_t bg, uint32_t fg)
+{
+    char fitted[128];
+    fit_text(fitted, sizeof(fitted), label, 13, max_width - 16);
+    int width = measure_text(fitted, 13) + 16;
+    UiRect pill = {right - width, y, width, 24};
+    fill_round_rect(pixels, stride, pill, 8, bg);
+    draw_text_center(pixels, stride, pill, fitted, 13, fg);
+    return pill.x;
+}
+
+static void draw_calendar_button(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+                                 PtcUiCalendarAction action, PtcUiTextId id, bool primary, bool focused)
+{
+    PtcUiRect rect = ptc_ui_calendar_manager_nav_rect(model->calendar_manager_tab, action);
+    bool disabled = !ptc_ui_calendar_action_enabled(model, action, ptc_ui_render_now());
+    draw_candidate_button(pixels, stride, rect, ptc_ui_text(id),
+        primary ? UI_ACCENT : UI_RAISED, primary ? UI_ON_ACCENT : UI_INK, focused, disabled);
+    if (focused && disabled) draw_focus_ring(pixels, stride, to_uirect(rect), 12);
+}
+
+static void draw_calendar_pager(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    int tab = model->calendar_manager_tab;
+    int page = tab == 0 ? model->holiday_calendar_page : model->calendar_manager_page;
+    PtcUiRect prev = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_PREV_PAGE);
+    PtcUiRect next = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_NEXT_PAGE);
+    int center = (prev.x + prev.w + next.x) / 2;
+    char label[48];
+    snprintf(label, sizeof(label), ptc_ui_text(PTC_UI_T_CALENDAR_PAGE_NUMBER), page + 1,
+        ptc_ui_calendar_pages(model));
+    int width = measure_text(label, 13) + 16;
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_PREV_PAGE,
+        PTC_UI_T_CALENDAR_PREV_PAGE, false, false);
+    draw_calendar_pill(pixels, stride, center + width / 2, prev.y + (prev.h - 24) / 2,
+        next.x - prev.x - prev.w - 12, label, UI_ACCENT_SOFT, UI_ACCENT);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_NEXT_PAGE,
+        PTC_UI_T_CALENDAR_NEXT_PAGE, false, false);
+}
+
+static const char *calendar_builtin_holiday_name(const PtcHolidayArrangement *entry)
+{
+    static const struct { const char *id; PtcUiTextId text; } names[] = {
+        {"new_year", PTC_UI_T_CALENDAR_NAME_NEW_YEAR}, {"spring_festival", PTC_UI_T_CALENDAR_NAME_SPRING},
+        {"qingming", PTC_UI_T_CALENDAR_NAME_QINGMING}, {"labour_day", PTC_UI_T_CALENDAR_NAME_LABOUR},
+        {"dragon_boat", PTC_UI_T_CALENDAR_NAME_DRAGON}, {"mid_autumn", PTC_UI_T_CALENDAR_NAME_MID_AUTUMN},
+        {"national_day", PTC_UI_T_CALENDAR_NAME_NATIONAL}
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        if (strcmp(names[i].id, entry->holiday_id) == 0) return ptc_ui_text(names[i].text);
+    return entry->display_name;
+}
+
+static void format_calendar_date(char *out, size_t size, uint16_t index, bool full)
+{
+    uint16_t year;
+    uint8_t month, day;
+    out[0] = '\0';
+    if (!ptc_date_from_day_index(index, &year, &month, &day)) return;
+    if (full) snprintf(out, size, "%04u-%02u-%02u", year, month, day);
+    else snprintf(out, size, ptc_ui_text(PTC_UI_T_CALENDAR_SHORT_DATE), month, day);
+}
+
+static void draw_calendar_schedule_card(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+                                        UiRect card, const char *name, uint16_t first, uint16_t last,
+                                        bool makeup, const char *note)
+{
+    bool active = model->status_loaded && model->day_index >= first && model->day_index <= last;
+    bool past = model->status_loaded && model->day_index > last;
+    uint32_t color = makeup || active ? UI_ACCENT : UI_WARNING;
+    uint32_t soft = makeup || active ? UI_ACCENT_SOFT : UI_WARNING_SOFT;
+    int right = card.x + card.width - 16;
+    int left = card.x + 20;
+    char start[24], end[24], line[96];
+
+    draw_plan_card(pixels, stride, card, false);
+    fill_round_rect(pixels, stride, (UiRect){card.x + 4, card.y + 12, 4, card.height - 24},
+        2, past ? UI_BORDER : color);
+    right = draw_calendar_pill(pixels, stride, right, card.y + 14, 150,
+        ptc_ui_text(makeup ? PTC_UI_T_MAKEUP_WORKDAY : PTC_UI_T_CALENDAR_PREVIEW_HOLIDAY),
+        soft, makeup || active ? UI_ACCENT : UI_WARNING_TEXT);
+    if (active || past)
+        right = draw_calendar_pill(pixels, stride, right - 8, card.y + 14, 125,
+            ptc_ui_text(active ? PTC_UI_T_IN_PROGRESS : PTC_UI_T_ENDED),
+            active ? UI_ACCENT_SOFT : UI_RAISED, active ? UI_ACCENT : UI_MUTED);
+    draw_calendar_line(pixels, stride, left, card.y + 33, right - left - 12, name, 20, UI_INK, true);
+
+    UiRect dates = {left, card.y + 55, card.width - 36, 66};
+    fill_round_rect(pixels, stride, dates, 10, active ? UI_ACCENT_SOFT : UI_RAISED);
+    format_calendar_date(start, sizeof(start), first, model->holiday_calendar_data != NULL);
+    format_calendar_date(end, sizeof(end), last, model->holiday_calendar_data != NULL);
+    right = dates.x + dates.width - 12;
+    if (!makeup) {
+        snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_DAYS_TOTAL), (unsigned)(last - first + 1));
+        right = draw_calendar_pill(pixels, stride, right, dates.y + 21, 140, line,
+            UI_SURFACE, active ? UI_ACCENT : UI_INK);
+    }
+    if (first == last) snprintf(line, sizeof(line), "%s", start);
+    else snprintf(line, sizeof(line), "%s - %s", start, end);
+    draw_calendar_line(pixels, stride, dates.x + 14, dates.y + 42, right - dates.x - 26,
+        line, 23, active ? UI_ACCENT : UI_INK, true);
+    draw_calendar_line(pixels, stride, left, card.y + 153, card.width - 36,
+        note, 15, makeup ? UI_ACCENT : UI_MUTED, false);
+}
+
 static void draw_calendar_schedule_tab(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    uint16_t year = model->holiday_calendar_year;
-    if (!year) year = ptc_holiday_calendar_info()->first_year;
-    const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info_for_year(year);
-    size_t count = ptc_holiday_calendar_arrangement_count(year);
-    const int per_page = 4;
-    int pages = (int)((count + per_page - 1) / per_page);
-    int page = model->holiday_calendar_page;
-    char line[192];
-    uint16_t cur_year = 0;
-    uint8_t cur_month = 0, cur_day = 0;
-    bool has_date = model->status_loaded && ptc_date_from_day_index(model->day_index, &cur_year, &cur_month, &cur_day);
-
-    UiRect top_bar = {110, 166, 1060, 36};
-    const char *reg_name = model->calendar_region_name[0] ? model->calendar_region_name :
-        (model->calendar_builtin ? ptc_ui_text(PTC_UI_T_CALENDAR_BUILTIN_CHINA) : ptc_ui_text(PTC_UI_T_CALENDAR_INVALID_FILE));
-    char region_hdr[128];
-    snprintf(region_hdr, sizeof(region_hdr), ptc_ui_text(PTC_UI_T_CALENDAR_CURRENT_ACTIVE_PREFIX), reg_name, (unsigned int)year);
-    draw_text_bold(pixels, stride, top_bar.x, top_bar.y + 24, region_hdr, 19, UI_INK);
-
-    draw_text(pixels, stride, top_bar.x + 480, top_bar.y + 24,
-              ptc_ui_text(PTC_UI_T_CALENDAR_YEAR_NAV_HINT), 14, UI_MUTED);
-
-    if (model->holiday_calendar_data) {
-        const PtcImportedCalendarYear *imported = model->holiday_calendar_data;
-        size_t total = imported->group_count + imported->workday_count;
-        uint16_t first = 0;
-        pages = total ? (int)((total + 3u) / 4u) : 1;
-        if (page < 0 || page >= pages) page = 0;
-        (void)ptc_day_index_from_date(imported->year, 1, 1, &first);
-        for (int row = 0; row < 4; ++row) {
-            size_t index = (size_t)(page * 4 + row);
-            UiRect card = {110, 208 + row * 88, 1060, 76};
-            const char *name;
-            if (index >= total) break;
-            if (index < imported->group_count) {
-                const PtcCalendarHolidayGroup *group = &imported->groups[index];
-                uint16_t y;
-                uint8_t sm = 0, sd = 0, em = 0, ed = 0;
-                (void)ptc_date_from_day_index(group->first_day_index, &y, &sm, &sd);
-                (void)ptc_date_from_day_index(group->last_day_index, &y, &em, &ed);
-                name = group->name;
-                snprintf(line, sizeof(line), "%04u-%02u-%02u - %04u-%02u-%02u",
-                    imported->year, sm, sd, imported->year, em, ed);
-            } else {
-                size_t ordinal = index - imported->group_count, seen = 0;
-                uint16_t y = 0;
-                uint8_t m = 0, d = 0;
-                name = ptc_ui_text(PTC_UI_T_MAKEUP_WORKDAY);
-                for (uint16_t offset = 0; offset < 366; ++offset) {
-                    if (imported->days[offset] != PTC_CALENDAR_DAY_MAKEUP_WORKDAY) continue;
-                    if (seen++ == ordinal) {
-                        (void)ptc_date_from_day_index((uint16_t)(first + offset), &y, &m, &d);
-                        break;
-                    }
-                }
-                snprintf(line, sizeof(line), "%04u-%02u-%02u", y, m, d);
+    const PtcImportedCalendarYear *data = model->holiday_calendar_data;
+    uint16_t year = model->holiday_calendar_year, jan1 = 0;
+    size_t groups = data ? data->group_count : model->calendar_builtin ?
+        ptc_holiday_calendar_arrangement_count(year) : 0;
+    unsigned holiday_days = data ? data->holiday_day_count : 0;
+    uint16_t makeup_dates[366];
+    size_t makeup_count = 0;
+    if (ptc_day_index_from_date(year, 1, 1, &jan1)) {
+        if (data) {
+            for (uint16_t offset = 0; offset < 366u; ++offset)
+                if (data->days[offset] == PTC_CALENDAR_DAY_MAKEUP_WORKDAY)
+                    makeup_dates[makeup_count++] = (uint16_t)(jan1 + offset);
+        } else if (model->calendar_builtin) {
+            PtcHolidayCalendarMatch match;
+            uint16_t cursor = jan1;
+            while (makeup_count < 366u &&
+                   ptc_holiday_calendar_find(PTC_CALENDAR_DAY_MAKEUP_WORKDAY, cursor, &match) &&
+                   match.arrangement && match.arrangement->year == year) {
+                makeup_dates[makeup_count++] = match.day_index;
+                cursor = (uint16_t)(match.day_index + 1u);
             }
-            fill_round_rect(pixels, stride, card, 14, UI_RAISED);
-            draw_rect_outline(pixels, stride, card, 14, 1, UI_BORDER);
-            draw_text_bold(pixels, stride, card.x + 22, card.y + 30, name, 21, UI_INK);
-            draw_text(pixels, stride, card.x + 22, card.y + 57, line, 16, UI_MUTED);
-        }
-        if (!total)
-            draw_text_center(pixels, stride, (UiRect){110, 280, 1060, 60},
-                ptc_ui_text(PTC_UI_T_CALENDAR_EMPTY), 19, UI_MUTED);
-    } else if (info) {
-        if (page < 0 || page >= pages) page = 0;
-        for (int row = 0; row < per_page; ++row) {
-            size_t index = (size_t)(page * per_page + row);
-            const PtcHolidayArrangement *entry = ptc_holiday_calendar_arrangement(year, index);
-            UiRect card = {110, 208 + row * 88, 1060, 76};
-            if (!entry) break;
-            bool is_past = false, is_today = false;
-            if (has_date) {
-                holiday_is_past_or_today(entry, cur_year, cur_month, cur_day, &is_past, &is_today);
-            }
-            uint32_t bg_color = is_today ? UI_ACCENT_SOFT : (is_past ? UI_SURFACE : UI_RAISED);
-            uint32_t border_color = is_today ? UI_ACCENT : UI_BORDER;
-            uint32_t title_color = is_today ? UI_ACCENT : (is_past ? UI_MUTED : UI_INK);
-            uint32_t line_color = is_today ? UI_INK : (is_past ? UI_DISABLED : UI_MUTED);
-            fill_round_rect(pixels, stride, card, 14, bg_color);
-            draw_rect_outline(pixels, stride, card, 14, is_today ? 2 : 1, border_color);
-            draw_text_bold(pixels, stride, card.x + 22, card.y + 30, entry->display_name, 21, title_color);
-            snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_HOLIDAY_U_U_U_U_MAKEUP_WORKDAY),
-                     entry->start_month, entry->start_day, entry->end_month, entry->end_day, entry->makeup_workdays);
-            draw_text(pixels, stride, card.x + 180, card.y + 30, line, 18, line_color);
-            UiRect badge = {card.x + card.width - 110, card.y + 24, 88, 28};
-            if (is_today) {
-                fill_round_rect(pixels, stride, badge, 6, UI_ACCENT);
-                draw_text_center(pixels, stride, badge, ptc_ui_text(PTC_UI_T_IN_PROGRESS), 14, UI_ON_ACCENT);
-            } else if (is_past) {
-                fill_round_rect(pixels, stride, badge, 6, UI_PAGE);
-                draw_text_center(pixels, stride, badge, ptc_ui_text(PTC_UI_T_ENDED), 14, UI_MUTED);
+            for (size_t i = 0; i < groups; ++i) {
+                const PtcHolidayArrangement *entry = ptc_holiday_calendar_arrangement(year, i);
+                uint16_t first, last;
+                if (ptc_day_index_from_date(year, entry->start_month, entry->start_day, &first) &&
+                    ptc_day_index_from_date(year, entry->end_month, entry->end_day, &last))
+                    holiday_days += (unsigned)(last - first + 1);
             }
         }
-    } else {
-        draw_text_center(pixels, stride, (UiRect){110, 280, 1060, 60},
-            ptc_ui_text(PTC_UI_T_CALENDAR_INVALID_FILE), 19, UI_WARNING);
     }
 
-    char page_str[32];
-    snprintf(page_str, sizeof(page_str), "%d / %d", page + 1, pages > 0 ? pages : 1);
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(0),
-        ptc_ui_text(PTC_UI_T_L_PREVIOUS_PAGE), UI_RAISED, UI_INK, false, page == 0 && !model->holiday_calendar_has_previous_year);
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(1),
-        ptc_ui_text(PTC_UI_T_R_NEXT_PAGE), UI_RAISED, UI_INK, false, page + 1 >= pages && !model->holiday_calendar_has_next_year);
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(5),
-        ptc_ui_text(PTC_UI_T_B_BACK), UI_RAISED, UI_INK, false, false);
+    bool warning = model->calendar_update_warning || !year;
+    UiRect header = {54, 172, 1172, 68};
+    int left = header.x + 16;
+    int right = ptc_ui_calendar_manager_nav_rect(0, PTC_UI_CALENDAR_PREV_YEAR).x - 16;
+    char title[128], line[160];
+    const char *state = ptc_ui_text(warning ? PTC_UI_T_CALENDAR_NEEDS_UPDATE : PTC_UI_T_CALENDAR_ACTIVE_NOW);
+    draw_plan_card(pixels, stride, header, false);
+    fit_text(title, sizeof(title), ptc_ui_calendar_region_name(model), 18,
+        right - left - measure_text(state, 13) - 30);
+    draw_text_bold(pixels, stride, left, header.y + 28, title, 18, UI_INK);
+    draw_calendar_pill(pixels, stride, left + measure_text(title, 18) + measure_text(state, 13) + 28,
+        header.y + 10, 160, state, warning ? UI_WARNING_SOFT : UI_SUCCESS_SOFT,
+        warning ? UI_WARNING_TEXT : UI_SUCCESS);
+    snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_SCHEDULE_STATS),
+        (unsigned)(groups + (data ? makeup_count : 0)), holiday_days, (unsigned)makeup_count);
+    draw_calendar_line(pixels, stride, left, header.y + 52, right - left, line, 13, UI_MUTED, false);
+
+    PtcUiRect prev = ptc_ui_calendar_manager_nav_rect(0, PTC_UI_CALENDAR_PREV_YEAR);
+    PtcUiRect next = ptc_ui_calendar_manager_nav_rect(0, PTC_UI_CALENDAR_NEXT_YEAR);
+    if (year) snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_YEAR), year);
+    else snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_CALENDAR_PREVIEW_UNCOVERED));
+    int width = measure_text(line, 13) + 16;
+    draw_calendar_pill(pixels, stride, (prev.x + prev.w + next.x + width) / 2,
+        prev.y + (prev.h - 24) / 2, next.x - prev.x - prev.w - 12, line, UI_ACCENT_SOFT, UI_ACCENT);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_PREV_YEAR, PTC_UI_T_CALENDAR_YEAR_PREV, false, false);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_NEXT_YEAR, PTC_UI_T_CALENDAR_YEAR_NEXT, false, false);
+    draw_calendar_pager(pixels, stride, model);
+
+    size_t count = groups + (data ? makeup_count : 0);
+    if (!count) {
+        UiRect empty = {291, 351, 698, 172};
+        draw_plan_card(pixels, stride, empty, false);
+        draw_text_center(pixels, stride, (UiRect){empty.x + 16, empty.y + 42, empty.width - 32, 34},
+            ptc_ui_text(data || model->calendar_builtin ? PTC_UI_T_CALENDAR_SCHEDULE_EMPTY :
+                PTC_UI_T_CALENDAR_INVALID_FILE), 19, UI_INK);
+        draw_text_center(pixels, stride, (UiRect){empty.x + 16, empty.y + 88, empty.width - 32, 30},
+            ptc_ui_text(PTC_UI_T_CALENDAR_SCHEDULE_GUIDE), 15, UI_ACCENT);
+    }
+    for (int slot = 0; slot < PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE; ++slot) {
+        size_t index = (size_t)(model->holiday_calendar_page * PTC_UI_CALENDAR_SCHEDULE_PAGE_SIZE + slot);
+        UiRect card = {54 + (slot % 2) * 594, 252 + (slot / 2) * 200, 578, 184};
+        const char *name, *note = ptc_ui_text(PTC_UI_T_CALENDAR_NO_MAKEUP);
+        uint16_t first, last;
+        bool makeup = index >= groups;
+        if (index >= count) break;
+        if (makeup) {
+            first = last = makeup_dates[index - groups];
+            name = ptc_ui_text(PTC_UI_T_MAKEUP_WORKDAY);
+            snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_MAKEUP_NOTE),
+                ptc_ui_weekday_label(ptc_weekday_from_day_index(first)));
+            note = line;
+        } else if (data) {
+            const PtcCalendarHolidayGroup *group = &data->groups[index];
+            first = group->first_day_index;
+            last = group->last_day_index;
+            name = group->name;
+            note = data->source_note;
+        } else {
+            const PtcHolidayArrangement *entry = ptc_holiday_calendar_arrangement(year, index);
+            char dates[96] = "";
+            size_t used = 0;
+            if (!ptc_day_index_from_date(year, entry->start_month, entry->start_day, &first) ||
+                !ptc_day_index_from_date(year, entry->end_month, entry->end_day, &last)) continue;
+            name = calendar_builtin_holiday_name(entry);
+            for (size_t i = 0; i < makeup_count; ++i) {
+                PtcHolidayCalendarMatch match;
+                if (!ptc_holiday_calendar_find(PTC_CALENDAR_DAY_MAKEUP_WORKDAY, makeup_dates[i], &match) ||
+                    match.arrangement != entry) continue;
+                char date[24];
+                format_calendar_date(date, sizeof(date), makeup_dates[i], false);
+                int n = snprintf(dates + used, sizeof(dates) - used, "%s%s", used ? ", " : "", date);
+                if (n < 0 || (size_t)n >= sizeof(dates) - used) break;
+                used += (size_t)n;
+            }
+            if (used) {
+                snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_MAKEUP_DATES), dates);
+                note = line;
+            }
+        }
+        draw_calendar_schedule_card(pixels, stride, model, card, name, first, last, makeup, note);
+    }
+}
+
+static int draw_calendar_region_status(uint32_t *pixels, uint32_t stride, int right, int y,
+                                       PtcUiCalendarRowStatus status)
+{
+    PtcUiTextId label = PTC_UI_T_CALENDAR_USER_IMPORT;
+    uint32_t bg = UI_PAGE, fg = UI_MUTED;
+    if (status == PTC_UI_CALENDAR_ROW_ACTIVE) {
+        label = PTC_UI_T_CALENDAR_ACTIVE;
+        bg = UI_SUCCESS_SOFT;
+        fg = UI_SUCCESS;
+    } else if (status == PTC_UI_CALENDAR_ROW_PENDING) {
+        label = PTC_UI_T_CALENDAR_PENDING;
+        bg = UI_WARNING_SOFT;
+        fg = UI_WARNING_TEXT;
+    } else if (status == PTC_UI_CALENDAR_ROW_BUILTIN) {
+        label = PTC_UI_T_CALENDAR_PUBLISHED;
+    }
+    return draw_calendar_pill(pixels, stride, right, y, 150, ptc_ui_text(label), bg, fg);
+}
+
+static void draw_calendar_regions_tab(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    UiRect list = {54, 172, 442, 464}, detail = {514, 172, 712, 464};
+    const PtcUiCalendarPreview *preview = &model->calendar_region_preview;
+    int left = detail.x + 16;
+    char line[160];
+    draw_plan_card(pixels, stride, list, false);
+    draw_plan_card(pixels, stride, detail, false);
+    snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_PAGE_NUMBER),
+        model->calendar_manager_page + 1, ptc_ui_calendar_pages(model));
+    int right = draw_calendar_pill(pixels, stride, list.x + list.width - 14, list.y + 10,
+        140, line, UI_ACCENT_SOFT, UI_ACCENT);
+    draw_calendar_line(pixels, stride, list.x + 14, list.y + 28, right - list.x - 26,
+        ptc_ui_text(PTC_UI_T_CALENDAR_REGIONS_SAVED), 17, UI_INK, true);
+
+    for (int slot = 0; slot < PTC_UI_CALENDAR_REGION_PAGE_SIZE; ++slot) {
+        int index = ptc_ui_calendar_row_index(model, slot);
+        if (index < 0) break;
+        const PtcUiCalendarRow *row = &model->calendar_manager_rows[index];
+        UiRect rect = to_uirect(ptc_ui_calendar_manager_row_rect(slot));
+        bool selected = index == model->calendar_manager_selected;
+        fill_round_rect(pixels, stride, rect, 10, selected ? UI_ACCENT_SOFT : UI_RAISED);
+        if (selected) draw_focus_ring(pixels, stride, rect, 10);
+        right = draw_calendar_region_status(pixels, stride, rect.x + rect.width - 10, rect.y + 6, row->status);
+        draw_calendar_line(pixels, stride, rect.x + 12, rect.y + 23, right - rect.x - 22,
+            row->title, 16, UI_INK, true);
+        draw_calendar_line(pixels, stride, rect.x + 12, rect.y + 45, rect.width - 24,
+            row->detail, 13, UI_MUTED, false);
+    }
+    draw_calendar_pager(pixels, stride, model);
+
+    int selected = model->calendar_manager_selected;
+    if (selected >= 0 && selected < model->calendar_manager_count) {
+        const PtcUiCalendarRow *row = &model->calendar_manager_rows[selected];
+        right = draw_calendar_region_status(pixels, stride, detail.x + detail.width - 16, detail.y + 16, row->status);
+        draw_calendar_line(pixels, stride, left, detail.y + 35, right - left - 12, row->title, 23, UI_INK, true);
+        snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_CALENDAR_COVERAGE), row->detail);
+        draw_calendar_line(pixels, stride, left, detail.y + 61, detail.width - 32, line, 14, UI_MUTED, false);
+    } else {
+        draw_calendar_line(pixels, stride, left, detail.y + 35, detail.width - 32,
+            ptc_ui_text(PTC_UI_T_CALENDAR_EMPTY), 18, UI_MUTED, true);
+    }
+
+    bool fresh = ptc_ui_status_is_fresh(model, ptc_ui_render_now());
+    bool available = preview->available && fresh;
+    for (int i = 0; i < 2; ++i) {
+        UiRect metric = {left + i * 346, detail.y + 80, 334, 78};
+        PtcUiTextId label = i == 0 ? PTC_UI_T_CALENDAR_QUOTA_ESTIMATE : PTC_UI_T_CALENDAR_BEDTIME_ESTIMATE;
+        uint32_t color = i == 0 ? UI_ACCENT : preview->bedtime_active ? UI_NIGHT : UI_SUCCESS;
+        uint32_t soft = i == 0 ? UI_ACCENT_SOFT : preview->bedtime_active ? UI_NIGHT_SOFT : UI_SUCCESS_SOFT;
+        fill_round_rect(pixels, stride, metric, 10, available ? soft : UI_RAISED);
+        draw_calendar_line(pixels, stride, metric.x + 14, metric.y + 25, metric.width - 28,
+            ptc_ui_text(label), 14, UI_MUTED, true);
+        if (!available) snprintf(line, sizeof(line), "%s", ptc_ui_text(!fresh ?
+            PTC_UI_T_STATUS_TO_CONFIRM_PLEASE_REFRESH : PTC_UI_T_CALENDAR_EMPTY));
+        else if (i == 1) snprintf(line, sizeof(line), "%s", ptc_ui_text(preview->bedtime_active ?
+            PTC_UI_T_CALENDAR_BEDTIME_ACTIVE : PTC_UI_T_CALENDAR_BEDTIME_INACTIVE));
+        else if (preview->quota.mode == PTC_RULE_MODE_UNLIMITED)
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
+        else snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_U_MIN), preview->quota.minutes);
+        draw_calendar_line(pixels, stride, metric.x + 14, metric.y + 57, metric.width - 28,
+            line, available ? 23 : 14, available ? color : UI_MUTED, true);
+    }
+
+    draw_calendar_line(pixels, stride, left, detail.y + 188, detail.width - 32,
+        ptc_ui_text(PTC_UI_T_CALENDAR_PREVIEW_WEEK), 17, UI_INK, true);
+    for (unsigned i = 0; i < preview->day_count; ++i) {
+        const PtcUiCalendarPreviewDay *day = &preview->days[i];
+        UiRect cell = {left + (i >= 4 ? 346 : 0), detail.y + 200 + 44 * (int)(i % 4), 334, 38};
+        PtcUiTextId id = PTC_UI_T_CALENDAR_PREVIEW_WEEKLY;
+        uint32_t bg = UI_SURFACE, fg = UI_MUTED;
+        if (!day->covered || day->kind == PTC_CALENDAR_DAY_STATUTORY_HOLIDAY) {
+            id = day->covered ? PTC_UI_T_CALENDAR_PREVIEW_HOLIDAY : PTC_UI_T_CALENDAR_PREVIEW_UNCOVERED;
+            bg = UI_WARNING_SOFT;
+            fg = UI_WARNING_TEXT;
+        } else if (day->kind == PTC_CALENDAR_DAY_MAKEUP_WORKDAY) {
+            id = PTC_UI_T_MAKEUP_WORKDAY;
+            bg = UI_ACCENT_SOFT;
+            fg = UI_ACCENT;
+        }
+        fill_round_rect(pixels, stride, cell, 8, UI_RAISED);
+        right = draw_calendar_pill(pixels, stride, cell.x + cell.width - 8, cell.y + 7, 148, ptc_ui_text(id), bg, fg);
+        char date[24];
+        format_calendar_date(date, sizeof(date), day->day_index, true);
+        snprintf(line, sizeof(line), "%s  %s", date, ptc_ui_weekday_label(ptc_weekday_from_day_index(day->day_index)));
+        draw_calendar_line(pixels, stride, cell.x + 10, cell.y + 24, right - cell.x - 18, line, 13, UI_INK, false);
+    }
+    PtcUiRect apply = ptc_ui_calendar_manager_nav_rect(1, PTC_UI_CALENDAR_APPLY);
+    PtcUiTextId hint = model->disable_flag_present ? PTC_UI_T_CALENDAR_READONLY_HINT :
+        model->waiting ? PTC_UI_T_SAVING_2 : !fresh ?
+        PTC_UI_T_STATUS_TO_CONFIRM_PLEASE_REFRESH : model->calendar_pending_option_id[0] ?
+        PTC_UI_T_CALENDAR_APPLY_HINT : PTC_UI_T_CALENDAR_INVALID_FILE;
+    draw_wrapped_text(pixels, stride, left, apply.y + 23, ptc_ui_text(hint), 14,
+        apply.x - left - 16, 18, 2, hint == PTC_UI_T_CALENDAR_APPLY_HINT ? UI_MUTED : UI_WARNING_TEXT);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_APPLY,
+        PTC_UI_T_CALENDAR_APPLY_BUTTON, true, false);
 }
 
 static void draw_calendar_sources_tab(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    bool focus_left = (model->calendar_sources_subpanel == 0);
-    bool focus_right = (model->calendar_sources_subpanel == 1);
-
-    UiRect left_card = {110, 176, 490, 405};
-    fill_round_rect(pixels, stride, left_card, 14, focus_left ? UI_ACCENT_SOFT : UI_RAISED);
-    draw_rect_outline(pixels, stride, left_card, 14, focus_left ? 2 : 1, focus_left ? UI_ACCENT : UI_BORDER);
-    draw_text_bold(pixels, stride, left_card.x + 20, left_card.y + 32,
-                   ptc_ui_text(PTC_UI_T_CALENDAR_ONLINE_UPDATE), 18, UI_INK);
+    UiRect online = {54, 172, 524, 464}, local = {596, 172, 630, 464};
+    PtcUiCalendarFocus focus = model->calendar_sources_focus;
+    draw_plan_card(pixels, stride, online, false);
+    draw_plan_card(pixels, stride, local, false);
+    draw_calendar_line(pixels, stride, online.x + 16, online.y + 34, online.width - 32,
+        ptc_ui_text(PTC_UI_T_CALENDAR_ONLINE_UPDATE), 18, UI_INK, true);
+    PtcUiRect format = ptc_ui_calendar_manager_nav_rect(2, PTC_UI_CALENDAR_FORMAT);
+    draw_calendar_line(pixels, stride, local.x + 16, local.y + 37, format.x - local.x - 28,
+        ptc_ui_text(PTC_UI_T_CALENDAR_LOCAL_IMPORT), 18, UI_INK, true);
 
     PtcUiTextId status = PTC_UI_T_CALENDAR_UPDATE_READY;
-    uint32_t color = UI_MUTED;
+    uint32_t color = UI_MUTED, status_bg = UI_RAISED;
     if (model->calendar_check_unavailable) status = PTC_UI_T_CALENDAR_UPDATE_UNAVAILABLE;
     else if (model->calendar_update_status == PTC_UPDATE_CHECKING) {
         status = PTC_UI_T_UPDATE_CHECKING;
         color = UI_ACCENT;
-    } else if (model->calendar_update_status == PTC_UPDATE_CURRENT) {
-        status = PTC_UI_T_CALENDAR_UPDATE_CURRENT;
-    } else if (model->calendar_update_status == PTC_UPDATE_COMPLETED) {
+        status_bg = UI_ACCENT_SOFT;
+    } else if (model->update_busy) status = PTC_UI_T_UPDATE_BUSY;
+    else if (model->calendar_update_status == PTC_UPDATE_CURRENT) status = PTC_UI_T_CALENDAR_UPDATE_CURRENT;
+    else if (model->calendar_update_status == PTC_UPDATE_COMPLETED) {
         status = PTC_UI_T_CALENDAR_UPDATE_IMPORTED;
         color = UI_SUCCESS;
+        status_bg = UI_SUCCESS_SOFT;
     } else if (model->calendar_update_status == PTC_UPDATE_FAILED) {
         status = PTC_UI_T_CALENDAR_UPDATE_FAILED;
         color = UI_DANGER;
+        status_bg = UI_DANGER_SOFT;
     }
-    if (model->update_busy && model->calendar_update_status != PTC_UPDATE_CHECKING) {
-        status = PTC_UI_T_UPDATE_BUSY;
-        color = UI_MUTED;
-    }
+    UiRect status_box = {online.x + 16, online.y + 58, online.width - 32, 58};
+    fill_round_rect(pixels, stride, status_box, 10, status_bg);
+    draw_wrapped_text(pixels, stride, status_box.x + 14, status_box.y + 25,
+        ptc_ui_text(status), 16, status_box.width - 28, 21, 2, color);
+    draw_wrapped_text(pixels, stride, online.x + 16, online.y + 144,
+        ptc_ui_text(PTC_UI_T_CALENDAR_UPDATE_HELP), 15, online.width - 32, 20, 2, UI_MUTED);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_CHECK, PTC_UI_T_CALENDAR_UPDATE_CHECK,
+        true, focus == PTC_UI_CALENDAR_FOCUS_CHECK);
+    UiRect startup = to_uirect(ptc_ui_calendar_manager_nav_rect(2, PTC_UI_CALENDAR_STARTUP));
+    bool startup_focused = focus == PTC_UI_CALENDAR_FOCUS_STARTUP;
+    bool startup_enabled = ptc_ui_calendar_action_enabled(model, PTC_UI_CALENDAR_STARTUP, ptc_ui_render_now());
+    UiRect toggle = {startup.x + startup.width - 72, startup.y + (startup.height - 28) / 2, 56, 28};
+    fill_round_rect(pixels, stride, startup, 10, startup_focused ? UI_ACCENT_SOFT : UI_RAISED);
+    if (startup_focused) draw_focus_ring(pixels, stride, startup, 10);
+    draw_calendar_line(pixels, stride, startup.x + 16, startup.y + 37, toggle.x - startup.x - 30,
+        ptc_ui_text(PTC_UI_T_CALENDAR_STARTUP_SWITCH), 16, startup_enabled ? UI_INK : UI_DISABLED, true);
+    draw_toggle_switch(pixels, stride, toggle, model->calendar_check_on_startup,
+        startup_focused, !startup_enabled, NULL, NULL);
 
-    UiRect status_box = {left_card.x + 18, left_card.y + 54, left_card.width - 36, 68};
-    fill_round_rect(pixels, stride, status_box, 10, UI_SURFACE);
-    draw_rect_outline(pixels, stride, status_box, 10, 1, UI_BORDER);
-    draw_wrapped_text(pixels, stride, status_box.x + 14, status_box.y + 26,
-                      ptc_ui_text(status), 16, status_box.width - 28, 22, 2, color);
-
-    draw_wrapped_text(pixels, stride, left_card.x + 20, left_card.y + 146,
-                      ptc_ui_text(PTC_UI_T_CALENDAR_UPDATE_HELP), 14, left_card.width - 40, 20, 3, UI_MUTED);
-
-    PtcUiRect btn_check = {left_card.x + 20, left_card.y + 230, left_card.width - 40, 46};
-    draw_candidate_button(pixels, stride, btn_check,
-        ptc_ui_text(PTC_UI_T_CALENDAR_UPDATE_CHECK), UI_ACCENT, UI_ON_ACCENT, focus_left, false);
-
-    PtcUiRect btn_startup = {left_card.x + 20, left_card.y + 290, left_card.width - 40, 46};
-    draw_candidate_button(pixels, stride, btn_startup,
-        model->calendar_check_on_startup ? ptc_ui_text(PTC_UI_T_CALENDAR_STARTUP_ON) : ptc_ui_text(PTC_UI_T_CALENDAR_STARTUP_OFF),
-        UI_SURFACE, UI_INK, false, false);
-
-    UiRect right_card = {620, 176, 550, 405};
-    fill_round_rect(pixels, stride, right_card, 14, focus_right ? UI_ACCENT_SOFT : UI_RAISED);
-    draw_rect_outline(pixels, stride, right_card, 14, focus_right ? 2 : 1, focus_right ? UI_ACCENT : UI_BORDER);
-    draw_text_bold(pixels, stride, right_card.x + 20, right_card.y + 32,
-                   ptc_ui_text(PTC_UI_T_CALENDAR_LOCAL_IMPORT), 18, UI_INK);
-
-    UiRect path_chip = {right_card.x + 20, right_card.y + 48, right_card.width - 40, 28};
-    fill_round_rect(pixels, stride, path_chip, 6, UI_ACCENT_SOFT);
-    draw_text(pixels, stride, path_chip.x + 12, path_chip.y + 19,
-              "/switch/playwise/calendar-import/", 13, UI_ACCENT);
-
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_FORMAT, PTC_UI_T_CALENDAR_FORMAT_BUTTON,
+        false, focus == PTC_UI_CALENDAR_FOCUS_FORMAT);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_SCAN, PTC_UI_T_CALENDAR_SCAN_BUTTON,
+        false, focus == PTC_UI_CALENDAR_FOCUS_SCAN);
     if (model->calendar_manager_count == 0) {
-        draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 98,
-                          ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_GUIDE), 14, right_card.width - 40, 20, 3, UI_INK);
-        draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 180,
-                          ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_FIELDS), 13, right_card.width - 40, 19, 3, UI_MUTED);
-        draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 252,
-                          ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_DOCUMENT), 12, right_card.width - 40, 17, 2, UI_ACCENT);
-        draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 296,
-                          ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_DOCUMENT_GITEE), 12, right_card.width - 40, 17, 2, UI_ACCENT);
+        static const PtcUiTextId steps[] = {
+            PTC_UI_T_CALENDAR_IMPORT_STEP_PREPARE, PTC_UI_T_CALENDAR_IMPORT_STEP_FOLDER,
+            PTC_UI_T_CALENDAR_IMPORT_STEP_SCAN
+        };
+        draw_calendar_line(pixels, stride, local.x + 16, local.y + 86, local.width - 32,
+            ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_EMPTY), 17, UI_INK, true);
+        for (int i = 0; i < 3; ++i) {
+            UiRect row = {local.x + 16, local.y + 102 + i * 74, local.width - 32, 64};
+            char number[4];
+            snprintf(number, sizeof(number), "%d", i + 1);
+            fill_round_rect(pixels, stride, row, 10, UI_RAISED);
+            int left = row.x + 14 + measure_text(number, 13) + 16;
+            draw_calendar_pill(pixels, stride, left, row.y + 20, 42, number, UI_ACCENT_SOFT, UI_ACCENT);
+            left += 14;
+            draw_calendar_line(pixels, stride, left, row.y + (i == 1 ? 25 : 37), row.x + row.width - left - 14,
+                ptc_ui_text(steps[i]), 15, UI_INK, true);
+            if (i == 1) draw_calendar_line(pixels, stride, left, row.y + 46, row.x + row.width - left - 14,
+                ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_PATH), 13, UI_ACCENT, false);
+        }
     } else {
-        int show_count = model->calendar_manager_count < 4 ? model->calendar_manager_count : 4;
-        for (int i = 0; i < show_count; ++i) {
-            UiRect file_row = {right_card.x + 20, right_card.y + 86 + i * 50, right_card.width - 40, 44};
-            bool row_sel = (i == model->calendar_manager_selected % 4) && focus_right;
-            fill_round_rect(pixels, stride, file_row, 8, row_sel ? UI_ACCENT : UI_SURFACE);
-            draw_text(pixels, stride, file_row.x + 12, file_row.y + 27,
-                      model->calendar_manager_rows[i].title, 15, row_sel ? UI_ON_ACCENT : UI_INK);
+        for (int slot = 0; slot < PTC_UI_CALENDAR_IMPORT_PAGE_SIZE; ++slot) {
+            int index = ptc_ui_calendar_row_index(model, slot);
+            if (index < 0) break;
+            UiRect row = to_uirect(ptc_ui_calendar_import_row_rect(slot));
+            bool selected = index == model->calendar_manager_selected;
+            fill_round_rect(pixels, stride, row, 8, selected ? UI_ACCENT_SOFT : UI_RAISED);
+            if (selected && focus == PTC_UI_CALENDAR_FOCUS_FILE) draw_focus_ring(pixels, stride, row, 8);
+            draw_calendar_line(pixels, stride, row.x + 12, row.y + 28, row.width - 24,
+                model->calendar_manager_rows[index].title, 16, selected ? UI_ACCENT : UI_INK, selected);
         }
-        if (model->calendar_preview_count > 0) {
-            draw_text(pixels, stride, right_card.x + 20, right_card.y + 300,
-                      model->calendar_preview_lines[0], 15, UI_INK);
-            if (model->calendar_preview_count > 1) {
-                draw_text(pixels, stride, right_card.x + 20, right_card.y + 324,
-                          model->calendar_preview_lines[1], 13, UI_ACCENT);
-            }
+        draw_calendar_pager(pixels, stride, model);
+        for (int i = 0; i < model->calendar_preview_count && i < 2; ++i) {
+            draw_calendar_line(pixels, stride, local.x + 16, local.y + 332 + i * 24, local.width - 32,
+                model->calendar_preview_lines[i], i == 0 ? 16 : 14,
+                !model->calendar_pending_file[0] ? UI_WARNING_TEXT : i == 0 ? UI_INK : UI_MUTED, i == 0);
         }
-        PtcUiRect btn_import = {right_card.x + 20, right_card.y + 346, right_card.width - 40, 46};
-        draw_candidate_button(pixels, stride, btn_import,
-            ptc_ui_text(PTC_UI_T_CALENDAR_IMPORT_ACTION), UI_ACCENT, UI_ON_ACCENT, focus_right,
-            !model->calendar_pending_file[0]);
     }
-
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(3),
-        ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_ACTION), UI_RAISED, UI_INK, false, false);
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(4),
-        ptc_ui_text(PTC_UI_T_Y_REFRESH), UI_RAISED, UI_INK, false, false);
-    draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(5),
-        ptc_ui_text(PTC_UI_T_B_BACK), UI_RAISED, UI_INK, false, false);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_IMPORT, PTC_UI_T_CALENDAR_IMPORT_BUTTON,
+        true, focus == PTC_UI_CALENDAR_FOCUS_IMPORT);
 }
 
 static void draw_calendar_manager_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    UiRect dialog;
-    char page_text[40];
-    int pages = (model->calendar_manager_count + 5) / 6;
-    draw_dialog_shell(pixels, stride, model, &dialog, 1120, 640);
-    const PtcUiTextId tabs[] = {PTC_UI_T_CALENDAR_TAB_SCHEDULE, PTC_UI_T_CALENDAR_TAB_REGIONS, PTC_UI_T_CALENDAR_TAB_SOURCES};
+    static const PtcUiTextId tabs[] = {
+        PTC_UI_T_CALENDAR_TAB_SCHEDULE, PTC_UI_T_CALENDAR_TAB_REGIONS, PTC_UI_T_CALENDAR_TAB_SOURCES
+    };
+    static const PtcUiTextId hints[] = {
+        PTC_UI_T_CALENDAR_SCHEDULE_HINT, PTC_UI_T_CALENDAR_REGIONS_HINT, PTC_UI_T_CALENDAR_SOURCES_HINT
+    };
+    int tab = model->calendar_manager_tab;
+    const char *title = ptc_ui_text(PTC_UI_T_REGION_CALENDAR_MANAGER);
+    char path[128], fitted[256];
+    snprintf(path, sizeof(path), ptc_ui_text(PTC_UI_T_TIME_PLANS_S), title);
+    draw_subpage_shell(pixels, stride, model, title, ptc_ui_text(PTC_UI_T_CALENDAR_SUBTITLE),
+        ptc_ui_text(PTC_UI_T_B_BACK), path);
+
+    UiRect track = to_uirect(ptc_ui_calendar_manager_track_rect());
+    fill_round_rect(pixels, stride, track, 14, UI_SURFACE);
+    draw_rect_outline(pixels, stride, track, 14, 1, UI_BORDER);
+    for (int i = 0; i < 2; ++i) {
+        UiRect key = to_uirect(ptc_ui_calendar_manager_shoulder_rect(i == 0 ? -1 : 1));
+        draw_shoulder_key_glyph(pixels, stride, key.x, key.y, key.width, key.height,
+            ptc_ui_text(i == 0 ? PTC_UI_T_CALENDAR_KEY_L : PTC_UI_T_CALENDAR_KEY_R), false);
+    }
     for (int i = 0; i < 3; ++i) {
-        draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_tab_rect(i),
-            ptc_ui_text(tabs[i]),
-            model->calendar_manager_tab == i ? UI_ACCENT : UI_RAISED,
-            model->calendar_manager_tab == i ? UI_ON_ACCENT : UI_INK,
-            model->calendar_manager_tab == i, false);
-    }
-    draw_wrapped_text(pixels, stride, 740, 128,
-        ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_BRIEF), 13, 430, 16, 2, UI_MUTED);
-
-    if (model->calendar_manager_tab == 0) {
-        draw_calendar_schedule_tab(pixels, stride, model);
-        return;
-    }
-    if (model->calendar_manager_tab == 2) {
-        draw_calendar_sources_tab(pixels, stride, model);
-        return;
+        UiRect rect = to_uirect(ptc_ui_calendar_manager_tab_rect(i));
+        fill_round_rect(pixels, stride, rect, 10, tab == i ? UI_ACCENT : UI_RAISED);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(tabs[i]), 16, rect.width - 20);
+        draw_text_center(pixels, stride, rect, fitted, 16, tab == i ? UI_ON_ACCENT : UI_INK);
     }
 
-    /* Tab 1: 地区日历库 */
-    for (int i = 0; i < 6; ++i) {
-        int index = model->calendar_manager_page * 6 + i;
-        UiRect rect = to_uirect(ptc_ui_calendar_manager_row_rect(i));
-        bool selected = index == model->calendar_manager_selected;
-        char fitted[128];
-        if (index >= model->calendar_manager_count) break;
-        fill_round_rect(pixels, stride, rect, 10, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, rect, 10, selected ? 2 : 1,
-            selected ? UI_ACCENT : UI_BORDER);
-        fit_text(fitted, sizeof(fitted), model->calendar_manager_rows[index].title,
-            17, rect.width - 28);
-        draw_text(pixels, stride, rect.x + 14, rect.y + 23,
-            fitted, 17, UI_INK);
-        draw_text(pixels, stride, rect.x + 14, rect.y + 47,
-            model->calendar_manager_rows[index].detail, 13, UI_MUTED);
-    }
-    if (model->calendar_manager_count == 0)
-        draw_text(pixels, stride, 130, 230, ptc_ui_text(PTC_UI_T_CALENDAR_EMPTY), 19, UI_MUTED);
+    if (tab == 0) draw_calendar_schedule_tab(pixels, stride, model);
+    else if (tab == 1) draw_calendar_regions_tab(pixels, stride, model);
+    else draw_calendar_sources_tab(pixels, stride, model);
 
-    fill_round_rect(pixels, stride, (UiRect){650, 176, 520, 405}, 12, UI_RAISED);
-    draw_rect_outline(pixels, stride, (UiRect){650, 176, 520, 405}, 12, 1, UI_BORDER);
-
-    int preview_y = 206, preview_step = 30;
-    int preview_title_size = 18, preview_detail_size = 15;
-    for (int i = 0; i < model->calendar_preview_count && i < 12; ++i) {
-        char fitted[144];
-        int size = i == 0 ? preview_title_size : preview_detail_size;
-        fit_text(fitted, sizeof(fitted), model->calendar_preview_lines[i],
-            size, 480);
-        draw_text(pixels, stride, 670, preview_y + i * preview_step,
-            fitted, size, i == 0 ? UI_INK : UI_MUTED);
-    }
-
-    snprintf(page_text, sizeof(page_text), "%d / %d", model->calendar_manager_page + 1,
-        pages > 0 ? pages : 1);
-    draw_text(pixels, stride, 110, 665, page_text, 14, UI_MUTED);
-    draw_text(pixels, stride, 250, 665, ptc_ui_text(PTC_UI_T_CALENDAR_MANAGER_HINT), 14, UI_MUTED);
-
-    for (int i = 0; i < 6; ++i) {
-        char label[96];
-        bool disabled = (i == 0 && model->calendar_manager_page == 0) ||
-            (i == 1 && model->calendar_manager_page + 1 >= pages) ||
-            (i == 2 && !model->calendar_pending_option_id[0]) ||
-            (i == 2 && model->disable_flag_present) ||
-            (model->waiting && i < 3) || (model->waiting && i == 4);
-        const char *caption = i == 0 ? ptc_ui_text(PTC_UI_T_CALENDAR_PREVIOUS) :
-            i == 1 ? ptc_ui_text(PTC_UI_T_CALENDAR_NEXT) :
-            i == 3 ? ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_ACTION) :
-            i == 4 ? ptc_ui_text(PTC_UI_T_Y_REFRESH) :
-            i == 5 ? ptc_ui_text(PTC_UI_T_B_BACK) :
-            ptc_ui_text(PTC_UI_T_CALENDAR_APPLY_ACTION);
-        snprintf(label, sizeof(label), "%s%s", i == 0 ? "ZL " :
-            i == 1 ? "ZR " : i == 2 ? "A " : i == 3 ? "X " : "", caption);
-        draw_candidate_button(pixels, stride, ptc_ui_calendar_manager_nav_rect(i),
-            label, i == 2 ? UI_ACCENT : UI_RAISED,
-            i == 2 ? UI_ON_ACCENT : UI_INK, false, disabled);
-    }
+    int64_t now = ptc_ui_render_now();
+    PtcUiRect refresh = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_REFRESH);
+    draw_refresh_footer_button(pixels, stride, refresh, ptc_ui_text(PTC_UI_T_Y_REFRESH),
+        ptc_ui_status_needs_refresh(model, now), ptc_ui_status_refresh_failed(model), false, model->waiting);
+    int right = track.x + track.width;
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(hints[tab]), 15, right - refresh.x - refresh.w - 24);
+    int x = right - measure_text(fitted, 15);
+    draw_text(pixels, stride, x, refresh.y + 28, fitted, 15, UI_MUTED);
+    if (model->message[0])
+        draw_calendar_line(pixels, stride, refresh.x + refresh.w + 14, refresh.y + 28,
+            x - refresh.x - refresh.w - 26, model->message, 13, UI_WARNING_TEXT, false);
 }
 
 static void draw_dock_rules_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -1583,19 +1786,44 @@ static void draw_eye_care_rules_overlay(uint32_t *pixels, uint32_t stride, const
 static void draw_calendar_format_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect dialog;
-    static const PtcUiTextId lines[] = {
-        PTC_UI_T_CALENDAR_FORMAT_FILE, PTC_UI_T_CALENDAR_FORMAT_FIELDS,
-        PTC_UI_T_CALENDAR_FORMAT_DATES, PTC_UI_T_CALENDAR_FORMAT_LIMITS,
-        PTC_UI_T_CALENDAR_IMPORT_CONFIRM
+    static const PtcUiTextId titles[] = {
+        PTC_UI_T_CALENDAR_FORMAT_STORAGE, PTC_UI_T_CALENDAR_FORMAT_REQUIRED,
+        PTC_UI_T_CALENDAR_FORMAT_SCOPE, PTC_UI_T_CALENDAR_FORMAT_WORKFLOW
     };
+    static const PtcUiTextId body[][3] = {
+        {PTC_UI_T_CALENDAR_IMPORT_PATH, PTC_UI_T_CALENDAR_FORMAT_SIZE},
+        {PTC_UI_T_CALENDAR_FORMAT_FIELDS},
+        {PTC_UI_T_CALENDAR_FORMAT_DATES, PTC_UI_T_CALENDAR_FORMAT_LIMITS},
+        {PTC_UI_T_CALENDAR_FORMAT_APPLY, PTC_UI_T_CALENDAR_FORMAT_DOCUMENT, PTC_UI_T_CALENDAR_FORMAT_DOCUMENT_GITEE}
+    };
+    static const int paragraphs[] = {2, 1, 2, 3};
+    uint32_t colors[] = {UI_ACCENT, UI_SUCCESS, UI_WARNING, UI_NIGHT};
     draw_dialog_shell(pixels, stride, model, &dialog, 1000, 560);
-    for (int i = 0; i < 5; ++i)
-        draw_wrapped_text(pixels, stride, dialog.x + 34, dialog.y + 104 + i * 62,
-            ptc_ui_text(lines[i]), 18, dialog.width - 68, 24, 2, UI_INK);
-    draw_wrapped_text(pixels, stride, dialog.x + 34, dialog.y + 422,
-        ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_DOCUMENT), 14, dialog.width - 68, 18, 2, UI_ACCENT);
-    draw_wrapped_text(pixels, stride, dialog.x + 34, dialog.y + 448,
-        ptc_ui_text(PTC_UI_T_CALENDAR_FORMAT_DOCUMENT_GITEE), 14, dialog.width - 68, 18, 2, UI_ACCENT);
+    int width = (dialog.width - 68 - 18) / 2;
+    for (int i = 0; i < 4; ++i) {
+        UiRect card = {dialog.x + 34 + (i % 2) * (width + 18),
+            dialog.y + 94 + (i / 2) * 190, width, 174};
+        char number[8];
+        snprintf(number, sizeof(number), "%02d", i + 1);
+        fill_round_rect(pixels, stride, card, 12, UI_PAGE);
+        ui_set_vertical_clip(card.y, card.y + 44);
+        fill_round_rect(pixels, stride, card, 12, UI_RAISED);
+        ui_set_vertical_clip(0, SCREEN_HEIGHT);
+        draw_line(pixels, stride, card.x + 1, card.y + 44, card.x + card.width - 1, card.y + 44, 1, UI_BORDER);
+        fill_round_rect(pixels, stride, (UiRect){card.x + 4, card.y + 10, 4, card.height - 20}, 2, colors[i]);
+        draw_rect_outline(pixels, stride, card, 12, 1, UI_BORDER);
+        int right = draw_calendar_pill(pixels, stride, card.x + card.width - 14, card.y + 10,
+            54, number, UI_SURFACE, UI_MUTED);
+        draw_calendar_line(pixels, stride, card.x + 18, card.y + 29, right - card.x - 30,
+            ptc_ui_text(titles[i]), 16, UI_INK, true);
+
+        int y = card.y + 68;
+        for (int p = 0; p < paragraphs[i]; ++p) {
+            bool link = i == 3 && p > 0;
+            y = draw_wrapped_text(pixels, stride, card.x + 18, y, ptc_ui_text(body[i][p]),
+                link ? 12 : 14, card.width - 36, 18, link ? 2 : 3, link ? UI_ACCENT : UI_INK) + 6;
+        }
+    }
     draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay),
         ptc_ui_text(PTC_UI_T_B_BACK), UI_RAISED, UI_INK, true);
 }

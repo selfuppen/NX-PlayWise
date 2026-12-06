@@ -396,90 +396,59 @@ static void handle_eye_care_rules_overlay_input(UiState *ui, u64 down)
 
 static void handle_calendar_manager_overlay_input(UiState *ui, u64 down)
 {
-    if (down & HidNpadButton_B) calendar_manager_nav(ui, 5);
-    else if (down & HidNpadButton_X) calendar_manager_nav(ui, 3);
-    else if (down & HidNpadButton_Y) calendar_manager_nav(ui, 4);
-    else if (down & HidNpadButton_L) calendar_manager_select_tab(ui, (ui->model.calendar_manager_tab + 2) % 3);
-    else if (down & HidNpadButton_R) calendar_manager_select_tab(ui, (ui->model.calendar_manager_tab + 1) % 3);
-    else if (ui->model.calendar_manager_tab == 0) {
-        if (down & HidNpadButton_Left) holiday_calendar_view_year_step(ui, -1);
-        else if (down & HidNpadButton_Right) holiday_calendar_view_year_step(ui, 1);
-        else if (down & (HidNpadButton_ZL | HidNpadButton_Up)) holiday_calendar_view_step(ui, -1);
-        else if (down & (HidNpadButton_ZR | HidNpadButton_Down)) holiday_calendar_view_step(ui, 1);
-    } else if (ui->model.calendar_manager_tab == 1) {
-        if (down & (HidNpadButton_Left | HidNpadButton_ZL)) calendar_manager_nav(ui, 0);
-        else if (down & (HidNpadButton_Right | HidNpadButton_ZR)) calendar_manager_nav(ui, 1);
-        else if ((down & HidNpadButton_Up) && ui->model.calendar_manager_selected > 0) {
-            --ui->model.calendar_manager_selected;
-            ui->model.calendar_manager_page = ui->model.calendar_manager_selected / 6;
-            calendar_manager_select_row(ui, ui->model.calendar_manager_selected % 6);
-        } else if ((down & HidNpadButton_Down) &&
-            ui->model.calendar_manager_selected + 1 < ui->model.calendar_manager_count) {
-            ++ui->model.calendar_manager_selected;
-            ui->model.calendar_manager_page = ui->model.calendar_manager_selected / 6;
-            calendar_manager_select_row(ui, ui->model.calendar_manager_selected % 6);
-        } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) calendar_manager_nav(ui, 2);
-    } else if (ui->model.calendar_manager_tab == 2) {
-        if (down & HidNpadButton_Left) {
-            ptc_audio_play(PTC_SE_FOCUS);
-            ui->model.calendar_sources_subpanel = 0;
-        } else if (down & HidNpadButton_Right) {
-            ptc_audio_play(PTC_SE_FOCUS);
-            ui->model.calendar_sources_subpanel = 1;
-        } else if (ui->model.calendar_sources_subpanel == 0) {
-            if (down & (HidNpadButton_A | HidNpadButton_Plus)) calendar_manager_nav(ui, 2);
-            else if (down & HidNpadButton_Y) calendar_manager_nav(ui, 4);
+    PtcUiModel *model = &ui->model;
+    int tab = model->calendar_manager_tab;
+    if (down & HidNpadButton_B) calendar_manager_nav(ui, PTC_UI_CALENDAR_BACK);
+    else if (down & HidNpadButton_Y) calendar_manager_nav(ui, PTC_UI_CALENDAR_REFRESH);
+    else if (down & HidNpadButton_L) calendar_manager_select_tab(ui, (tab + 2) % 3);
+    else if (down & HidNpadButton_R) calendar_manager_select_tab(ui, (tab + 1) % 3);
+    else if (down & HidNpadButton_ZL) calendar_manager_nav(ui, PTC_UI_CALENDAR_PREV_PAGE);
+    else if (down & HidNpadButton_ZR) calendar_manager_nav(ui, PTC_UI_CALENDAR_NEXT_PAGE);
+    else if (tab == 0) {
+        if (down & HidNpadButton_Left) calendar_manager_nav(ui, PTC_UI_CALENDAR_PREV_YEAR);
+        else if (down & HidNpadButton_Right) calendar_manager_nav(ui, PTC_UI_CALENDAR_NEXT_YEAR);
+        else if (down & HidNpadButton_Up) calendar_manager_nav(ui, PTC_UI_CALENDAR_PREV_PAGE);
+        else if (down & HidNpadButton_Down) calendar_manager_nav(ui, PTC_UI_CALENDAR_NEXT_PAGE);
+    } else if (tab == 1) {
+        if (down & HidNpadButton_Up) calendar_manager_select_index(ui, model->calendar_manager_selected - 1);
+        else if (down & HidNpadButton_Down) calendar_manager_select_index(ui, model->calendar_manager_selected + 1);
+        else if (down & (HidNpadButton_A | HidNpadButton_Plus)) calendar_manager_nav(ui, PTC_UI_CALENDAR_APPLY);
+    } else if (down & HidNpadButton_X) calendar_manager_nav(ui, PTC_UI_CALENDAR_FORMAT);
+    else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+        switch (model->calendar_sources_focus) {
+        case PTC_UI_CALENDAR_FOCUS_CHECK: calendar_manager_nav(ui, PTC_UI_CALENDAR_CHECK); break;
+        case PTC_UI_CALENDAR_FOCUS_STARTUP: calendar_manager_nav(ui, PTC_UI_CALENDAR_STARTUP); break;
+        case PTC_UI_CALENDAR_FOCUS_FORMAT: calendar_manager_nav(ui, PTC_UI_CALENDAR_FORMAT); break;
+        case PTC_UI_CALENDAR_FOCUS_SCAN: calendar_manager_nav(ui, PTC_UI_CALENDAR_SCAN); break;
+        case PTC_UI_CALENDAR_FOCUS_FILE:
+        case PTC_UI_CALENDAR_FOCUS_IMPORT: calendar_manager_nav(ui, PTC_UI_CALENDAR_IMPORT); break;
+        }
+    } else {
+        int horizontal = (down & HidNpadButton_Right ? 1 : 0) - (down & HidNpadButton_Left ? 1 : 0);
+        int vertical = (down & HidNpadButton_Down ? 1 : 0) - (down & HidNpadButton_Up ? 1 : 0);
+        int index = model->calendar_manager_selected + vertical;
+        PtcUiCalendarFocus before = model->calendar_sources_focus;
+        if (!horizontal && vertical && before == PTC_UI_CALENDAR_FOCUS_FILE &&
+            index >= 0 && index < model->calendar_manager_count) {
+            calendar_manager_select_index(ui, index);
         } else {
-            if (down & (HidNpadButton_ZL)) calendar_manager_nav(ui, 0);
-            else if (down & (HidNpadButton_ZR)) calendar_manager_nav(ui, 1);
-            else if ((down & HidNpadButton_Up) && ui->model.calendar_manager_selected > 0) {
-                --ui->model.calendar_manager_selected;
-                ui->model.calendar_manager_page = ui->model.calendar_manager_selected / 6;
-                calendar_manager_select_row(ui, ui->model.calendar_manager_selected % 6);
-            } else if ((down & HidNpadButton_Down) &&
-                ui->model.calendar_manager_selected + 1 < ui->model.calendar_manager_count) {
-                ++ui->model.calendar_manager_selected;
-                ui->model.calendar_manager_page = ui->model.calendar_manager_selected / 6;
-                calendar_manager_select_row(ui, ui->model.calendar_manager_selected % 6);
-            } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) calendar_manager_nav(ui, 2);
+            ptc_ui_calendar_move_sources_focus(model, horizontal, vertical);
+            if (before != model->calendar_sources_focus) ptc_audio_play(PTC_SE_FOCUS);
         }
     }
-    return;
 }
 
 static void handle_holiday_calendar_overlay_input(UiState *ui, u64 down)
 {
-    int pages = holiday_calendar_view_pages(&ui->model);
-    bool has_previous = ui->model.holiday_calendar_page > 0 || ui->calendar_view_year_index > 0;
-    bool has_next = ui->model.holiday_calendar_page + 1 < pages ||
-        ui->calendar_view_year_index + 1 < ui->calendar_view_year_count;
     if (down & HidNpadButton_B) ptc_ui_cancel_overlay(&ui->model);
-    else if ((down & HidNpadButton_L) && has_previous) {
-        ptc_audio_play(PTC_SE_TAB);
-        holiday_calendar_view_step(ui, -1);
-    } else if ((down & HidNpadButton_R) && has_next) {
-        ptc_audio_play(PTC_SE_TAB);
-        holiday_calendar_view_step(ui, 1);
-    } else if (down & HidNpadButton_Left) {
-        do {
-            ui->model.overlay_selection = (ui->model.overlay_selection + 2) % 3;
-        } while ((ui->model.overlay_selection == 0 && !has_previous) ||
-                 (ui->model.overlay_selection == 1 && !has_next));
-    } else if (down & HidNpadButton_Right) {
-        do {
-            ui->model.overlay_selection = (ui->model.overlay_selection + 1) % 3;
-        } while ((ui->model.overlay_selection == 0 && !has_previous) ||
-                 (ui->model.overlay_selection == 1 && !has_next));
-    } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
-        if (ui->model.overlay_selection == 0 && has_previous) {
-            ptc_audio_play(PTC_SE_TAB);
-            holiday_calendar_view_step(ui, -1);
-        } else if (ui->model.overlay_selection == 1 && has_next) {
-            ptc_audio_play(PTC_SE_TAB);
-            holiday_calendar_view_step(ui, 1);
-        } else if (ui->model.overlay_selection == 2) ptc_ui_cancel_overlay(&ui->model);
+    else if (down & HidNpadButton_Left) holiday_calendar_view_year_step(ui, -1);
+    else if (down & HidNpadButton_Right) holiday_calendar_view_year_step(ui, 1);
+    else if (down & (HidNpadButton_ZL | HidNpadButton_Up)) holiday_calendar_view_step(ui, -1);
+    else if (down & (HidNpadButton_ZR | HidNpadButton_Down)) holiday_calendar_view_step(ui, 1);
+    else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+        if (ui->model.overlay_selection == 2) ptc_ui_cancel_overlay(&ui->model);
+        else holiday_calendar_view_step(ui, ui->model.overlay_selection == 0 ? -1 : 1);
     }
-    return;
 }
 
 static void handle_holiday_leave_overlay_input(UiState *ui, u64 down)
