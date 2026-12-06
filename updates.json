@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 简体中文\n\n- 游戏内浮窗的概览和状态详情现在会注明下一段上课是今天、明天、未来六天内的星期几，还是更远的日期。今天的时段会突出显示。浮窗概览的状态过期时，上课卡片会显示「状态待确认」。\n- 受限时通过家长密码验证后，浮窗会打开对应规则的操作页签，并选中可用的快捷操作。操作集中在页签下方，可执行但没有右侧数值的卡片会显示箭头。\n- 首次安装推荐下载 `playwise-complete-3.4.5.zip`。只需要 Switch 端可下载 `playwise-3.4.5.zip`，家长离线网页也可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 核对下载文件。\n- Host 回归、三语浮窗布局检查与发布包校验通过。Eden 主流程 17 项通过。此次未在 Switch 真机上复测浮窗。\n\n## English\n\n- The in-game overlay overview and status details now show whether the next school period starts today, tomorrow, on a named weekday within the next six days, or on a later date. Today's period is highlighted. When the overview's status is stale, the school card prompts you to confirm it.\n- When a restriction is active, entering the parent PIN opens the relevant rule tab and selects an available shortcut. Actions appear below the tabs. Available cards without a value on the right now show an arrow.\n- For a first-time installation, download `playwise-complete-3.4.5.zip`. For the Switch components only, download `playwise-3.4.5.zip`. The offline parent page is also available as `playwise-offline.html`. Use `SHA256SUMS.txt` to verify your downloads.\n- Host regression tests, overlay layout checks in all three languages, and release package validation passed. All 17 Eden main scenarios passed. This release did not include a physical Switch overlay retest.\n",
+      "notes": "## 简体中文\n\n- 地区日历管理改为「放假日程」「地区日历库」「更新与导入」三个页签。手柄可分别切换页签、年份和分页，触控可直接操作。地区库会预览应用后的今日额度、就寝状态和未来七天日历属性。\n- 在线检查、启动时自动检查和 SD 卡导入各有独立入口。SD 卡列表每页四个文件，`Y` 用于刷新和扫描，`X` 打开格式说明。\n- 节假日就寝与上课时段都可直接打开地区日历管理，返回时保留编辑草稿。\n- 游戏内浮窗切换 PIN 输入方式时会恢复合适的焦点，避免把已偏离中心的摇杆误判为数字输入。浮窗首开复用有效回执，主机应用减少静置时的重复绘制。\n- 首次安装可下载 `playwise-complete-3.4.6.zip`，只需 Switch 端可下载 `playwise-3.4.6.zip`。家长离线网页可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 校验下载文件。\n\n- Host 回归、UI 布局和发布包校验通过。Eden 主流程 17 项、计划专项 7 项通过。Switch 真机资格待验。\n\n## English\n\n- Region calendars now has three tabs for the holiday schedule, the regional library, and updates and import. Controller inputs separately change tabs, years, and pages. The same controls are available by touch. The library previews today's allowance, current bedtime status, and calendar classifications for the next seven days.\n- Online checks, automatic startup checks, and SD card import have independent controls. The SD card list shows four files per page. `Y` refreshes and scans, and `X` opens the format guide.\n- Holiday bedtime and school hours both link directly to Region calendars. Your draft remains in place when you return.\n- Switching PIN input modes in the in-game overlay resets focus and prevents an already tilted stick from entering a digit. The overlay reuses a valid receipt on open, and the console app draws fewer redundant frames while idle.\n- For a first-time installation, download `playwise-complete-3.4.6.zip`.",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.5/playwise-3.4.5.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.5/playwise-3.4.5.zip",
-        "md5": "691a644557edd2ec13104b376c3eddc7",
-        "name": "playwise-3.4.5.zip",
-        "sha256": "1f4c9374e7bea6a17f48582ed754b039056f8a74b4a809c976501343ba1f8514",
-        "size": 3966516
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.6/playwise-3.4.6.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.6/playwise-3.4.6.zip",
+        "md5": "25b337d93d1e6f36e31a35ad3e44916c",
+        "name": "playwise-3.4.6.zip",
+        "sha256": "ffb06fffc219c44ca6ae276dd6a0eef7b76f97401b98d076f8081edd7299e9d4",
+        "size": 3973838
       },
       "prerelease": false,
-      "tag": "v3.4.5",
-      "version": "3.4.5"
+      "tag": "v3.4.6",
+      "version": "3.4.6"
     },
     {
       "notes": "这是 **3.1.8-beta.2 预发行测试版**。完整真机资格仍为 `pending`，面向愿意反馈问题的用户。\n\n## 本版变化\n\n- 优化主机应用、游戏内浮窗和离线家长网页的文案与操作流程，孩子页更清楚地展示受限提醒。\n- 修复任我玩驻留时简要提示的接收与清屏问题，优化隐藏浮窗唤醒、详情入口及重复提醒处理。\n- 减少后台轮询、通知续租、SD 文件读取和浮窗绘制的重复工作。\n- 修复英文护眼说明的单屏溢出，并同步“检查更新与版本”入口及安装包校验。\n\n## 验证范围\n\n最终 clean 候选为 `1cbf8a49c40add88beab59c92a4004e3413e4014`，构建身份为 `playwise-3.1.8-beta.2+1cbf8a49c40a.03190e8a8162f633`。统一 devkitPro 发布构建的 C／Python／UI 回归、标准包／完整包／Device Lab 校验及 Eden NRO 构建校验通过。\n\n同一最终 Eden NRO 完成首次设置、PIN、离线码与持久化等主场景 17/17、通知场景 4/4、离线家长网页及真实浏览器兑换场景 5/5；本批进程健康退出，证据封存并离线复核，所属运行目录按正式执行器清理。\n\n最终 beta.2 已在 Nintendo Switch OLED（HOS 22.5.0、Atmosphère 1.11.2）通过正常家长 PIN 的不同版本后台安全交接、新 boot 浮窗握手、孩子页和浮窗打开退出，以及约 62 秒的1952累计增长观察。限时窗口结束后恢复原30分钟周计划，完整0x44设置与原有效政策一致；额度耗尽后系统停止计时、累计保持稳定，操作者确认额度耗尽状态可见。标准采集以正常终末结束，三次完整原流一致且两段间隔均超过7秒。该烟测未重复最终版本的游戏、跨午夜、休眠或底座测试。\n\n版本前的主体候选已在 Nintendo Switch OLED、HOS 22.5.0、Atmosphère 1.11.2 上验证后台交接、浮窗正常打开退出、Woodo 的实际限制与恢复操控，以及原限时规则下的自然午夜累计归零和次日额度切换。历史证据按原候选范围引用，上",
