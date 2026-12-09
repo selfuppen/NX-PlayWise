@@ -68,6 +68,7 @@ Directory: `调研/`. Use the [research index](调研/README.md) (Chinese) to se
 | [Standalone lightweight VI restriction popup feasibility](调研/独立轻量VI受限原因弹窗可行性评估.md) | Independent read-only VI restriction popup architecture, memory budget, and hardware experiment gates | 2026-11-25 |
 | [PCTL1952 feature impact analysis](调研/专题分析/PCTL1952功能影响分析.md) | Cross-feature analysis bound to its original source baseline (historical reference) | 2026-10-14 |
 | [In-app online update proposal](调研/专题分析/应用内在线更新方案.md) | Store source inspection, version checks, signed installation, configuration backup and recovery gaps | 2026-10-28 |
+| [LAN and WAN Web control research & execution plan](调研/专题分析/局域网与互联网Web管控方案.md) | LAN/WAN difficulty assessment, sleep-wake and `nifm`/`psc:m` boundaries, companion network sysmodule architecture, and phased plan | 2026-12-09 |
 | [Historical investigations](调研/历史调查/README.md) | Six diagnostic, capability-probe and handoff records (2026-10 / 2026-11) with original version and evidence boundaries | 2026-10 / 2026-11 |
 
 ## Maintenance
