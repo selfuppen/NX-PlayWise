@@ -1,0 +1,641 @@
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../../net_companion/connection_pool.h"
+#include "../../net_companion/net_recovery.h"
+#include "../../platform/host/fake_time.h"
+#include "../../platform/host/mem_storage.h"
+#include "../../platform/host/pctl_stub.h"
+#include "../../sysmodule/sysmodule_internal.h"
+#include "../../third_party/cjson/cJSON.h"
+
+#define CHECK(expr) do { \
+    if (!(expr)) { fprintf(stderr, "test_net_companion:%d: %s\n", __LINE__, #expr); exit(1); } \
+} while (0)
+
+#define DAY 2380
+#define DEVICE "kid-switch"
+#define SECRET "e1a969d17fb64423b0f405bcc058f418e1a969d17fb64423b0f405bcc058f418"
+#define ROTATED_SECRET "e1a969d17fb64423b0f405bcc058f418e1a969d17fb64423b0f405bcc058f417"
+#define CONFIG(epoch) "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":" epoch "}"
+#define WEEK "[{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
+    "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
+    "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
+    "{\"mode\":\"limit\",\"minutes\":60}]"
+
+static PtcNetHttpParser parser;
+static PtcNetConnectionPool pool;
+static PtcNetApi api;
+static PtcNetResponse response;
+static PtcMemStorage mem;
+static PtcSysmodule core;
+static PtcPctlStub pctl;
+static PtcFakeTime clock_fake;
+static uint8_t session_key[32];
+static char session_id[33];
+static uint64_t nonce_counter, seq;
+static unsigned random_counter, duplicates, accepted;
+static bool quiescing, defer_processing;
+
+static void seed(const char *path, const char *text)
+{
+    CHECK(mem.storage.vtable->write_text_atomic(&mem.storage, path, text));
+}
+
+static void test_parser(void)
+{
+    const char *request = "POST /api/v1/actions HTTP/1.1\r\ncontent-LENGTH: 2\r\n"
+        "Content-Type: application/json\r\nAccept-Encoding: gzip\r\nX-PlayWise-Session: key\r\n"
+        "x-playwise-timestamp: 123\r\nX-PlayWise-Nonce: 1234\r\nx-playwise-signature: sig\r\n\r\n{}";
+    static const struct { const char *wire; PtcNetHttpParseResult result; } cases[] = {
+        {"GET / HTTP/1.1\r\nContent-Length: 6145\r\n\r\n", PTC_NET_HTTP_ERROR_PAYLOAD_TOO_LARGE},
+        {"POST / HTTP/1.1\r\nContent-Length: 999999999999999999999999999\r\n\r\n", PTC_NET_HTTP_ERROR_PAYLOAD_TOO_LARGE},
+        {"DELETE / HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_METHOD_NOT_ALLOWED},
+        {"GET / HTTP/1.1\r\nContent-Length: 0\r\ncontent-length: 0\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"POST / HTTP/1.1\r\nContent-Length: +1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET /web/../private HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET /%2e%2e/private HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET /x%00 HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET http://127.0.0.1/ HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET / HTTP/1.0\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET / HTTP/1.1\r\nX-Bad: a\x01\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET / HTTP/1.1\r\n X-Folded: a\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+        {"GET / HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\n\r\n", PTC_NET_HTTP_ERROR_BAD_REQUEST},
+    };
+    static char huge[PTC_NET_HTTP_MAX_BODY_BYTES];
+    size_t i, length = strlen(request);
+    ptc_net_http_init(&parser);
+    for (i = 0; i < length; ++i) {
+        CHECK(ptc_net_http_feed(&parser, request + i, 1) ==
+            (i + 1 == length ? PTC_NET_HTTP_COMPLETE : PTC_NET_HTTP_NEED_MORE));
+    }
+    CHECK(!strcmp(parser.request.method, "POST") && !strcmp(parser.request.path, "/api/v1/actions"));
+    CHECK(!strcmp(parser.request.content_type, "application/json") && !strcmp(parser.request.accept_encoding, "gzip"));
+    CHECK(!strcmp(parser.request.session, "key") && !strcmp(parser.request.timestamp, "123") &&
+        !strcmp(parser.request.nonce, "1234") && !strcmp(parser.request.signature, "sig"));
+    CHECK(parser.request.body_len == 2 && !strcmp((const char *)parser.request.body, "{}"));
+    CHECK(ptc_net_http_eof(&parser) == PTC_NET_HTTP_COMPLETE);
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        ptc_net_http_init(&parser);
+        CHECK(ptc_net_http_feed(&parser, cases[i].wire, strlen(cases[i].wire)) == cases[i].result);
+    }
+
+    memset(huge, 'X', sizeof(huge));
+    ptc_net_http_init(&parser);
+    CHECK(ptc_net_http_feed(&parser, huge, sizeof(huge)) == PTC_NET_HTTP_ERROR_HEADERS_TOO_LARGE);
+    ptc_net_http_init(&parser);
+    memcpy(huge, "GET / HTTP/1.1\r\nX-Large: ", sizeof("GET / HTTP/1.1\r\nX-Large: ") - 1);
+    memcpy(huge + PTC_NET_HTTP_MAX_HEADER_BYTES - 4, "\r\n\r\n", 4);
+    CHECK(ptc_net_http_feed(&parser, huge, PTC_NET_HTTP_MAX_HEADER_BYTES) == PTC_NET_HTTP_COMPLETE);
+    memset(huge, 'X', sizeof(huge));
+    ptc_net_http_init(&parser);
+    request = "POST / HTTP/1.1\r\nContent-Length: 6144\r\n\r\n";
+    CHECK(ptc_net_http_feed(&parser, request, strlen(request)) == PTC_NET_HTTP_NEED_MORE);
+    CHECK(ptc_net_http_feed(&parser, huge, sizeof(huge)) == PTC_NET_HTTP_COMPLETE);
+    ptc_net_http_init(&parser);
+    CHECK(ptc_net_http_feed(&parser, request, strlen(request)) == PTC_NET_HTTP_NEED_MORE);
+    CHECK(ptc_net_http_feed(&parser, huge, 1) == PTC_NET_HTTP_NEED_MORE);
+    CHECK(ptc_net_http_eof(&parser) == PTC_NET_HTTP_ERROR_BAD_REQUEST);
+}
+
+static void test_config(void)
+{
+    static const char *const invalid[] = {
+        "{\"version\":2,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":1}",
+        "{\"version\":1,\"lan_enabled\":1,\"lan_port\":8787,\"key_epoch\":1}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":1023,\"key_epoch\":1}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":65536,\"key_epoch\":1}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":0}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":4294967296}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":1.0}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":1,\"key_\\u0065poch\":2}",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":1,\"extra\":false}",
+        CONFIG("1") " trailing",
+    };
+    PtcNetConfig config;
+    char text[512];
+    cJSON *json;
+    size_t i;
+    ptc_mem_storage_init(&mem);
+    CHECK(ptc_net_load_config(&mem.storage, "app", &config));
+    CHECK(!config.lan_enabled && config.lan_port == 8787 && config.key_epoch == 1);
+    CHECK(ptc_net_config_format(&config, text, sizeof(text)) && ptc_net_config_parse(text, &config));
+    for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) CHECK(!ptc_net_config_parse(invalid[i], &config));
+    CHECK(ptc_net_config_parse(CONFIG("1"), &config));
+    CHECK(ptc_net_format_runtime_status(&config, "release-test", 42, true,
+        "192.168.1.4", "listening", 1234, text, sizeof(text)));
+    json = cJSON_ParseWithOpts(text, NULL, true);
+    CHECK(json && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "running")));
+    CHECK(cJSON_GetObjectItemCaseSensitive(json, "pid")->valueint == 42);
+    CHECK(cJSON_GetObjectItemCaseSensitive(json, "updated_at")->valueint == 1234);
+    cJSON_Delete(json);
+    CHECK(!ptc_net_config_format(&config, text, 5) && !text[0]);
+}
+
+/* Mirror the IPC queue/result boundary and run the actual core with
+   deterministic storage, clock and PCTL adapters. */
+static bool test_get(void *ctx, const char *id, PtcIpcResultStatus *status, char *out, size_t size)
+{
+    char path[320];
+    PtcStorage *storage = &mem.storage;
+    (void)ctx;
+    snprintf(path, sizeof(path), "app/results/%s.json", id);
+    if (storage->vtable->read_text(storage, path, out, size)) *status = PTC_IPC_RESULT_READY;
+    else {
+        snprintf(path, sizeof(path), "app/inbox/pending/%s.json", id);
+        *status = storage->vtable->exists(storage, path) ? PTC_IPC_RESULT_PENDING : PTC_IPC_RESULT_NOT_FOUND;
+    }
+    return true;
+}
+
+static bool test_submit(void *ctx, const char *id, const char *payload, PtcIpcSubmitStatus *status,
+    PtcIpcResultStatus *result, char *out, size_t size)
+{
+    char path[320], existing[PTC_IPC_MAX_REQUEST_SIZE + 1u];
+    CHECK(test_get(ctx, id, result, out, size));
+    if (quiescing) {
+        *status = PTC_IPC_SUBMIT_QUIESCING;
+        return true;
+    }
+    snprintf(path, sizeof(path), "app/inbox/pending/%s.json", id);
+    if (*result != PTC_IPC_RESULT_NOT_FOUND) {
+        if (*result == PTC_IPC_RESULT_PENDING &&
+            mem.storage.vtable->read_text(&mem.storage, path, existing, sizeof(existing)) &&
+            strcmp(existing, payload) != 0) *status = PTC_IPC_SUBMIT_CONFLICT;
+        else {
+            *status = PTC_IPC_SUBMIT_DUPLICATE;
+            ++duplicates;
+        }
+        return true;
+    }
+    seed(path, payload);
+    *status = PTC_IPC_SUBMIT_ACCEPTED;
+    ++accepted;
+    if (!defer_processing) CHECK(ptc_sysmodule_process_all(&core) == 1);
+    return test_get(ctx, id, result, out, size);
+}
+
+static int64_t test_now(void *ctx)
+{
+    (void)ctx;
+    return clock_fake.snapshot.unix_seconds;
+}
+
+static uint16_t test_day(void *ctx)
+{
+    (void)ctx;
+    return clock_fake.snapshot.day_index;
+}
+
+static bool test_random(void *ctx, uint8_t *out, size_t size)
+{
+    size_t i;
+    (void)ctx;
+    for (i = 0; i < size; ++i) out[i] = (uint8_t)(++random_counter);
+    return true;
+}
+
+static const PtcNetBackendOps BACKEND = {test_submit, test_get, test_now, test_day, test_random};
+
+static void fixture(void)
+{
+    PtcRules rules;
+    unsigned i;
+    ptc_mem_storage_init(&mem);
+    ptc_pctl_stub_init(&pctl);
+    pctl.model_elapsed_time = true;
+    pctl.configured_minutes = 60;
+    pctl.status.limited_today = true;
+    pctl.status.remaining_available = true;
+    pctl.status.remaining_minutes = 60;
+    pctl.status.configured_minutes_available = true;
+    pctl.status.configured_minutes = 60;
+    pctl.status.play_timer_enabled = true;
+    ptc_fake_time_init(&clock_fake, 1783526401, DAY, 720);
+    ptc_sysmodule_init(&core, "app", &mem.storage, &pctl.pctl, &clock_fake.provider);
+    seed("app/config.json", "{\"version\":1,\"device_id\":\"" DEVICE "\",\"max_add_minutes\":240}");
+    seed("app/credentials.json", "{\"version\":1,\"grant_secret\":\"" ROTATED_SECRET "\",\"remote_secret\":\"" SECRET "\"}");
+    seed("app/auth.json", "{\"pin_hash\":\"secret-pin\",\"pin_salt\":\"hidden\"}");
+    seed("app/remote.json", CONFIG("1"));
+    seed("app/rules.json", "{\"version\":1,\"week\":" WEEK "}");
+    seed("app/setup.json", "{\"version\":1,\"phase\":\"active\",\"compatibility_status\":\"verified\","
+        "\"restriction_cleared\":true,\"snapshot_available\":true,\"activate_after\":0,\"last_error\":\"\"}");
+    seed("app/environment.json", "{\"read_ok\":true,\"hos\":\"22.5.0\",\"model\":\"mariko-oled\"}");
+    CHECK(load_rules(&core, &rules));
+    rules.bedtime.enabled = true;
+    for (i = 0; i < 7; ++i) rules.bedtime.week[i] = (PtcBedtimeWindow){true, 1260, 420};
+    CHECK(save_rules(&core, &rules));
+    accepted = duplicates = random_counter = 0;
+    quiescing = defer_processing = false;
+    nonce_counter = seq = 0;
+    session_id[0] = '\0';
+    ptc_net_api_init(&api, &mem.storage, "app", &BACKEND, NULL);
+    CHECK(ptc_net_api_sync_config(&api) & PTC_NET_CONFIG_REVOKED);
+    CHECK(api.identity_ready);
+    api.backend_ready = true;
+}
+
+static void nonce(char out[17])
+{
+    snprintf(out, 17, "%016" PRIx64, ++nonce_counter);
+}
+
+static void route(const char *method, const char *path, const char *body, const char *http_nonce, bool corrupt)
+{
+    char header[1024], signature[65];
+    int length;
+    size_t body_size = strlen(body);
+    length = snprintf(header, sizeof(header), "%s %s HTTP/1.1\r\nHost: test\r\nContent-Length: %zu\r\n",
+        method, path, body_size);
+    CHECK(length > 0 && (size_t)length < sizeof(header));
+    if (http_nonce) {
+        int appended;
+        CHECK(ptc_remote_compute_http_signature(session_key, method, path, test_now(NULL), http_nonce,
+            (const uint8_t *)body, body_size, signature));
+        if (corrupt) signature[0] = signature[0] == '0' ? '1' : '0';
+        appended = snprintf(header + length, sizeof(header) - (size_t)length,
+            "X-PlayWise-Session: %s\r\nX-PlayWise-Timestamp: %" PRId64 "\r\n"
+            "X-PlayWise-Nonce: %s\r\nX-PlayWise-Signature: %s\r\n",
+            session_id, test_now(NULL), http_nonce, signature);
+        CHECK(appended > 0 && (size_t)appended < sizeof(header) - (size_t)length);
+        length += appended;
+    }
+    memcpy(header + length, "\r\n", 2);
+    ptc_net_http_init(&parser);
+    CHECK(ptc_net_http_feed(&parser, header, (size_t)length + 2) ==
+        (body_size ? PTC_NET_HTTP_NEED_MORE : PTC_NET_HTTP_COMPLETE));
+    if (body_size) CHECK(ptc_net_http_feed(&parser, body, body_size) == PTC_NET_HTTP_COMPLETE);
+    ptc_net_api_route(&api, &parser.request, &response);
+}
+
+static void expect(unsigned http, const char *contents)
+{
+    if (response.status != http || (contents && !strstr(response.body, contents))) {
+        fprintf(stderr, "expected HTTP %u containing %s, received HTTP %u: %.480s\n",
+            http, contents ? contents : "(anything)", response.status, response.body);
+        exit(1);
+    }
+}
+
+static void member_string(const char *key, char *out, size_t size)
+{
+    cJSON *json = cJSON_ParseWithOpts(response.body, NULL, true);
+    const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, key));
+    CHECK(value && strlen(value) < size);
+    memcpy(out, value, strlen(value) + 1u);
+    cJSON_Delete(json);
+}
+
+static void handshake(const char *secret, bool valid, unsigned http)
+{
+    char id[33], value[33], proof[65], body[512];
+    const char *client_nonce = "732db0442fe0802a";
+    uint8_t lan_key[32];
+    route("GET", "/api/v1/challenge", "", NULL, false);
+    expect(200, "\"server_time\":");
+    member_string("challenge_id", id, sizeof(id));
+    member_string("challenge", value, sizeof(value));
+    CHECK(ptc_remote_derive_lan_key(secret, DEVICE, lan_key));
+    CHECK(ptc_remote_compute_session_proof(lan_key, DEVICE, id, value, client_nonce, proof));
+    if (!valid) proof[0] = proof[0] == '0' ? '1' : '0';
+    snprintf(body, sizeof(body), "{\"device_id\":\"" DEVICE "\",\"challenge_id\":\"%s\","
+        "\"client_nonce\":\"%s\",\"proof\":\"%s\"}", id, client_nonce, proof);
+    route("POST", "/api/v1/session", body, NULL, false);
+    expect(http, http == 200 ? "\"ok\":true" : (http == 429 ? "\"error_code\":604" : "\"error_code\":601"));
+    if (valid) {
+        member_string("session_id", session_id, sizeof(session_id));
+        CHECK(ptc_remote_derive_session_key(lan_key, session_id, value, client_nonce, session_key));
+    }
+}
+
+static void signed_get(const char *path)
+{
+    char http_nonce[17];
+    nonce(http_nonce);
+    route("GET", path, "", http_nonce, false);
+}
+
+static void action(const char *id, const char *type, const char *arguments,
+    unsigned expected_day, const char *expected_rules, bool same_nonce)
+{
+    char payload[1024], envelope[1600], signature[65], body_nonce[17], http_nonce[17];
+    snprintf(payload, sizeof(payload),
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"%s\",\"created_at\":%" PRId64 ",\"payload\":%s}",
+        id, type, test_now(NULL), arguments);
+    nonce(body_nonce);
+    if (same_nonce) memcpy(http_nonce, body_nonce, sizeof(http_nonce));
+    else nonce(http_nonce);
+    PtcRemoteEnvelopeMeta meta = {DEVICE, id, test_now(NULL), body_nonce, ++seq,
+        (uint16_t)expected_day, expected_rules};
+    CHECK(ptc_remote_compute_envelope_signature(session_key, &meta, payload, strlen(payload), signature));
+    snprintf(envelope, sizeof(envelope),
+        "{\"envelope_version\":1,\"device_id\":\"" DEVICE "\",\"request_id\":\"%s\","
+        "\"timestamp\":%" PRId64 ",\"nonce\":\"%s\",\"seq\":%" PRIu64 ",\"expected_day_index\":%u,"
+        "\"expected_rules_sha256\":\"%s\",\"payload\":%s,\"signature\":\"%s\"}",
+        id, meta.timestamp, body_nonce, meta.seq, expected_day, expected_rules, payload, signature);
+    route("POST", "/api/v1/actions", envelope, http_nonce, false);
+}
+
+static void test_snapshot(char hash[65])
+{
+    char raw[6145], expected_hash[65], small[13], receipt[PTC_IPC_MAX_RESULT_SIZE + 1u];
+    cJSON *json, *activity;
+    PtcIpcResultStatus status;
+    unsigned i;
+    for (i = 0; i < 35; ++i) {
+        char line[256];
+        snprintf(line, sizeof(line), "{\"version\":1,\"occurred_at\":%u,\"day_index\":2380,"
+            "\"action\":\"today_add\",\"minutes\":5,\"effective_minutes\":5,\"pin_hash\":\"hidden\"}", i + 1);
+        CHECK(mem.storage.vtable->append_line(&mem.storage, "app/activity/history.jsonl", line));
+    }
+    CHECK(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", raw, sizeof(raw)));
+    const char tail[] = "{\"version\":1,\"occurred_at\":998,\"day_index\":2380,\"action\":\"today_add\","
+        "\"minutes\":5,\"effective_minutes\":5}";
+    CHECK(strlen(raw) + sizeof(tail) <= sizeof(raw));
+    strcat(raw, tail);
+    seed("app/activity/history.jsonl", raw);
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"remaining_minutes\":60");
+    CHECK(!strstr(response.body, "pin_hash") && !strstr(response.body, "grant_secret") &&
+        !strstr(response.body, "remote_secret") && !strstr(response.body, SECRET));
+    CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
+    CHECK(mem.storage.vtable->read_text(&mem.storage, "app/rules.json", raw, sizeof(raw)));
+    CHECK(ptc_remote_sha256_hex((const uint8_t *)raw, strlen(raw), expected_hash));
+    CHECK(!strcmp(hash, expected_hash) && strstr(response.body, hash));
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    CHECK(json && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "setup")) &&
+        cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "environment")));
+    CHECK(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(json, "recent_events")));
+    CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(json, "rules_summary"), "today")));
+    activity = cJSON_GetObjectItemCaseSensitive(json, "activity");
+    CHECK(cJSON_GetArraySize(activity) == 30);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(activity, 0), "occurred_at")->valueint == 6);
+    CHECK(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(activity, 29), "occurred_at")->valueint == 35);
+    cJSON_Delete(json);
+    CHECK(test_get(NULL, response.request_id, &status, receipt, sizeof(receipt)) && status == PTC_IPC_RESULT_READY);
+    CHECK(!ptc_net_build_dashboard_json(&mem.storage, "app", receipt, &api.config, DEVICE, test_now(NULL),
+        &api.snapshot, small, sizeof(small)) && !small[0]);
+}
+
+static void test_api(void)
+{
+    static const char *const forbidden[] = {
+        "complete_setup", "restore_install_snapshot", "create_config_backup", "set_weekly_template",
+    };
+    char hash[65], http_nonce[17], args[80], headers[640];
+    unsigned i, before;
+    fixture();
+    route("GET", "/api/v1/health", "", NULL, false);
+    CHECK(!strcmp(response.body, "{\"ok\":true,\"protocol_version\":1,\"lan_port\":8787,"
+        "\"backend_ready\":true,\"quiescing\":false}"));
+    route("GET", "/", "", NULL, false);
+    expect(503, "web_unavailable");
+    seed("app/web/index.html.gz", "test");
+    route("GET", "/", "", NULL, false);
+    CHECK(response.kind == PTC_NET_STATIC_PAGE && response.status == 200);
+    CHECK(ptc_net_response_headers(&response, 4, headers, sizeof(headers)));
+    CHECK(strstr(headers, "Content-Encoding: gzip\r\n") && strstr(headers, PTC_NET_CSP) &&
+        strstr(headers, "Cache-Control: no-store\r\n") && strstr(headers, "X-Content-Type-Options: nosniff\r\n") &&
+        strstr(headers, "X-Frame-Options: DENY\r\n") && strstr(headers, "Referrer-Policy: no-referrer\r\n") &&
+        strstr(headers, "Connection: close\r\n"));
+    route("GET", "/api/v1/dashboard", "", NULL, false);
+    expect(401, "\"error_code\":600");
+
+    for (i = 0; i < 5; ++i) handshake(SECRET, false, i == 4 ? 429 : 401);
+    CHECK(response.retry_after == 60);
+    route("GET", "/api/v1/challenge", "", NULL, false);
+    expect(429, "\"retry_after\":60");
+    clock_fake.snapshot.unix_seconds += 60;
+    handshake(SECRET, true, 200);
+    nonce(http_nonce);
+    route("GET", "/api/v1/dashboard", "", http_nonce, true);
+    expect(401, "\"error_code\":601");
+    route("GET", "/api/v1/dashboard", "", http_nonce, false);
+    expect(200, "\"ok\":true");
+    route("GET", "/api/v1/dashboard", "", http_nonce, false);
+    expect(409, "\"error_code\":603");
+    test_snapshot(hash);
+
+    before = accepted;
+    action("uses-same-nonce", "add_today_minutes", "{\"minutes\":10}", DAY, "", true);
+    expect(409, "\"error_code\":603");
+    for (i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); ++i) {
+        action(forbidden[i], forbidden[i], i == 3 ? "{\"days\":" WEEK "}" : "{}", DAY, "", false);
+        expect(403, "\"error_code\":605");
+    }
+    action("old-day", "add_today_minutes", "{\"minutes\":10}", DAY - 1, "", false);
+    expect(409, "\"error_code\":103");
+    action("rule-conflict", "add_today_minutes", "{\"minutes\":10}", DAY,
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", false);
+    expect(409, "\"error_code\":606");
+    mem.fail_read_path_contains = "rules.json";
+    action("missing-hash", "add_today_minutes", "{\"minutes\":10}", DAY, hash, false);
+    expect(500, "\"error_code\":500");
+    mem.fail_read_path_contains = NULL;
+    CHECK(before == accepted);
+
+    action("add-1", "add_today_minutes", "{\"minutes\":10}", DAY, hash, false);
+    expect(200, "\"status\":\"ready\"");
+    expect(200, "\"remaining_minutes\":70");
+    before = pctl.apply_target_calls;
+    action("add-1", "add_today_minutes", "{\"minutes\":10}", DAY, "", false);
+    expect(200, "\"remaining_minutes\":70");
+    CHECK(duplicates == 1 && pctl.apply_target_calls == before);
+    signed_get("/api/v1/results/add-1");
+    expect(200, "\"status\":\"ready\",\"receipt\":");
+    signed_get("/api/v1/results/missing");
+    expect(404, "not_found");
+    signed_get("/api/v1/results/bad/id");
+    expect(400, "\"error_code\":101");
+    seed("app/results/local.json", "{\"type\":\"create_config_backup\",\"request_id\":\"local\",\"status\":\"ok\"}");
+    signed_get("/api/v1/results/local");
+    expect(404, "not_found");
+
+    defer_processing = true;
+    action("set-1", "set_today_limit", "{\"minutes\":90}", DAY, "", false);
+    CHECK(response.kind == PTC_NET_WAIT_ACTION);
+    ptc_net_api_poll_result(&api, &response, true);
+    expect(202, "\"request_id\":\"set-1\"");
+    signed_get("/api/v1/results/set-1");
+    expect(202, "\"status\":\"pending\"");
+    CHECK(ptc_sysmodule_process_all(&core) == 1);
+    signed_get("/api/v1/results/set-1");
+    expect(200, "\"remaining_minutes\":90");
+    defer_processing = false;
+    action("unlimited-1", "disable_today_limit", "{}", DAY, "", false);
+    expect(200, "\"unrestricted_today\":1");
+    action("restore-1", "restore_today_policy", "{}", DAY, "", false);
+    expect(200, "\"remaining_minutes\":60");
+
+    seed("app/flags/disable.flag", "manual-protection\n");
+    action("disabled-add", "add_today_minutes", "{\"minutes\":10}", DAY, "", false);
+    expect(200, "\"code\":300,\"reason\":\"disabled\"");
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"disable_flag_present\":true");
+    snprintf(args, sizeof(args), "{\"window_instance_id\":%" PRIu64 "}", ptc_bedtime_window_instance_id(DAY, 1260));
+    action("skip-1", "skip_bedtime", args, DAY, "", false);
+    expect(200, "\"type\":\"skip_bedtime\",\"status\":\"ok\"");
+    action("waive-1", "waive_dock_policy_today", "{\"expected_day_index\":2380}", DAY, "", false);
+    expect(200, "\"type\":\"waive_dock_policy_today\",\"status\":\"ok\"");
+
+    quiescing = true;
+    signed_get("/api/v1/dashboard");
+    expect(503, "\"error_code\":607");
+    action("maintenance", "add_today_minutes", "{\"minutes\":10}", DAY, "", false);
+    expect(503, "\"error_code\":607");
+    route("GET", "/api/v1/health", "", NULL, false);
+    expect(200, "\"quiescing\":true");
+    quiescing = false;
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"ok\":true");
+
+    seed("app/remote.json", CONFIG("2"));
+    CHECK(ptc_net_api_sync_config(&api) & PTC_NET_CONFIG_REVOKED);
+    signed_get("/api/v1/dashboard");
+    expect(401, "\"error_code\":600");
+    handshake(SECRET, true, 200);
+    seed("app/credentials.json", "{\"version\":1,\"remote_secret\":\"" ROTATED_SECRET "\"}");
+    CHECK(ptc_net_api_sync_config(&api) & PTC_NET_CONFIG_REVOKED);
+    signed_get("/api/v1/dashboard");
+    expect(401, "\"error_code\":600");
+    handshake(ROTATED_SECRET, true, 200);
+    seed("app/remote.json", "{\"version\":1,\"lan_enabled\":true,\"lan_port\":9000,\"key_epoch\":2}");
+    CHECK(ptc_net_api_sync_config(&api) == PTC_NET_CONFIG_REBIND);
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"lan_port\":9000");
+    seed("app/credentials.json", "{\"version\":1,\"remote_secret\":\"bad\"}");
+    CHECK(ptc_net_api_sync_config(&api) == (PTC_NET_CONFIG_REVOKED | PTC_NET_CONFIG_UNAVAILABLE));
+    CHECK(!api.identity_ready && !api.identity.secret_sha256[0]);
+}
+
+static uint8_t web_data[PTC_NET_IO_SIZE * 2u + 31u];
+static size_t web_offset;
+static unsigned web_closes, web_reads;
+
+static void *web_open(void *ctx, uint64_t *length)
+{
+    (void)ctx;
+    web_offset = 0;
+    *length = sizeof(web_data);
+    return web_data;
+}
+
+static size_t web_read(void *ctx, void *stream, void *out, size_t size)
+{
+    (void)ctx;
+    CHECK(stream == web_data && size <= PTC_NET_IO_SIZE && size <= sizeof(web_data) - web_offset);
+    memcpy(out, web_data + web_offset, size);
+    web_offset += size;
+    ++web_reads;
+    return size;
+}
+
+static void web_close(void *ctx, void *stream)
+{
+    (void)ctx;
+    CHECK(stream == web_data);
+    ++web_closes;
+}
+
+static void test_pool(void)
+{
+    static const PtcNetPageOps pages = {web_open, web_read, web_close};
+    static const char get[] = "GET / HTTP/1.1\r\n\r\n";
+    static const char head[] = "HEAD /index.html HTTP/1.1\r\n\r\n";
+    const void *bytes;
+    unsigned i;
+    size_t length, sent = 0;
+    fixture();
+    ptc_net_pool_init(&pool, &api, &pages, NULL);
+    for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) CHECK(ptc_net_pool_accept(&pool, 0) == (int)i);
+    CHECK(ptc_net_pool_accept(&pool, 0) == -1);
+    ptc_net_pool_input(&pool, 0, get, 1, 0);
+    ptc_net_pool_eof(&pool, 0);
+    CHECK(ptc_net_pool_accept(&pool, 0) == 0);
+    ptc_net_pool_tick(&pool, 0, PTC_NET_CONNECTION_TIMEOUT_NS - 1);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_READ);
+    ptc_net_pool_tick(&pool, 0, PTC_NET_CONNECTION_TIMEOUT_NS);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_FREE);
+    for (i = 0; i < sizeof(web_data); ++i) web_data[i] = (uint8_t)i;
+    seed("app/web/index.html.gz", "present");
+    CHECK(ptc_net_pool_accept(&pool, 0) == 0);
+    ptc_net_pool_input(&pool, 0, get, sizeof(get) - 1, 1);
+    ptc_net_pool_eof(&pool, 0);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_WRITE);
+    length = ptc_net_pool_output(&pool, 0, &bytes);
+    CHECK(length && strstr(bytes, "Content-Length: 8223\r\n"));
+    ptc_net_pool_sent(&pool, 0, length - 1);
+    CHECK(ptc_net_pool_output(&pool, 0, &bytes) == 1);
+    ptc_net_pool_sent(&pool, 0, 1);
+    while ((length = ptc_net_pool_output(&pool, 0, &bytes))) {
+        size_t count = length > 997 ? 997 : length;
+        CHECK(count <= sizeof(web_data) - sent && !memcmp(bytes, web_data + sent, count));
+        ptc_net_pool_sent(&pool, 0, count);
+        sent += count;
+    }
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_FREE && sent == sizeof(web_data));
+    CHECK(web_reads == 3 && web_closes == 1);
+    CHECK(ptc_net_pool_accept(&pool, 0) == 0);
+    ptc_net_pool_input(&pool, 0, head, sizeof(head) - 1, 0);
+    length = ptc_net_pool_output(&pool, 0, &bytes);
+    CHECK(length && strstr(bytes, "Content-Length: 8223\r\n"));
+    ptc_net_pool_sent(&pool, 0, length);
+    CHECK(ptc_net_pool_output(&pool, 0, &bytes) == 0 && web_reads == 3 && web_closes == 2);
+    CHECK(ptc_net_pool_accept(&pool, 0) == 0);
+    ptc_net_pool_input(&pool, 0, get, sizeof(get) - 1, 0);
+    ptc_net_pool_tick(&pool, 0, PTC_NET_CONNECTION_TIMEOUT_NS);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_FREE && web_closes == 3);
+}
+
+static void test_recovery(void)
+{
+    static const int delays[] = {1, 2, 5, 15, 15};
+    static const int64_t sec = INT64_C(1000000000);
+    const uint32_t ip = UINT32_C(0x01020304), changed = UINT32_C(0x01020305);
+    PtcNetRecovery r = {0};
+    int64_t now = 0;
+    unsigned i;
+    CHECK(ptc_net_recovery_tick(&r, now, sec, false) == PTC_NET_CHECK_NETWORK);
+    CHECK(ptc_net_recovery_sample(&r, now, true, 0, false) == PTC_NET_NO_ACTION);
+    CHECK(ptc_net_recovery_sample(&r, now, true, ip, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    ptc_net_recovery_bound(&r);
+    now += sec;
+    CHECK(ptc_net_recovery_tick(&r, now, sec, false) == PTC_NET_NO_ACTION);
+    now += 4 * sec;
+    CHECK(ptc_net_recovery_tick(&r, now, sec, false) == PTC_NET_CHECK_NETWORK && r.wake_detected);
+    CHECK(ptc_net_recovery_sample(&r, now, true, ip, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    ptc_net_recovery_bound(&r);
+    CHECK(ptc_net_recovery_sample(&r, now, false, ip, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    CHECK(r.state == PTC_NET_WAITING_NETWORK && !r.ipv4_be);
+    CHECK(ptc_net_recovery_sample(&r, now, true, ip, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    ptc_net_recovery_bound(&r);
+    CHECK(ptc_net_recovery_sample(&r, now, true, changed, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    for (i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+        CHECK(ptc_net_recovery_socket_error(&r, now) == PTC_NET_CLOSE_ALL);
+        now += delays[i] * sec;
+        CHECK(r.state == PTC_NET_BACKOFF && r.retry_at_ns == now);
+        CHECK(ptc_net_recovery_sample(&r, now - 1, true, changed, false) == PTC_NET_NO_ACTION);
+        CHECK(ptc_net_recovery_tick(&r, now, sec, false) == PTC_NET_CHECK_NETWORK);
+        CHECK(ptc_net_recovery_sample(&r, now, true, changed, false) == PTC_NET_CLOSE_ALL_AND_REBIND);
+    }
+    ptc_net_recovery_bound(&r);
+    CHECK(r.failures == 0 && r.state == PTC_NET_LISTENING);
+    CHECK(ptc_net_recovery_tick(&r, now, sec, true) == PTC_NET_STOP_GRACEFULLY);
+    CHECK(r.state == PTC_NET_STOPPED);
+}
+
+int main(void)
+{
+    test_parser();
+    test_config();
+    test_api();
+    test_pool();
+    test_recovery();
+    puts("net companion tests passed");
+    return 0;
+}

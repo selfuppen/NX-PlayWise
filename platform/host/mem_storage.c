@@ -38,8 +38,12 @@ static char *ensure_text_capacity(PtcMemStorage *mem, int file_index, size_t nee
     if (slot >= 0) return mem->large_text[slot];
     for (slot = 0; slot < PTC_MEM_STORAGE_LARGE_FILE_COUNT; ++slot) {
         if (mem->large_file_indices[slot] < 0) {
-            snprintf(mem->large_text[slot], sizeof(mem->large_text[slot]), "%s",
-                     mem->files[file_index].text);
+            const char *text = mem->files[file_index].text;
+            size_t capacity = sizeof(mem->files[file_index].text);
+            const char *end = memchr(text, '\0', capacity);
+            size_t length = end ? (size_t)(end - text) : capacity;
+            memcpy(mem->large_text[slot], text, length);
+            mem->large_text[slot][length] = '\0';
             mem->large_file_indices[slot] = file_index;
             return mem->large_text[slot];
         }

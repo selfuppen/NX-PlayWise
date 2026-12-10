@@ -17,6 +17,8 @@ HOST_HOT_RELOAD_TEST := $(HOST_BUILD_DIR)/test_hot_reload
 HOST_UI_STATUS_TRACE_TEST := $(HOST_BUILD_DIR)/test_ui_status_trace
 HOST_INPUT_OWNER_TEST := $(HOST_BUILD_DIR)/test_input_owner
 HOST_AUTH_CLOCK_TEST := $(HOST_BUILD_DIR)/test_auth_clock
+HOST_NET_COMPANION_TEST := $(HOST_BUILD_DIR)/test_net_companion
+HOST_REMOTE_AUTH_TEST := $(HOST_BUILD_DIR)/test_remote_auth
 HOST_TIME_CLIENT_TEST := $(HOST_BUILD_DIR)/test_time_client
 HOST_ONLINE_UPDATE_TEST := $(HOST_BUILD_DIR)/test_online_update
 HOST_ONLINE_PACKAGE_TEST := $(HOST_BUILD_DIR)/test_online_package
@@ -59,6 +61,7 @@ COMMON_SRCS := \
 	common/protocol/activity_history.c \
 	common/protocol/redemption_history.c \
 	common/protocol/request_schema.c \
+	common/protocol/remote_auth.c \
 	common/protocol/result_builder.c \
 	common/token/token_v1.c \
 	common/token/token_v2.c \
@@ -131,13 +134,13 @@ UI_TEST_SRCS := $(UI_STATE_SRCS) companion/nro/ui_theme.c companion/ui_language.
 
 STAGE_TIMER ?= python3 tools/build/stage_timer.py
 
-.PHONY: all manifest device-lab-manifest eden-test-manifest build-manifests test-host test-python test ui-previews render-nro-previews render-overlay-previews convert-previews companion-nro companion-overlay sysmodule-nsp eden-test-nro packages package-playwise package-complete device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package clean FORCE_HOST_CONFIG test-ui-scenes test-overlay-scenes
+.PHONY: all manifest device-lab-manifest eden-test-manifest build-manifests test-host test-python test ui-previews render-nro-previews render-overlay-previews convert-previews companion-nro companion-overlay sysmodule-nsp net-companion-nsp test-net-companion eden-test-nro packages package-playwise package-complete device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package clean FORCE_HOST_CONFIG test-ui-scenes test-overlay-scenes
 
 all: test
 
 # A single Make invocation shares source/toolchain discovery across its profiles.
 MANIFEST_OUTPUTS :=
-ifneq ($(filter manifest sysmodule-nsp companion-nro companion-overlay package-playwise package-complete packages pctl-capture-package,$(MAKECMDGOALS)),)
+ifneq ($(filter manifest sysmodule-nsp net-companion-nsp companion-nro companion-overlay package-playwise package-complete packages pctl-capture-package,$(MAKECMDGOALS)),)
 MANIFEST_OUTPUTS += --output release build/generated/release-manifest.json build/generated/release_manifest.h
 endif
 ifneq ($(filter device-lab-manifest device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package packages,$(MAKECMDGOALS)),)
@@ -160,7 +163,7 @@ FORCE_HOST_CONFIG:
 # Conservative header/include dependencies also cover transitive and test .inc
 # inputs. The stamp catches changed flags, compiler versions and removed inputs.
 host_headers = $(foreach entry,$(wildcard $1*),$(if $(wildcard $(entry)/.),$(call host_headers,$(entry)/),$(filter %.h %.hpp %.inc,$(entry))))
-HOST_HEADERS := $(foreach dir,common companion platform sysmodule device_lab tests third_party,$(call host_headers,$(dir)/))
+HOST_HEADERS := $(foreach dir,common companion platform sysmodule net_companion device_lab tests third_party,$(call host_headers,$(dir)/))
 HOST_CONFIG := $(HOST_BUILD_DIR)/compile-config
 $(HOST_CONFIG): FORCE_HOST_CONFIG | $(HOST_BUILD_DIR)
 	@printf '%s\n' '$(HOST_CC)' '$(HOST_CXX)' '$(HOST_CFLAGS)' '$(HOST_HEADERS)' "$$($(HOST_CC) --version)" "$$($(HOST_CXX) --version)" > $@.tmp
@@ -218,11 +221,14 @@ $(HOST_INPUT_OWNER_TEST): companion/input_owner.c third_party/cjson/cJSON.c plat
 $(HOST_AUTH_CLOCK_TEST): tests/c/test_auth_clock.c tests/auth_clock/switch.h companion/auth_clock.c companion/auth_clock.h companion/auth.c platform/host/mem_storage.c common/crypto/sha256.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -D__SWITCH__ -Itests/auth_clock -o $@ $(filter %.c,$^)
 
+$(HOST_REMOTE_AUTH_TEST): tests/c/test_remote_auth.c common/protocol/remote_auth.c common/protocol/request_schema.c common/protocol/error_code.c common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
+
 $(HOST_TIME_CLIENT_TEST): tests/c/test_time_client.c tests/time_client/switch.h platform/switch/time_client.c platform/switch/time_client.h | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -D__SWITCH__ -Itests/time_client -o $@ $(filter %.c,$^)
 
-test-host: $(HOST_TEST) $(HOST_UI_TEST) $(HOST_LAB_TEST) $(HOST_SETUP_TEST) $(HOST_PCTL_ADAPTER_TEST) $(HOST_USAGE_EVIDENCE_TEST) $(HOST_FS_APPEND_TEST) $(HOST_OVERLAY_MEMORY_TEST) $(HOST_HOT_RELOAD_TEST) $(HOST_UI_STATUS_TRACE_TEST) $(HOST_INPUT_OWNER_TEST) $(HOST_AUTH_CLOCK_TEST) $(HOST_TIME_CLIENT_TEST) $(HOST_ONLINE_UPDATE_TEST)
-	$(STAGE_TIMER) global test-host -- sh -c '$(HOST_TEST) && $(HOST_UI_TEST) && $(HOST_LAB_TEST) && $(HOST_SETUP_TEST) && $(HOST_PCTL_ADAPTER_TEST) && $(HOST_USAGE_EVIDENCE_TEST) && $(HOST_FS_APPEND_TEST) && $(HOST_OVERLAY_MEMORY_TEST) && $(HOST_HOT_RELOAD_TEST) && $(HOST_UI_STATUS_TRACE_TEST) && $(HOST_INPUT_OWNER_TEST) && $(HOST_AUTH_CLOCK_TEST) && $(HOST_TIME_CLIENT_TEST) && $(HOST_ONLINE_UPDATE_TEST)'
+test-host: $(HOST_TEST) $(HOST_UI_TEST) $(HOST_LAB_TEST) $(HOST_SETUP_TEST) $(HOST_PCTL_ADAPTER_TEST) $(HOST_USAGE_EVIDENCE_TEST) $(HOST_FS_APPEND_TEST) $(HOST_OVERLAY_MEMORY_TEST) $(HOST_HOT_RELOAD_TEST) $(HOST_UI_STATUS_TRACE_TEST) $(HOST_INPUT_OWNER_TEST) $(HOST_AUTH_CLOCK_TEST) $(HOST_TIME_CLIENT_TEST) $(HOST_ONLINE_UPDATE_TEST) $(HOST_REMOTE_AUTH_TEST)
+	$(STAGE_TIMER) global test-host -- sh -c '$(HOST_TEST) && $(HOST_UI_TEST) && $(HOST_LAB_TEST) && $(HOST_SETUP_TEST) && $(HOST_PCTL_ADAPTER_TEST) && $(HOST_USAGE_EVIDENCE_TEST) && $(HOST_FS_APPEND_TEST) && $(HOST_OVERLAY_MEMORY_TEST) && $(HOST_HOT_RELOAD_TEST) && $(HOST_UI_STATUS_TRACE_TEST) && $(HOST_INPUT_OWNER_TEST) && $(HOST_AUTH_CLOCK_TEST) && $(HOST_TIME_CLIENT_TEST) && $(HOST_ONLINE_UPDATE_TEST) && $(HOST_REMOTE_AUTH_TEST)'
 
 UI_PREVIEW_SRCS := $(filter-out tests/c/test_ui_state.c,$(UI_TEST_SRCS)) third_party/qrcodegen/qrcodegen.c common/security/credential_policy.c companion/album_restriction.c tests/ui_preview/preview_font.c tests/ui_preview/render.c
 $(HOST_BUILD_DIR)/ui_preview: $(UI_PREVIEW_SRCS) $(UI_RENDER_SRCS) companion/nro/ui_graphics.h companion/nro/ui_render_internal.h $(wildcard tests/ui_preview/*.h) | $(HOST_BUILD_DIR)
@@ -288,7 +294,16 @@ test-render-gate: $(HOST_RENDER_GATE_TEST)
 	$(STAGE_TIMER) global test-host -- $(HOST_RENDER_GATE_TEST)
 
 HOST_CACHED_TARGETS := $(HOST_TEST) $(HOST_UI_TEST) $(HOST_LAB_TEST) $(HOST_SETUP_TEST) $(HOST_PCTL_ADAPTER_TEST) $(HOST_USAGE_EVIDENCE_TEST) $(HOST_FS_APPEND_TEST) $(HOST_OVERLAY_MEMORY_TEST) $(HOST_HOT_RELOAD_TEST) $(HOST_UI_STATUS_TRACE_TEST) $(HOST_INPUT_OWNER_TEST) $(HOST_AUTH_CLOCK_TEST) $(HOST_TIME_CLIENT_TEST) $(HOST_ONLINE_UPDATE_TEST) $(HOST_ONLINE_PACKAGE_TEST) $(HOST_ONLINE_NETWORK_TEST) $(HOST_BUILD_DIR)/fs_storage_retry_test.o $(HOST_BUILD_DIR)/hot_reload_test.o $(HOST_BUILD_DIR)/ui_preview $(HOST_BUILD_DIR)/overlay_preview_core.o $(HOST_BUILD_DIR)/overlay_preview $(HOST_BUILD_DIR)/overlay_preview_save_test
-HOST_CACHED_TARGETS += $(HOST_BUILD_DIR)/notice_preview_core.o $(HOST_BUILD_DIR)/notice_preview $(HOST_RENDER_GATE_TEST)
+HOST_CACHED_TARGETS += $(HOST_BUILD_DIR)/notice_preview_core.o $(HOST_BUILD_DIR)/notice_preview $(HOST_RENDER_GATE_TEST) $(HOST_REMOTE_AUTH_TEST) $(HOST_NET_COMPANION_TEST)
+NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
+$(HOST_NET_COMPANION_TEST): $(NET_COMPANION_SRCS) $(COMMON_SRCS) $(THIRD_PARTY_SRCS) $(filter-out platform/switch/fs_storage.c,$(PLATFORM_HOST_SRCS)) $(ORCH_SRCS) tests/c/test_net_companion.c | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
+
+test-net-companion: $(HOST_NET_COMPANION_TEST)
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_COMPANION_TEST)
+
+test-host: test-net-companion
+
 $(HOST_CACHED_TARGETS): $(HOST_CONFIG) $(HOST_HEADERS) Makefile
 $(HOST_ENVIRONMENT_TEST): $(HOST_CONFIG) $(HOST_HEADERS) Makefile
 
@@ -340,6 +355,12 @@ eden-test-nro: eden-test-manifest
 	mkdir -p build/eden-test
 	rm -f build/eden-test/pctc-eden.nro && cp companion/nro/pctc-eden.nro build/eden-test/pctc-eden.nro
 
+net-companion-nsp: manifest
+	$(STAGE_TIMER) playwise net-companion -- $(MAKE) -C net_companion
+	mkdir -p build/switch
+	cp net_companion/playwise-net.nsp build/switch/net-exefs.nsp
+	$(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary net_companion/playwise-net.elf build/switch/playwise-net.bin
+
 sysmodule-nsp: manifest
 	$(STAGE_TIMER) playwise sysmodule -- sh -c '$(MAKE) -C sysmodule && mkdir -p build/switch && cp sysmodule/pctc-sysmodule.nsp build/switch/exefs.nsp && $(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary sysmodule/pctc-sysmodule.elf build/switch/pctc-sysmodule.bin'
 
@@ -371,7 +392,7 @@ device-lab-package: device-lab-sysmodule device-lab-nro device-lab-overlay
 	$(STAGE_TIMER) device-lab package-zip -- python3 tools/build/package_device_lab.py --out build/packages/playwise-device-lab --zip build/packages/playwise-device-lab-$(PLAYWISE_VERSION).zip --manifest build/device-lab/generated/release-manifest.json --sysmodule-exefs build/device-lab/switch/exefs.nsp --nro build/device-lab/switch/playwise-device-lab.nro --overlay build/device-lab/switch/playwise-device-lab.ovl
 
 clean:
-	$(STAGE_TIMER) global clean -- sh -c 'rm -rf build/host build/generated build/switch build/packages build/device-lab build/ui-previews || true && if [ "$(CLEAN_EDEN)" = "1" ]; then rm -rf build/eden-test; fi && $(MAKE) -C companion/nro clean || true && rm -rf companion/nro/build-eden companion/nro/pctc-eden.elf companion/nro/pctc-eden.nro companion/nro/pctc-eden.nacp && $(MAKE) -C companion/overlay clean || true && $(MAKE) -C sysmodule clean || true && $(MAKE) -C sysmodule TARGET=pwtl-sysmodule BUILD=build-device-lab clean || true && $(MAKE) -C device_lab/nro clean || true && $(MAKE) -C device_lab/overlay clean || true'
+	$(STAGE_TIMER) global clean -- sh -c 'rm -rf build/host build/generated build/switch build/packages build/device-lab build/ui-previews || true && if [ "$(CLEAN_EDEN)" = "1" ]; then rm -rf build/eden-test; fi && $(MAKE) -C companion/nro clean || true && rm -rf companion/nro/build-eden companion/nro/pctc-eden.elf companion/nro/pctc-eden.nro companion/nro/pctc-eden.nacp && $(MAKE) -C companion/overlay clean || true && $(MAKE) -C net_companion clean || true && $(MAKE) -C sysmodule clean || true && $(MAKE) -C sysmodule TARGET=pwtl-sysmodule BUILD=build-device-lab clean || true && $(MAKE) -C device_lab/nro clean || true && $(MAKE) -C device_lab/overlay clean || true'
 
 # Explicit independent capability probe; excluded from release targets.
 .PHONY: usage-probe-package test-usage-probe-policy

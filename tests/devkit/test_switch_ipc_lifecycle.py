@@ -58,6 +58,13 @@ def main() -> None:
             "IPC connect must not call smGetService without a retained SM session")
     require("if (client->sm_initialized)" in client and "smExit();" in client,
             "Switch IPC client exit must release its retained SM session")
+    net_client = client.split("#ifdef PTC_IPC_CLIENT_NET\n", 1)[1].split("#endif", 1)[0]
+    for operation in ("submit", "get_result"):
+        body = net_client.split(f"bool ptc_switch_ipc_net_{operation}(", 1)[1].split("\n}", 1)[0]
+        reconnect = "if (!client->initialized && !backend_connect(client)) return false;"
+        dispatch = f"dispatch_{operation}(client,"
+        require(reconnect in body and dispatch in body and body.index(reconnect) < body.index(dispatch),
+                f"net IPC {operation} must reconnect before dispatch and stop if reconnection fails")
     require("ptc_companion_transport_cancel(&bridge->transport);" in bridge,
             "Overlay bridge exit must close any outstanding IPC wait event")
     require("ptc_switch_ipc_client_exit(&bridge->ipc);" in bridge,

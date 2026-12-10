@@ -16,6 +16,8 @@
 
 #if defined(PTC_IPC_CLIENT_OVERLAY)
 #define PTC_IPC_CLIENT_NAME "overlay"
+#elif defined(PTC_IPC_CLIENT_NET)
+#define PTC_IPC_CLIENT_NAME "net"
 #elif defined(PTC_IPC_CLIENT_NRO)
 #define PTC_IPC_CLIENT_NAME "nro"
 #else
@@ -129,35 +131,44 @@ static bool backend_connect(void *ctx)
     return true;
 }
 
-static PtcCompanionStatus backend_submit(void *ctx, const char *request_id, const char *json, void **wait_token)
+static bool dispatch_submit(PtcSwitchIpcClient *client, const char *json,
+    PtcIpcSubmitStatus *status, Handle *completion)
 {
-    PtcSwitchIpcClient *client = (PtcSwitchIpcClient *)ctx;
-    struct { u32 request_length; } in;
+    struct { u32 request_length; } in = {(u32)strlen(json)};
     struct { u32 status; } out;
-    Handle event_handle = INVALID_HANDLE;
-    Event *event;
     Result rc;
-    (void)request_id;
-    in.request_length = (u32)strlen(json);
+    *completion = INVALID_HANDLE;
     rc = serviceDispatchInOut(&client->service, PTC_IPC_CMD_SUBMIT_REQUEST, in, out,
         .buffer_attrs = { SfBufferAttr_In | SfBufferAttr_HipcMapAlias },
         .buffers = { { json, in.request_length } },
         .out_handle_attrs = { SfOutHandleAttr_HipcCopy },
-        .out_handles = &event_handle);
+        .out_handles = completion);
     if (R_FAILED(rc)) {
         client->initialized = false;
         serviceClose(&client->service);
-        return PTC_COMPANION_PENDING;
+        return false;
     }
-    if (out.status == PTC_IPC_SUBMIT_CONFLICT || out.status == PTC_IPC_SUBMIT_INVALID) {
+    *status = (PtcIpcSubmitStatus)out.status;
+    return true;
+}
+
+static PtcCompanionStatus backend_submit(void *ctx, const char *request_id, const char *json, void **wait_token)
+{
+    PtcSwitchIpcClient *client = (PtcSwitchIpcClient *)ctx;
+    Handle event_handle;
+    PtcIpcSubmitStatus status;
+    Event *event;
+    (void)request_id;
+    if (!dispatch_submit(client, json, &status, &event_handle)) return PTC_COMPANION_PENDING;
+    if (status == PTC_IPC_SUBMIT_CONFLICT || status == PTC_IPC_SUBMIT_INVALID) {
         if (event_handle != INVALID_HANDLE) svcCloseHandle(event_handle);
         return PTC_COMPANION_BAD_ARGUMENT;
     }
-    if (out.status == PTC_IPC_SUBMIT_QUIESCING) {
+    if (status == PTC_IPC_SUBMIT_QUIESCING) {
         if (event_handle != INVALID_HANDLE) svcCloseHandle(event_handle);
         return PTC_COMPANION_QUIESCING;
     }
-    if (out.status == PTC_IPC_SUBMIT_STORAGE_FAILED || out.status == PTC_IPC_SUBMIT_TOO_MANY_WAITERS) {
+    if (status == PTC_IPC_SUBMIT_STORAGE_FAILED || status == PTC_IPC_SUBMIT_TOO_MANY_WAITERS) {
         if (event_handle != INVALID_HANDLE) svcCloseHandle(event_handle);
         return PTC_COMPANION_WRITE_FAILED;
     }
@@ -180,9 +191,9 @@ static int backend_event_status(void *ctx, void *wait_token)
     return R_DESCRIPTION(rc) == KernelError_TimedOut ? 0 : -1;
 }
 
-static PtcCompanionStatus backend_get_result(void *ctx, const char *request_id, char *out_text, size_t out_size)
+static bool dispatch_get_result(PtcSwitchIpcClient *client, const char *request_id,
+    PtcIpcResultStatus *status, char *out_text, size_t out_size)
 {
-    PtcSwitchIpcClient *client = (PtcSwitchIpcClient *)ctx;
     struct { char request_id[80]; u32 buffer_size; } in = {{0}, 0};
     struct { u32 status; u32 actual_length; } out = {0, 0};
     Result rc;
@@ -191,16 +202,46 @@ static PtcCompanionStatus backend_get_result(void *ctx, const char *request_id, 
     rc = serviceDispatchInOut(&client->service, PTC_IPC_CMD_GET_RESULT, in, out,
         .buffer_attrs = { SfBufferAttr_Out | SfBufferAttr_HipcMapAlias },
         .buffers = { { out_text, out_size } });
-    if (R_FAILED(rc)) { client->initialized = false; serviceClose(&client->service); return PTC_COMPANION_PENDING; }
-    if (out.status == PTC_IPC_RESULT_READY) {
-        if (out.actual_length >= out_size) return PTC_COMPANION_RESULT_INVALID;
-        out_text[out.actual_length] = '\0';
-        return PTC_COMPANION_OK;
+    if (R_FAILED(rc)) {
+        client->initialized = false;
+        serviceClose(&client->service);
+        return false;
     }
-    if (out.status == PTC_IPC_RESULT_BUFFER_TOO_SMALL) return PTC_COMPANION_RESULT_INVALID;
-    if (out.status == PTC_IPC_RESULT_NOT_PERSISTED) return PTC_COMPANION_WRITE_FAILED;
+    *status = (PtcIpcResultStatus)out.status;
+    if (*status == PTC_IPC_RESULT_READY) {
+        if (out.actual_length >= out_size) *status = PTC_IPC_RESULT_BUFFER_TOO_SMALL;
+        else out_text[out.actual_length] = '\0';
+    }
+    return true;
+}
+
+static PtcCompanionStatus backend_get_result(void *ctx, const char *request_id, char *out_text, size_t out_size)
+{
+    PtcIpcResultStatus status;
+    if (!dispatch_get_result(ctx, request_id, &status, out_text, out_size)) return PTC_COMPANION_PENDING;
+    if (status == PTC_IPC_RESULT_READY) return PTC_COMPANION_OK;
+    if (status == PTC_IPC_RESULT_BUFFER_TOO_SMALL) return PTC_COMPANION_RESULT_INVALID;
+    if (status == PTC_IPC_RESULT_NOT_PERSISTED) return PTC_COMPANION_WRITE_FAILED;
     return PTC_COMPANION_PENDING;
 }
+
+#ifdef PTC_IPC_CLIENT_NET
+bool ptc_switch_ipc_net_submit(PtcSwitchIpcClient *client, const char *json, PtcIpcSubmitStatus *status)
+{
+    Handle completion;
+    if (!client->initialized && !backend_connect(client)) return false;
+    bool ok = dispatch_submit(client, json, status, &completion);
+    if (ok && completion != INVALID_HANDLE) svcCloseHandle(completion);
+    return ok;
+}
+
+bool ptc_switch_ipc_net_get_result(PtcSwitchIpcClient *client, const char *id,
+    PtcIpcResultStatus *status, char *out, size_t size)
+{
+    if (!client->initialized && !backend_connect(client)) return false;
+    return dispatch_get_result(client, id, status, out, size);
+}
+#endif
 
 static void backend_close_wait(void *ctx, void *wait_token)
 {

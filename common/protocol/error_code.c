@@ -71,6 +71,14 @@ static const PtcErrorInfo PTC_ERROR_TABLE[] = {
     {PTC_ERR_RELEASE_MANIFEST_INVALID, "release_manifest_invalid", "构建清单损坏或组件不一致"},
     {PTC_ERR_CALENDAR_INVALID, "calendar_invalid", "节假日日历文件无效或已改变"},
     {PTC_ERR_CALENDAR_CATALOG_CHANGED, "calendar_catalog_changed", "节假日日历库已更新，请重新预览"},
+    {PTC_ERR_REMOTE_AUTH_REQUIRED, "remote_auth_required", "需要远程身份验证"},
+    {PTC_ERR_REMOTE_AUTH_INVALID, "remote_auth_invalid", "远程签名或凭据无效"},
+    {PTC_ERR_REMOTE_CHALLENGE_EXPIRED, "remote_challenge_expired", "远程验证挑战已过期"},
+    {PTC_ERR_REMOTE_REPLAY_DETECTED, "remote_replay_detected", "检测到重复或过期的远程请求"},
+    {PTC_ERR_REMOTE_AUTH_LOCKED, "remote_auth_locked", "远程验证失败次数过多，请稍后再试"},
+    {PTC_ERR_REMOTE_REQUEST_FORBIDDEN, "remote_request_forbidden", "该操作不允许通过远程接口执行"},
+    {PTC_ERR_REMOTE_RULES_CONFLICT, "remote_rules_conflict", "规则已被本机修改，请刷新后重试"},
+    {PTC_ERR_REMOTE_QUIESCING, "remote_quiescing", "后台正在维护或重载，请稍后重试"},
 };
 
 static const PtcErrorInfo *ptc_error_info(PtcErrorCode code)

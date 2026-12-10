@@ -16,6 +16,13 @@ typedef struct {
 void ptc_switch_ipc_client_init(PtcSwitchIpcClient *client);
 void ptc_switch_ipc_client_exit(PtcSwitchIpcClient *client);
 bool ptc_switch_ipc_client_probe(PtcSwitchIpcClient *client);
+#ifdef PTC_IPC_CLIENT_NET
+#include "../common/protocol/ipc_protocol.h"
+
+bool ptc_switch_ipc_net_submit(PtcSwitchIpcClient *client, const char *json, PtcIpcSubmitStatus *status);
+bool ptc_switch_ipc_net_get_result(PtcSwitchIpcClient *client, const char *id,
+    PtcIpcResultStatus *status, char *out, size_t size);
+#endif
 #ifdef PTC_IPC_CLIENT_OVERLAY
 bool ptc_switch_ipc_subscribe_reason(PtcSwitchIpcClient *client, const char *release, const char *boot, Event *event);
 bool ptc_switch_ipc_update_reason_ready(PtcSwitchIpcClient *client, const PtcReasonDetail *ready);

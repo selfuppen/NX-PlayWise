@@ -190,6 +190,24 @@ def test_container_command() -> None:
     require("PLAYWISE_MANUAL_DEVICE_VERIFIED" not in command, "default packaging must remain pending")
 
 
+def test_net_companion_command() -> None:
+    for only in ("default", "all"):
+        require("net-companion-nsp" not in package_remote.container_command(only=only),
+                "default and full release commands must leave net companion disabled")
+
+    ssh = package_remote.ssh_command(with_net_companion=True)
+    script = shlex.split(ssh[-1])[2]
+    require(ssh[0] == "ssh" and script.endswith(
+        "make -j test && make -j package-playwise eden-test-nro net-companion-nsp"),
+        "net companion must share the SSH session, test gate and build invocation")
+    require(shlex.split(package_remote.container_command(only="eden", with_net_companion=True))[2].endswith(
+        "make -j eden-test-nro net-companion-nsp"),
+        "net companion must build alongside an explicit target without pulling in the standard zip")
+    require(shlex.split(package_remote.container_command(only="previews", with_net_companion=True))[2].endswith(
+        "make -j net-companion-nsp"),
+        "preview-only builds must still build an explicitly requested net companion")
+
+
 def test_clean_build_profiles() -> None:
     # Execute the real clean recipes in an isolated tree; no compiler is needed.
     # Windows host regression delegates GNU Make execution to the devkitPro gate.
@@ -467,6 +485,74 @@ def test_eden_nro_verification() -> None:
             require("NACP title must be" in str(exc), "an Eden NRO wearing the Release title must be rejected")
         else:
             raise AssertionError("an Eden NRO with the Release NACP title must be rejected")
+
+
+def test_net_companion_verification() -> None:
+    with tempfile.TemporaryDirectory(prefix="ptc-net-companion-") as temporary:
+        root = Path(temporary)
+        switch_dir = root / "build" / "switch"
+        switch_dir.mkdir(parents=True)
+        nsp = switch_dir / "net-exefs.nsp"
+        flat = switch_dir / "playwise-net.bin"
+        config = root / "net_companion" / "sysmodule.json"
+        config.parent.mkdir()
+        valid_config = {
+            "program_id": "0x4200000000BD2301",
+            "service_host": [],
+            "service_access": ["fsp-srv", "time:u", "spl:", "bsd:u", "nifm:u", "pctc:u"],
+        }
+        services = valid_config["service_access"]
+        standard_zip = root / package_remote.STANDARD_PACKAGE
+        manifest = write_package(standard_zip, boot2=True)
+        embedded = json.dumps(manifest, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+        def reject(message: str, *, standard_package: Path | None = None) -> None:
+            try:
+                package_remote.verify_net_companion(manifest, standard_package=standard_package)
+            except package_remote.PackageError as exc:
+                require(message in str(exc), f"net companion: expected {message!r}, got {exc}")
+            else:
+                raise AssertionError(f"net companion accepted artifact with {message}")
+
+        with mock.patch.object(package_remote, "ROOT", root):
+            config.write_text(json.dumps(valid_config), encoding="utf-8")
+            reject("missing or empty net companion NSP")
+            nsp.touch()
+            reject("missing or empty net companion NSP")
+            nsp.write_bytes(b"NSP")
+            reject("missing uncompressed sysmodule verification image")
+            flat.write_bytes(embedded.replace(manifest["release_id"].encode("ascii"), b"stale"))
+            reject("does not embed its generated manifest")
+            for marker_kind, markers in (
+                ("Release", package_remote.FORBIDDEN_RELEASE_MARKERS),
+                ("secret", package_remote.FORBIDDEN_SECRET_MARKERS),
+                ("Eden", package_remote.FORBIDDEN_EDEN_MARKERS),
+            ):
+                for marker in markers:
+                    flat.write_bytes(embedded + b"\0" + marker)
+                    reject(f"forbidden {marker_kind} marker")
+            flat.write_bytes(embedded)
+
+            for field, value in (
+                ("program_id", "0x4200000000BD2300"),
+                ("service_host", ["pctc:u"]),
+                ("service_host", None),
+                ("service_access", services[::-1]),
+                ("service_access", services[:-1]),
+                *(("service_access", services + [service])
+                  for service in ("pctl", "pctl:s", "ssl", "sfdnsres", "psc:m")),
+            ):
+                config.write_text(json.dumps(dict(valid_config, **{field: value})), encoding="utf-8")
+                reject(field)
+            config.write_text(json.dumps(valid_config), encoding="utf-8")
+
+            package_remote.verify_net_companion(manifest)
+            package_remote.verify_net_companion(manifest, standard_package=standard_zip)
+            net_boot2 = "atmosphere/contents/4200000000BD2301/flags/boot2.flag"
+            with zipfile.ZipFile(standard_zip, "a") as package:
+                package.writestr(net_boot2, b"")
+            reject(net_boot2, standard_package=standard_zip)
+            package_remote.verify_net_companion(manifest)
 
 
 def test_device_lab_zip_verification() -> None:
@@ -768,6 +854,16 @@ def test_incremental_host_and_manifest_profiles() -> None:
         eden = make("-n", "eden-test-manifest")
         require("--output eden-test " in eden.stdout and "--output release " not in eden.stdout,
                 "Eden-only builds must not generate release metadata")
+        net_makefile = root / "net_companion" / "Makefile"
+        net_makefile.parent.mkdir()
+        net_makefile.write_text("all:\n\t@true\n", encoding="utf-8")
+        net = make("-n", "net-companion-nsp", "DEVKITA64=/test/devkitA64")
+        require(net.returncode == 0, net.stdout + net.stderr)
+        require("--output release build/generated/release-manifest.json build/generated/release_manifest.h"
+                in net.stdout, "the standalone net target must generate the release manifest")
+        require("/test/devkitA64/bin/aarch64-none-elf-objcopy -O binary "
+                "net_companion/playwise-net.elf build/switch/playwise-net.bin" in net.stdout,
+                "the standalone net target must export a flat image for verification")
 
 
 def test_parse_args_stripped_components() -> None:
@@ -775,6 +871,7 @@ def test_parse_args_stripped_components() -> None:
         args = package_remote.parse_args()
         require(args.only == "default", "default target should be 'default'")
         require(args.with_device_lab is False, "device lab must be disabled by default")
+        require(args.with_net_companion is False, "net companion must be disabled by default")
         require(args.with_complete is False, "complete package must be disabled by default")
         require(args.with_previews is False, "previews must be disabled by default")
         require(args.preview_scope == "docs-zh", "preview scope defaults to Chinese documentation")
@@ -793,6 +890,10 @@ def test_parse_args_stripped_components() -> None:
     with mock.patch.object(sys, "argv", ["package_remote.py", "--with-device-lab"]):
         args = package_remote.parse_args()
         require(args.with_device_lab is True, "parse_args must accept --with-device-lab")
+
+    with mock.patch.object(sys, "argv", ["package_remote.py", "--with-net-companion"]):
+        args = package_remote.parse_args()
+        require(args.with_net_companion is True, "parse_args must accept --with-net-companion")
 
     with mock.patch.object(sys, "argv", ["package_remote.py", "--device-lab"]):
         args = package_remote.parse_args()
@@ -837,6 +938,7 @@ def test_eden_dependency_inventory() -> None:
 
 def main() -> int:
     test_container_command()
+    test_net_companion_command()
     test_clean_build_profiles()
     test_incremental_host_and_manifest_profiles()
     test_build_identity_detection()
@@ -846,6 +948,7 @@ def main() -> int:
     test_zip_verification()
     test_eden_nro_verification()
     test_eden_dependency_inventory()
+    test_net_companion_verification()
     test_device_lab_zip_verification()
     test_clean_package_safety()
     test_public_package_selection()

@@ -73,6 +73,9 @@ APP_MUTABLE_SEEDS = tuple(f"switch/playwise/{name}" for name in (
 ))
 CONTENT_ROOT = "atmosphere/contents/4200000000BD2300"
 DEVICE_LAB_CONTENT_ROOT = "atmosphere/contents/4200000000BD23F0"
+NET_COMPANION_PROGRAM_ID = "0x4200000000BD2301"
+NET_COMPANION_NSP = "net-exefs.nsp"
+NET_COMPANION_BIN = "playwise-net.bin"
 PACKAGE_ROOTS = ("switch/", "atmosphere/")
 NRO_HEADER_OFFSET = 0x10
 NRO_HEADER_SIZE_OFFSET = 0x18
@@ -450,6 +453,31 @@ def verify_flat_sysmodule(path: Path, manifest: dict, *, release: bool) -> None:
             raise PackageError(f"{path.name}: sysmodule contains forbidden Eden marker {marker.decode('ascii')}")
 
 
+def verify_net_companion(manifest: dict, *, standard_package: Path | None = None) -> None:
+    switch_dir = ROOT / "build" / "switch"
+    nsp = switch_dir / NET_COMPANION_NSP
+    if not nsp.is_file() or nsp.stat().st_size == 0:
+        raise PackageError(f"missing or empty net companion NSP: {nsp}")
+    verify_flat_sysmodule(switch_dir / NET_COMPANION_BIN, manifest, release=True)
+
+    config_path = ROOT / "net_companion" / "sysmodule.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise PackageError(f"{config_path}: expected a JSON object")
+    if config.get("program_id") != NET_COMPANION_PROGRAM_ID:
+        raise PackageError(f"{config_path}: program_id must be {NET_COMPANION_PROGRAM_ID}")
+    if config.get("service_host") != []:
+        raise PackageError(f"{config_path}: service_host must be empty")
+    if config.get("service_access") != ["fsp-srv", "time:u", "spl:", "bsd:u", "nifm:u", "pctc:u"]:
+        raise PackageError(f"{config_path}: unexpected service_access for the net companion")
+
+    if standard_package is not None:
+        boot2 = f"atmosphere/contents/{NET_COMPANION_PROGRAM_ID[2:]}/flags/boot2.flag"
+        with zipfile.ZipFile(standard_package) as package:
+            if boot2 in package.namelist():
+                raise PackageError(f"{standard_package.name}: standard package contains {boot2}")
+
+
 def verify_packaged_artifacts(path: Path, manifest: dict) -> None:
     with zipfile.ZipFile(path) as package:
         package_manifest = json.loads(package.read(APP_BUILD).decode("utf-8"))
@@ -526,6 +554,7 @@ def container_command(
     only: str = "default",
     with_eden: bool = True,
     with_device_lab: bool = False,
+    with_net_companion: bool = False,
     with_usage_probe: bool = False,
     with_pctl_capture: bool = False,
     with_complete: bool = False,
@@ -579,6 +608,8 @@ def container_command(
         targets.append("usage-probe-package")
     if with_pctl_capture:
         targets.append("pctl-capture-package")
+    if with_net_companion:
+        targets.append("net-companion-nsp")
 
     targets_str = f"make {job_flag}{' '.join(targets)}"
     test_cmd = f"make {job_flag}test && " if (run_tests and only != "previews") else ""
@@ -612,7 +643,8 @@ def container_command(
         "DEVKITA64=/opt/devkitpro/devkitA64 "
         f"PATH={shlex.quote(path)}{identity_exports} "
         f"&& cd {shlex.quote(container_path)} "
-        f"&& {clean_cmd}{test_cmd}{preview_cmd}{sync_cmd}{targets_str if only != 'previews' else 'true'}"
+        f"&& {clean_cmd}{test_cmd}{preview_cmd}{sync_cmd}"
+        f"{targets_str if only != 'previews' or with_net_companion else 'true'}"
     )
     return f"sh -lc {shlex.quote(container_script)}"
 
@@ -627,6 +659,7 @@ def ssh_command(
     only: str = "default",
     with_eden: bool = True,
     with_device_lab: bool = False,
+    with_net_companion: bool = False,
     with_usage_probe: bool = False,
     with_pctl_capture: bool = False,
     with_complete: bool = False,
@@ -653,6 +686,7 @@ def ssh_command(
             only=only,
             with_eden=with_eden,
             with_device_lab=with_device_lab,
+            with_net_companion=with_net_companion,
             with_usage_probe=with_usage_probe,
             with_pctl_capture=with_pctl_capture,
             with_complete=with_complete,
@@ -680,6 +714,7 @@ def run_container(
     only: str = "default",
     with_eden: bool = True,
     with_device_lab: bool = False,
+    with_net_companion: bool = False,
     with_usage_probe: bool = False,
     with_pctl_capture: bool = False,
     with_complete: bool = False,
@@ -702,6 +737,7 @@ def run_container(
             only=only,
             with_eden=with_eden,
             with_device_lab=with_device_lab,
+            with_net_companion=with_net_companion,
             with_usage_probe=with_usage_probe,
             with_pctl_capture=with_pctl_capture,
             with_complete=with_complete,
@@ -752,6 +788,7 @@ def build_and_verify(
     only: str = "default",
     with_eden: bool = True,
     with_device_lab: bool = False,
+    with_net_companion: bool = False,
     with_usage_probe: bool = False,
     with_pctl_capture: bool = False,
     with_complete: bool = False,
@@ -807,6 +844,10 @@ def build_and_verify(
 
     if "playwise" in target_pkgs:
         offline_release_asset.unlink(missing_ok=True)
+    if with_net_companion:
+        switch_dir = ROOT / "build" / "switch"
+        (switch_dir / NET_COMPANION_NSP).unlink(missing_ok=True)
+        (switch_dir / NET_COMPANION_BIN).unlink(missing_ok=True)
     stage_timer.clear_timing_records()
     if clean:
         clean_package_results(package_dir)
@@ -847,6 +888,7 @@ def build_and_verify(
         only=only,
         with_eden=check_eden,
         with_device_lab=with_device_lab or ("device_lab" in target_pkgs),
+        with_net_companion=with_net_companion,
         with_usage_probe=with_usage_probe,
         with_pctl_capture=with_pctl_capture,
         with_complete=with_complete or ("complete" in target_pkgs),
@@ -892,14 +934,17 @@ def build_and_verify(
         print(f"PASS: internal PCTL capture staging -> {package_pctl_capture.ZIP}")
 
     verified_offline_html = None
+    standard_package = None
+    if "playwise" in target_pkgs or with_net_companion:
+        manifest_path = ROOT / "build" / "generated" / "release-manifest.json"
+        if not manifest_path.is_file():
+            raise PackageError(f"missing generated release manifest: {manifest_path}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
     if only != "previews":
         packages = latest_packages(package_dir, target_pkgs)
 
         if "playwise" in target_pkgs:
-            manifest_path = ROOT / "build" / "generated" / "release-manifest.json"
-            if not manifest_path.is_file():
-                raise PackageError(f"missing generated release manifest: {manifest_path}")
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             standard_package = packages["playwise"]
             t0 = time.perf_counter()
             verify_package_zip(standard_package, "playwise", expected_manifest=manifest)
@@ -929,6 +974,11 @@ def build_and_verify(
             eden_manifest = json.loads(eden_manifest_path.read_text(encoding="utf-8"))
             verify_eden_nro(eden_dir / EDEN_NRO, eden_manifest)
             stage_timer.write_timing_record("eden-test", "verify", time.perf_counter() - t0)
+
+    if with_net_companion:
+        t0 = time.perf_counter()
+        verify_net_companion(manifest, standard_package=standard_package)
+        stage_timer.write_timing_record("playwise", "verify-net-companion", time.perf_counter() - t0)
 
     if verified_offline_html is not None:
         write_offline_release_asset(offline_release_asset, verified_offline_html)
@@ -999,6 +1049,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--with-pctl-capture", action="store_true", help="Build an inert same-process PCTL diagnostic staging zip; never activate automatically.")
     parser.add_argument("--with-usage-probe", action="store_true", help="Build and verify the independent internal usage probe in the same SSH session.")
+    parser.add_argument("--with-net-companion", action="store_true", help="Build and verify the standalone LAN sysmodule in the same SSH session. (Default: disabled)")
     device_lab_group = parser.add_mutually_exclusive_group()
     device_lab_group.add_argument(
         "--with-device-lab",
@@ -1141,6 +1192,7 @@ def main() -> int:
             only=only,
             with_eden=args.with_eden,
             with_device_lab=with_device_lab,
+            with_net_companion=args.with_net_companion,
             with_usage_probe=args.with_usage_probe,
             with_pctl_capture=args.with_pctl_capture,
             with_complete=with_complete,
@@ -1164,6 +1216,8 @@ def main() -> int:
         print(f"PASS: container packages -> {ROOT / 'build' / 'packages'}")
         if args.with_eden and only in ("default", "all", "eden"):
             print(f"PASS: Eden test app -> {ROOT / 'build' / 'eden-test' / EDEN_NRO}")
+    if args.with_net_companion:
+        print(f"PASS: LAN sysmodule -> {ROOT / 'build' / 'switch' / NET_COMPANION_NSP}")
     return 0
 
 
