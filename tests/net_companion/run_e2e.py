@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -16,6 +17,7 @@ import select
 import socket
 import subprocess
 import tempfile
+from threading import Barrier
 import time
 from typing import Any
 
@@ -23,6 +25,7 @@ from typing import Any
 DEVICE = "lan-e2e-switch"
 NOW = int(datetime(2026, 10, 20, 12, tzinfo=timezone.utc).timestamp())
 DAY = (date(2026, 10, 20) - date(2020, 1, 1)).days
+ACTIVE_EYE_BREAK_ID = 777
 REMOTE_SECRET = hashlib.sha256(b"LAN e2e initial remote secret").hexdigest()
 ROTATED_SECRET = hashlib.sha256(b"LAN e2e rotated remote secret").hexdigest().upper()
 GRANT_SECRET = hashlib.sha256(b"LAN e2e offline grant secret").hexdigest()
@@ -150,6 +153,20 @@ def seed(root: Path) -> None:
     (root / "activity" / "history.jsonl").write_bytes(b"\n".join(activity) + b"\n")
 
 
+def seed_active_eye_care_rest(root: Path) -> None:
+    # The core loads state.json into its cache during initialization.
+    (root / "state.json").write_bytes(json_bytes({
+        "version": 1,
+        "eye_care_day_index": DAY,
+        "eye_care_accumulated_minutes": 40,
+        "eye_care_last_used_minutes": 40,
+        "eye_care_usage_known": True,
+        "eye_care_resting": True,
+        "eye_care_break_id": ACTIVE_EYE_BREAK_ID,
+        "eye_care_rest_deadline": NOW + 300,
+    }))
+
+
 @contextmanager
 def running_server(executable: Path, root: Path) -> Iterator[int]:
     with subprocess.Popen([str(executable), "--root", str(root), "--now", str(NOW)],
@@ -242,11 +259,12 @@ def assert_redacted(response: Response) -> None:
 
 
 class Client:
-    def __init__(self, port: int, root: Path) -> None:
+    def __init__(self, port: int, root: Path, *, nonce_namespace: int = 0) -> None:
         self.port = port
         self.root = root
         self.now = NOW
-        self.counter = 0
+        # The server tracks HTTP and action nonces globally across sessions.
+        self.counter = nonce_namespace << 32
         self.seq = 0
         self.session_id = ""
         self.key = b""
@@ -357,6 +375,16 @@ def receipt(response: Response, request_id: str, kind: str, *, error: bool = Fal
     return result
 
 
+def streaming_page(root: Path) -> tuple[bytes, bytes]:
+    html = b"<!doctype html><title>PlayWise LAN</title><pre>" + hashlib.shake_256(
+        b"PlayWise host HTTP streaming"
+    ).hexdigest(48 * 1024).encode("ascii") + b"</pre>"
+    content = gzip.compress(html, mtime=0)
+    assert len(content) > 20 * 1024
+    (root / "web" / "index.html.gz").write_bytes(content)
+    return content, hashlib.sha256(html).digest()
+
+
 def test_health_and_page(client: Client) -> None:
     health = client.request("GET", HEALTH)
     assert_redacted(health)
@@ -365,13 +393,8 @@ def test_health_and_page(client: Client) -> None:
         "ok": True, "protocol_version": 1, "lan_port": 8787,
         "backend_ready": True, "quiescing": False,
     }
-    html = b"<!doctype html><title>PlayWise LAN</title><pre>" + hashlib.shake_256(
-        b"PlayWise host HTTP streaming"
-    ).hexdigest(48 * 1024).encode("ascii") + b"</pre>"
-    content = gzip.compress(html, mtime=0)
-    assert len(content) > 20 * 1024
+    content, html_sha256 = streaming_page(client.root)
     page = client.root / "web" / "index.html.gz"
-    page.write_bytes(content)
     expected_headers = {
         "content-encoding": "gzip", "content-length": str(len(content)),
         "cache-control": "no-store", "x-content-type-options": "nosniff",
@@ -386,7 +409,7 @@ def test_health_and_page(client: Client) -> None:
             assert response.body == b""
         else:
             assert response.body == content
-            assert hashlib.sha256(gzip.decompress(response.body)).digest() == hashlib.sha256(html).digest()
+            assert hashlib.sha256(gzip.decompress(response.body)).digest() == html_sha256
     page.unlink()
     client.request("GET", "/").json(503, reason="web_unavailable")
     page.write_bytes(content)
@@ -502,6 +525,126 @@ def test_dashboard_and_actions(client: Client) -> None:
     restored = client.dashboard()["state"]
     assert restored["bedtime"]["skipped"] is False
     assert restored["restriction_reasons"]["bedtime"] is True
+
+
+def test_concurrent_clients(client: Client) -> None:
+    client_count = 4
+    rounds = 2
+    minutes = 5
+    kind = "add_today_minutes"
+    clients = [client, *(Client(client.port, client.root, nonce_namespace=index)
+                         for index in range(1, client_count))]
+    for peer in clients:
+        peer.handshake()
+    assert len({peer.session_id for peer in clients}) == client_count
+
+    baseline = client.dashboard()
+    initial_minutes = baseline["state"]["remaining_minutes"]
+    assert initial_minutes == 60
+    rules_path = client.root / "rules.json"
+    assert baseline["rules_sha256"] == hashlib.sha256(rules_path.read_bytes()).hexdigest()
+    total_adds = client_count * rounds
+    final_minutes = initial_minutes + total_adds * minutes
+    content, html_sha256 = streaming_page(client.root)
+    sync_pages = client.root / ".test-sync-pages"
+    sync_pages.touch()
+    barrier = Barrier(client_count, timeout=TIMEOUT)
+
+    def check_dashboard(view: JsonObject) -> None:
+        assert isinstance(view["state"], dict) and isinstance(view["setup"], dict), view
+        assert isinstance(view["environment"], dict) and isinstance(view["rules_summary"], dict), view
+        assert isinstance(view["recent_events"], list) and isinstance(view["activity"], list), view
+        remaining = view["state"]["remaining_minutes"]
+        assert type(remaining) is int and initial_minutes <= remaining <= final_minutes, view
+        assert view["rules_summary"]["today"]["minutes"] == remaining, view
+        assert re.fullmatch("[0-9a-f]{64}", view["rules_sha256"]), view
+        assert view["remote"] == baseline["remote"], view
+
+    def check_page(peer: Client) -> None:
+        response = peer.request("GET", "/")
+        assert response.status == 200 and response.headers["content-encoding"] == "gzip", response.headers
+        assert response.body == content, "Interleaved gzip bytes differ from the fixture"
+        assert hashlib.sha256(gzip.decompress(response.body)).digest() == html_sha256
+
+    def run_peer(index: int, peer: Client) -> list[int]:
+        balances = []
+        for round_index in range(rounds):
+            barrier.wait()
+            check_page(peer)
+            barrier.wait()
+            check_dashboard(peer.dashboard())
+            barrier.wait()
+            request_id = f"concurrent-{index}-{round_index}"
+            posted = peer.action(request_id, kind, {"minutes": minutes})
+            assert posted.json(200)["request_id"] == request_id
+            result = receipt(posted, request_id, kind)
+            barrier.wait()
+            assert receipt(peer.result(request_id), request_id, kind) == result
+            balances.append(result["state"]["remaining_minutes"])
+            barrier.wait()
+            if (index + round_index) % 2 == 0:
+                check_page(peer)
+            else:
+                check_dashboard(peer.dashboard())
+        return balances
+
+    with ThreadPoolExecutor(max_workers=client_count) as executor:
+        futures = [executor.submit(run_peer, index, peer) for index, peer in enumerate(clients)]
+        try:
+            balances = [balance for future in as_completed(futures) for balance in future.result()]
+        finally:
+            barrier.abort()
+    assert not sync_pages.exists(), "Four page streams did not reach the server rendezvous"
+    assert sorted(balances) == list(range(initial_minutes + minutes, final_minutes + 1, minutes)), balances
+
+    final = client.dashboard()
+    check_dashboard(final)
+    assert final["state"]["remaining_minutes"] == final_minutes
+    assert final["rules_sha256"] == hashlib.sha256(rules_path.read_bytes()).hexdigest()
+    activity = final["activity"]
+    initial_activity = baseline["activity"]
+    assert activity[:len(initial_activity)] == initial_activity, activity
+    additions = activity[len(initial_activity):]
+    assert len(additions) == total_adds, additions
+    assert all((event["action"], event["day_index"], event["minutes"], event["effective_minutes"])
+               == ("today_add", DAY, minutes, minutes) for event in additions), additions
+
+
+def test_active_eye_care_skip(client: Client) -> None:
+    break_id = ACTIVE_EYE_BREAK_ID
+    client.handshake()
+    # The status action drives a scheduler tick, which applies the persisted rest to the PCTL stub.
+    receipt(client.action("eye-rest-status", "status"), "eye-rest-status", "status")
+
+    def check_resting(state: JsonObject) -> None:
+        eye = state["eye_care"]
+        assert eye["phase"] == "resting" and eye["break_id"] == break_id, eye
+        assert eye["rest_remaining_seconds"] > 0, eye
+        assert state["restriction_reasons"]["eye_care"] is True, state
+        assert state["blocked_today"] == 1, state
+
+    check_resting(client.dashboard()["state"])
+    add = "add_today_minutes"
+    skip = "skip_eye_care_break"
+    denied = client.action("eye-rest-add", add, {"minutes": 5})
+    error = receipt(denied, "eye-rest-add", add, error=True)["error"]
+    assert (error["code"], error["reason"]) == (324, "eye_care_active"), error
+
+    wrong_break = client.action("eye-rest-mismatch", skip, {"break_id": break_id + 1})
+    error = receipt(wrong_break, "eye-rest-mismatch", skip, error=True)["error"]
+    assert (error["code"], error["reason"]) == (322, "eye_care_break_not_active"), error
+    check_resting(client.dashboard()["state"])
+
+    skipped = client.action("eye-rest-skip", skip, {"break_id": break_id})
+    receipt(skipped, "eye-rest-skip", skip)
+    state = client.dashboard()["state"]
+    assert state["restriction_reasons"]["eye_care"] is False, state
+    assert state["eye_care"]["phase"] != "resting" and state["eye_care"]["break_id"] == 0, state
+    assert state["blocked_today"] == 0 and state["remaining_minutes"] == 60, state
+
+    added = client.action("eye-rest-add-after-skip", add, {"minutes": 5})
+    assert receipt(added, "eye-rest-add-after-skip", add)["state"]["remaining_minutes"] == 65
+    assert client.dashboard()["state"]["remaining_minutes"] == 65
 
 
 def test_deferred_result(client: Client) -> None:
@@ -657,10 +800,13 @@ def main() -> int:
     if not __debug__:
         raise RuntimeError("The LAN regression suite requires Python assertions")
     for test in (test_health_and_page, test_handshake, test_dashboard_and_actions,
-                 test_deferred_result, test_security_and_operations, test_tcp_boundaries):
+                 test_concurrent_clients, test_active_eye_care_skip, test_deferred_result,
+                 test_security_and_operations, test_tcp_boundaries):
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)
             seed(root)
+            if test is test_active_eye_care_skip:
+                seed_active_eye_care_rest(root)
             with running_server(executable, root) as port:
                 test(Client(port, root))
         print(f"{test.__name__}: passed", flush=True)

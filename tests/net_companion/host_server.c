@@ -25,6 +25,7 @@
 #define POLL_MS 20
 #define NS_PER_MS INT64_C(1000000)
 #define RESULTS_PREFIX "/api/v1/results/"
+#define SYNC_PAGES ".test-sync-pages"
 
 typedef struct {
     PtcFsStorage fs;
@@ -309,6 +310,15 @@ static int64_t monotonic_ns(void)
     return (int64_t)now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
 }
 
+static bool page_group_ready(const HostServer *server)
+{
+    unsigned i;
+    for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
+        if (!server->pool.slots[i].stream) return false;
+    }
+    return true;
+}
+
 static bool run_server(HostServer *server)
 {
     for (;;) {
@@ -316,11 +326,20 @@ static bool run_server(HostServer *server)
         unsigned i;
         int result;
         int64_t now, jump;
+        bool sync_pages = exists(server, SYNC_PAGES);
+        /* Release the first page writes together, once all four streams are open.
+           This keeps loopback buffering and client scheduling out of the test. */
+        if (sync_pages && page_group_ready(server)) {
+            if (unlink(SYNC_PAGES) != 0) return false;
+            sync_pages = false;
+        }
         fds[0].fd = server->listener;
         for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
-            PtcNetConnectionPhase phase = server->pool.slots[i].phase;
+            const PtcNetConnection *conn = &server->pool.slots[i];
+            PtcNetConnectionPhase phase = conn->phase;
             if (phase == PTC_NET_CONNECTION_FREE) fds[0].events = POLLIN;
-            fds[i + 1u].fd = phase == PTC_NET_CONNECTION_WAIT ? -1 : server->peers[i];
+            fds[i + 1u].fd = phase == PTC_NET_CONNECTION_WAIT || (sync_pages && conn->stream)
+                ? -1 : server->peers[i];
             fds[i + 1u].events = phase == PTC_NET_CONNECTION_WRITE ? POLLOUT : POLLIN;
         }
         result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, POLL_MS);
