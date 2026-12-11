@@ -2,7 +2,7 @@
   "schema_version": 2,
   "reviewed_date": "2026-11-12",
   "scope": "playwise/tools",
-  "script_count": 80,
+  "script_count": 82,
   "scripts": [
     {
       "path": "build/runtime_resource_report.py",
@@ -122,6 +122,16 @@
       "category": "build",
       "purpose": "离线家长网页生成",
       "legacy_path": "build_ptc_standalone.py"
+    },
+    {
+      "path": "build/build_lan_web.py",
+      "category": "build",
+      "purpose": "确定性生成及核对 LAN 同源单页 gzip"
+    },
+    {
+      "path": "build/lan_preview.py",
+      "category": "build",
+      "purpose": "免真机浏览器预览与 LAN v1 签名回环体验"
     },
     {
       "path": "build/render_ui_previews.py",

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hans" data-appearance="slate" data-color-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>PlayWise LAN</title>
+  <!-- LAN_STYLE -->
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>PlayWise <b>LAN</b></span></div>
+      <div class="header-tools">
+        <div class="badge connection" id="connection" role="status"><span id="connected-device"></span><span id="connection-label" data-i18n="unpaired">未配对</span></div>
+        <button type="button" id="refresh" data-i18n="refresh" disabled>刷新状态</button>
+        <button type="button" id="settings" data-i18n="settings">配对与设置</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="notices" role="status" aria-live="polite">
+      <p id="self-test" class="notice" data-tone="danger" data-i18n="selfTestFailed" hidden></p>
+      <p id="lock" class="notice" data-tone="warning" hidden></p>
+      <p id="notice" class="notice" hidden></p>
+      <p id="disabled" class="notice" data-tone="danger" data-i18n="disabledHelp" hidden></p>
+      <p id="random" class="notice" data-tone="warning" data-i18n="randomFallback" hidden></p>
+      <p id="storage" class="notice" data-tone="warning" data-i18n="storageUnavailable" hidden></p>
+    </div>
+    <section class="card welcome" id="welcome">
+      <h1 data-i18n="welcome">连接你的 Switch</h1>
+      <p data-i18n="welcomeHelp">打开 Switch 上显示的局域网配对链接，或手动输入设备 ID 和远程密钥。</p>
+      <button type="button" id="pair-open" class="primary" data-i18n="settings">配对与设置</button>
+    </section>
+    <div class="dashboard" id="dashboard" hidden>
+      <section class="card hero" aria-labelledby="today-title">
+        <div class="hero-main">
+          <h1 id="today-title" data-i18n="today">今日总览</h1>
+          <p class="badge" id="availability"></p>
+          <ul id="reasons" class="reasons" aria-label="限制原因" data-label="reasons"></ul>
+          <div class="balance"><strong id="balance"></strong><span id="balance-unit"></span></div>
+          <p class="quiet" data-i18n="remaining">今日额度剩余</p>
+        </div>
+        <dl class="facts">
+          <div><dt data-i18n="used">今日已用</dt><dd id="used"></dd></div>
+          <div><dt data-i18n="ruleSource">规则来源</dt><dd id="source"></dd></div>
+          <div><dt data-i18n="updated">刷新时间</dt><dd id="updated"></dd></div>
+        </dl>
+      </section>
+      <div class="policies">
+        <section class="card policy">
+          <div class="card-heading"><h2 data-i18n="bedtime">就寝</h2><span class="badge" id="bedtime-status"></span></div>
+          <p id="bedtime-detail"></p>
+        </section>
+        <section class="card policy">
+          <div class="card-heading"><h2 data-i18n="school">上课</h2><span class="badge" id="school-status"></span></div>
+          <p id="school-detail"></p>
+        </section>
+        <section class="card policy">
+          <div class="card-heading"><h2 data-i18n="eye_care">护眼</h2><span class="badge" id="eye-status"></span></div>
+          <p id="eye-detail"></p>
+        </section>
+        <section class="card policy">
+          <div class="card-heading"><h2 data-i18n="dock">电视模式</h2><span class="badge" id="dock-status"></span></div>
+          <p id="dock-detail"></p>
+        </section>
+      </div>
+      <section class="card controls" aria-labelledby="controls-title">
+        <h2 id="controls-title" data-i18n="controls">快捷控制</h2>
+        <fieldset id="action-fields" disabled aria-labelledby="controls-title">
+          <section class="control-group">
+            <h3 data-i18n="add_today_minutes">快速加时</h3>
+            <div class="quick">
+              <button type="button" data-add="15">+15</button>
+              <button type="button" data-add="30">+30</button>
+              <button type="button" data-add="60">+60</button>
+            </div>
+            <form id="add-form" class="input-row" novalidate>
+              <input id="custom-minutes" aria-label="自定义加时分钟数" data-label="customAdd" type="number" inputmode="numeric" min="1" max="240" placeholder="1–240" required>
+              <button class="primary" data-i18n="add">加时</button>
+            </form>
+          </section>
+          <section class="control-group">
+            <h3 data-i18n="set_today_limit">设置今日额度</h3>
+            <form id="limit-form" class="input-row" novalidate>
+              <input id="limit-minutes" aria-label="今日额度分钟数" data-label="limitInput" type="number" inputmode="numeric" min="0" max="1440" placeholder="0–1440" required>
+              <button class="primary" data-i18n="apply">应用</button>
+            </form>
+            <div class="action-grid">
+              <button type="button" id="unlimited" data-i18n="disable_today_limit">今日不限时</button>
+              <button type="button" id="restore" data-i18n="restore_today_policy">恢复今日常规计划</button>
+            </div>
+          </section>
+          <div class="action-grid policy-actions">
+            <button type="button" id="bedtime-action" disabled data-i18n="skip_bedtime"></button>
+            <button type="button" id="school-action" disabled data-i18n="skip_school"></button>
+            <button type="button" id="eye-action" disabled data-i18n="skip_eye_care_break"></button>
+            <button type="button" id="dock-action" disabled data-i18n="waive_dock_policy_today"></button>
+          </div>
+        </fieldset>
+        <div class="receipt" id="receipt" hidden>
+          <strong data-i18n="latestReceipt">最近一次操作</strong>
+          <p id="receipt-text" role="status"></p>
+          <button type="button" id="check-receipt" data-i18n="checkReceipt" hidden>查询原回执</button>
+        </div>
+      </section>
+      <section class="card activity" aria-labelledby="activity-title">
+        <h2 id="activity-title" data-i18n="activity">近期家庭活动</h2>
+        <p class="quiet" id="no-activity" data-i18n="noActivity">暂无活动记录</p>
+        <ul id="activity-list"></ul>
+      </section>
+    </div>
+  </main>
+  <dialog id="settings-drawer" class="drawer" aria-labelledby="settings-title">
+    <div class="card-heading">
+      <h2 id="settings-title" data-i18n="settings">配对与设置</h2>
+      <button type="button" id="close-settings" data-i18n="close">关闭</button>
+    </div>
+    <form id="pair-form" novalidate>
+      <label for="device-id" data-i18n="device">设备 ID</label>
+      <input id="device-id" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="remote-secret" data-i18n="secret">远程密钥</label>
+      <div class="input-row">
+        <input id="remote-secret" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="button" id="toggle-secret" data-i18n="show">显示密钥</button>
+      </div>
+      <p id="pair-error" class="form-error" role="alert" hidden></p>
+      <div class="action-grid">
+        <button class="primary" id="pair-submit" data-i18n="pair">连接设备</button>
+        <button type="button" id="forget" data-i18n="forget">清空本机配对</button>
+      </div>
+    </form>
+    <div class="preferences">
+      <label for="appearance" data-i18n="appearance">配色</label>
+      <select id="appearance">
+        <option value="slate" data-i18n="slate"></option>
+        <option value="paper" data-i18n="paper"></option>
+        <option value="teal" data-i18n="teal"></option>
+        <option value="dusk" data-i18n="dusk"></option>
+      </select>
+      <label for="mode" data-i18n="mode">亮暗模式</label>
+      <select id="mode">
+        <option value="system" data-i18n="system"></option>
+        <option value="light" data-i18n="light"></option>
+        <option value="dark" data-i18n="dark"></option>
+      </select>
+      <label for="language" data-i18n="language">语言</label>
+      <select id="language">
+        <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+        <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+        <option value="en" lang="en">English</option>
+      </select>
+    </div>
+  </dialog>
+  <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-help">
+    <h2 id="confirm-title" data-i18n="disable_today_limit">今日不限时</h2>
+    <p id="confirm-help" data-i18n="confirmUnlimited"></p>
+    <div class="action-grid">
+      <button type="button" id="cancel-unlimited" data-i18n="cancel" autofocus>取消</button>
+      <button type="button" id="confirm-unlimited" class="primary" data-i18n="confirm">确认</button>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <!-- LAN_SCRIPT -->
+</body>
+</html>

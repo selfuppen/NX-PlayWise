@@ -91,6 +91,8 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | 文件 | 用途 |
 | --- | --- |
 | [build/build_ptc_standalone.py](build/build_ptc_standalone.py) | 离线家长网页生成 |
+| [build/build_lan_web.py](build/build_lan_web.py) | 生成或核对 LAN 同源单页，默认输出 `build/generated/web/index.html.gz` |
+| [build/lan_preview.py](build/lan_preview.py) | 打开真实 LAN 单页，体验本机预览场景与签名请求回执 |
 | [build/convert_ui_previews.py](build/convert_ui_previews.py) | PPM转PNG |
 | [build/render_ui_previews.py](build/render_ui_previews.py) | 按文档引用筛选、增量渲染与并行预算 |
 | [build/sync_gitee_releases.py](build/sync_gitee_releases.py) | GitHub/Gitee 发行版附件同步与验证后的双通道更新清单 |
@@ -103,6 +105,12 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | [build/playwise_version.py](build/playwise_version.py) | 版本读取／校验共享库 |
 | [build/stage_timer.py](build/stage_timer.py) | 构建阶段计时与报告 |
 | [build/sync_doc_previews.py](build/sync_doc_previews.py) | 文档预览同步 |
+
+### LAN 网页本机预览
+
+`python tools/build/lan_preview.py --port 0` 会在本机打开浏览器，并打印带自动配对片段的链接。默认端口为 8787，`--port 0` 使用空闲端口，`--no-browser` 只打印链接。用 `--scenario normal|bedtime|school|eye_care|dock|disabled` 中的一个场景体验加时、额度、时段跳过及回执。预览密钥每次启动重新生成，模拟的变更保存在本次进程内。
+
+POSIX 上可用 `--server <net_companion_host_server>` 直接运行已编译的 C Host 服务。该服务固定使用回环地址并自动分配端口。生产网页可通过 `make lan-web-bundle` 单独生成，Switch 网络伴生模块从应用目录下的 `web/index.html.gz` 读取网页。
 
 ## 协议共享库
 

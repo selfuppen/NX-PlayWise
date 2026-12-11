@@ -69,6 +69,7 @@ def run_python_regressions() -> None:
         "tests/mvp/test_token_v1.py",
         "tests/mvp/test_token_v2.py",
         "tests/frontend/test_ptc_frontend_server.py",
+        "tests/frontend/test_lan_web.py",
         "tests/devkit/test_playwise_version.py",
         "tests/devkit/test_test_runner.py",
         "tests/devkit/test_release_version.py",

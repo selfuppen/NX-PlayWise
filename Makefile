@@ -412,7 +412,11 @@ eden-test-nro: eden-test-manifest
 	mkdir -p build/eden-test
 	rm -f build/eden-test/pctc-eden.nro && cp companion/nro/pctc-eden.nro build/eden-test/pctc-eden.nro
 
-net-companion-nsp: manifest
+.PHONY: lan-web-bundle
+lan-web-bundle:
+	python3 tools/build/build_lan_web.py
+
+net-companion-nsp: manifest lan-web-bundle
 	$(STAGE_TIMER) playwise net-companion -- $(MAKE) -C net_companion
 	mkdir -p build/switch
 	cp net_companion/playwise-net.nsp build/switch/net-exefs.nsp

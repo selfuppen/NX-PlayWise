@@ -16,6 +16,7 @@ import re
 import select
 import socket
 import subprocess
+import sys
 import tempfile
 from threading import Barrier
 import time
@@ -414,6 +415,25 @@ def test_health_and_page(client: Client) -> None:
     client.request("GET", "/").json(503, reason="web_unavailable")
     page.write_bytes(content)
     assert client.request("GET", "/").body == content
+
+    # Exercise the shipping page over the same TCP path as the large stream fixture.
+    builder = Path(__file__).resolve().parents[2] / "tools" / "build" / "build_lan_web.py"
+    with tempfile.TemporaryDirectory(prefix="playwise-lan-page-") as directory:
+        html = Path(directory) / "index.html"
+        subprocess.run([sys.executable, str(builder), "--output", str(page), "--html-output", str(html)],
+                       check=True, capture_output=True, timeout=TIMEOUT)
+        original_sha256 = hashlib.sha256(html.read_bytes()).digest()
+        content = page.read_bytes()
+    expected_headers["content-length"] = str(len(content))
+    for method, path in (("GET", "/"), ("GET", "/index.html"), ("HEAD", "/")):
+        response = client.request(method, path)
+        assert response.status == 200, (method, path, response.status)
+        assert {name: response.headers.get(name) for name in expected_headers} == expected_headers
+        if method == "HEAD":
+            assert response.body == b""
+        else:
+            assert response.body == content
+            assert hashlib.sha256(gzip.decompress(response.body)).digest() == original_sha256
 
 
 def test_handshake(client: Client) -> None:
