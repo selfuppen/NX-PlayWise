@@ -18,6 +18,9 @@ HOST_UI_STATUS_TRACE_TEST := $(HOST_BUILD_DIR)/test_ui_status_trace
 HOST_INPUT_OWNER_TEST := $(HOST_BUILD_DIR)/test_input_owner
 HOST_AUTH_CLOCK_TEST := $(HOST_BUILD_DIR)/test_auth_clock
 HOST_NET_COMPANION_TEST := $(HOST_BUILD_DIR)/test_net_companion
+HOST_NET_COMPANION_SERVER := $(HOST_BUILD_DIR)/net_companion_host_server
+HOST_NET_FUZZ_TEST := $(HOST_BUILD_DIR)/test_net_fuzz
+HOST_NET_SWITCH_MAIN_TEST := $(HOST_BUILD_DIR)/test_net_switch_main
 HOST_REMOTE_AUTH_TEST := $(HOST_BUILD_DIR)/test_remote_auth
 HOST_TIME_CLIENT_TEST := $(HOST_BUILD_DIR)/test_time_client
 HOST_ONLINE_UPDATE_TEST := $(HOST_BUILD_DIR)/test_online_update
@@ -294,15 +297,51 @@ test-render-gate: $(HOST_RENDER_GATE_TEST)
 	$(STAGE_TIMER) global test-host -- $(HOST_RENDER_GATE_TEST)
 
 HOST_CACHED_TARGETS := $(HOST_TEST) $(HOST_UI_TEST) $(HOST_LAB_TEST) $(HOST_SETUP_TEST) $(HOST_PCTL_ADAPTER_TEST) $(HOST_USAGE_EVIDENCE_TEST) $(HOST_FS_APPEND_TEST) $(HOST_OVERLAY_MEMORY_TEST) $(HOST_HOT_RELOAD_TEST) $(HOST_UI_STATUS_TRACE_TEST) $(HOST_INPUT_OWNER_TEST) $(HOST_AUTH_CLOCK_TEST) $(HOST_TIME_CLIENT_TEST) $(HOST_ONLINE_UPDATE_TEST) $(HOST_ONLINE_PACKAGE_TEST) $(HOST_ONLINE_NETWORK_TEST) $(HOST_BUILD_DIR)/fs_storage_retry_test.o $(HOST_BUILD_DIR)/hot_reload_test.o $(HOST_BUILD_DIR)/ui_preview $(HOST_BUILD_DIR)/overlay_preview_core.o $(HOST_BUILD_DIR)/overlay_preview $(HOST_BUILD_DIR)/overlay_preview_save_test
-HOST_CACHED_TARGETS += $(HOST_BUILD_DIR)/notice_preview_core.o $(HOST_BUILD_DIR)/notice_preview $(HOST_RENDER_GATE_TEST) $(HOST_REMOTE_AUTH_TEST) $(HOST_NET_COMPANION_TEST)
+HOST_CACHED_TARGETS += $(HOST_BUILD_DIR)/notice_preview_core.o $(HOST_BUILD_DIR)/notice_preview $(HOST_RENDER_GATE_TEST) $(HOST_REMOTE_AUTH_TEST) $(HOST_NET_COMPANION_TEST) $(HOST_NET_COMPANION_SERVER)
+HOST_CACHED_TARGETS += $(HOST_NET_FUZZ_TEST) $(HOST_NET_SWITCH_MAIN_TEST) $(HOST_BUILD_DIR)/net_switch_main.o
 NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
+NET_HOST_TEST_SRCS := $(NET_COMPANION_SRCS) common/crypto/sha256.c common/protocol/remote_auth.c \
+	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c \
+	common/security/credential_policy.c common/time/ptc_time.c common/rules/rules.c \
+	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c \
+	platform/host/mem_storage.c
+NET_SWITCH_SHIM := tests/net_companion/switch_main
 $(HOST_NET_COMPANION_TEST): $(NET_COMPANION_SRCS) $(COMMON_SRCS) $(THIRD_PARTY_SRCS) $(filter-out platform/switch/fs_storage.c,$(PLATFORM_HOST_SRCS)) $(ORCH_SRCS) tests/c/test_net_companion.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
 
 test-net-companion: $(HOST_NET_COMPANION_TEST)
 	$(STAGE_TIMER) global test-host -- $(HOST_NET_COMPANION_TEST)
 
-test-host: test-net-companion
+$(HOST_NET_COMPANION_SERVER): $(NET_COMPANION_SRCS) $(COMMON_SRCS) $(THIRD_PARTY_SRCS) $(PLATFORM_HOST_SRCS) $(ORCH_SRCS) tests/net_companion/host_server.c | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -D_POSIX_C_SOURCE=200809L -o $@ $(filter %.c,$^) -lm
+
+.PHONY: test-net-companion-e2e
+test-net-companion-e2e: $(HOST_NET_COMPANION_SERVER)
+	$(STAGE_TIMER) global test-host -- python3 tests/net_companion/run_e2e.py $(HOST_NET_COMPANION_SERVER)
+
+.PHONY: test-net-fuzz test-net-switch-main
+$(HOST_NET_FUZZ_TEST): tests/c/test_net_fuzz.c $(NET_HOST_TEST_SRCS) | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
+
+$(HOST_BUILD_DIR)/net_switch_main.o: net_companion/source/main.c | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -I$(NET_SWITCH_SHIM) \
+		-D__SWITCH__ -DPTC_IPC_CLIENT_NET -Dmain=net_companion_switch_main \
+		-DPTC_NET_TEST_WRAP_IO -include $(NET_SWITCH_SHIM)/io_shim.h -c $< -o $@
+
+$(HOST_NET_SWITCH_MAIN_TEST): $(NET_SWITCH_SHIM)/test.c $(HOST_BUILD_DIR)/net_switch_main.o $(NET_HOST_TEST_SRCS) | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -I$(NET_SWITCH_SHIM) \
+		-D__SWITCH__ -DPTC_IPC_CLIENT_NET -o $@ $(filter %.c %.o,$^) -lm
+
+test-net-fuzz: $(HOST_NET_FUZZ_TEST)
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_FUZZ_TEST)
+
+test-net-switch-main: $(HOST_NET_SWITCH_MAIN_TEST)
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_SWITCH_MAIN_TEST) network
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_SWITCH_MAIN_TEST) backoff
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_SWITCH_MAIN_TEST) wall
+	$(STAGE_TIMER) global test-host -- $(HOST_NET_SWITCH_MAIN_TEST) config
+
+test-host: test-net-companion test-net-companion-e2e test-net-fuzz test-net-switch-main
 
 $(HOST_CACHED_TARGETS): $(HOST_CONFIG) $(HOST_HEADERS) Makefile
 $(HOST_ENVIRONMENT_TEST): $(HOST_CONFIG) $(HOST_HEADERS) Makefile
@@ -359,7 +398,8 @@ net-companion-nsp: manifest
 	$(STAGE_TIMER) playwise net-companion -- $(MAKE) -C net_companion
 	mkdir -p build/switch
 	cp net_companion/playwise-net.nsp build/switch/net-exefs.nsp
-	$(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary net_companion/playwise-net.elf build/switch/playwise-net.bin
+	cp net_companion/playwise-net.elf build/switch/playwise-net.elf
+	$(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary build/switch/playwise-net.elf build/switch/playwise-net.bin
 
 sysmodule-nsp: manifest
 	$(STAGE_TIMER) playwise sysmodule -- sh -c '$(MAKE) -C sysmodule && mkdir -p build/switch && cp sysmodule/pctc-sysmodule.nsp build/switch/exefs.nsp && $(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary sysmodule/pctc-sysmodule.elf build/switch/pctc-sysmodule.bin'

@@ -76,6 +76,12 @@ DEVICE_LAB_CONTENT_ROOT = "atmosphere/contents/4200000000BD23F0"
 NET_COMPANION_PROGRAM_ID = "0x4200000000BD2301"
 NET_COMPANION_NSP = "net-exefs.nsp"
 NET_COMPANION_BIN = "playwise-net.bin"
+NET_COMPANION_ELF = "playwise-net.elf"
+NET_COMPANION_MEMORY_BUDGET_BYTES = 1024 * 1024
+NET_COMPANION_MAX_STACK_BYTES = 0x10000
+NET_COMPANION_MAX_BSD_TMEM_BYTES = 0x10000
+ELF64_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
+ELF64_PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
 PACKAGE_ROOTS = ("switch/", "atmosphere/")
 NRO_HEADER_OFFSET = 0x10
 NRO_HEADER_SIZE_OFFSET = 0x18
@@ -453,6 +459,87 @@ def verify_flat_sysmodule(path: Path, manifest: dict, *, release: bool) -> None:
             raise PackageError(f"{path.name}: sysmodule contains forbidden Eden marker {marker.decode('ascii')}")
 
 
+def page_align_bytes(size: int) -> int:
+    return (size + 0xfff) & ~0xfff
+
+
+def net_companion_elf_memory_bytes(path: Path) -> int:
+    """Sum the 4 KiB page-rounded memory size of each AArch64 PT_LOAD."""
+    try:
+        with path.open("rb") as stream:
+            file_size = os.fstat(stream.fileno()).st_size
+            header = stream.read(ELF64_HEADER.size)
+            if len(header) != ELF64_HEADER.size:
+                raise PackageError(f"{path}: truncated ELF64 header")
+            ident, _, machine, version, _, phoff, _, _, ehsize, phsize, phnum, *_ = (
+                ELF64_HEADER.unpack(header)
+            )
+            if ident[:7] != b"\x7fELF\x02\x01\x01" or version != 1:
+                raise PackageError(f"{path}: expected a little-endian ELF64 image")
+            if machine != 183:
+                raise PackageError(f"{path}: expected AArch64 ELF64 (e_machine=183), got {machine}")
+            if (ehsize != ELF64_HEADER.size or phsize != ELF64_PROGRAM_HEADER.size
+                    or not 0 < phnum < 0xffff or phoff < ehsize
+                    or phoff + phnum * phsize > file_size):
+                raise PackageError(f"{path}: invalid ELF64 program header table")
+            stream.seek(phoff)
+            total = 0
+            for _ in range(phnum):
+                entry = stream.read(phsize)
+                if len(entry) != phsize:
+                    raise PackageError(f"{path}: truncated ELF64 program header")
+                kind, _, offset, _, _, filesz, memsz, _ = ELF64_PROGRAM_HEADER.unpack(entry)
+                if kind == 1:  # PT_LOAD
+                    if memsz < filesz or (filesz and offset + filesz > file_size):
+                        raise PackageError(f"{path}: invalid ELF64 PT_LOAD file range")
+                    total += page_align_bytes(memsz)
+            if not total:
+                raise PackageError(f"{path}: ELF64 has no nonempty PT_LOAD segments")
+            return total
+    except OSError as exc:
+        raise PackageError(f"{path}: cannot read net companion ELF: {exc}") from exc
+
+
+def net_companion_bsd_tmem_bytes(path: Path) -> int:
+    try:
+        source = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise PackageError(f"{path}: cannot read BSD configuration: {exc}") from exc
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
+    configs = re.findall(r"\bSocketInitConfig\s+minimal_cfg\s*=\s*\{([^{}]*)\}\s*;", source)
+    if len(configs) != 1:
+        raise PackageError(f"{path}: expected one SocketInitConfig minimal_cfg initializer")
+    fields: dict[str, str] = {}
+    for entry in configs[0].strip().rstrip(",").split(","):
+        match = re.fullmatch(r"\s*\.(\w+)\s*=\s*([^\n]+?)\s*", entry)
+        if not match or match[1] in fields:
+            raise PackageError(f"{path}: invalid minimal_cfg designated initializer")
+        fields[match[1]] = match[2]
+
+    def read_size(name: str, default: str = "") -> int:
+        value = fields.get(name, default)
+        if not re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)[uU]?", value):
+            raise PackageError(f"{path}: minimal_cfg.{name} must be an integer literal")
+        try:
+            result = int(value.rstrip("uU"), 0)
+        except ValueError as exc:
+            raise PackageError(f"{path}: invalid minimal_cfg.{name} literal") from exc
+        if result > 0xffffffff:
+            raise PackageError(f"{path}: minimal_cfg.{name} exceeds uint32")
+        return result
+
+    tx, rx = read_size("tcp_tx_buf_size"), read_size("tcp_rx_buf_size")
+    efficiency = read_size("sb_efficiency")
+    if not efficiency:
+        raise PackageError(f"{path}: minimal_cfg.sb_efficiency must be positive")
+    # libnx socket.c passes these fields to bsd.c, which uses TCP maxima
+    # when nonzero and rounds the buffer sum before applying sb_efficiency.
+    buffers = (read_size("tcp_tx_buf_max_size", "0") or tx) + (
+        read_size("tcp_rx_buf_max_size", "0") or rx
+    ) + read_size("udp_tx_buf_size", "0") + read_size("udp_rx_buf_size", "0")
+    return page_align_bytes(buffers) * efficiency
+
+
 def verify_net_companion(manifest: dict, *, standard_package: Path | None = None) -> None:
     switch_dir = ROOT / "build" / "switch"
     nsp = switch_dir / NET_COMPANION_NSP
@@ -471,11 +558,35 @@ def verify_net_companion(manifest: dict, *, standard_package: Path | None = None
     if config.get("service_access") != ["fsp-srv", "time:u", "spl:", "bsd:u", "nifm:u", "pctc:u"]:
         raise PackageError(f"{config_path}: unexpected service_access for the net companion")
 
+    stack_setting = config.get("main_thread_stack_size")
+    try:
+        stack_bytes = int(stack_setting, 0) if isinstance(stack_setting, str) else stack_setting
+    except ValueError as exc:
+        raise PackageError(f"{config_path}: invalid main_thread_stack_size") from exc
+    if type(stack_bytes) is not int or not 0 < stack_bytes <= NET_COMPANION_MAX_STACK_BYTES:
+        raise PackageError(
+            f"{config_path}: main_thread_stack_size must be 1..{NET_COMPANION_MAX_STACK_BYTES} bytes"
+        )
+    bsd_tmem_bytes = net_companion_bsd_tmem_bytes(ROOT / "net_companion" / "source" / "main.c")
+    if not 0 < bsd_tmem_bytes <= NET_COMPANION_MAX_BSD_TMEM_BYTES:
+        raise PackageError(
+            f"net companion BSD transfer memory is {bsd_tmem_bytes} bytes, "
+            f"expected 1..{NET_COMPANION_MAX_BSD_TMEM_BYTES}"
+        )
+    elf_mem_bytes = net_companion_elf_memory_bytes(switch_dir / NET_COMPANION_ELF)
+    total = elf_mem_bytes + stack_bytes + bsd_tmem_bytes
+    report = f"ELF PT_LOAD {elf_mem_bytes} + stack {stack_bytes} + BSD transfer {bsd_tmem_bytes} = {total} bytes"
+    if total > NET_COMPANION_MEMORY_BUDGET_BYTES:
+        raise PackageError(
+            f"net companion memory budget exceeded: {report} > {NET_COMPANION_MEMORY_BUDGET_BYTES} bytes"
+        )
+
     if standard_package is not None:
         boot2 = f"atmosphere/contents/{NET_COMPANION_PROGRAM_ID[2:]}/flags/boot2.flag"
         with zipfile.ZipFile(standard_package) as package:
             if boot2 in package.namelist():
                 raise PackageError(f"{standard_package.name}: standard package contains {boot2}")
+    print(f"net companion memory: {report} / {NET_COMPANION_MEMORY_BUDGET_BYTES} bytes")
 
 
 def verify_packaged_artifacts(path: Path, manifest: dict) -> None:
@@ -848,6 +959,7 @@ def build_and_verify(
         switch_dir = ROOT / "build" / "switch"
         (switch_dir / NET_COMPANION_NSP).unlink(missing_ok=True)
         (switch_dir / NET_COMPANION_BIN).unlink(missing_ok=True)
+        (switch_dir / NET_COMPANION_ELF).unlink(missing_ok=True)
     stage_timer.clear_timing_records()
     if clean:
         clean_package_results(package_dir)

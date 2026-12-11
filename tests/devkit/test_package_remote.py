@@ -487,6 +487,23 @@ def test_eden_nro_verification() -> None:
             raise AssertionError("an Eden NRO with the Release NACP title must be rejected")
 
 
+def net_companion_elf(*memory_sizes: int, machine: int = 183) -> bytes:
+    header_size, entry_size = 64, 56
+    count = len(memory_sizes) + 1
+    header = struct.pack(
+        "<16sHHIQQQIHHHHHH", b"\x7fELF\x02\x01\x01", 2, machine, 1, 0,
+        header_size, 0, 0, header_size, entry_size, count, 0, 0, 0,
+    )
+    data_offset = header_size + count * entry_size
+    loads = b"".join(
+        struct.pack("<IIQQQQQQ", 1, 6, data_offset, 0x100000 * index, 0, 1, size, 1)
+        for index, size in enumerate(memory_sizes, start=1)
+    )
+    # A non-load header with a large p_memsz must contribute zero bytes.
+    note = struct.pack("<IIQQQQQQ", 4, 0, 0, 0, 0, 0, 2**32, 1)
+    return header + loads + note + b"\0"
+
+
 def test_net_companion_verification() -> None:
     with tempfile.TemporaryDirectory(prefix="ptc-net-companion-") as temporary:
         root = Path(temporary)
@@ -494,10 +511,23 @@ def test_net_companion_verification() -> None:
         switch_dir.mkdir(parents=True)
         nsp = switch_dir / "net-exefs.nsp"
         flat = switch_dir / "playwise-net.bin"
+        elf = switch_dir / package_remote.NET_COMPANION_ELF
         config = root / "net_companion" / "sysmodule.json"
-        config.parent.mkdir()
+        source = config.parent / "source" / "main.c"
+        source.parent.mkdir(parents=True)
+        minimal_cfg = """
+            static const SocketInitConfig minimal_cfg = {
+                .tcp_tx_buf_size = 0x4000,
+                .tcp_rx_buf_size = 0x4000U,
+                .sb_efficiency = 2,
+                .num_bsd_sessions = 2,
+                .bsd_service_type = BsdServiceType_User,
+            };
+        """
+        source.write_text(minimal_cfg, encoding="utf-8")
         valid_config = {
             "program_id": "0x4200000000BD2301",
+            "main_thread_stack_size": "0x10000",
             "service_host": [],
             "service_access": ["fsp-srv", "time:u", "spl:", "bsd:u", "nifm:u", "pctc:u"],
         }
@@ -539,6 +569,9 @@ def test_net_companion_verification() -> None:
                 ("service_host", None),
                 ("service_access", services[::-1]),
                 ("service_access", services[:-1]),
+                ("main_thread_stack_size", "0x10001"),
+                ("main_thread_stack_size", True),
+                ("main_thread_stack_size", "invalid"),
                 *(("service_access", services + [service])
                   for service in ("pctl", "pctl:s", "ssl", "sfdnsres", "psc:m")),
             ):
@@ -546,6 +579,41 @@ def test_net_companion_verification() -> None:
                 reject(field)
             config.write_text(json.dumps(valid_config), encoding="utf-8")
 
+            reject("cannot read net companion ELF")
+            elf.write_bytes(b"\x7fELF")
+            reject("truncated ELF64 header")
+            elf.write_bytes(net_companion_elf(1, machine=62))
+            reject("expected AArch64 ELF64")
+            wrong_endian = bytearray(net_companion_elf(1))
+            wrong_endian[5] = 2
+            elf.write_bytes(wrong_endian)
+            reject("expected a little-endian ELF64 image")
+            elf.write_bytes(net_companion_elf(1)[:64])
+            reject("invalid ELF64 program header table")
+            elf.write_bytes(net_companion_elf(1)[:-1])
+            reject("invalid ELF64 PT_LOAD file range")
+            elf.write_bytes(net_companion_elf())
+            reject("no nonempty PT_LOAD segments")
+            elf.write_bytes(net_companion_elf(0x1000, 0x1001))
+            require(package_remote.net_companion_elf_memory_bytes(elf) == 0x3000,
+                    "ELF memory must align each PT_LOAD independently using p_memsz")
+            require(package_remote.net_companion_bsd_tmem_bytes(source) == 0x10000,
+                    "net companion BSD memory must use the configured efficiency")
+            source.write_text(minimal_cfg.replace(".sb_efficiency = 2", ".sb_efficiency = 3"), encoding="utf-8")
+            reject("BSD transfer memory")
+            source.write_text(minimal_cfg.replace(".sb_efficiency = 2", ".sb_efficiency = DEFAULT"), encoding="utf-8")
+            reject("minimal_cfg.sb_efficiency")
+            source.write_text(minimal_cfg.replace(".tcp_tx_buf_size = 0x4000,",
+                                                  ".tcp_tx_buf_size = 1, .tcp_tx_buf_max_size = 0x3001,")
+                              .replace(".tcp_rx_buf_size = 0x4000U,", ".tcp_rx_buf_size = 1,"), encoding="utf-8")
+            require(package_remote.net_companion_bsd_tmem_bytes(source) == 0x8000,
+                    "BSD transfer memory must round the effective buffer sum before applying efficiency")
+            source.write_text(minimal_cfg, encoding="utf-8")
+
+            # The individual budgets still fit when the total exceeds 1 MiB.
+            elf.write_bytes(net_companion_elf(0xe0000, 1))
+            reject("memory budget exceeded")
+            elf.write_bytes(net_companion_elf(0xdffff))
             package_remote.verify_net_companion(manifest)
             package_remote.verify_net_companion(manifest, standard_package=standard_zip)
             net_boot2 = "atmosphere/contents/4200000000BD2301/flags/boot2.flag"
@@ -861,8 +929,10 @@ def test_incremental_host_and_manifest_profiles() -> None:
         require(net.returncode == 0, net.stdout + net.stderr)
         require("--output release build/generated/release-manifest.json build/generated/release_manifest.h"
                 in net.stdout, "the standalone net target must generate the release manifest")
+        require("cp net_companion/playwise-net.elf build/switch/playwise-net.elf" in net.stdout,
+                "the standalone net target must copy its ELF for memory budget verification")
         require("/test/devkitA64/bin/aarch64-none-elf-objcopy -O binary "
-                "net_companion/playwise-net.elf build/switch/playwise-net.bin" in net.stdout,
+                "build/switch/playwise-net.elf build/switch/playwise-net.bin" in net.stdout,
                 "the standalone net target must export a flat image for verification")
 
 
