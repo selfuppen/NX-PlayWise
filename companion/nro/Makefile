@@ -51,6 +51,7 @@ OBJS := \
 	$(BUILD)/nro_setup_options.o \
 	$(BUILD)/nro_security.o \
 	$(BUILD)/nro_pairing.o \
+	$(BUILD)/nro_lan_remote.o \
 	$(BUILD)/offline_html_data.o \
 	$(BUILD)/nro_history.o \
 	$(BUILD)/nro_policy_requests.o \
@@ -86,6 +87,7 @@ OBJS := \
 	$(BUILD)/ui_render_overlay_plan.o \
 	$(BUILD)/ui_render_overlay_details.o \
 	$(BUILD)/ui_render_overlay_support.o \
+	$(BUILD)/ui_render_overlay_lan.o \
 	$(BUILD)/ui_render_overlays.o \
 	$(BUILD)/ui_theme.o \
 	$(BUILD)/ui_state.o \
@@ -121,6 +123,9 @@ OBJS := \
 	$(BUILD)/daily_summary.o \
 	$(BUILD)/error_code.o \
 	$(BUILD)/request_schema.o \
+	$(BUILD)/remote_auth.o \
+	$(BUILD)/net_config.o \
+	$(BUILD)/lan_remote.o \
 	$(BUILD)/cJSON.o \
 	$(BUILD)/install_defaults.o \
 	$(BUILD)/fs_storage.o \
@@ -222,6 +227,9 @@ $(BUILD)/nro_security.o: nro_security.c nro_app_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/nro_pairing.o: nro_pairing.c nro_app_internal.h offline_html_data.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/nro_lan_remote.o: nro_lan_remote.c nro_app_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/offline_html_data.o: offline_html_data.c offline_html_data.h | $(BUILD)
@@ -329,6 +337,9 @@ $(BUILD)/ui_render_overlay_details.o: ui_render_overlay_details.c ui_render_inte
 $(BUILD)/ui_render_overlay_support.o: ui_render_overlay_support.c ui_render_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD)/ui_render_overlay_lan.o: ui_render_overlay_lan.c ui_render_internal.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(BUILD)/ui_render_overlays.o: ui_render_overlays.c ui_render_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -432,6 +443,15 @@ $(BUILD)/error_code.o: ../../common/protocol/error_code.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/request_schema.o: ../../common/protocol/request_schema.c | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/remote_auth.o: ../../common/protocol/remote_auth.c | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/net_config.o: ../../net_companion/net_config.c | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/lan_remote.o: ../../platform/lan_remote.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/cJSON.o: ../../third_party/cjson/cJSON.c | $(BUILD)

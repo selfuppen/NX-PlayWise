@@ -389,7 +389,35 @@ PtcUiRect ptc_ui_settings_card_rect(int index)
 
 PtcUiRect ptc_ui_settings_language_rect(void)
 {
-    return (PtcUiRect){54, 568, 768, 60};
+    return (PtcUiRect){54, 568, 378, 60};
+}
+
+PtcUiRect ptc_ui_settings_lan_rect(void)
+{
+    return (PtcUiRect){444, 568, 378, 60};
+}
+
+PtcUiRect ptc_ui_lan_remote_action_rect(int index)
+{
+    if (index == PTC_UI_LAN_REMOTE_REFRESH) return ptc_ui_settings_page_footer_rect(1);
+    if (index < 0 || index >= PTC_UI_LAN_REMOTE_ACTION_COUNT) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54, 174 + index * 78, 440, 68};
+}
+
+PtcUiRect ptc_ui_lan_remote_summary_rect(void)
+{
+    return (PtcUiRect){54, 486, 440, 148};
+}
+
+PtcUiRect ptc_ui_lan_remote_pairing_rect(void)
+{
+    return (PtcUiRect){510, 174, 716, 460};
+}
+
+PtcUiRect ptc_ui_lan_remote_qr_rect(void)
+{
+    PtcUiRect panel = ptc_ui_lan_remote_pairing_rect();
+    return (PtcUiRect){panel.x + 20, panel.y + 64, 276, 276};
 }
 
 PtcUiRect ptc_ui_settings_help_cta_rect(void)
@@ -1343,6 +1371,7 @@ static void dialog_dims(PtcUiOverlay overlay, int *width, int *height)
         *width = 820;
         *height = 400;
         break;
+    case PTC_UI_OVERLAY_LAN_REMOTE:
     case PTC_UI_OVERLAY_NOTIFICATIONS:
         *width = 1180;
         *height = 680;
@@ -1668,7 +1697,8 @@ static bool settings_page_overlay(PtcUiOverlay overlay)
     return overlay == PTC_UI_OVERLAY_THEME || overlay == PTC_UI_OVERLAY_LANGUAGE ||
            overlay == PTC_UI_OVERLAY_SHORTCUT_MANAGER || overlay == PTC_UI_OVERLAY_ALBUM_MANAGER ||
            overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY || overlay == PTC_UI_OVERLAY_SOFTWARE_INFO ||
-           overlay == PTC_UI_OVERLAY_GRANT_MANAGER || overlay == PTC_UI_OVERLAY_NOTIFICATIONS;
+           overlay == PTC_UI_OVERLAY_GRANT_MANAGER || overlay == PTC_UI_OVERLAY_NOTIFICATIONS ||
+           overlay == PTC_UI_OVERLAY_LAN_REMOTE;
 }
 
 static PtcUiRect bedtime_leave_button_rect(PtcUiRect dialog, int column)
@@ -1687,7 +1717,8 @@ PtcUiRect ptc_ui_confirm_rect(PtcUiOverlay overlay)
         /* The album, activity, notifications and grant manager pages have no single
            "confirm" action; their A key acts on the focused control instead. */
         if (overlay == PTC_UI_OVERLAY_ALBUM_MANAGER || overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY ||
-            overlay == PTC_UI_OVERLAY_GRANT_MANAGER || overlay == PTC_UI_OVERLAY_NOTIFICATIONS)
+            overlay == PTC_UI_OVERLAY_GRANT_MANAGER || overlay == PTC_UI_OVERLAY_NOTIFICATIONS ||
+            overlay == PTC_UI_OVERLAY_LAN_REMOTE)
             return (PtcUiRect){0, 0, 0, 0};
         return ptc_ui_settings_page_primary_rect();
     }

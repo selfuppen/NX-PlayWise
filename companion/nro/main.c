@@ -141,6 +141,7 @@ int main(int argc, char **argv)
     load_ui_preferences(&ui);
     refresh_theme(&ui);
     refresh_language(&ui);
+    refresh_lan_remote_state(&ui);
     appletHook(&hook_cookie, applet_hook, &ui);
     refresh_disable_flag(&ui);
     if (!ui.model.setup_wizard_completed) {
@@ -540,6 +541,7 @@ int main(int argc, char **argv)
     (void)ptc_notification_test_cleanup(&ui.notification_test, ui.client.storage, APP_ROOT);
     if (!ui.waiting && ui.config_stage_id[0]) config_backup_action(&ui, 15);
     appletUnhook(&hook_cookie);
+    ptc_ui_clear_pairing_qr(&ui.model);
     ptc_audio_exit();
     ptc_ui_graphics_exit();
     free(ui.calendar_view_data);

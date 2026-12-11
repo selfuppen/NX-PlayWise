@@ -156,8 +156,21 @@ typedef enum {
     PTC_UI_OVERLAY_UPDATE_BACKUPS = 47,
     PTC_UI_OVERLAY_NOTIFICATIONS = 48,
     PTC_UI_OVERLAY_EYE_CARE_RULES = 49,
-    PTC_UI_OVERLAY_UPGRADE_FLOW = 50
+    PTC_UI_OVERLAY_UPGRADE_FLOW = 50,
+    PTC_UI_OVERLAY_LAN_REMOTE = 51
 } PtcUiOverlay;
+
+typedef enum {
+    PTC_UI_LAN_REMOTE_TOGGLE = 0,
+    PTC_UI_LAN_REMOTE_PORT,
+    PTC_UI_LAN_REMOTE_QR,
+    PTC_UI_LAN_REMOTE_ROTATE,
+    PTC_UI_LAN_REMOTE_ACTION_COUNT,
+    PTC_UI_LAN_REMOTE_REFRESH = PTC_UI_LAN_REMOTE_ACTION_COUNT
+} PtcUiLanRemoteAction;
+
+#define PTC_UI_LAN_QR_VERSION_MAX 10
+#define PTC_UI_LAN_QR_BUFFER_SIZE qrcodegen_BUFFER_LEN_FOR_VERSION(PTC_UI_LAN_QR_VERSION_MAX)
 
 typedef enum {
     PTC_UI_UPGRADE_FLOW_NONE = 0,
@@ -340,7 +353,8 @@ typedef enum {
     PTC_UI_OPERATION_SAVE_SCHOOL = 42,
     PTC_UI_OPERATION_SKIP_SCHOOL = 43,
     PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP = 44,
-    PTC_UI_OPERATION_CONFIRM_SCHOOL = 45
+    PTC_UI_OPERATION_CONFIRM_SCHOOL = 45,
+    PTC_UI_OPERATION_ROTATE_LAN_SECRET = 46
 } PtcUiOperation;
 
 enum {
@@ -471,6 +485,22 @@ typedef struct {
     bool child_actions_focused;
     int child_action_focus;
     int settings_last_card_index;
+    bool lan_config_valid;
+    bool lan_enabled;
+    uint16_t lan_port;
+    uint32_t lan_key_epoch;
+    bool lan_nsp_installed;
+    bool lan_boot2_enabled;
+    bool lan_web_ready;
+    bool lan_running;
+    bool lan_has_secret;
+    bool lan_runtime_present;
+    bool lan_qr_visible;
+    uint8_t *lan_qr_matrix; /* NRO-owned buffer; render snapshots only copy the reference. */
+    char lan_ip[46];
+    char lan_runtime_state[32];
+    char lan_feedback[160];
+    char lan_display_url[96];
     PtcUiParentPage parent_page;
     PtcUiPlanPage plan_page;
     bool today_settings_origin;

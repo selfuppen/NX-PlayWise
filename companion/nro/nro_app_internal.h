@@ -111,6 +111,7 @@ typedef struct {
     PtcCompanionAuth auth;
     bool setup_parent_authorized;
     PtcUiModel model;
+    uint8_t lan_qr_matrix[PTC_UI_LAN_QR_BUFFER_SIZE];
     PtcCalendarRuntime calendar_runtime;
     PtcImportedCalendarYear *calendar_view_data;
     uint16_t calendar_view_years[PTC_CALENDAR_PUBLISHED_MAX_YEAR - 2020u + 1u];
@@ -313,6 +314,10 @@ void check_calendar_update(UiState *ui);
 void calendar_manager_refresh(UiState *ui);
 void submit_calendar_operation(UiState *ui, PtcUiOperation operation);
 void refresh_security_state(UiState *ui);
+void refresh_lan_remote_state(UiState *ui);
+void open_lan_remote_overlay(UiState *ui);
+void handle_lan_remote_input(UiState *ui, u64 down);
+void confirm_lan_remote_rotation(UiState *ui);
 bool verify_sensitive_pin(UiState *ui, const char *action);
 bool load_redemption_history(UiState *ui);
 void open_redemption_history(UiState *ui);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 import tools.package_remote as package_remote  # noqa: E402
 import tools.build.sync_doc_previews as sync_doc_previews  # noqa: E402
+from tools.build.build_lan_web import build_bundle  # noqa: E402
 from tools.build.convert_ui_previews import chunk  # noqa: E402
 
 
@@ -192,20 +194,49 @@ def test_container_command() -> None:
 
 def test_net_companion_command() -> None:
     for only in ("default", "all"):
-        require("net-companion-nsp" not in package_remote.container_command(only=only),
+        require("net-companion-" not in package_remote.container_command(only=only),
                 "default and full release commands must leave net companion disabled")
 
     ssh = package_remote.ssh_command(with_net_companion=True)
     script = shlex.split(ssh[-1])[2]
     require(ssh[0] == "ssh" and script.endswith(
-        "make -j test && make -j package-playwise eden-test-nro net-companion-nsp"),
+        "make -j test && make -j package-playwise eden-test-nro net-companion-package"),
         "net companion must share the SSH session, test gate and build invocation")
     require(shlex.split(package_remote.container_command(only="eden", with_net_companion=True))[2].endswith(
-        "make -j eden-test-nro net-companion-nsp"),
+        "make -j eden-test-nro net-companion-package"),
         "net companion must build alongside an explicit target without pulling in the standard zip")
     require(shlex.split(package_remote.container_command(only="previews", with_net_companion=True))[2].endswith(
-        "make -j net-companion-nsp"),
+        "make -j net-companion-package"),
         "preview-only builds must still build an explicitly requested net companion")
+
+
+def test_net_companion_cleanup() -> None:
+    with tempfile.TemporaryDirectory(prefix="ptc-net-clean-") as temporary:
+        root = Path(temporary)
+        build = root / "build"
+        package_dir = build / "packages"
+        paths = (
+            build / "switch/net-exefs.nsp", build / "switch/playwise-net.bin", build / "switch/playwise-net.elf",
+            build / "lan-web/index.html.gz", package_dir / "playwise-net-addon-old.zip",
+            package_dir / f"playwise-net-addon-{package_remote.PLAYWISE_VERSION}.zip",
+        )
+        standard = package_dir / package_remote.STANDARD_PACKAGE
+        for path in (*paths, standard):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"old artifact")
+        with (mock.patch.object(package_remote, "ROOT", root),
+              mock.patch.object(package_remote, "resolve_build_identity", return_value=("test", "sha256:test")),
+              mock.patch.object(package_remote.stage_timer, "clear_timing_records"),
+              mock.patch.object(package_remote, "run_container", side_effect=package_remote.PackageError("stop before build"))):
+            for enabled in (False, True):
+                try:
+                    package_remote.build_and_verify(only="previews", with_net_companion=enabled)
+                except package_remote.PackageError as exc:
+                    require(str(exc) == "stop before build", f"unexpected build failure: {exc}")
+                else:
+                    raise AssertionError("mocked container build must stop before verification")
+                require(all(path.is_file() != enabled for path in paths), "only opt-in builds clean LAN outputs")
+                require(standard.read_bytes() == b"old artifact", "LAN cleanup must preserve unrelated ZIPs")
 
 
 def test_clean_build_profiles() -> None:
@@ -340,6 +371,19 @@ def test_zip_verification() -> None:
             path = root / f"{prefix}-20260730-120000.zip"
             manifest = write_package(path, boot2)
             package_remote.verify_package_zip(path, prefix, expected_manifest=manifest)
+
+        for name, data in ((package_remote.NET_COMPANION_BOOT2, b""),
+                           ("switch/playwise/remote.json", b'{"lan_enabled":true}')):
+            contaminated = root / "playwise-contaminated.zip"
+            base = write_package(contaminated, boot2=True)
+            with zipfile.ZipFile(contaminated, "a") as package:
+                package.writestr(name, data)
+            try:
+                package_remote.verify_package_zip(contaminated, "playwise", expected_manifest=base)
+            except package_remote.PackageError as exc:
+                require(name in str(exc), f"standard package must identify the forbidden LAN file: {exc}")
+            else:
+                raise AssertionError(f"standard package accepted {name}")
 
         missing_info = root / "playwise-20260730-120099.zip"
         missing_manifest = write_package(missing_info, True,
@@ -504,6 +548,117 @@ def net_companion_elf(*memory_sizes: int, machine: int = 183) -> bytes:
     return header + loads + note + b"\0"
 
 
+def check_net_addon(root: Path, manifest: dict, nsp: Path, standard_zip: Path) -> None:
+    package_dir = root / "build/packages"
+    out = package_dir / "playwise-net-addon"
+    addon = package_dir / f"playwise-net-addon-{manifest['playwise_version']}.zip"
+    web = root / "build/lan-web/index.html.gz"
+    web.parent.mkdir()
+    _, gzip_bytes = build_bundle()
+    require(len(gzip_bytes) <= 51200, "real LAN page must fit the gzip budget")
+    web.write_bytes(gzip_bytes.ljust(51200, b"\0"))
+    manifest_path = root / "release-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    script = TOOLS / "build/package_net_addon.py"
+    command = [sys.executable, str(script), "--out", str(out), "--zip", str(addon),
+               "--manifest", str(manifest_path), "--net-exefs", str(nsp), "--lan-web", str(web)]
+    subprocess.run(command, cwd=root, check=True)
+    package_remote.verify_net_companion(manifest, standard_package=standard_zip)
+    first_zip = addon.read_bytes()
+    os.utime(nsp, (946684800, 946684800))
+    os.utime(web, (946684800, 946684800))
+    subprocess.run(command, cwd=root, check=True)
+    require(addon.read_bytes() == first_zip, "repackaging identical bytes must produce an identical Zip")
+
+    nsp_name = "atmosphere/contents/4200000000BD2301/exefs.nsp"
+    web_name = "switch/playwise/web/index.html.gz"
+    manifest_name = "switch/playwise/net-addon-manifest.json"
+    with zipfile.ZipFile(addon) as package:
+        require(package.namelist() == sorted((nsp_name, web_name, manifest_name)),
+                "LAN addon must contain exactly three sorted file members")
+        members = {name: package.read(name) for name in package.namelist()}
+    require({path.relative_to(out).as_posix(): path.read_bytes() for path in out.rglob("*") if path.is_file()}
+            == members, "staged files must match the Zip")
+    metadata = json.loads(members[manifest_name])
+    require(metadata == {
+        "schema_version": 1, "playwise_version": manifest["playwise_version"], "commit": manifest["commit"],
+        "release_id": manifest["release_id"], "program_id": "0x4200000000BD2301", "default_autostart": False,
+        "artifacts": {name: {"size": len(members[name]), "sha256": hashlib.sha256(members[name]).hexdigest()}
+                      for name in (nsp_name, web_name)},
+    }, "addon manifest must describe the verified build and both payloads")
+    require(metadata["default_autostart"] is False, "addon manifest must store the JSON boolean false")
+
+    def reject_verification(message: str) -> None:
+        try:
+            package_remote.verify_net_companion(manifest, package_dir=package_dir)
+        except package_remote.PackageError as exc:
+            require(message in str(exc), f"LAN addon: expected {message!r}, got {exc}")
+        else:
+            raise AssertionError(f"LAN addon accepted artifact with {message}")
+
+    def rewrite_zip(entries: dict[str, bytes]) -> None:
+        with zipfile.ZipFile(addon, "w") as package:
+            for name, data in entries.items():
+                package.writestr(name, data)
+
+    rewrite_zip({**members, "switch/playwise/web/": b""})
+    package_remote.verify_net_companion(manifest, package_dir=package_dir)
+    addon.unlink()
+    reject_verification("missing or empty LAN addon package")
+    addon.touch()
+    reject_verification("missing or empty LAN addon package")
+    addon.write_bytes(b"invalid ZIP")
+    reject_verification("invalid LAN addon package")
+    for extra, message in (
+        ("atmosphere/contents/4200000000BD2301/flags/boot2.flag", "boot2.flag"),
+        ("switch/playwise/remote.json", "file whitelist mismatch"),
+        ("atmosphere/contents/4200000000BD2300/exefs.nsp", "file whitelist mismatch"),
+        ("switch/playwise/extra/", "unexpected LAN addon directory"),
+    ):
+        rewrite_zip({**members, extra: b""})
+        reject_verification(message)
+    rewrite_zip({name: data for name, data in members.items() if name != web_name})
+    reject_verification("file whitelist mismatch")
+    for name in (nsp_name, web_name):
+        original = members[name]
+        rewrite_zip({**members, name: original[:-1] + bytes([original[-1] ^ 1])})
+        reject_verification(f"packaged {name} differs")
+
+    for key, value in (("schema_version", True), ("release_id", "stale"), ("commit", "stale"),
+                       ("playwise_version", "stale"), ("program_id", "0x4200000000BD2300"),
+                       ("default_autostart", True), ("default_autostart", 0)):
+        rewrite_zip({**members, manifest_name: json.dumps({**metadata, key: value}).encode("utf-8")})
+        reject_verification("identity or artifact digest mismatch")
+    for name in (nsp_name, web_name):
+        for field, value in (("size", -1), ("sha256", "0" * 64)):
+            modified = json.loads(members[manifest_name])
+            modified["artifacts"][name][field] = value
+            rewrite_zip({**members, manifest_name: json.dumps(modified).encode("utf-8")})
+            reject_verification("identity or artifact digest mismatch")
+
+    addon.write_bytes(first_zip)
+    for data, message in (
+        (b"", "must be 1..51200 bytes"), (gzip_bytes.ljust(51201, b"\0"), "must be 1..51200 bytes"),
+        (b"not gzip", "invalid LAN web gzip"), (gzip_bytes[:-1], "invalid LAN web gzip"),
+        (gzip.compress(b"", mtime=0), "decompresses to an empty page"),
+    ):
+        web.write_bytes(data)
+        reject_verification(message)
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        require(result.returncode != 0 and message in result.stderr, f"packer must reject {message}: {result.stderr}")
+        require(addon.read_bytes() == first_zip, "invalid inputs must leave the last good Zip intact")
+    web.write_bytes(gzip.compress(b"<html>wrong page</html>", mtime=0))
+    reject_verification("missing PlayWise LAN marker")
+    web.write_bytes(members[web_name])
+
+    nsp.write_bytes(b"")
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+    require(result.returncode != 0 and "empty net companion NSP" in result.stderr, "packer must reject empty NSP")
+    nsp.write_bytes(members[nsp_name])
+    package_remote.verify_net_companion(manifest)
+
+
 def test_net_companion_verification() -> None:
     with tempfile.TemporaryDirectory(prefix="ptc-net-companion-") as temporary:
         root = Path(temporary)
@@ -614,8 +769,7 @@ def test_net_companion_verification() -> None:
             elf.write_bytes(net_companion_elf(0xe0000, 1))
             reject("memory budget exceeded")
             elf.write_bytes(net_companion_elf(0xdffff))
-            package_remote.verify_net_companion(manifest)
-            package_remote.verify_net_companion(manifest, standard_package=standard_zip)
+            check_net_addon(root, manifest, nsp, standard_zip)
             net_boot2 = "atmosphere/contents/4200000000BD2301/flags/boot2.flag"
             with zipfile.ZipFile(standard_zip, "a") as package:
                 package.writestr(net_boot2, b"")
@@ -699,6 +853,12 @@ def test_public_package_selection() -> None:
         selected = package_remote.latest_packages(root)
         require(selected == {"playwise": standard, "complete": complete, "device_lab": device_lab},
                 "build outputs must be selected by exact versioned names")
+
+        addon = root / f"playwise-net-addon-{package_remote.PLAYWISE_VERSION}.zip"
+        addon.write_bytes(b"net addon")
+        require(package_remote.latest_packages(root, set(selected), net_addon_package=addon) == selected,
+                "an explicitly requested addon must coexist with the full release ZIP set")
+        addon.unlink()
 
         single_dir = root / "single"
         single_dir.mkdir()
@@ -934,6 +1094,16 @@ def test_incremental_host_and_manifest_profiles() -> None:
         require("/test/devkitA64/bin/aarch64-none-elf-objcopy -O binary "
                 "build/switch/playwise-net.elf build/switch/playwise-net.bin" in net.stdout,
                 "the standalone net target must export a flat image for verification")
+        addon = make("-n", "net-companion-package", "DEVKITA64=/test/devkitA64")
+        require(addon.returncode == 0, addon.stdout + addon.stderr)
+        require("--output release build/generated/release-manifest.json build/generated/release_manifest.h"
+                in addon.stdout, "the standalone addon target must generate the release manifest")
+        steps = ("build_lan_web.py --output build/lan-web/index.html.gz",
+                 "cp net_companion/playwise-net.nsp build/switch/net-exefs.nsp",
+                 "playwise net-addon-zip -- python3 tools/build/package_net_addon.py")
+        positions = [addon.stdout.find(step) for step in steps]
+        require(all(position >= 0 for position in positions) and positions == sorted(positions),
+                "addon packaging must run after the LAN web and NSP builds")
 
 
 def test_parse_args_stripped_components() -> None:
@@ -1009,6 +1179,7 @@ def test_eden_dependency_inventory() -> None:
 def main() -> int:
     test_container_command()
     test_net_companion_command()
+    test_net_companion_cleanup()
     test_clean_build_profiles()
     test_incremental_host_and_manifest_profiles()
     test_build_identity_detection()

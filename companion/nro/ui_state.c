@@ -147,7 +147,13 @@ void ptc_ui_clear_pairing_qr(PtcUiModel *model)
 {
     if (!model) return;
     memset(model->qr_code, 0, sizeof(model->qr_code));
-    model->pairing_url[0] = '\0';
+    memset(model->pairing_url, 0, sizeof(model->pairing_url));
+    if (model->lan_qr_matrix) {
+        volatile uint8_t *bytes = model->lan_qr_matrix;
+        for (size_t i = 0; i < PTC_UI_LAN_QR_BUFFER_SIZE; ++i) bytes[i] = 0;
+        model->lan_qr_matrix = NULL;
+    }
+    model->lan_qr_visible = false;
 }
 
 void ptc_ui_return_from_parent(PtcUiModel *model)
@@ -465,6 +471,8 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
         snprintf(model->overlay_body, sizeof(model->overlay_body), "%s", model->confirm_return_body);
         model->confirm_return_title[0] = '\0';
         model->confirm_return_body[0] = '\0';
+        if (model->overlay == PTC_UI_OVERLAY_LAN_REMOTE)
+            model->overlay_selection = PTC_UI_LAN_REMOTE_ROTATE;
         model->operation = return_to_today_limit
             ? PTC_UI_OPERATION_SET_TODAY_LIMIT : PTC_UI_OPERATION_NONE;
         model->confirm_hold_required = false;
@@ -477,6 +485,7 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
                     ? ptc_ui_text(PTC_UI_T_THE_CURRENT_VALUE_IS_READ_ONLY_A)
                     : ptc_ui_text(PTC_UI_T_THE_CURRENT_KEY_IS_BLOCKED_BY_DEFAULT));
     } else {
+        if (model->overlay == PTC_UI_OVERLAY_LAN_REMOTE) ptc_ui_clear_pairing_qr(model);
         model->overlay = PTC_UI_OVERLAY_NONE;
         model->confirm_return_overlay = PTC_UI_OVERLAY_NONE;
         model->confirm_return_title[0] = '\0';

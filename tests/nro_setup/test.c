@@ -1125,6 +1125,75 @@ static void test_theme_draft_commit(void)
           "discard drops the draft and restores the saved appearance");
 }
 
+static void test_lan_remote_preferences(void)
+{
+    static PtcMemStorage mem;
+    static UiState ui;
+    static const uint8_t empty_matrix[PTC_UI_LAN_QR_BUFFER_SIZE];
+    init(&ui, &mem);
+    ui.model.eden_mode_controls = true;
+    ui.model.view = PTC_UI_PARENT;
+    ui.model.parent_page = PTC_UI_PARENT_SETTINGS;
+    ui.model.selected_index = 5;
+    ptc_ui_move_parent_selection(&ui.model, 0, 1);
+    open_language_overlay(&ui);
+    check(ui.model.selected_index == 6 && ui.model.overlay == PTC_UI_OVERLAY_LANGUAGE,
+          "existing language journey opens from card 5");
+    ptc_ui_cancel_overlay(&ui.model);
+    ptc_ui_move_parent_selection(&ui.model, 0, -1);
+    check(ui.model.selected_index == 5, "existing language journey returns to card 5");
+    ptc_ui_move_parent_selection(&ui.model, 0, 1);
+    ptc_ui_move_parent_selection(&ui.model, 1, 0);
+    open_lan_remote_overlay(&ui);
+    check(ui.model.selected_index == 7 && ui.model.overlay == PTC_UI_OVERLAY_LAN_REMOTE &&
+          !ui.model.lan_enabled && ui.model.lan_port == 8787, "LAN opens with safe defaults");
+
+    PtcStorage *storage = &mem.storage;
+    check(storage->vtable->write_text_atomic(storage, CONFIG_PATH, "{\"version\":1,\"device_id\":\"kid-switch\"}") &&
+          storage->vtable->write_text_atomic(storage, CREDENTIALS_PATH, "{\"version\":1,"
+              "\"grant_secret\":\"test-grant-secret-32-bytes-minimum\","
+              "\"remote_secret\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"),
+          "LAN pairing fixture");
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ui.model.lan_enabled && ui.model.lan_boot2_enabled && !ui.model.lan_display_url[0],
+          "Eden enables config using its isolated marker and waits for runtime IP");
+    check(storage->vtable->write_text_atomic(storage, APP_ROOT "/handover/net-runtime.json",
+          "{\"version\":1,\"running\":true,\"ip\":\"192.168.1.25\",\"port\":8787,"
+          "\"key_epoch\":1,\"state\":\"listening\",\"updated_at\":1234}"), "LAN runtime fixture");
+    handle_lan_remote_input(&ui, HidNpadButton_Y);
+    check(!ui.model.lan_qr_visible && !strcmp(ui.model.lan_display_url, "http://192.168.1.25:8787/"),
+          "refresh exposes only the display address");
+    handle_lan_remote_input(&ui, HidNpadButton_Down);
+    handle_lan_remote_input(&ui, HidNpadButton_Down);
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ui.model.lan_qr_visible && ui.model.lan_qr_matrix == ui.lan_qr_matrix && ui.lan_qr_matrix[0],
+          "explicit reveal encodes the LAN QR");
+    handle_lan_remote_input(&ui, HidNpadButton_Down);
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ui.model.overlay == PTC_UI_OVERLAY_CONFIRM && ui.model.lan_key_epoch == 1 &&
+          !ui.model.lan_qr_visible && !memcmp(ui.lan_qr_matrix, empty_matrix, sizeof(empty_matrix)),
+          "rotation hides QR and waits for confirmation");
+    ptc_ui_cancel_overlay(&ui.model);
+    check(ui.model.overlay == PTC_UI_OVERLAY_LAN_REMOTE && ui.model.lan_key_epoch == 1 &&
+          ui.model.overlay_selection == PTC_UI_LAN_REMOTE_ROTATE, "cancel preserves the key epoch and focus");
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ptc_ui_take_confirmed_operation(&ui.model) == PTC_UI_OPERATION_ROTATE_LAN_SECRET,
+          "LAN confirmation delivers the rotation operation");
+    confirm_lan_remote_rotation(&ui);
+    check(ui.model.overlay == PTC_UI_OVERLAY_LAN_REMOTE && ui.model.lan_key_epoch == 2 &&
+          !ui.model.lan_display_url[0], "confirmed rotation requires a matching runtime epoch");
+    handle_lan_remote_input(&ui, HidNpadButton_Up);
+    handle_lan_remote_input(&ui, HidNpadButton_Up);
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ui.model.lan_port == 8788, "port action advances the preset");
+    handle_lan_remote_input(&ui, HidNpadButton_Up);
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(!ui.model.lan_enabled && !ui.model.lan_boot2_enabled, "turning LAN off clears the autostart marker");
+    handle_lan_remote_input(&ui, HidNpadButton_B);
+    check(ui.model.overlay == PTC_UI_OVERLAY_NONE && ui.model.selected_index == 7,
+          "LAN Back returns to the LAN shortcut");
+}
+
 int main(void)
 {
     test_notification_preferences();
@@ -1137,6 +1206,7 @@ int main(void)
     test_eden_request_release_boundary();
     test_update_badge_entry();
     test_grant_hub_pairing_authentication();
+    test_lan_remote_preferences();
     init(&ui, &mem);
     ui.model.view = PTC_UI_PARENT;
     ui.model.setup_step = 0;

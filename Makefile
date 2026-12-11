@@ -22,9 +22,10 @@ HOST_NET_COMPANION_SERVER := $(HOST_BUILD_DIR)/net_companion_host_server
 HOST_NET_FUZZ_TEST := $(HOST_BUILD_DIR)/test_net_fuzz
 HOST_NET_SWITCH_MAIN_TEST := $(HOST_BUILD_DIR)/test_net_switch_main
 HOST_REMOTE_AUTH_TEST := $(HOST_BUILD_DIR)/test_remote_auth
+HOST_LAN_REMOTE_TEST := $(HOST_BUILD_DIR)/test_lan_remote
 NET_SANITIZE_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
 NET_SANITIZE_ENV := ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
-NET_SANITIZED_TESTS := $(addsuffix _asan,$(HOST_REMOTE_AUTH_TEST) $(HOST_NET_COMPANION_TEST) $(HOST_NET_FUZZ_TEST) $(HOST_NET_SWITCH_MAIN_TEST))
+NET_SANITIZED_TESTS := $(addsuffix _asan,$(HOST_REMOTE_AUTH_TEST) $(HOST_LAN_REMOTE_TEST) $(HOST_NET_COMPANION_TEST) $(HOST_NET_FUZZ_TEST) $(HOST_NET_SWITCH_MAIN_TEST))
 NET_SANITIZED_TARGETS := $(NET_SANITIZED_TESTS) $(HOST_NET_COMPANION_SERVER)_asan $(HOST_BUILD_DIR)/net_switch_main_asan.o
 NET_SWITCH_SCENARIOS := network backoff wall config
 HOST_TIME_CLIENT_TEST := $(HOST_BUILD_DIR)/test_time_client
@@ -139,16 +140,18 @@ TEST_SRCS := tests/c/test_host_core.c tests/c/test_control_safety.c companion/nr
 UI_STATE_SRCS := companion/nro/ui_state.c companion/nro/ui_plan_state.c companion/nro/ui_navigation_state.c companion/nro/ui_status_state.c companion/nro/ui_input_state.c companion/nro/ui_result_state.c companion/nro/ui_layout.c companion/nro/ui_hit_test.c companion/nro/ptc_audio.c companion/nro/ptc_audio_data.c
 UI_RENDER_SRCS := companion/nro/ui_graphics.c companion/nro/ui_render_primitives.c companion/nro/ui_render_text.c companion/nro/ui_render_core.c companion/nro/ui_render_components.c companion/nro/ui_render_action_card.c companion/nro/ui_render_child.c companion/nro/ui_render_setup.c companion/nro/ui_render_plan.c companion/nro/ui_render_pages.c companion/nro/ui_render_dialogs.c companion/nro/ui_render_dialog_policy.c companion/nro/ui_render_dialog_input.c companion/nro/ui_render_overlay_account.c companion/nro/ui_render_overlay_plan.c companion/nro/ui_render_overlay_details.c companion/nro/ui_render_overlay_support.c companion/nro/ui_render_overlays.c
 UI_TEST_SRCS := $(UI_STATE_SRCS) companion/nro/ui_theme.c companion/ui_language.c companion/file_protocol.c companion/request_client.c companion/result_summary.c companion/policy_status.c platform/calendar_store.c common/crypto/sha256.c common/protocol/activity_history.c common/protocol/redemption_history.c common/protocol/request_schema.c common/protocol/result_builder.c common/protocol/error_code.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c common/usage/daily_summary.c third_party/cjson/cJSON.c tests/c/test_ui_state.c
+UI_RENDER_SRCS += companion/nro/ui_render_overlay_lan.c
+LAN_REMOTE_SRCS := platform/lan_remote.c net_companion/net_config.c common/protocol/remote_auth.c
 
 STAGE_TIMER ?= python3 tools/build/stage_timer.py
 
-.PHONY: all manifest device-lab-manifest eden-test-manifest build-manifests test-host test-python test ui-previews render-nro-previews render-overlay-previews convert-previews companion-nro companion-overlay sysmodule-nsp net-companion-nsp test-net-companion eden-test-nro packages package-playwise package-complete device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package clean FORCE_HOST_CONFIG test-ui-scenes test-overlay-scenes
+.PHONY: all manifest device-lab-manifest eden-test-manifest build-manifests test-host test-python test ui-previews render-nro-previews render-overlay-previews convert-previews companion-nro companion-overlay sysmodule-nsp net-companion-nsp net-companion-package test-net-companion eden-test-nro packages package-playwise package-complete device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package clean FORCE_HOST_CONFIG test-ui-scenes test-overlay-scenes
 
 all: test
 
 # A single Make invocation shares source/toolchain discovery across its profiles.
 MANIFEST_OUTPUTS :=
-ifneq ($(filter manifest sysmodule-nsp net-companion-nsp companion-nro companion-overlay package-playwise package-complete packages pctl-capture-package,$(MAKECMDGOALS)),)
+ifneq ($(filter manifest sysmodule-nsp net-companion-nsp net-companion-package companion-nro companion-overlay package-playwise package-complete packages pctl-capture-package,$(MAKECMDGOALS)),)
 MANIFEST_OUTPUTS += --output release build/generated/release-manifest.json build/generated/release_manifest.h
 endif
 ifneq ($(filter device-lab-manifest device-lab-sysmodule device-lab-nro device-lab-overlay device-lab-package packages,$(MAKECMDGOALS)),)
@@ -195,6 +198,7 @@ SETUP_TEST_SRCS := $(filter-out tests/c/test_ui_state.c,$(UI_TEST_SRCS)) compani
 SETUP_TEST_SRCS += companion/nro/nro_online_update.c platform/ultrahand_config.c platform/reason_detail.c companion/notification_test.c
 SETUP_TEST_SRCS += companion/nro/nro_setup_options.c
 SETUP_TEST_SRCS += companion/nro/nro_plan_actions.c
+SETUP_TEST_SRCS += companion/nro/nro_lan_remote.c $(LAN_REMOTE_SRCS)
 SETUP_TEST_SRCS += companion/nro/nro_pairing.c companion/nro/offline_html_data.c common/token/token_v2.c third_party/qrcodegen/qrcodegen.c
 $(HOST_SETUP_TEST): $(SETUP_TEST_SRCS) tests/nro_setup/switch.h tests/nro_setup/release_manifest.h Makefile | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -DPLAYWISE_EDEN -Itests/nro_setup -Icompanion/nro -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=ptc_audio_play -o $@ $(SETUP_TEST_SRCS) -lm
@@ -231,6 +235,20 @@ $(HOST_AUTH_CLOCK_TEST): tests/c/test_auth_clock.c tests/auth_clock/switch.h com
 
 $(HOST_REMOTE_AUTH_TEST) $(HOST_REMOTE_AUTH_TEST)_asan: tests/c/test_remote_auth.c common/protocol/remote_auth.c common/protocol/request_schema.c common/protocol/error_code.c common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
+
+LAN_REMOTE_TEST_SRCS := $(LAN_REMOTE_SRCS) platform/host/mem_storage.c platform/config_backup.c \
+	platform/calendar_store.c common/protocol/request_schema.c common/protocol/error_code.c \
+	common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c \
+	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c \
+	common/support/support_export.c third_party/cjson/cJSON.c tests/c/test_lan_remote.c
+$(HOST_LAN_REMOTE_TEST) $(HOST_LAN_REMOTE_TEST)_asan: $(LAN_REMOTE_TEST_SRCS) | $(HOST_BUILD_DIR)
+	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
+
+.PHONY: test-lan-remote
+test-lan-remote: $(HOST_LAN_REMOTE_TEST)
+	$(STAGE_TIMER) global test-host -- $(HOST_LAN_REMOTE_TEST)
+
+test-host: test-lan-remote
 
 $(HOST_TIME_CLIENT_TEST): tests/c/test_time_client.c tests/time_client/switch.h platform/switch/time_client.c platform/switch/time_client.h | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -D__SWITCH__ -Itests/time_client -o $@ $(filter %.c,$^)
@@ -304,7 +322,7 @@ test-render-gate: $(HOST_RENDER_GATE_TEST)
 HOST_CACHED_TARGETS := $(HOST_TEST) $(HOST_UI_TEST) $(HOST_LAB_TEST) $(HOST_SETUP_TEST) $(HOST_PCTL_ADAPTER_TEST) $(HOST_USAGE_EVIDENCE_TEST) $(HOST_FS_APPEND_TEST) $(HOST_OVERLAY_MEMORY_TEST) $(HOST_HOT_RELOAD_TEST) $(HOST_UI_STATUS_TRACE_TEST) $(HOST_INPUT_OWNER_TEST) $(HOST_AUTH_CLOCK_TEST) $(HOST_TIME_CLIENT_TEST) $(HOST_ONLINE_UPDATE_TEST) $(HOST_ONLINE_PACKAGE_TEST) $(HOST_ONLINE_NETWORK_TEST) $(HOST_BUILD_DIR)/fs_storage_retry_test.o $(HOST_BUILD_DIR)/hot_reload_test.o $(HOST_BUILD_DIR)/ui_preview $(HOST_BUILD_DIR)/overlay_preview_core.o $(HOST_BUILD_DIR)/overlay_preview $(HOST_BUILD_DIR)/overlay_preview_save_test
 HOST_CACHED_TARGETS += $(HOST_BUILD_DIR)/notice_preview_core.o $(HOST_BUILD_DIR)/notice_preview $(HOST_RENDER_GATE_TEST) $(HOST_REMOTE_AUTH_TEST) $(HOST_NET_COMPANION_TEST) $(HOST_NET_COMPANION_SERVER)
 HOST_CACHED_TARGETS += $(HOST_NET_FUZZ_TEST) $(HOST_NET_SWITCH_MAIN_TEST) $(HOST_BUILD_DIR)/net_switch_main.o
-HOST_CACHED_TARGETS += $(NET_SANITIZED_TARGETS)
+HOST_CACHED_TARGETS += $(HOST_LAN_REMOTE_TEST) $(NET_SANITIZED_TARGETS)
 $(NET_SANITIZED_TARGETS): private override HOST_CFLAGS += $(NET_SANITIZE_FLAGS)
 NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
 NET_HOST_TEST_SRCS := $(NET_COMPANION_SRCS) common/crypto/sha256.c common/protocol/remote_auth.c \
@@ -352,6 +370,7 @@ test-net-switch-main: $(HOST_NET_SWITCH_MAIN_TEST)
 .PHONY: test-net-sanitizers
 test-net-sanitizers: $(NET_SANITIZED_TESTS) $(HOST_NET_COMPANION_SERVER)_asan
 	$(NET_SANITIZE_ENV) $(STAGE_TIMER) global test-host -- $(HOST_REMOTE_AUTH_TEST)_asan
+	$(NET_SANITIZE_ENV) $(STAGE_TIMER) global test-host -- $(HOST_LAN_REMOTE_TEST)_asan
 	$(NET_SANITIZE_ENV) $(STAGE_TIMER) global test-host -- $(HOST_NET_COMPANION_TEST)_asan
 	$(NET_SANITIZE_ENV) $(STAGE_TIMER) global test-host -- $(HOST_NET_FUZZ_TEST)_asan
 	set -e; for scenario in $(NET_SWITCH_SCENARIOS); do \
@@ -414,7 +433,7 @@ eden-test-nro: eden-test-manifest
 
 .PHONY: lan-web-bundle
 lan-web-bundle:
-	python3 tools/build/build_lan_web.py
+	python3 tools/build/build_lan_web.py --output build/lan-web/index.html.gz
 
 net-companion-nsp: manifest lan-web-bundle
 	$(STAGE_TIMER) playwise net-companion -- $(MAKE) -C net_companion
@@ -422,6 +441,9 @@ net-companion-nsp: manifest lan-web-bundle
 	cp net_companion/playwise-net.nsp build/switch/net-exefs.nsp
 	cp net_companion/playwise-net.elf build/switch/playwise-net.elf
 	$(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary build/switch/playwise-net.elf build/switch/playwise-net.bin
+
+net-companion-package: net-companion-nsp
+	$(STAGE_TIMER) playwise net-addon-zip -- python3 tools/build/package_net_addon.py --out build/packages/playwise-net-addon --zip build/packages/playwise-net-addon-$(PLAYWISE_VERSION).zip --manifest build/generated/release-manifest.json --net-exefs build/switch/net-exefs.nsp --lan-web build/lan-web/index.html.gz
 
 sysmodule-nsp: manifest
 	$(STAGE_TIMER) playwise sysmodule -- sh -c '$(MAKE) -C sysmodule && mkdir -p build/switch && cp sysmodule/pctc-sysmodule.nsp build/switch/exefs.nsp && $(DEVKITA64)/bin/aarch64-none-elf-objcopy -O binary sysmodule/pctc-sysmodule.elf build/switch/pctc-sysmodule.bin'

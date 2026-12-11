@@ -339,6 +339,12 @@ static void draw_config_backup(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
 void draw_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
+    if (model->overlay == PTC_UI_OVERLAY_LAN_REMOTE) {
+        draw_lan_remote_overlay(pixels, stride, model);
+        return;
+    }
+    if (model->confirm_return_overlay == PTC_UI_OVERLAY_LAN_REMOTE)
+        draw_lan_remote_overlay(pixels, stride, model);
     if (model->overlay == PTC_UI_OVERLAY_CONFIG_BACKUP) { draw_config_backup(pixels, stride, model); return; }
     if (model->confirm_return_overlay == PTC_UI_OVERLAY_CONFIG_BACKUP) {
         PtcUiModel base = *model;

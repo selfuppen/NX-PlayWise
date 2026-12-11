@@ -244,7 +244,7 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
                 : (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT && model->forecast_available
                     ? index > 13
                     : (model->parent_page == PTC_UI_PARENT_TODAY ? index > 10 :
-                       (model->parent_page == PTC_UI_PARENT_SETTINGS ? index > 6 :
+                       (model->parent_page == PTC_UI_PARENT_SETTINGS ? index > 7 :
                         (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT ? index >= 7 : index >= count))))))) {
         index = 0;
     }
@@ -444,17 +444,19 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     }
     if (model->parent_page == PTC_UI_PARENT_SETTINGS) {
         /* Scheme A: 2 grouped rows x 3 cards (row 0 = {0,2,4}, row 1 = {1,3,5})
-         * plus row 2 = index 6 (UI Language quick bar). */
-        if (index == 6) {
+         * Down from either preference row card still enters the language bar. */
+        if (index == 6 || index == 7) {
             if (vertical < 0) {
                 int ret = model->settings_last_card_index;
-                if (ret != 1 && ret != 3 && ret != 5) ret = 1;
+                if (ret != 1 && ret != 3 && ret != 5) ret = index == 7 ? 5 : 1;
                 model->selected_index = ret;
             } else if (vertical > 0) {
-                model->parent_content_selection = 6;
+                model->parent_content_selection = index;
                 model->parent_footer_focused = true;
                 model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
                     PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+            } else if ((index == 6 && horizontal > 0) || (index == 7 && horizontal < 0)) {
+                model->selected_index = index + horizontal;
             }
             return;
         }

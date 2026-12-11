@@ -162,7 +162,8 @@ typedef enum {
     PTC_UI_HIT_WEEKLY_STEP,
     PTC_UI_HIT_WEEKLY_PRESET,
     PTC_UI_HIT_UPDATE_REPO_QR_OPEN,
-    PTC_UI_HIT_UPDATE_REPO_QR_CLOSE
+    PTC_UI_HIT_UPDATE_REPO_QR_CLOSE,
+    PTC_UI_HIT_LAN_REMOTE_ACTION
 } PtcUiHitKind;
 
 typedef struct {
@@ -221,6 +222,11 @@ PtcUiRect ptc_ui_parent_tab_rect(int index);
 PtcUiRect ptc_ui_parent_card_rect(int index);
 PtcUiRect ptc_ui_settings_card_rect(int index);
 PtcUiRect ptc_ui_settings_language_rect(void);
+PtcUiRect ptc_ui_settings_lan_rect(void);
+PtcUiRect ptc_ui_lan_remote_action_rect(int index);
+PtcUiRect ptc_ui_lan_remote_summary_rect(void);
+PtcUiRect ptc_ui_lan_remote_pairing_rect(void);
+PtcUiRect ptc_ui_lan_remote_qr_rect(void);
 PtcUiRect ptc_ui_settings_help_cta_rect(void);
 PtcUiRect ptc_ui_notification_option_rect(int index);
 PtcUiRect ptc_ui_notification_preview_group_rect(void);

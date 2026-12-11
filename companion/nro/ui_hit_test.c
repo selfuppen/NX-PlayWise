@@ -502,6 +502,13 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         }
         if (ptc_ui_rect_contains(ptc_ui_shortcut_hint_rect(), x, y)) return make_hit(PTC_UI_HIT_SHORTCUT_HINT, 0);
         break;
+    case PTC_UI_OVERLAY_LAN_REMOTE:
+        if (ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y))
+            return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
+        for (i = 0; i <= PTC_UI_LAN_REMOTE_REFRESH; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_lan_remote_action_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_LAN_REMOTE_ACTION, i);
+        break;
     case PTC_UI_OVERLAY_NOTIFICATIONS:
         if (ptc_ui_rect_contains(ptc_ui_advanced_back_rect(), x, y))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
@@ -875,9 +882,11 @@ PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now)
     if (model->parent_page == PTC_UI_PARENT_SETTINGS) {
         if (ptc_ui_rect_contains(ptc_ui_settings_language_rect(), x, y))
             return make_hit(PTC_UI_HIT_PARENT_CARD, 6);
+        if (ptc_ui_rect_contains(ptc_ui_settings_lan_rect(), x, y))
+            return make_hit(PTC_UI_HIT_PARENT_CARD, 7);
         if (ptc_ui_rect_contains(ptc_ui_settings_help_cta_rect(), x, y)) {
             int selected = model->selected_index;
-            return make_hit(PTC_UI_HIT_PARENT_CARD, selected >= 0 && selected <= 6 ? selected : 0);
+            return make_hit(PTC_UI_HIT_PARENT_CARD, selected >= 0 && selected <= 7 ? selected : 0);
         }
     }
     if (model->parent_page == PTC_UI_PARENT_GRANT) {

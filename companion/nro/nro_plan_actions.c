@@ -121,6 +121,7 @@ void apply_pending_navigation(UiState *ui)
             enter_grant_page(ui);
         } else if (ui->model.parent_page == PTC_UI_PARENT_SETTINGS) {
             refresh_album_restriction(ui);
+            refresh_lan_remote_state(ui);
         }
     }
     ui->pending_parent_page = -1;

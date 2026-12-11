@@ -95,6 +95,9 @@ uint32_t resolve_color(uint32_t source)
     case UI_NIGHT: return pack_rgb(UI_BLENDED(night));
     case UI_NIGHT_SOFT: return pack_rgb(UI_BLENDED(night_soft));
     case UI_NIGHT_BORDER: return pack_rgb(UI_BLENDED(night_border));
+    /* QR polarity and contrast are fixed in both palettes. */
+    case UI_QR_PAPER: return pack_rgb(0xFFFFFF);
+    case UI_QR_MODULE: return pack_rgb(0x000000);
     default: return pack_rgb(source);
     }
 }
@@ -1000,6 +1003,28 @@ void draw_language_switcher_badge(uint32_t *pixels, uint32_t stride, UiRect rect
     }
 }
 
+void draw_qr_matrix(uint32_t *pixels, uint32_t stride, UiRect canvas, const uint8_t *matrix)
+{
+    fill_round_rect(pixels, stride, canvas, 6, UI_QR_PAPER);
+    draw_rect_outline(pixels, stride, canvas, 6, 1, UI_BORDER);
+    if (!matrix || !matrix[0]) return;
+    int size = qrcodegen_getSize(matrix);
+    const int quiet = 4;
+    int side = canvas.width < canvas.height ? canvas.width : canvas.height;
+    int scale = side / (size + quiet * 2);
+    if (scale == 0) return;
+    int total = (size + quiet * 2) * scale;
+    int ox = canvas.x + (canvas.width - total) / 2 + quiet * scale;
+    int oy = canvas.y + (canvas.height - total) / 2 + quiet * scale;
+    uint32_t ink = resolve_color(UI_QR_MODULE);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            if (qrcodegen_getModule(matrix, x, y))
+                fill_rect_packed(pixels, stride, (UiRect){ox + x * scale, oy + y * scale, scale, scale}, ink);
+        }
+    }
+}
+
 void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const char *url)
 {
     static char cached_url[512] = "";
@@ -1015,29 +1040,7 @@ void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const ch
             qrcodegen_Mask_AUTO, true);
     }
 
-    /* Keep pure #000000 on #FFFFFF polarity across light and dark themes. */
-    fill_round_rect(pixels, stride, canvas, 6, pack_rgb(0xFFFFFF));
-    draw_rect_outline(pixels, stride, canvas, 6, 1, UI_BORDER);
-    if (url && url[0] && cached_ok) {
-        int qr_size = qrcodegen_getSize(cached_qr);
-        if (qr_size > 0) {
-            int quiet = 4;
-            int scale = canvas.width / (qr_size + quiet * 2);
-            if (scale < 2) scale = 2;
-            int total = (qr_size + quiet * 2) * scale;
-            int ox = canvas.x + (canvas.width - total) / 2;
-            int oy = canvas.y + (canvas.height - total) / 2;
-            for (int y = 0; y < qr_size; ++y) {
-                for (int x = 0; x < qr_size; ++x) {
-                    if (qrcodegen_getModule(cached_qr, x, y)) {
-                        fill_rect_packed(pixels, stride,
-                                         (UiRect){ox + (x + quiet) * scale, oy + (y + quiet) * scale, scale, scale},
-                                         pack_rgb(0x000000));
-                    }
-                }
-            }
-        }
-    }
+    draw_qr_matrix(pixels, stride, canvas, url && url[0] && cached_ok ? cached_qr : NULL);
 }
 
 void draw_icon_moon(uint32_t *pixels, uint32_t stride, int cx, int cy, int r, uint32_t color, uint32_t bg)

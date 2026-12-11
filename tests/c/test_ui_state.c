@@ -3806,12 +3806,70 @@ static void test_reworked_settings_and_block_targets(void)
     model.view = PTC_UI_PARENT;
     model.parent_page = PTC_UI_PARENT_SETTINGS;
     PtcUiRect cta = ptc_ui_settings_help_cta_rect();
-    for (int i = 0; i <= 6; ++i) {
+    for (int i = 0; i <= 7; ++i) {
         model.selected_index = i;
         check_hit(hit_center(&model, cta), PTC_UI_HIT_PARENT_CARD, i,
             "settings help CTA invokes the selected setting");
-        PtcUiRect setting = i == 6 ? ptc_ui_settings_language_rect() : ptc_ui_settings_card_rect(i);
+        PtcUiRect setting = i == 7 ? ptc_ui_settings_lan_rect() :
+            i == 6 ? ptc_ui_settings_language_rect() : ptc_ui_settings_card_rect(i);
+        check_hit(hit_center(&model, setting), PTC_UI_HIT_PARENT_CARD, i, "settings card remains touchable");
         check_true(!rects_overlap(cta, setting), "settings help CTA does not overlap the settings list");
+    }
+    PtcUiRect language = ptc_ui_settings_language_rect(), lan = ptc_ui_settings_lan_rect();
+    check_true(language.x == 54 && lan.x == 444 && language.w == 378 && lan.w == 378 &&
+               language.y == 568 && lan.y == 568 && language.h == 60 && lan.h == 60 &&
+               !rects_overlap(language, lan), "settings quick bars use the specified geometry");
+    for (int card = 1; card <= 5; card += 2) {
+        model.selected_index = card;
+        ptc_ui_move_parent_selection(&model, 0, 1);
+        check_int(model.selected_index, 6, "Down from a preferences card always selects language");
+        model.overlay = PTC_UI_OVERLAY_LANGUAGE;
+        check_int(model.overlay, 37, "Eden language dialog ID");
+        ptc_ui_cancel_overlay(&model);
+        check_int(model.selected_index, 6, "closing language returns to the language bar");
+        ptc_ui_move_parent_selection(&model, 0, -1);
+        check_int(model.selected_index, card, "language Up returns to prior preferences card");
+        ptc_ui_move_parent_selection(&model, 0, 1);
+        ptc_ui_move_parent_selection(&model, 1, 0);
+        check_int(model.selected_index, 7, "Right enters the LAN quick bar");
+        ptc_ui_move_parent_selection(&model, -1, 0);
+        check_int(model.selected_index, 6, "Left returns to language");
+        ptc_ui_move_parent_selection(&model, 1, 0);
+        ptc_ui_move_parent_selection(&model, 0, -1);
+        check_int(model.selected_index, card, "LAN Up restores prior preferences card");
+    }
+    model.selected_index = 7;
+    model.settings_last_card_index = 0;
+    ptc_ui_move_parent_selection(&model, 0, -1);
+    check_int(model.selected_index, 5, "LAN Up falls back to theme");
+    model.selected_index = 7;
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_true(model.parent_footer_focused, "LAN Down enters parent footer");
+    ptc_ui_move_parent_selection(&model, 0, -1);
+    check_true(!model.parent_footer_focused && model.selected_index == 7, "footer Up restores LAN focus");
+
+    model.overlay = PTC_UI_OVERLAY_LAN_REMOTE;
+    check_int(model.overlay, 51, "LAN dialog ID");
+    check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0, "LAN header Back");
+    check_hit(hit_center(&model, ptc_ui_cancel_rect(model.overlay)), PTC_UI_HIT_OVERLAY_CANCEL, 0, "LAN footer Back");
+    for (int i = 0; i <= PTC_UI_LAN_REMOTE_REFRESH; ++i) {
+        PtcUiRect action = ptc_ui_lan_remote_action_rect(i);
+        check_hit(hit_center(&model, action), PTC_UI_HIT_LAN_REMOTE_ACTION, i, "LAN button uses visible geometry");
+        check_true(!rects_overlap(action, ptc_ui_lan_remote_pairing_rect()) &&
+                   !rects_overlap(action, ptc_ui_lan_remote_summary_rect()), "LAN actions clear the information panels");
+        for (int j = 0; j < i; ++j)
+            check_true(!rects_overlap(action, ptc_ui_lan_remote_action_rect(j)), "LAN hit targets remain separate");
+    }
+    uint8_t matrix[PTC_UI_LAN_QR_BUFFER_SIZE];
+    memset(matrix, 1, sizeof(matrix));
+    model.lan_qr_matrix = matrix;
+    model.lan_qr_visible = true;
+    ptc_ui_cancel_overlay(&model);
+    check_true(!model.lan_qr_visible && !model.lan_qr_matrix && model.selected_index == 7,
+               "closing LAN clears the QR and restores its shortcut");
+    for (size_t i = 0; i < sizeof(matrix); ++i) {
+        check_true(matrix[i] == 0, "LAN matrix is scrubbed on close");
+        if (matrix[i]) break;
     }
 
     model.parent_page = PTC_UI_PARENT_PLAN;

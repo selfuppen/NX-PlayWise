@@ -701,6 +701,7 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_ui_move_parent_selection(&ui->model, 0, 1);
     } else if (down & HidNpadButton_Y) {
         ptc_audio_play(PTC_SE_CONFIRM);
+        if (ui->model.parent_page == PTC_UI_PARENT_SETTINGS) refresh_lan_remote_state(ui);
         refresh_disable_flag(ui);
         submit_status(ui);
     } else if (down & HidNpadButton_X && ui->model.parent_page == PTC_UI_PARENT_GRANT &&

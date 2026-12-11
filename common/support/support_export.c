@@ -19,6 +19,7 @@ static const char *const PTC_SUPPORT_FILES[] = {
 
 static const char *const PTC_SENSITIVE_MARKERS[] = {
     "\"grant_secret\"",
+    "\"remote_secret\"",
     "\"pin_hash\"",
     "\"pin_salt\"",
     "\"offline_code\"",

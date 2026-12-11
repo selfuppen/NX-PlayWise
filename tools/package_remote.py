@@ -20,11 +20,13 @@ import re
 from pathlib import Path, PurePosixPath
 import shlex
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
 import time
 import zipfile
+import zlib
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -37,6 +39,17 @@ if hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
+from tools.build.package_net_addon import (
+    NET_ADDON_EXPECTED_FILES,
+    NET_ADDON_MANIFEST,
+    NET_ADDON_NSP,
+    NET_ADDON_PARENT_DIRS,
+    NET_ADDON_WEB,
+    NET_ADDON_WEB_MAX_BYTES as NET_ADDON_WEB_MAX_BYTES,
+    NET_COMPANION_PROGRAM_ID,
+    addon_manifest,
+    read_lan_web,
+)
 from tools.build.playwise_version import read_playwise_version, device_lab_nacp_version
 import tools.build.stage_timer as stage_timer
 from tools.build.sync_doc_previews import PREVIEW_FILES, synchronize
@@ -73,7 +86,9 @@ APP_MUTABLE_SEEDS = tuple(f"switch/playwise/{name}" for name in (
 ))
 CONTENT_ROOT = "atmosphere/contents/4200000000BD2300"
 DEVICE_LAB_CONTENT_ROOT = "atmosphere/contents/4200000000BD23F0"
-NET_COMPANION_PROGRAM_ID = "0x4200000000BD2301"
+NET_ADDON_PACKAGE_PREFIX = "playwise-net-addon-"
+NET_ADDON_WEB_OUTPUT = Path("build/lan-web/index.html.gz")
+NET_COMPANION_BOOT2 = f"atmosphere/contents/{NET_COMPANION_PROGRAM_ID[2:]}/flags/boot2.flag"
 NET_COMPANION_NSP = "net-exefs.nsp"
 NET_COMPANION_BIN = "playwise-net.bin"
 NET_COMPANION_ELF = "playwise-net.elf"
@@ -213,6 +228,13 @@ def safe_zip_members(package: zipfile.ZipFile) -> list[str]:
     return names
 
 
+def verify_standard_lan_members(path: Path, names: list[str]) -> None:
+    normalized = {PurePosixPath(name.replace("\\", "/")).as_posix().casefold() for name in names}
+    for name in (NET_COMPANION_BOOT2, "switch/playwise/remote.json"):
+        if name.casefold() in normalized:
+            raise PackageError(f"{path.name}: standard package contains {name}")
+
+
 def verify_nro_asset(
     data: bytes,
     label: str,
@@ -285,6 +307,7 @@ def verify_package_zip(
         unexpected = [name for name in names if not name.startswith(PACKAGE_ROOTS)]
         if unexpected:
             raise PackageError(f"{path.name}: package contains non-runtime entries: {', '.join(unexpected)}")
+        verify_standard_lan_members(path, names)
         missing_defaults = [name for name in APP_DEFAULT_FILES if name not in names]
         if missing_defaults:
             raise PackageError(f"{path.name}: missing install defaults: {', '.join(missing_defaults)}")
@@ -540,7 +563,48 @@ def net_companion_bsd_tmem_bytes(path: Path) -> int:
     return page_align_bytes(buffers) * efficiency
 
 
-def verify_net_companion(manifest: dict, *, standard_package: Path | None = None) -> None:
+def verify_net_addon(path: Path, manifest: dict, artifacts: dict[str, bytes]) -> None:
+    if not path.is_file() or not path.stat().st_size:
+        raise PackageError(f"missing or empty LAN addon package: {path}")
+    try:
+        with zipfile.ZipFile(path) as package:
+            names = safe_zip_members(package)
+            if any(PurePosixPath(name).name.casefold() == "boot2.flag" for name in names):
+                raise PackageError(f"{path.name}: LAN addon must not contain boot2.flag")
+            if len(names) != len(set(names)):
+                raise PackageError(f"{path.name}: duplicate LAN addon ZIP member")
+            files = set()
+            for entry in package.infolist():
+                name = entry.filename
+                kind = stat.S_IFMT(entry.external_attr >> 16)
+                if entry.orig_filename != name or entry.flag_bits & 1:
+                    raise PackageError(f"{path.name}: invalid LAN addon ZIP member: {name}")
+                if entry.is_dir():
+                    if name[:-1] not in NET_ADDON_PARENT_DIRS or entry.file_size or kind not in (0, stat.S_IFDIR):
+                        raise PackageError(f"{path.name}: unexpected LAN addon directory: {name}")
+                elif kind in (0, stat.S_IFREG) and not entry.external_attr & 0x10:
+                    files.add(name)
+                else:
+                    raise PackageError(f"{path.name}: invalid LAN addon file: {name}")
+            missing = sorted(NET_ADDON_EXPECTED_FILES - files)
+            unexpected = sorted(files - NET_ADDON_EXPECTED_FILES)
+            if missing or unexpected:
+                raise PackageError(f"{path.name}: LAN addon file whitelist mismatch: {missing=}, {unexpected=}")
+            for name, data in artifacts.items():
+                if package.getinfo(name).file_size != len(data) or package.read(name) != data:
+                    raise PackageError(f"{path.name}: packaged {name} differs from the verified build artifact")
+            actual = json.loads(package.read(NET_ADDON_MANIFEST).decode("utf-8"))
+            expected = addon_manifest(manifest, artifacts)
+            # Compare JSON types as well as values (Python treats False and 0 as equal).
+            if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
+                raise PackageError(f"{path.name}: {NET_ADDON_MANIFEST} identity or artifact digest mismatch")
+    except (OSError, ValueError, EOFError, NotImplementedError, zipfile.BadZipFile, zlib.error) as exc:
+        raise PackageError(f"{path.name}: invalid LAN addon package: {exc}") from exc
+
+
+def verify_net_companion(
+    manifest: dict, *, standard_package: Path | None = None, package_dir: Path | None = None,
+) -> None:
     switch_dir = ROOT / "build" / "switch"
     nsp = switch_dir / NET_COMPANION_NSP
     if not nsp.is_file() or nsp.stat().st_size == 0:
@@ -582,10 +646,17 @@ def verify_net_companion(manifest: dict, *, standard_package: Path | None = None
         )
 
     if standard_package is not None:
-        boot2 = f"atmosphere/contents/{NET_COMPANION_PROGRAM_ID[2:]}/flags/boot2.flag"
         with zipfile.ZipFile(standard_package) as package:
-            if boot2 in package.namelist():
-                raise PackageError(f"{standard_package.name}: standard package contains {boot2}")
+            verify_standard_lan_members(standard_package, package.namelist())
+
+    try:
+        web = read_lan_web(ROOT / NET_ADDON_WEB_OUTPUT, require_marker=True)
+    except (OSError, ValueError) as exc:
+        raise PackageError(str(exc)) from exc
+    if package_dir is None:
+        package_dir = ROOT / "build" / "packages"
+    addon = package_dir / f"{NET_ADDON_PACKAGE_PREFIX}{manifest['playwise_version']}.zip"
+    verify_net_addon(addon, manifest, {NET_ADDON_NSP: nsp.read_bytes(), NET_ADDON_WEB: web})
     print(f"net companion memory: {report} / {NET_COMPANION_MEMORY_BUDGET_BYTES} bytes")
 
 
@@ -604,7 +675,9 @@ def verify_packaged_artifacts(path: Path, manifest: dict) -> None:
                 raise PackageError(f"{path.name}: packaged {member_name} differs from the verified build artifact")
 
 
-def latest_packages(package_dir: Path, target_packages: set[str] | None = None) -> dict[str, Path]:
+def latest_packages(
+    package_dir: Path, target_packages: set[str] | None = None, *, net_addon_package: Path | None = None,
+) -> dict[str, Path]:
     all_map = {
         "playwise": package_dir / STANDARD_PACKAGE,
         "complete": package_dir / COMPLETE_PACKAGE,
@@ -628,6 +701,8 @@ def latest_packages(package_dir: Path, target_packages: set[str] | None = None) 
         raise PackageError(f"missing generated package: {', '.join(missing)}")
     if target_packages is None or target_packages == {"playwise", "complete", "device_lab"}:
         zip_names = {path.name for path in package_dir.glob("*.zip")}
+        if net_addon_package is not None:
+            zip_names.discard(net_addon_package.name)
         if zip_names != expected_names:
             raise PackageError("release build must produce exactly the standard, complete and device lab public zips")
     return result
@@ -720,7 +795,7 @@ def container_command(
     if with_pctl_capture:
         targets.append("pctl-capture-package")
     if with_net_companion:
-        targets.append("net-companion-nsp")
+        targets.append("net-companion-package")
 
     targets_str = f"make {job_flag}{' '.join(targets)}"
     test_cmd = f"make {job_flag}test && " if (run_tests and only != "previews") else ""
@@ -960,6 +1035,9 @@ def build_and_verify(
         (switch_dir / NET_COMPANION_NSP).unlink(missing_ok=True)
         (switch_dir / NET_COMPANION_BIN).unlink(missing_ok=True)
         (switch_dir / NET_COMPANION_ELF).unlink(missing_ok=True)
+        (ROOT / NET_ADDON_WEB_OUTPUT).unlink(missing_ok=True)
+        for addon in package_dir.glob(f"{NET_ADDON_PACKAGE_PREFIX}*.zip"):
+            addon.unlink(missing_ok=True)
     stage_timer.clear_timing_records()
     if clean:
         clean_package_results(package_dir)
@@ -1054,7 +1132,8 @@ def build_and_verify(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     if only != "previews":
-        packages = latest_packages(package_dir, target_pkgs)
+        addon = package_dir / f"{NET_ADDON_PACKAGE_PREFIX}{manifest['playwise_version']}.zip" if with_net_companion else None
+        packages = latest_packages(package_dir, target_pkgs, net_addon_package=addon)
 
         if "playwise" in target_pkgs:
             standard_package = packages["playwise"]
@@ -1089,7 +1168,7 @@ def build_and_verify(
 
     if with_net_companion:
         t0 = time.perf_counter()
-        verify_net_companion(manifest, standard_package=standard_package)
+        verify_net_companion(manifest, standard_package=standard_package, package_dir=package_dir)
         stage_timer.write_timing_record("playwise", "verify-net-companion", time.perf_counter() - t0)
 
     if verified_offline_html is not None:
@@ -1161,7 +1240,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--with-pctl-capture", action="store_true", help="Build an inert same-process PCTL diagnostic staging zip; never activate automatically.")
     parser.add_argument("--with-usage-probe", action="store_true", help="Build and verify the independent internal usage probe in the same SSH session.")
-    parser.add_argument("--with-net-companion", action="store_true", help="Build and verify the standalone LAN sysmodule in the same SSH session. (Default: disabled)")
+    parser.add_argument("--with-net-companion", action="store_true", help="Build and verify the optional standalone LAN addon Zip in the same SSH session. (Default: disabled)")
     device_lab_group = parser.add_mutually_exclusive_group()
     device_lab_group.add_argument(
         "--with-device-lab",
@@ -1330,6 +1409,7 @@ def main() -> int:
             print(f"PASS: Eden test app -> {ROOT / 'build' / 'eden-test' / EDEN_NRO}")
     if args.with_net_companion:
         print(f"PASS: LAN sysmodule -> {ROOT / 'build' / 'switch' / NET_COMPANION_NSP}")
+        print(f"PASS: LAN addon package -> {ROOT / 'build' / 'packages' / f'{NET_ADDON_PACKAGE_PREFIX}{PLAYWISE_VERSION}.zip'}")
     return 0
 
 

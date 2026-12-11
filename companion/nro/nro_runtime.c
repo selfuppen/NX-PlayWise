@@ -177,7 +177,8 @@ bool update_animations(PtcUiModel *model)
 
     if (model->overlay != model->previous_overlay) {
         if (model->overlay == PTC_UI_OVERLAY_NONE && model->previous_overlay != PTC_UI_OVERLAY_NONE) {
-            if (model->previous_overlay == PTC_UI_OVERLAY_CONFIG_BACKUP) {
+            if (model->previous_overlay == PTC_UI_OVERLAY_CONFIG_BACKUP ||
+                model->previous_overlay == PTC_UI_OVERLAY_LAN_REMOTE) {
                 model->closing_overlay = PTC_UI_OVERLAY_NONE;
             } else {
                 model->closing_overlay = model->previous_overlay;

@@ -101,6 +101,7 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | [build/make_fixtures.py](build/make_fixtures.py) | 令牌确定性fixture生成 |
 | [build/package_delivery.py](build/package_delivery.py) | 完整交付包 |
 | [build/package_device_lab.py](build/package_device_lab.py) | 独立Device Lab包 |
+| [build/package_net_addon.py](build/package_net_addon.py) | 生成仅含伴生模块、网页与构建清单的确定性 LAN 扩展包 |
 | [build/package_sdmc.py](build/package_sdmc.py) | 标准SD目录与Zip组织 |
 | [build/playwise_version.py](build/playwise_version.py) | 版本读取／校验共享库 |
 | [build/stage_timer.py](build/stage_timer.py) | 构建阶段计时与报告 |
@@ -110,7 +111,9 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 
 `python tools/build/lan_preview.py --port 0` 会在本机打开浏览器，并打印带自动配对片段的链接。默认端口为 8787，`--port 0` 使用空闲端口，`--no-browser` 只打印链接。用 `--scenario normal|bedtime|school|eye_care|dock|disabled` 中的一个场景体验加时、额度、时段跳过及回执。预览密钥每次启动重新生成，模拟的变更保存在本次进程内。
 
-POSIX 上可用 `--server <net_companion_host_server>` 直接运行已编译的 C Host 服务。该服务固定使用回环地址并自动分配端口。生产网页可通过 `make lan-web-bundle` 单独生成，Switch 网络伴生模块从应用目录下的 `web/index.html.gz` 读取网页。
+POSIX 上可用 `--server <net_companion_host_server>` 直接运行已编译的 C Host 服务。该服务固定使用回环地址并自动分配端口。`make lan-web-bundle` 生成 `build/lan-web/index.html.gz`，Switch 网络伴生模块从应用目录下的 `web/index.html.gz` 读取网页。
+
+通过 `python tools/package_remote.py --with-net-companion` 构建并校验 `build/packages/playwise-net-addon-<version>.zip`。扩展包解压到 SD 卡根目录后，家长可在 NRO「安全与偏好 → 局域网管控」主动开启服务。
 
 ## 协议共享库
 

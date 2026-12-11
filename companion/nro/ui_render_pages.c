@@ -1224,69 +1224,44 @@ static void draw_settings_grouped_card(uint32_t *pixels, uint32_t stride, const 
 
 static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    UiRect strip = to_uirect(ptc_ui_settings_language_rect());
-    bool selected = (model->selected_index == 6 && !model->parent_footer_focused && !model->header_language_focused);
-    char lang_buf[64], ver_buf[80], fitted[96];
-    if (!selected) draw_card_shadow(pixels, stride, strip, 14);
-    fill_round_rect(pixels, stride, strip, 14, selected ? UI_ACCENT_SOFT : UI_SURFACE);
-    if (selected) draw_focus_ring(pixels, stride, strip, 14);
-    else draw_rect_outline(pixels, stride, strip, 14, 1, UI_BORDER);
-
-    UiRect icon_box = {strip.x + 12, strip.y + 12, 36, 36};
-    fill_round_rect(pixels, stride, icon_box, 10, selected ? UI_ACCENT : UI_ACCENT_SOFT);
-    draw_globe_icon(pixels, stride, icon_box.x + 18, icon_box.y + 18, 9,
-                    selected ? UI_ON_ACCENT : UI_ACCENT);
-
-    const char *title = ptc_ui_text(PTC_UI_T_UI_LANGUAGE_BILINGUAL);
-    draw_text_bold(pixels, stride, strip.x + 58, strip.y + 36, title, 16,
-                   selected ? UI_ACCENT : UI_INK);
-    int cur_x = strip.x + 58 + measure_text(title, 16) + 12;
-
-    const char *hint = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_STRIP_HINT);
-    int hint_w = measure_text(hint, 13);
-    int hint_x = strip.x + strip.width - 16 - hint_w;
-    draw_text_bold(pixels, stride, hint_x, strip.y + 35, hint, 13, UI_ACCENT);
-
-    /* Universal cross-language chip (中 / EN or EN / 中) + current language pill */
+    char language[64], fitted[128];
     const char *lang_label = ptc_ui_localize(ptc_ui_language_preference_label(model->language_preference),
-                                             lang_buf, sizeof(lang_buf));
-    fit_text(fitted, sizeof(fitted), lang_label, 12, 148);
-    int lw = measure_text(fitted, 12) + 20;
-    if (cur_x + lw + 8 < hint_x) {
-        UiRect lpill = {cur_x, strip.y + 17, lw, 26};
-        fill_round_rect(pixels, stride, lpill, 13, selected ? UI_SURFACE : UI_ACCENT_SOFT);
-        draw_rect_outline(pixels, stride, lpill, 13, 1, UI_ACCENT);
-        draw_text_center(pixels, stride, lpill, fitted, 12, UI_ACCENT);
-        cur_x += lw + 10;
-    }
+                                             language, sizeof(language));
+    PtcUiTextId status = lan_status_text(model);
+    for (int index = 6; index <= 7; ++index) {
+        bool lan = index == 7;
+        UiRect strip = to_uirect(lan ? ptc_ui_settings_lan_rect() : ptc_ui_settings_language_rect());
+        bool selected = model->selected_index == index && !model->parent_footer_focused &&
+                        !model->header_language_focused;
+        draw_plan_card(pixels, stride, strip, selected);
+        UiRect icon = {strip.x + 12, strip.y + 12, 36, 36};
+        fill_round_rect(pixels, stride, icon, 10, selected ? UI_ACCENT : UI_ACCENT_SOFT);
+        draw_card_action_icon(pixels, stride, icon.x + icon.width / 2, icon.y + icon.height / 2,
+            lan ? UI_ACTION_ICON_DEVICE : UI_ACTION_ICON_LANGUAGE, selected ? UI_ON_ACCENT : UI_ACCENT);
 
-    const char *badge_txt = ptc_ui_text(PTC_UI_T_LANG_BADGE);
-    int bw = measure_text(badge_txt, 11) + 16;
-    if (cur_x + bw + 12 < hint_x) {
-        UiRect bpill = {cur_x, strip.y + 18, bw, 24};
-        fill_round_rect(pixels, stride, bpill, 12, UI_RAISED);
-        draw_rect_outline(pixels, stride, bpill, 12, 1, UI_BORDER);
-        draw_text_center(pixels, stride, bpill, badge_txt, 11, UI_MUTED);
-        cur_x += bw + 10;
-    }
+        uint32_t color = UI_ACCENT, soft = UI_ACCENT_SOFT, border = UI_ACCENT;
+        if (lan && status == PTC_UI_T_LAN_LISTENING) {
+            color = UI_SUCCESS; soft = UI_SUCCESS_SOFT; border = UI_SUCCESS_BORDER;
+        } else if (lan && status == PTC_UI_T_LAN_OFF) {
+            color = UI_MUTED; soft = UI_PAGE; border = UI_BORDER;
+        } else if (lan) {
+            color = UI_WARNING_TEXT; soft = UI_WARNING_SOFT; border = UI_WARNING_BORDER;
+        }
+        fit_text(fitted, sizeof(fitted), lan ? ptc_ui_text(status) : lang_label, 13, 136);
+        int width = measure_text(fitted, 13) + 20;
+        UiRect pill = {strip.x + strip.width - 14 - width, strip.y + 17, width, 26};
+        fill_round_rect(pixels, stride, pill, 13, soft);
+        draw_rect_outline(pixels, stride, pill, 13, 1, border);
+        draw_text_center(pixels, stride, pill, fitted, 13, color);
 
-    /* Version / update pill */
-    bool upd = (model->update_status == PTC_UPDATE_AVAILABLE && model->update_version[0]);
-    const char *ver_str = model->software_version[0] ? model->software_version : PTC_UI_DISPLAY_VERSION;
-    if (upd) {
-        snprintf(ver_buf, sizeof(ver_buf), "v%.16s -> v%.16s", ver_str, model->update_version);
-    } else {
-        snprintf(ver_buf, sizeof(ver_buf), "v%.20s", ver_str);
-    }
-    int avail_w = hint_x - cur_x - 14;
-    if (avail_w > 64) {
-        fit_text(fitted, sizeof(fitted), ver_buf, 12, avail_w - 18);
-        int vw = measure_text(fitted, 12) + 20;
-        if (vw > avail_w) vw = avail_w;
-        UiRect vpill = {cur_x, strip.y + 17, vw, 26};
-        fill_round_rect(pixels, stride, vpill, 13, upd ? UI_ACCENT_SOFT : UI_PAGE);
-        draw_rect_outline(pixels, stride, vpill, 13, 1, upd ? UI_ACCENT : UI_BORDER);
-        draw_text_center(pixels, stride, vpill, fitted, 12, upd ? UI_ACCENT : UI_MUTED);
+        int left = icon.x + icon.width + 10;
+        int available = pill.x - left - 10;
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(lan ? PTC_UI_T_LAN_QUICK_TITLE : PTC_UI_T_UI_LANGUAGE_BILINGUAL),
+                 16, available);
+        draw_text_bold(pixels, stride, left, strip.y + 25, fitted, 16, selected ? UI_ACCENT : UI_INK);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(lan ? PTC_UI_T_LAN_OPEN : PTC_UI_T_SETTINGS_LANG_STRIP_HINT),
+                 13, available);
+        draw_text(pixels, stride, left, strip.y + 45, fitted, 13, UI_MUTED);
     }
 }
 
@@ -1504,6 +1479,15 @@ static void draw_settings_dynamic_preview(uint32_t *pixels, uint32_t stride,
             draw_text_center(pixels, stride, (UiRect){tile.x, tile.y + 38, tile.width, 24},
                              fitted, 11, is_on ? UI_ACCENT : UI_INK);
         }
+    } else if (sel == 7) {
+        PtcUiTextId state = lan_status_text(model);
+        const char *address = model->lan_display_url[0] ? model->lan_display_url : ptc_ui_text(state);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAN_PORT), 13, box.width - 28);
+        draw_text(pixels, stride, box.x + 14, box.y + 25, fitted, 13, UI_MUTED);
+        snprintf(buf, sizeof(buf), "%u", (unsigned)model->lan_port);
+        draw_text_bold(pixels, stride, box.x + 14, box.y + 55, buf, 22, UI_INK);
+        draw_wrapped_text(pixels, stride, box.x + 14, box.y + 83, address, 14,
+                          box.width - 28, 17, 2, state == PTC_UI_T_LAN_LISTENING ? UI_SUCCESS : UI_MUTED);
     } else if (sel == 6) {
         /* 4 UI language options overview */
         static const char *CODES[4] = {"AUTO", "ZH-CN", "ZH-TW", "EN"};
@@ -1649,6 +1633,13 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
         desc1 = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_DESC1);
         desc2 = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_DESC2);
         action_hint = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_CTA);
+        break;
+    case 7:
+        title = ptc_ui_text(PTC_UI_T_LAN_TITLE);
+        status_text = ptc_ui_text(lan_status_text(model));
+        icon = UI_ACTION_ICON_DEVICE;
+        desc1 = ptc_ui_text(PTC_UI_T_LAN_SUBTITLE);
+        action_hint = ptc_ui_text(PTC_UI_T_LAN_OPEN);
         break;
     case 5:
     default:

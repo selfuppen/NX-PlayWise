@@ -208,6 +208,7 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_CONFIRM);
         ui->model.parent_footer_focused = true;
         ui->model.parent_footer_selection = 0;
+        if (ui->model.parent_page == PTC_UI_PARENT_SETTINGS) refresh_lan_remote_state(ui);
         refresh_disable_flag(ui);
         submit_status(ui);
         break;
@@ -333,8 +334,16 @@ void handle_touch(UiState *ui, int x, int y)
             ptc_audio_play(PTC_SE_POPUP);
         }
         break;
+    case PTC_UI_HIT_LAN_REMOTE_ACTION:
+        if (hit.index == PTC_UI_LAN_REMOTE_REFRESH) handle_lan_remote_input(ui, HidNpadButton_Y);
+        else {
+            ui->model.overlay_selection = hit.index;
+            handle_lan_remote_input(ui, HidNpadButton_A);
+        }
+        break;
     case PTC_UI_HIT_OVERLAY_CANCEL:
         if (ui->model.overlay == PTC_UI_OVERLAY_UPGRADE_FLOW ||
+            ui->model.overlay == PTC_UI_OVERLAY_LAN_REMOTE ||
             ui->model.overlay == PTC_UI_OVERLAY_HOME_DETAILS ||
             ui->model.overlay == PTC_UI_OVERLAY_NOTICE_DETAILS ||
             ui->model.overlay == PTC_UI_OVERLAY_SETUP_PCTL_HELP ||

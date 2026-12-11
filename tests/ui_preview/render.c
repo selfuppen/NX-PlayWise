@@ -3378,6 +3378,92 @@ static int check_school_details(const PtcUiModel *baseline, int dark, int style)
     return failed;
 }
 
+static int check_lan_remote_scenes(const PtcUiModel *baseline)
+{
+    static const PtcUiTextId states[] = {PTC_UI_T_LAN_OFF, PTC_UI_T_LAN_INSTALL_MISSING,
+        PTC_UI_T_LAN_WAIT_NETWORK, PTC_UI_T_LAN_LISTENING, PTC_UI_T_LAN_LISTENING};
+    uint8_t fixture[PTC_UI_LAN_QR_BUFFER_SIZE], scratch[PTC_UI_LAN_QR_BUFFER_SIZE];
+    if (!qrcodegen_encodeText("http://192.168.1.25:8787/#d=fixture&k="
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            scratch, fixture, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN,
+            PTC_UI_LAN_QR_VERSION_MAX, qrcodegen_Mask_AUTO, true)) return 1;
+    int failed = 0;
+    PtcUiLanguagePreference saved_lang = ptc_ui_language_get_resolved();
+    for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
+        ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
+        for (int dark = 0; dark <= 1; ++dark) {
+            PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+                PTC_UI_THEME_STYLE_INDIGO, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+            PtcUiModel model = *baseline;
+            model.view = PTC_UI_PARENT;
+            model.parent_page = PTC_UI_PARENT_SETTINGS;
+            model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NONE;
+            model.lan_config_valid = true;
+            model.lan_port = 8787;
+            model.lan_nsp_installed = model.lan_web_ready = true;
+            for (int index = 6; index <= 7; ++index) {
+                model.selected_index = index;
+                memset(&action_trace, 0, sizeof(action_trace));
+                action_trace.enabled = true;
+                failed += !ptc_ui_graphics_draw(&model, &theme);
+                action_trace.enabled = false;
+                failed += check_action_text(to_uirect(ptc_ui_settings_language_rect()), ptc_ui_text(PTC_UI_T_UI_LANGUAGE_BILINGUAL));
+                failed += check_action_text(to_uirect(ptc_ui_settings_lan_rect()), ptc_ui_text(PTC_UI_T_LAN_QUICK_TITLE));
+            }
+
+            model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_LAN_REMOTE;
+            model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+            for (unsigned state = 0; state < sizeof(states) / sizeof(states[0]); ++state) {
+                model.lan_enabled = model.lan_boot2_enabled = model.lan_running = state >= 2;
+                model.lan_nsp_installed = model.lan_web_ready = state != 1;
+                model.lan_qr_visible = state == 4;
+                model.lan_qr_matrix = model.lan_qr_visible ? fixture : NULL;
+                model.overlay_selection = PTC_UI_LAN_REMOTE_QR;
+                snprintf(model.lan_display_url, sizeof(model.lan_display_url), "%s",
+                         state >= 3 ? "http://192.168.1.25:8787/" : "");
+                snprintf(model.lan_runtime_state, sizeof(model.lan_runtime_state), "%s",
+                         state == 2 ? "waiting_network" : state >= 3 ? "listening" : "");
+                snprintf(model.lan_feedback, sizeof(model.lan_feedback), "%s", ptc_ui_text(PTC_UI_T_LAN_RESTART_REQUIRED));
+                failed += !ptc_ui_graphics_draw(&model, &theme);
+                memset(&action_trace, 0, sizeof(action_trace));
+                action_trace.enabled = true;
+                draw_overlay(preview_pixels, SCREEN_WIDTH, &model);
+                action_trace.enabled = false;
+                PtcUiTextId titles[] = {PTC_UI_T_LAN_TOGGLE, PTC_UI_T_LAN_PORT,
+                    model.lan_qr_visible ? PTC_UI_T_LAN_QR_HIDE : PTC_UI_T_LAN_QR_SHOW, PTC_UI_T_LAN_ROTATE};
+                for (int i = 0; i < PTC_UI_LAN_REMOTE_ACTION_COUNT; ++i)
+                    failed += check_action_text(to_uirect(ptc_ui_lan_remote_action_rect(i)), ptc_ui_text(titles[i]));
+                failed += check_action_text(to_uirect(ptc_ui_lan_remote_summary_rect()), NULL);
+                failed += check_action_text(to_uirect(ptc_ui_lan_remote_pairing_rect()), ptc_ui_text(PTC_UI_T_LAN_PAIRING));
+                if (!action_trace_has_text(ptc_ui_text(states[state]))) {
+                    fprintf(stderr, "FAIL: LAN state not rendered, language=%d dark=%d state=%u\n", lang, dark, state);
+                    ++failed;
+                }
+                for (int i = 0; i < action_trace.count; ++i) {
+                    if (strstr(action_trace.text[i], "#d=") || strstr(action_trace.text[i], "&k=")) {
+                        fprintf(stderr, "FAIL: pairing fragment rendered as text\n");
+                        ++failed;
+                    }
+                }
+                PtcUiRect qr = ptc_ui_lan_remote_qr_rect();
+                int size = qrcodegen_getSize(fixture);
+                int scale = qr.w / (size + 8);
+                int x = qr.x + (qr.w - (size + 8) * scale) / 2;
+                int y = qr.y + (qr.h - (size + 8) * scale) / 2;
+                bool white_paper = preview_pixels[y * SCREEN_WIDTH + x] == resolve_color(UI_QR_PAPER);
+                bool black_finder = preview_pixels[(y + 4 * scale) * SCREEN_WIDTH + x + 4 * scale] ==
+                    resolve_color(UI_QR_MODULE);
+                if (model.lan_qr_visible != (white_paper && black_finder)) {
+                    fprintf(stderr, "FAIL: LAN QR visibility or polarity, language=%d dark=%d state=%u\n", lang, dark, state);
+                    ++failed;
+                }
+            }
+        }
+    }
+    ptc_ui_language_set_resolved(saved_lang);
+    return failed;
+}
+
 static int check_action_confirmations(const PtcUiModel *baseline, const char *directory)
 {
     int failed = 0;
@@ -3864,6 +3950,12 @@ int main(int argc, char **argv)
         failed = check_action_confirmations(&model, argc > 3 ? argv[3] : "build/host/ui-regression-previews");
         FT_Done_Face(g_ui.face); free(bytes); return failed;
     }
+    if (strcmp(argv[2], "--check-lan-remote") == 0) {
+        failed = check_lan_remote_scenes(&model);
+        FT_Done_Face(g_ui.face);
+        free(bytes);
+        return failed ? 1 : 0;
+    }
     if (strcmp(argv[2], "--check-parent-tabs") == 0 || strcmp(argv[2], "--check-bedtime-editors") == 0 ||
         strcmp(argv[2], "--check-dock-editor") == 0 || strcmp(argv[2], "--check-setup-reference") == 0) {
         failed = strcmp(argv[2], "--check-parent-tabs") == 0 ? check_parent_tabs(&model) :
@@ -3876,6 +3968,7 @@ int main(int argc, char **argv)
     if (argc == 3 && strcmp(argv[2], "--check-all-scenes") == 0) {
         preview_no_write = true;
         preview_all_styles = true;
+        failed |= check_lan_remote_scenes(&model) != 0;
     }
 
     const char *out_root = preview_no_write ? "" : argv[2];

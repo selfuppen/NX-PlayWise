@@ -69,6 +69,8 @@ typedef enum {
     UI_NIGHT = 0x02000000u + 30,
     UI_NIGHT_SOFT = 0x02000000u + 31,
     UI_NIGHT_BORDER = 0x02000000u + 32,
+    UI_QR_PAPER = 0x02000000u + 33,
+    UI_QR_MODULE = 0x02000000u + 34,
 } UiColor;
 
 typedef struct {
@@ -199,6 +201,9 @@ void draw_header_limited(uint32_t *pixels, uint32_t stride, const char *title,
 void draw_globe_icon(uint32_t *pixels, uint32_t stride, int cx, int cy, int radius, uint32_t color);
 void draw_language_switcher_badge(uint32_t *pixels, uint32_t stride, UiRect rect, bool focused);
 void draw_url_qr_code(uint32_t *pixels, uint32_t stride, UiRect canvas, const char *url);
+void draw_qr_matrix(uint32_t *pixels, uint32_t stride, UiRect canvas, const uint8_t *matrix);
+PtcUiTextId lan_status_text(const PtcUiModel *model);
+void draw_lan_remote_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_update_badge(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_subpage_nav(uint32_t *pixels, uint32_t stride, const char *back_label, const char *path);

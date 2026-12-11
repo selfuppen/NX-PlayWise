@@ -3,6 +3,10 @@
 void handle_overlay_input(UiState *ui, u64 down)
 {
     if (handle_parent_auth_error_input(ui, down)) return;
+    if (ui->model.overlay == PTC_UI_OVERLAY_LAN_REMOTE) {
+        handle_lan_remote_input(ui, down);
+        return;
+    }
     if (ui->model.overlay == PTC_UI_OVERLAY_UPGRADE_FLOW) {
         if (ptc_ui_upgrade_flow_busy(&ui->model)) return;
         if (ui->model.upgrade_flow_stage == PTC_UI_UPGRADE_FLOW_RECONFIRM_READY) {

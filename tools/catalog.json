@@ -2,7 +2,7 @@
   "schema_version": 2,
   "reviewed_date": "2026-11-12",
   "scope": "playwise/tools",
-  "script_count": 82,
+  "script_count": 83,
   "scripts": [
     {
       "path": "build/runtime_resource_report.py",
@@ -173,6 +173,11 @@
       "category": "build",
       "purpose": "独立Device Lab包",
       "legacy_path": "package_device_lab.py"
+    },
+    {
+      "path": "build/package_net_addon.py",
+      "category": "build",
+      "purpose": "生成默认关闭的局域网独立扩展包及构建清单"
     },
     {
       "path": "build/package_sdmc.py",

@@ -482,6 +482,7 @@ void handle_parent_action(UiState *ui)
             break;
         case 5: open_theme_overlay(ui); break;
         case 6: open_language_overlay(ui); break;
+        case 7: open_lan_remote_overlay(ui); break;
         default: break;
         }
         return;
@@ -671,6 +672,10 @@ void confirm_operation(UiState *ui)
     bool held_danger_confirmation = ui->model.confirm_hold_required;
     PtcUiOperation operation = ptc_ui_take_confirmed_operation(&ui->model);
     switch (operation) {
+    case PTC_UI_OPERATION_ROTATE_LAN_SECRET:
+        if (return_overlay == PTC_UI_OVERLAY_LAN_REMOTE && ui->model.view == PTC_UI_PARENT)
+            confirm_lan_remote_rotation(ui);
+        break;
     case PTC_UI_OPERATION_ONLINE_UPDATE:
     case PTC_UI_OPERATION_UPDATE_RECOVER:
     case PTC_UI_OPERATION_UPDATE_CLEANUP:
