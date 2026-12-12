@@ -31,7 +31,7 @@ def render_page() -> bytes:
     page = (SOURCE / "index.html").read_text(encoding="utf-8")
     css = (SOURCE / "styles.css").read_text(encoding="utf-8").rstrip()
     scripts = []
-    for filename in ("crypto.js", "i18n.js", "app.js"):
+    for filename in ("crypto.js", "i18n.js", "rules_preview.js", "app.js"):
         source = (SOURCE / filename).read_text(encoding="utf-8")
         source = re.sub(r"^export\s+", "", IMPORTS.sub("", source), flags=re.M)
         if re.search(r"^\s*(?:import|export)\b|\bimport\s*\(", source, re.M) or "</script" in source.lower():
@@ -42,7 +42,8 @@ def render_page() -> bytes:
         if page.count(placeholder) != 1:
             raise ValueError(f"expected one {placeholder}")
         page = page.replace(placeholder, f"<{tag}>\n{content}\n</{tag}>")
-    if re.search(r"https?://|\bcrypto\s*\.\s*subtle\b|\beval\s*\(|\bnew\s+Function\b|"
+    if re.search(r"https?://|\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\bdocument\s*\.\s*write\b|"
+                 r"\bcrypto\s*\.\s*subtle\b|\beval\s*\(|\bnew\s+Function\b|"
                  r"@import|\burl\s*\(|\x00", page, re.I):
         raise ValueError("LAN page contains an external URL or unsupported executable content")
     audit = PageAudit()

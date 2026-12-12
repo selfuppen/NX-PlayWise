@@ -14,6 +14,17 @@
     bedtime_skip: "skip_bedtime", bedtime_skip_cleared: "clear_bedtime_skip",
     school_skip: "skip_school", school_skip_cleared: "clear_school_skip",
     eye_care_skip: "skip_eye_care_break"};
+  const ruleLabels = {weekly: "weekly", scheduled: "scheduled_override", holiday: "holidayPlan",
+    autonomy: "autonomy", bedtime: "bedtime", school: "schoolPlan", eye_care: "eye_care", dock: "dock"};
+  const ruleActionLabels = {set_weekly_template: "weekly", set_scheduled_override: "scheduled_override",
+    set_holiday_policy: "holidayPlan", set_autonomy_policy: "autonomy", set_bedtime_policy: "bedtime",
+    set_school_policy: "schoolPlan", set_eye_care_policy: "eye_care", set_dock_policy: "dock"};
+  const weekdays = [1, 2, 3, 4, 5, 6, 0];
+  const quotaModes = [["limit", "limited"], ["unlimited", "unlimited"]];
+  const exceptions = [["inherit", "inherit"], ["disabled", "suspend"], ["custom", "custom"]];
+  const bedtimePresets = [["early", 1230, 420], ["standard", 1260, 420], ["balanced", 1290, 420],
+    ["weekend", 1320, 480], ["relaxed", 1350, 480]];
+  const dockModes = new WeakMap();
   const $ = id => document.getElementById(id);
   const setText = (id, text) => { $(id).textContent = text; };
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
@@ -36,6 +47,11 @@
   let toastTimer;
   let unlimitedSnapshot;
   let policyActions = {};
+  let ruleEntries = {};
+  let selectedRule = "weekly";
+  let showRules = false;
+  let renderedRule;
+  let ruleViewState;
 
   function load(key) {
     try {
@@ -102,9 +118,9 @@
 
   class ApiError extends Error {
     constructor(status, data = {}) {
-      super(data.reason || "LAN request failed");
+      super(data.reason || data.error?.reason || "LAN request failed");
       this.status = status;
-      this.code = data.error_code;
+      this.code = data.error_code ?? data.error?.code;
       this.retryAfter = data.retry_after;
     }
   }
@@ -210,6 +226,7 @@
     updateClock(data.remote);
     snapshot = data;
     snapshotAt = performance.now();
+    syncRuleDrafts();
     connection = "connected";
     maintenance = false;
   }
@@ -238,16 +255,18 @@
   function canAct() {
     const day = snapshot?.state.day_index;
     return canConnect() && !busy && !pending && !maintenance && connection === "connected" &&
-      performance.now() - snapshotAt < STALE_MS && !snapshot?.disable_flag_present &&
+      snapshotFresh() && !snapshot?.disable_flag_present &&
       Number.isInteger(day) && day > 0 && day <= 65535 && /^[a-f\d]{64}$/i.test(snapshot.rules_sha256);
   }
 
-  function timeOfDay(value) {
-    return `${String(Math.floor(value / 60) % 24).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+  function snapshotFresh() {
+    return Boolean(snapshot && connection === "connected" && performance.now() - snapshotAt < STALE_MS);
   }
 
   function windowText(start, end) {
-    return Number.isInteger(start) && Number.isInteger(end) ? `${timeOfDay(start)}–${timeOfDay(end)}` : t("unknown");
+    const from = minutesToHHMM(start);
+    const to = minutesToHHMM(end);
+    return from && to ? `${from}–${to}` : t("unknown");
   }
 
   function showBadge(id, key, tone) {
@@ -387,13 +406,18 @@
     $("action-fields").disabled = !canAct();
     if (policyActions["eye-action"]) $("eye-action").disabled =
       !positiveId(policyActions["eye-action"][2]) || eyeSeconds() === 0;
-    const stale = snapshot && (performance.now() - snapshotAt >= STALE_MS || connection !== "connected");
+    const stale = snapshot && !snapshotFresh();
     const banner = notice ?? (maintenance ? {key: "error607", tone: "warning"} : stale ? {key: "stale", tone: "warning"} : null);
     $("notice").hidden = !banner;
     if (banner) {
       $("notice").dataset.tone = banner.tone;
       const label = t(banner.key);
       if ($("notice").textContent !== label) setText("notice", label);
+    }
+    const viewState = [snapshotFresh(), busy, canAct()];
+    if (viewState.some((value, i) => value !== ruleViewState?.[i])) {
+      ruleViewState = viewState;
+      if (showRules && snapshot) renderRuleStatus();
     }
   }
 
@@ -410,9 +434,10 @@
     setText("refresh", t(busy && !pending ? "refreshing" : "refresh"));
     $("receipt").hidden = !receipt;
     $("check-receipt").hidden = !pending || busy;
-    if (receipt) setText("receipt-text", t(receipt.type) + " · " + t(receipt.key,
+    if (receipt) setText("receipt-text", t(ruleActionLabels[receipt.type] ?? receipt.type) + " · " + t(receipt.key,
       {seconds: Math.max(0, Math.ceil((lockUntil - performance.now()) / 1000))}));
     if (snapshot) renderDashboard();
+    renderRuleView();
     renderStatus();
   }
 
@@ -429,7 +454,7 @@
     const {data, status} = response;
     const id = action.payload.request_id;
     if (status === 202 && data.ok && data.status === "pending" && data.request_id === id) return null;
-    const result = data.receipt;
+    const result = data.receipt ?? data.result;
     if (status !== 200 || !data.ok || data.status !== "ready" ||
       (data.request_id !== undefined && data.request_id !== id) ||
       result?.request_id !== id || result.type !== action.payload.type || !["ok", "error"].includes(result.status)) {
@@ -459,6 +484,13 @@
     }
     pending = null;
     const code = result.error?.code;
+    if (result.status === "error" && code === 606) {
+      flagRuleConflict(action);
+    } else if (result.status === "ok" && action.kind) {
+      const entry = ruleEntries[action.kind];
+      entry.original = JSON.stringify(entry.draft);
+      entry.conflict = false;
+    }
     const key = result.status === "ok" ? "success" :
       Object.prototype.hasOwnProperty.call(LAN_MESSAGES, "error" + code) ? "error" + code : "serverError";
     receipt = {type: action.payload.type, key};
@@ -471,13 +503,14 @@
     }
   }
 
-  async function submitAction(type, payload = {}) {
+  async function submitAction(type, payload = {}, kind = null) {
     if (!canAct()) return;
     busy = true;
     notice = null;
-    const action = {day: snapshot.state.day_index, hash: snapshot.rules_sha256,
+    const action = {day: snapshot.state.day_index, hash: snapshot.rules_sha256, kind,
       payload: {version: 1, request_id: "lan-" + randomHex(16), type,
         created_at: Math.floor(wallTime() + clockOffsetSec), payload}};
+    if (kind) action.payload.expected_rules_sha256 = action.hash;
     pending = action;
     receipt = {type, key: "pending"};
     render();
@@ -496,6 +529,7 @@
           receipt = {type, key};
           if (sessionRejected(error)) connection = "disconnected";
           if (error.code === 606 || error.code === 103) {
+            if (error.code === 606) flagRuleConflict(action);
             connection = "disconnected";
             render();
             try {
@@ -543,6 +577,9 @@
     pairing = value;
     session = snapshot = receipt = pending = notice = null;
     policyActions = {};
+    ruleEntries = {};
+    selectedRule = "weekly";
+    showRules = false;
     maintenance = false;
     connection = value ? "connecting" : "unpaired";
     save(PAIRING_KEY, pairing);
@@ -583,6 +620,460 @@
       }
     });
   }
+
+  function ruleEntry(draft) {
+    const baseline = JSON.stringify(draft);
+    return {draft, baseline, original: baseline, conflict: false};
+  }
+
+  function ruleDirty(entry) {
+    return entry.conflict || JSON.stringify(entry.draft) !== entry.original;
+  }
+
+  function syncRuleDrafts() {
+    for (const [kind, latest] of Object.entries(draftFromSnapshot(snapshot))) {
+      const next = ruleEntry(latest);
+      const entry = ruleEntries[kind];
+      if (!entry || !ruleDirty(entry)) {
+        ruleEntries[kind] = entry?.baseline === next.baseline && entry.original === next.original ? entry : next;
+      } else {
+        entry.conflict ||= entry.baseline !== next.baseline;
+        entry.baseline = next.baseline;
+      }
+    }
+  }
+
+  function flagRuleConflict(action) {
+    if (action.kind) ruleEntries[action.kind].conflict = true;
+  }
+
+  function element(tag, className, content) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (typeof content === "string") node.textContent = content;
+    else if (content) node.replaceChildren(...content);
+    return node;
+  }
+
+  function ruleButton(label, onClick) {
+    const button = element("button", "", label);
+    button.type = "button";
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function ruleBadge(label, tone) {
+    const node = element("span", "badge", label);
+    node.dataset.tone = tone;
+    return node;
+  }
+
+  function ruleNotice(label, tone) {
+    const node = element("p", "notice", label);
+    node.dataset.tone = tone;
+    return node;
+  }
+
+  function dockSupported() {
+    const dock = snapshot.state.dock;
+    return dock?.dock_supported_available ? dock.dock_supported : undefined;
+  }
+
+  function renderRuleView() {
+    $("today-view").hidden = showRules;
+    $("rules-view").hidden = !showRules;
+    $("today-tab").setAttribute("aria-pressed", String(!showRules));
+    $("rules-tab").setAttribute("aria-pressed", String(showRules));
+    if (showRules && snapshot) {
+      const entry = ruleEntries[selectedRule];
+      const signature = [entry, prefs.language, dockSupported()];
+      if (signature.some((value, i) => value !== renderedRule?.[i])) renderRuleEditor();
+      renderRuleStatus();
+    }
+  }
+
+  function renderRulePicker() {
+    const picker = $("rule-picker");
+    if (!picker.childElementCount) {
+      picker.replaceChildren(...Object.keys(ruleLabels).map(kind => {
+        const button = ruleButton("", () => {
+          if (selectedRule === kind) return;
+          selectedRule = kind;
+          renderRuleView();
+        });
+        button.replaceChildren(element("span", "rule-name"), ruleBadge("", ""));
+        return button;
+      }));
+    }
+    Object.entries(ruleLabels).forEach(([kind, key], index) => {
+      const button = picker.children[index];
+      const entry = ruleEntries[kind];
+      const saved = JSON.parse(entry.baseline);
+      const enabled = kind === "dock" ? saved.force_docked || saved.undocked_limit_enabled :
+        kind === "autonomy" ? saved.daily_buffer_minutes > 0 : saved.enabled ?? true;
+      const label = kind === "autonomy" && enabled ? minutes(saved.daily_buffer_minutes) :
+        t(enabled ? "enabled" : "off");
+      button.setAttribute("aria-pressed", String(selectedRule === kind));
+      const dirty = ruleDirty(entry);
+      button.toggleAttribute("data-dirty", dirty);
+      if (dirty) button.setAttribute("aria-label", [t(key), label, t("editingDraft")].join(" · "));
+      else button.removeAttribute("aria-label");
+      button.firstElementChild.textContent = t(key);
+      button.lastElementChild.textContent = label;
+      button.lastElementChild.dataset.tone = enabled ? "success" : "";
+    });
+  }
+
+  function renderRuleStatus() {
+    const entry = ruleEntries[selectedRule];
+    const validation = validateRuleDraft(selectedRule, entry.draft, {dockSupported: dockSupported()});
+    if (selectedRule === "dock" && validation.errorKey === "invalidMinutes") validation.errorValues.min = 1;
+    const dirty = ruleDirty(entry);
+    const outcome = validation.ok ? previewRuleImpact(snapshot, selectedRule, entry.draft, snapshotFresh()) : null;
+    renderRulePicker();
+    $("rule-draft").hidden = !dirty;
+    $("rule-conflict").hidden = !entry.conflict;
+    $("load-latest").disabled = busy || Boolean(pending?.kind === selectedRule) || !snapshotFresh();
+    $("rule-fields").disabled = busy || pending?.kind === selectedRule;
+    $("rule-error").hidden = validation.ok;
+    setText("rule-error", validation.ok ? "" : t(validation.errorKey, validation.errorValues));
+    $("save-rule").disabled = !dirty || !validation.ok || !canAct();
+    const state = snapshot.state;
+    const hints = [];
+    if (["holiday", "bedtime", "school"].includes(selectedRule)) {
+      const source = state.calendar_source;
+      const calendar = source === "builtin" ? "calendarBuiltin" : source === "user_import" ? "calendarImported" : "unknown";
+      const dayType = state.calendar_covered === false ? "calendarUncovered" :
+        {statutory_holiday: "calendarHoliday", makeup_workday: "calendarMakeup", ordinary: "calendarOrdinary"}[state.calendar_day_type] ?? "unknown";
+      hints.push(t("calendarContext", {source: [t(calendar), state.calendar_option_id].filter(Boolean).join(" · "),
+        day: t(dayType)}));
+    }
+    if (selectedRule === "autonomy") {
+      const {claimed_today: claimed, available} = state.autonomy ?? {};
+      hints.push(t("bufferToday", {status: !snapshotFresh() || claimed === undefined ? t("unknown") :
+        t(claimed ? "bufferClaimed" : available ? "bufferAvailable" : "bufferUnavailable")}));
+    }
+    if (selectedRule === "dock") {
+      if (dockSupported() === false) hints.push(t("error330"));
+      const dock = state.dock;
+      const used = snapshotFresh() && dock?.usage_available ? dock.used_minutes : null;
+      hints.push(t("handheldUsed", {value: minutes(used)}));
+    }
+    $("rule-context").hidden = hints.length === 0;
+    $("rule-context").replaceChildren(...hints.map(value => element("p", "", value)));
+    renderRuleImpact(outcome);
+  }
+
+  function renderRuleImpact(outcome) {
+    const panel = $("rule-impact");
+    if (!outcome) {
+      panel.replaceChildren(element("p", "quiet", t("previewInvalid")));
+      return;
+    }
+    const quota = (label, value) => element("div", "", [
+      element("dt", "", t(label)),
+      element("dd", "", [element("span", "", value.mode === "unlimited" ? t("unlimited") : minutes(value.minutes)),
+        element("small", "quiet quota-source", t(value.source))])
+    ]);
+    const {beforeQuota, afterQuota, quotaChanged, overriddenBy, estimatedRemainingMinutes, willExhaustImmediately} = outcome;
+    const rows = [element("dl", "quota-comparison", [
+      quota("beforeSave", beforeQuota), quota("afterSave", afterQuota)
+    ]), ruleNotice(t("remainingEstimate", {value: afterQuota.mode === "unlimited" ? t("unlimited") :
+      minutes(estimatedRemainingMinutes)}), willExhaustImmediately ? "danger" : "accent")];
+    if (willExhaustImmediately) rows.push(ruleNotice(t("exhaustImmediately"), "danger"));
+    if (overriddenBy) rows.push(ruleNotice(t("quotaOverridden", {source: t(overriddenBy)}), "warning"));
+    else if (!quotaChanged) rows.push(element("p", "quiet", t("quotaUnchanged")));
+    const {autonomy, bedtime, school, eye_care: eye, dock} = outcome;
+    let summary = "";
+    if (autonomy) summary = t("bufferPreview", {value: autonomy.minutes ? minutes(autonomy.minutes) : t("off")});
+    if (bedtime) summary = t("bedtimePreview", {window: !bedtime.enabled ? t("off") :
+      bedtime.window.enabled ? windowText(bedtime.window.start_minute, bedtime.window.end_minute) : t("noWindow"),
+      activation: t(bedtime.activation)});
+    if (school) summary = t("schoolPreview", {windows: !school.enabled ? t("off") : school.windows.length ?
+      school.windows.map(([start, end]) => windowText(start, end)).join(" · ") : t("noWindow")});
+    if (eye) summary = eye.enabled ? t("eyePreview", {play: minutes(eye.play_minutes), rest: minutes(eye.rest_minutes)}) : t("eyeOff");
+    if (dock) {
+      summary = t("handheldEstimate", {value: dock.tvOnly ? t("tvOnly") :
+        dock.hasLimit ? minutes(dock.estimatedRemainingMinutes) : t("unlimited")});
+      if (dock.willRestrictImmediately) rows.push(ruleNotice(t("dockImmediately"), "danger"));
+    }
+    if (summary) rows.push(element("p", "", summary));
+    if (outcome.confirmationWarning) rows.push(ruleNotice(t("error319"), "warning"));
+    panel.replaceChildren(...rows);
+  }
+
+  function updateRule(change, rebuild = false) {
+    change();
+    if (rebuild) renderRuleEditor();
+    renderRuleStatus();
+  }
+
+  function ruleField(key, control) {
+    return element("label", "rule-field", [element("span", "", t(key)), control]);
+  }
+
+  function inputField(key, type, value, onInput, attributes = {}) {
+    const input = element("input");
+    Object.assign(input, {type, value: value ?? ""}, attributes);
+    if (onInput) input.addEventListener("input", () => updateRule(() => onInput(input)));
+    return ruleField(key, input);
+  }
+
+  function numberField(key, model, property, min, max) {
+    return inputField(key, "number", model[property], field => {
+      model[property] = field.validity.valid && Number.isInteger(field.valueAsNumber) ? field.valueAsNumber : null;
+    }, {min, max, step: 1, inputMode: "numeric"});
+  }
+
+  function toggleField(key, value, onToggle, disabled = false) {
+    const input = element("input");
+    Object.assign(input, {type: "checkbox", checked: value, disabled});
+    input.addEventListener("change", () => updateRule(() => onToggle(input.checked), true));
+    return element("label", "rule-check", [input, element("span", "", t(key))]);
+  }
+
+  function selectField(key, value, options, onChange) {
+    const select = element("select");
+    select.replaceChildren(...options.map(([optionValue, label, disabled]) => {
+      const option = element("option", "", t(label));
+      option.value = optionValue;
+      option.disabled = Boolean(disabled);
+      return option;
+    }));
+    select.value = value;
+    select.addEventListener("change", () => updateRule(() => {
+      onChange(options.find(([option]) => String(option) === select.value)[0]);
+    }, true));
+    return ruleField(key, select);
+  }
+
+  function optionButtons(options, selected, onChoose, capsules = false) {
+    return element("div", capsules ? "rule-options rule-capsules" : "rule-options", options.map(([value, label]) => {
+      const button = ruleButton(label, () => updateRule(() => onChoose(value), true));
+      if (selected !== undefined) button.setAttribute("aria-pressed", String(selected === value));
+      return button;
+    }));
+  }
+
+  function ruleRow(title, ...fields) {
+    return element("section", "rule-row", [element("h3", "", t(title)), ...fields]);
+  }
+
+  function weekRows(renderDay) {
+    return weekdays.map(day => ruleRow("weekday" + day, ...renderDay(day)));
+  }
+
+  function pairFields(...children) {
+    return element("div", "rule-pair", children);
+  }
+
+  function quotaFields(rule) {
+    const mode = selectField("quotaMode", rule.mode, quotaModes, value => {
+      rule.mode = value;
+      if (value === "limit" && (!Number.isInteger(rule.minutes) || rule.minutes < 1 || rule.minutes > 1440)) rule.minutes = 60;
+    });
+    return rule.mode === "limit" ? pairFields(mode, numberField("minuteUnit", rule, "minutes", 1, 1440)) : mode;
+  }
+
+  function dateFields(model, startKey, endKey) {
+    const range = element("p", "quiet");
+    const updateCount = () => {
+      const count = Number.isInteger(model[startKey]) && Number.isInteger(model[endKey]) ?
+        model[endKey] - model[startKey] + 1 : 0;
+      range.textContent = count > 0 ? t("dateCount", {count}) : t("unknown");
+    };
+    const field = (key, property) => inputField(key, "date", dayIndexToDateStr(model[property]), input => {
+      model[property] = dateStrToDayIndex(input.value);
+      updateCount();
+    }, {min: dayIndexToDateStr(0), max: dayIndexToDateStr(65535)});
+    updateCount();
+    return element("div", "rule-stack", [pairFields(field("startDate", startKey), field("endDate", endKey)), range]);
+  }
+
+  function initDateRange(model, start, end) {
+    if ((!model[start] && !model[end]) || model[start] === null || model[end] === null) {
+      model[start] = model[end] = snapshot.state.day_index;
+    }
+  }
+
+  function timeField(key, value, apply) {
+    return inputField(key, "time", minutesToHHMM(value), input => apply(hhmmToMinutes(input.value)));
+  }
+
+  function bedtimeTimes(model) {
+    return pairFields(timeField("startTime", model.start_minute, value => { model.start_minute = value; }),
+      timeField("endTime", model.end_minute, value => { model.end_minute = value; }));
+  }
+
+  function restoreMissingBedtimeTimes(model) {
+    model.start_minute ??= 1260;
+    model.end_minute ??= 420;
+  }
+
+  function bedtimeException(model) {
+    return [selectField("exceptionMode", model.mode, exceptions, mode => {
+      model.mode = mode;
+      restoreMissingBedtimeTimes(model);
+      if (mode === "custom") model.enabled = true;
+      else if (model.start_minute <= model.end_minute) model.enabled = false;
+    }), ...(model.mode === "custom" || (model.enabled && model.start_minute <= model.end_minute) ? [bedtimeTimes(model)] : [])];
+  }
+
+  function bedtimeEditor(draft) {
+    const scheduled = draft.scheduled;
+    return [
+      toggleField("bedtime", draft.enabled, value => { draft.enabled = value; }),
+      selectField("activation", draft.activation, [["next_window", "next_window"], ["immediate", "immediate"]],
+        value => { draft.activation = value; }),
+      ruleRow("bedtimeWeekPresets", optionButtons(bedtimePresets.map(([key, start, end]) => [[start, end], t("bedtimePreset",
+        {name: t(key), window: windowText(start, end)})]), undefined, ([start, end]) => {
+          for (const day of draft.days) Object.assign(day, {enabled: true, start_minute: start, end_minute: end});
+        })),
+      ...weekRows(day => {
+        const window = draft.days[day];
+        return [toggleField("windowEnabled", window.enabled, enabled => {
+          window.enabled = enabled;
+          restoreMissingBedtimeTimes(window);
+        }), ...(window.enabled ? [bedtimeTimes(window)] : [])];
+      }),
+      ruleRow("holidayPlan", toggleField("useCalendar", draft.calendar_enabled, value => { draft.calendar_enabled = value; }),
+        ruleRow("statutory_holiday", ...bedtimeException(draft.holiday)),
+        ruleRow("makeup_workday", ...bedtimeException(draft.makeup))),
+      ruleRow("scheduled_override", toggleField("dateOverrideEnabled", scheduled.present, value => {
+        scheduled.present = value;
+        if (value) initDateRange(scheduled, "start_day_index", "end_day_index");
+      }), ...(scheduled.present ? [dateFields(scheduled, "start_day_index", "end_day_index")] : []),
+      ...bedtimeException(scheduled))
+    ];
+  }
+
+  function schoolWindowsEditor(windows) {
+    const slots = windows.map((span, index) => {
+      const allDayEnd = span[1] === 1440;
+      const start = timeField("startTime", span[0], value => { span[0] = value; });
+      const end = allDayEnd ? ruleField("endTime", element("span", "end-midnight", "24:00")) :
+        timeField("endTime", span[1], value => { span[1] = value; });
+      const remove = ruleButton(t("removeWindow"), () => updateRule(() => windows.splice(index, 1), true));
+      remove.setAttribute("aria-label", t("removeWindowIndex", {index: index + 1}));
+      return element("div", "rule-slot", [pairFields(start, end),
+        toggleField("endAtMidnight", allDayEnd, value => { span[1] = value ? 1440 : 1439; }), remove]);
+    });
+    if (windows.length < 3) slots.push(ruleButton(t("addWindow"), () => updateRule(() => {
+      const start = windows.length ? windows[windows.length - 1][1] ?? 0 : 480;
+      windows.push(start < 1440 ? [start, Math.min(start + 60, 1440)] : [null, null]);
+    }, true)));
+    return slots;
+  }
+
+  function schoolEditor(draft) {
+    const date = draft.date;
+    const modes = exceptions.map(([, key], index) => [index, key]);
+    return [
+      toggleField("schoolPlan", draft.enabled, value => { draft.enabled = value; }),
+      toggleField("pauseOnHolidays", draft.pause_on_holidays, value => { draft.pause_on_holidays = value; }),
+      optionButtons([["copy", t("copyMonday")]], undefined, () => {
+        for (const day of weekdays.slice(1, 5)) draft.days[day] = draft.days[1].map(span => [...span]);
+      }),
+      ...weekRows(day => schoolWindowsEditor(draft.days[day])),
+      ruleRow("scheduled_override", selectField("exceptionMode", date.mode, modes, mode => {
+        date.mode = mode;
+        if (mode) initDateRange(date, "start", "end");
+        else {
+          date.start ??= 0;
+          date.end ??= 0;
+        }
+      }), ...(date.mode ? [dateFields(date, "start", "end")] : []),
+      ...(date.mode === 2 || date.windows.length ? schoolWindowsEditor(date.windows) : []))
+    ];
+  }
+
+  function weeklyEditor(draft) {
+    return [optionButtons([["split", t("weeklySplit")], ["all", t("weeklyAll")], ["copy", t("copyMonday")]],
+      undefined, preset => {
+        const days = preset === "copy" ? weekdays.slice(1, 5) : weekdays;
+        for (const day of days) {
+          const weekend = day === 0 || day === 6;
+          draft.days[day] = preset === "copy" ? {...draft.days[1]} :
+            {mode: "limit", minutes: preset === "split" && weekend ? 120 : 60};
+        }
+      }), ...weekRows(day => [quotaFields(draft.days[day])])];
+  }
+
+  function dockEditor(draft) {
+    const unsupported = dockSupported() === false;
+    const enabled = draft.force_docked || draft.undocked_limit_enabled;
+    const currentMode = draft.force_docked ? "tv" : "limit";
+    const setMode = mode => {
+      draft.force_docked = mode === "tv";
+      draft.undocked_limit_enabled = mode === "limit";
+      draft.undocked_daily_minutes ??= 30;
+      if (mode !== "off") dockModes.set(draft, mode);
+    };
+    return [
+      toggleField("dock", enabled, value => {
+        if (!value) dockModes.set(draft, currentMode);
+        setMode(value ? unsupported ? "limit" : dockModes.get(draft) ?? "limit" : "off");
+      }),
+      ...(enabled ? [selectField("quotaMode", currentMode,
+        [["tv", "tvOnly", unsupported], ["limit", "handheldLimit"]], setMode)] : []),
+      ...(draft.undocked_limit_enabled ? [numberField("handheldLimit", draft, "undocked_daily_minutes", 1, 1440)] : [])
+    ];
+  }
+
+  const ruleEditors = {
+    weekly: weeklyEditor,
+    scheduled: draft => [toggleField("dateOverrideEnabled", draft.enabled, value => {
+      draft.enabled = value;
+      if (value) initDateRange(draft, "start_day_index", "end_day_index");
+    }), ...(draft.enabled ? [dateFields(draft, "start_day_index", "end_day_index"), quotaFields(draft.rule)] : [])],
+    holiday: draft => [toggleField("holidayPlan", draft.enabled, value => { draft.enabled = value; }),
+      ruleRow("statutory_holiday", quotaFields(draft.holiday_rule)),
+      ruleRow("makeup_workday", quotaFields(draft.makeup_workday_rule))],
+    autonomy: draft => [optionButtons([0, 5, 10, 15].map(value => [value, value ? minutes(value) : t("off")]),
+      draft.daily_buffer_minutes, value => { draft.daily_buffer_minutes = value; }, true)],
+    bedtime: bedtimeEditor,
+    school: schoolEditor,
+    eye_care: draft => [toggleField("eye_care", draft.enabled, value => { draft.enabled = value; }),
+      ...[["continuousPlay", "play_minutes", 240, [20, 30, 40, 60]], ["restTime", "rest_minutes", 60, [5, 10, 15]]]
+        .map(([key, property, max, presets]) => ruleRow(key, numberField("minuteUnit", draft, property, 1, max),
+          optionButtons(presets.map(value => [value, minutes(value)]), draft[property], value => { draft[property] = value; }, true)))],
+    dock: dockEditor
+  };
+
+  function renderRuleEditor() {
+    const entry = ruleEntries[selectedRule];
+    const fields = $("rule-fields");
+    const controls = () => Array.from(fields.querySelectorAll("button, input, select"));
+    const previous = document.activeElement;
+    const focusedIndex = controls().indexOf(previous);
+    const sameEditor = renderedRule?.[0] === entry;
+    setText("rule-title", t(ruleLabels[selectedRule]));
+    fields.replaceChildren(...ruleEditors[selectedRule](entry.draft));
+    renderedRule = [entry, prefs.language, dockSupported()];
+    if (sameEditor && focusedIndex >= 0) {
+      const next = controls()[focusedIndex];
+      if (next?.tagName === previous.tagName && next.type === previous.type) next.focus({preventScroll: true});
+    }
+  }
+
+  for (const [id, rules] of [["today-tab", false], ["rules-tab", true]]) {
+    $(id).addEventListener("click", () => {
+      showRules = rules;
+      renderRuleView();
+    });
+  }
+  $("load-latest").addEventListener("click", () => {
+    if ($("load-latest").disabled) return;
+    ruleEntries[selectedRule] = ruleEntry(JSON.parse(ruleEntries[selectedRule].baseline));
+    renderRuleView();
+    $("rule-picker").querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+  });
+  $("rule-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if ($("save-rule").disabled || !canAct()) return;
+    const {type, payload} = buildRuleAction(selectedRule, ruleEntries[selectedRule].draft);
+    submitAction(type, payload, selectedRule);
+  });
 
   $("settings").addEventListener("click", openSettings);
   $("pair-open").addEventListener("click", openSettings);

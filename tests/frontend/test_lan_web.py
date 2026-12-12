@@ -86,7 +86,13 @@ def test_bundle() -> tuple[bytes, bytes]:
         stale = subprocess.run(args + ["--check"], cwd=cwd, capture_output=True, timeout=15)
         assert stale.returncode == 1 and html.read_bytes() == b"stale"
     assert first_page.count(b"<style>") == first_page.count(b"<script>") == 1
-    assert not re.search(rb"https?://|\b(?:src|href|on\w+)\s*=\s*[\"']|type=\"module\"|crypto\.subtle|\beval\s*\(|new Function", first_page, re.I)
+    forbidden = re.compile(
+        rb"https?://|\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\bdocument\s*\.\s*write\b|"
+        rb"\bcrypto\s*\.\s*subtle\b|\beval\s*\(|\bnew\s+Function\b", re.I
+    )
+    for name, content in [(path.name, path.read_bytes()) for path in SOURCE.glob("*.js")] + [("bundle", first_page)]:
+        assert not forbidden.search(content), name
+    assert not re.search(rb"\b(?:src|href|style|on\w+)\s*=\s*[\"']|type=\"module\"", first_page, re.I)
     return first_page, first_gzip
 
 
@@ -100,7 +106,8 @@ def test_translations() -> None:
     assert all(dictionary.keys() == dictionaries[0].keys() for dictionary in dictionaries)
     for row in rows.values():
         assert all(set(re.findall(r"\{\w+\}", item)) == set(re.findall(r"\{\w+\}", row[0])) for item in row)
-    for code in [103, 300, 301, 317, 318, 322, 324, 326, 329, 331, 332, 333, *range(600, 608)]:
+    for code in [103, 300, 301, 317, 318, 319, 321, 322, 323, 324, 326, 327, 328, 329, 330,
+                 331, 332, 333, 500, 503, *range(600, 608)]:
         assert f"error{code}" in rows
     html = (SOURCE / "index.html").read_text(encoding="utf-8")
     assert set(re.findall(r'data-(?:i18n|label)="([^"]+)"', html)) <= rows.keys()
@@ -282,6 +289,227 @@ def running_rules_preview(scenario: str) -> Iterator[Client]:
         finally:
             server.shutdown()
             worker.join()
+
+
+def test_rules_preview() -> None:
+    node = shutil.which("node")
+    if not node:
+        print("SKIP: Node.js rules editor vectors")
+        return
+    js = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const moduleStub = {exports: {}};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {module: moduleStub});
+const rules = moduleStub.exports;
+const {
+  dayIndexToDateStr, dateStrToDayIndex, weekdayFromDayIndex, minutesToHHMM, hhmmToMinutes,
+  draftFromSnapshot, validateRuleDraft, buildRuleAction, resolveQuotaForDay, previewRuleImpact,
+  resolveBedtimeForStartDay, resolveSchoolForDay
+} = rules;
+const snapshot = JSON.parse(fs.readFileSync(0, 'utf8'));
+const plain = value => JSON.parse(JSON.stringify(value));
+const equal = (actual, expected) => assert.deepEqual(plain(actual), plain(expected));
+const limit = minutes => ({mode: 'limit', minutes});
+const at = (value, source) => ({...value, source});
+const valid = (kind, draft, errorKey = null, context) =>
+  assert.deepEqual([validateRuleDraft(kind, draft, context).ok, validateRuleDraft(kind, draft, context).errorKey],
+    [errorKey === null, errorKey]);
+const day = snapshot.state.day_index;
+
+for (const [date, index, weekday] of [['2020-01-01', 0, 3], ['2024-02-29', 1520, 4], ['2026-10-20', 2484, 2]]) {
+  assert.equal(dayIndexToDateStr(index), date);
+  assert.equal(dateStrToDayIndex(date), index);
+  assert.equal(weekdayFromDayIndex(index), weekday);
+}
+assert.equal(dateStrToDayIndex(dayIndexToDateStr(65535)), 65535);
+assert.equal(dayIndexToDateStr(65536), null);
+for (const input of ['2019-12-31', '2200-01-01', '2026-02-29', '2024-02-30', '2024-04-31', '2026-1-20', '', null]) {
+  assert.equal(dateStrToDayIndex(input), null, String(input));
+}
+assert.equal(minutesToHHMM(1440), '24:00');
+assert.equal(minutesToHHMM(450), '07:30');
+assert.equal(hhmmToMinutes('23:59'), 1439);
+assert.equal(hhmmToMinutes('24:00', true), 1440);
+assert.equal(hhmmToMinutes('24:00'), null);
+assert.equal(hhmmToMinutes('12:60'), null);
+assert.equal(hhmmToMinutes('12:30' + String.fromCharCode(10)), null);
+
+const all = draftFromSnapshot(snapshot);
+const scheduled = {...all.scheduled, enabled: true, rule: limit(75), start_day_index: day, end_day_index: day};
+const holiday = {enabled: true, holiday_rule: limit(180), makeup_workday_rule: limit(45)};
+const model = {...all, scheduled, holiday, today_override: {present: true, day_index: day, rule: limit(20)}};
+equal(resolveQuotaForDay(model, day, true, 'statutory_holiday'), at(limit(20), 'today_override'));
+model.today_override.day_index = day - 1;
+equal(resolveQuotaForDay(model, day, true, 'statutory_holiday'), at(limit(75), 'scheduled_override'));
+model.scheduled = {...scheduled, enabled: false};
+equal(resolveQuotaForDay(model, day, true, 'statutory_holiday'), at(limit(180), 'statutory_holiday'));
+equal(resolveQuotaForDay(model, day, true, 'makeup_workday'), at(limit(45), 'makeup_workday'));
+equal(resolveQuotaForDay(model, day, true, 'ordinary'), at(limit(90), 'weekly'));
+equal(resolveQuotaForDay(model, day, false, 'statutory_holiday'), at(limit(90), 'weekly'));
+equal(resolveQuotaForDay(model, day, false, 'makeup_workday'), at(limit(90), 'weekly'));
+
+const overridden = {...snapshot, rules_summary: {...snapshot.rules_summary, today_override_present: true,
+  today_override_day_index: day, today_override_mode: 'limit', today_override_minutes: 100}};
+const weekly = {days: Array.from({length: 7}, () => limit(35))};
+const masked = previewRuleImpact(overridden, 'weekly', weekly, true);
+assert.equal(masked.overriddenBy, 'today_override');
+assert.equal(masked.quotaChanged, false);
+const exhausted = previewRuleImpact(snapshot, 'weekly', weekly, true);
+assert.equal(exhausted.beforeQuota.minutes, 90);
+assert.equal(exhausted.afterQuota.minutes, 35);
+assert.equal(exhausted.quotaChanged, true);
+assert.equal(exhausted.estimatedRemainingMinutes, 0);
+assert.equal(exhausted.willExhaustImmediately, true);
+const unknownPlayed = {...snapshot, state: {...snapshot.state, played_minutes_available: false}};
+for (const [view, fresh] of [[snapshot, false], [unknownPlayed, true]]) {
+  const result = previewRuleImpact(view, 'weekly', weekly, fresh);
+  assert.equal(result.estimatedRemainingMinutes, null);
+  assert.equal(result.willExhaustImmediately, false);
+}
+for (const [dayType, quota] of [['statutory_holiday', 180], ['makeup_workday', 45]]) {
+  const view = {...snapshot, state: {...snapshot.state, calendar_covered: true, calendar_day_type: dayType}};
+  const result = previewRuleImpact(view, 'holiday', holiday, true);
+  equal(result.afterQuota, at(limit(quota), dayType));
+  assert.equal(result.estimatedRemainingMinutes, quota - 35);
+}
+
+valid('weekly', weekly);
+valid('weekly', {days: weekly.days.slice(1)}, 'error101');
+valid('weekly', {days: [limit(0), ...weekly.days.slice(1)]}, 'invalidMinutes');
+valid('weekly', {days: [limit(3.5), ...weekly.days.slice(1)]}, 'invalidMinutes');
+assert.equal(buildRuleAction('weekly', {days: [{mode: 'unlimited'}, ...weekly.days.slice(1)]}).payload.days[0].minutes, 0);
+valid('scheduled', {...scheduled, end_day_index: day + 365});
+valid('scheduled', {...scheduled, end_day_index: day + 366}, 'invalidDates');
+valid('scheduled', {...scheduled, end_day_index: day - 1}, 'invalidDates');
+equal(buildRuleAction('scheduled', {...scheduled, enabled: false}).payload, {enabled: false});
+valid('holiday', {...holiday, holiday_rule: limit(1441)}, 'invalidMinutes');
+valid('autonomy', {daily_buffer_minutes: 1}, 'invalidBuffer');
+
+const night = (start, end) => ({enabled: true, start_minute: start, end_minute: end});
+const bedtime = {...all.bedtime, enabled: true, activation: 'immediate'};
+const badNight = {...bedtime, days: [night(420, 1260), ...bedtime.days.slice(1)]};
+valid('bedtime', bedtime);
+valid('bedtime', badNight, 'invalidBedtime');
+const joined = {...bedtime, days: Array.from({length: 7}, () => night(1260, 420))};
+joined.days[0] = night(1200, 600);
+joined.days[1] = night(600, 420);
+valid('bedtime', joined);
+joined.days[1] = night(599, 420);
+valid('bedtime', joined, 'overlappingBedtime');
+const wrap = {...bedtime, days: [...bedtime.days]};
+wrap.days[0] = night(599, 420);
+wrap.days[6] = night(1200, 600);
+valid('bedtime', wrap, 'overlappingBedtime');
+const special = (start, end) => ({mode: 'custom', ...night(start, end)});
+valid('bedtime', {...bedtime, holiday: special(150, 60), makeup: special(1320, 480)}, 'overlappingBedtime');
+valid('bedtime', {...bedtime, holiday: {...special(1200, 200), enabled: false}}, 'invalidBedtime');
+valid('bedtime', {...bedtime, scheduled: {...bedtime.scheduled, present: true, start_day_index: day, end_day_index: day + 366}},
+  'invalidDates');
+valid('bedtime', {...bedtime, activation: 'now'}, 'error101');
+const longSleep = {...bedtime, calendar_enabled: true, holiday: special(1300, 440), makeup: special(1330, 500)};
+equal(resolveBedtimeForStartDay(longSleep, day, true, 'statutory_holiday'),
+  {window: night(1300, 440), source: 'statutory_holiday', calendar_covered: true});
+equal(resolveBedtimeForStartDay(longSleep, day, true, 'makeup_workday'),
+  {window: night(1330, 500), source: 'makeup_workday', calendar_covered: true});
+const bedOverride = {...longSleep, scheduled: {...longSleep.scheduled, present: true, start_day_index: day,
+  end_day_index: day, mode: 'inherit'}};
+equal(resolveBedtimeForStartDay(bedOverride, day, true, 'statutory_holiday'),
+  {window: bedtime.days[0], source: 'weekly', calendar_covered: false});
+const unconfirmed = {...snapshot, rules_summary: {...snapshot.rules_summary, bedtime_enabled: false,
+  eye_care_enabled: false, force_docked: false, undocked_limit_enabled: false,
+  school: {...snapshot.rules_summary.school, enabled: false}},
+  state: {...snapshot.state, bedtime: {...snapshot.state.bedtime, official_setting_confirmed: false}}};
+assert.equal(previewRuleImpact(unconfirmed, 'bedtime', bedtime, true).confirmationWarning, true);
+assert.equal(previewRuleImpact(snapshot, 'bedtime', bedtime, true).confirmationWarning, false);
+assert.equal(previewRuleImpact(unconfirmed, 'school', {...all.school, enabled: true}, true).confirmationWarning, true);
+assert.equal(previewRuleImpact(unconfirmed, 'eye_care', {enabled: true, play_minutes: 30, rest_minutes: 8}, true).confirmationWarning, true);
+assert.equal(previewRuleImpact(unconfirmed, 'dock', {force_docked: false, undocked_limit_enabled: true, undocked_daily_minutes: 30}, true).confirmationWarning, true);
+
+const monday = [[480, 540], [540, 600], [1320, 1440]];
+const school = {...all.school, pause_on_holidays: true, days: [[], monday, [], [], [], [], []]};
+valid('school', school);
+valid('school', {...school, days: [[], [...monday, [900, 920]], [], [], [], [], []]}, 'invalidSchool');
+valid('school', {...school, days: [[], [[480, 540], [539, 600]], [], [], [], [], []]}, 'invalidSchool');
+valid('school', {...school, date: {mode: 2, start: day, end: day, windows: []}}, 'emptySchoolOverride');
+valid('school', {...school, date: {mode: 1, start: day, end: day + 366, windows: []}}, 'invalidDates');
+equal(resolveSchoolForDay(school, day, true, 'makeup_workday'), {windows: monday, source: 'makeup_workday'});
+equal(resolveSchoolForDay(school, day, true, 'statutory_holiday'), {windows: [], source: 'statutory_holiday'});
+const customSchool = {...school, date: {mode: 2, start: day, end: day, windows: [[750, 840]]}};
+equal(previewRuleImpact(snapshot, 'school', customSchool, true).school,
+  {enabled: true, windows: [[750, 840]], source: 'scheduled_override'});
+
+const eye = {enabled: true, play_minutes: 30, rest_minutes: 8};
+valid('eye_care', {...eye, rest_minutes: 61}, 'invalidMinutes');
+equal(previewRuleImpact(snapshot, 'eye_care', eye, true).eye_care, eye);
+const autonomy = {daily_buffer_minutes: 15};
+equal(previewRuleImpact(snapshot, 'autonomy', autonomy, true).autonomy, {minutes: 15, claimedToday: false});
+const dock = {force_docked: false, undocked_limit_enabled: true, undocked_daily_minutes: 45};
+valid('dock', {...dock, force_docked: true}, 'error330', {dockSupported: false});
+valid('dock', {...dock, undocked_daily_minutes: 0});
+const handheld = {...snapshot, state: {...snapshot.state,
+  dock: {...snapshot.state.dock, used_minutes: 30, operation_mode: 'undocked'}}};
+const dockImpact = (draft, fresh = true, view = handheld) => previewRuleImpact(view, 'dock', draft, fresh).dock;
+assert.equal(dockImpact(dock).estimatedRemainingMinutes, 15);
+assert.equal(dockImpact(dock, false).estimatedRemainingMinutes, null);
+assert.equal(dockImpact({...dock, undocked_daily_minutes: 30}).willRestrictImmediately, true);
+assert.equal(dockImpact({...dock, force_docked: true}).willRestrictImmediately, true);
+const waived = {...handheld, state: {...handheld.state, dock: {...handheld.state.dock, waived_today: true}}};
+assert.equal(dockImpact({...dock, force_docked: true}, true, waived).willRestrictImmediately, false);
+
+const edits = {weekly, scheduled, holiday, autonomy, bedtime: {...longSleep, activation: 'immediate'},
+  school: customSchool, eye_care: eye, dock};
+const actions = Object.entries(edits).map(([kind, draft]) => {
+  valid(kind, draft);
+  return buildRuleAction(kind, draft);
+});
+console.log(JSON.stringify(actions));
+"""
+    with running_rules_preview("normal") as client:
+        view = client.get(DASH)
+        result = subprocess.run([node, "-e", js, str(SOURCE / "rules_preview.js")], input=encode(view),
+                                capture_output=True, timeout=15)
+        assert result.returncode == 0, result.stderr.decode()
+        actions = json.loads(result.stdout)
+        assert [action["type"] for action in actions] == list(RULE_ACTIVITY)
+        day = view["state"]["day_index"]
+        baseline = view["rules_summary"]
+        expected = {
+            "set_weekly_template": {"days": [{"mode": "limit", "minutes": 35}] * 7},
+            "set_scheduled_override": {"enabled": True, "start_day_index": day, "end_day_index": day,
+                                       "rule": {"mode": "limit", "minutes": 75}},
+            "set_holiday_policy": {"enabled": True, "holiday_rule": {"mode": "limit", "minutes": 180},
+                                   "makeup_workday_rule": {"mode": "limit", "minutes": 45}},
+            "set_autonomy_policy": {"daily_buffer_minutes": 15},
+            "set_bedtime_policy": {
+                "bedtime_enabled": True, "bedtime_days": baseline["bedtime_week"], "bedtime_calendar_enabled": True,
+                "bedtime_holiday_mode": "custom", "bedtime_holiday_enabled": True,
+                "bedtime_holiday_start_minute": 1300, "bedtime_holiday_end_minute": 440,
+                "bedtime_makeup_mode": "custom", "bedtime_makeup_enabled": True,
+                "bedtime_makeup_start_minute": 1330, "bedtime_makeup_end_minute": 500,
+                **{key: value for key, value in baseline.items() if key.startswith("bedtime_scheduled_")},
+                "activation": "immediate",
+            },
+            "set_school_policy": {"school": {
+                "enabled": True, "pause_on_holidays": True,
+                "days": [[], [[480, 540], [540, 600], [1320, 1440]], [], [], [], [], []],
+                "date": {"mode": 2, "start": day, "end": day, "windows": [[750, 840]]},
+            }},
+            "set_eye_care_policy": {"enabled": True, "play_minutes": 30, "rest_minutes": 8},
+            "set_dock_policy": {"force_docked": False, "undocked_limit_enabled": True, "undocked_daily_minutes": 45},
+        }
+        for action in actions:
+            kind, payload = action["type"], action["payload"]
+            assert payload == expected[kind]
+            request_id = f"node-{kind}"
+            client.action(view, request_id, kind, payload)
+            receipt = client.receipt(request_id, kind)
+            assert receipt["status"] == "ok", receipt
+            updated = client.get(DASH)
+            assert updated["rules_sha256"] != view["rules_sha256"]
+            assert updated["activity"][-1]["action"] == RULE_ACTIVITY[kind]
+            view = updated
 
 
 def test_preview_rules() -> None:
@@ -522,8 +750,9 @@ def main() -> int:
     html, compressed = test_bundle()
     test_translations()
     test_crypto()
+    test_rules_preview()
     test_preview(html, compressed)
-    print(f"PASS: LAN bundle ({len(compressed)} bytes), translations, crypto vectors and HTTP preview")
+    print(f"PASS: LAN bundle ({len(compressed)} bytes), translations, crypto and rule vectors, HTTP preview")
     return 0
 
 
