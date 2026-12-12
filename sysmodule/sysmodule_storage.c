@@ -2,6 +2,8 @@
 #include "../platform/config_backup.h"
 #include <errno.h>
 
+enum { RULES_TEXT_SIZE = 6144 };
+
 #ifdef PTC_RESOURCE_TEST
 unsigned ptc_resource_rules_parses, ptc_resource_state_parses;
 #endif
@@ -1025,10 +1027,41 @@ bool load_rules_for_day(PtcSysmodule *sysmodule, uint16_t day_index, PtcRules *r
     return true;
 }
 
+PtcErrorCode check_expected_rules_sha256(PtcSysmodule *sysmodule, const PtcRequest *request)
+{
+    char path[320], text[RULES_TEXT_SIZE + 1u];
+    uint8_t expected[PTC_SHA256_DIGEST_SIZE], digest[PTC_SHA256_DIGEST_SIZE];
+    PtcSha256Ctx hash;
+    size_t length;
+    volatile uint8_t diff = 0;
+
+    if (!request || !request->expected_rules_sha256[0]) return PTC_ERR_OK;
+    if (!hex_bytes(request->expected_rules_sha256, expected, sizeof(expected))) return PTC_ERR_BAD_REQUEST;
+    PtcStorage *storage = sysmodule->storage;
+    join_path(path, sizeof(path), sysmodule->app_root, "rules.json");
+    /* Hash the on-disk version directly. An extra byte detects truncation. */
+    if (storage->vtable->read_range) {
+        if (!storage->vtable->read_range(storage, path, 0, text, sizeof(text), &length) ||
+            length > RULES_TEXT_SIZE) return PTC_ERR_STORAGE_READ_FAILED;
+    } else {
+        if (!storage->vtable->read_text(storage, path, text, sizeof(text))) return PTC_ERR_STORAGE_READ_FAILED;
+        length = strlen(text);
+    }
+    ptc_sha256_init(&hash);
+    ptc_sha256_update(&hash, (const uint8_t *)text, length);
+    ptc_sha256_final(&hash, digest);
+    for (size_t i = 0; i < sizeof(digest); ++i) diff |= digest[i] ^ expected[i];
+    if (diff != 0) return PTC_ERR_REMOTE_RULES_CONFLICT;
+    /* A same-second external replacement can share the cached file's mtime.
+       A successful CAS must load the current rules before applying the edit. */
+    sysmodule->rules_cache_valid = false;
+    return PTC_ERR_OK;
+}
+
 bool save_rules(PtcSysmodule *sysmodule, const PtcRules *rules)
 {
     char path[320];
-    char text[6144];
+    char text[RULES_TEXT_SIZE];
     size_t used;
     unsigned int i;
     snprintf(path, sizeof(path), "%s/rules.json", sysmodule->app_root);

@@ -9,6 +9,7 @@
 #include "../../common/version.h"
 #include "../../common/crypto/sha256.h"
 #include "../../common/protocol/request_schema.h"
+#include "../../common/protocol/remote_auth.h"
 #include "../../common/protocol/activity_history.h"
 #include "../../common/protocol/redemption_history.h"
 #include "../../common/protocol/result_builder.h"
@@ -495,6 +496,41 @@ static void test_release_request_contract(void)
         "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60},"
         "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"unlimited\",\"minutes\":0}]}}", &request),
         PTC_ERR_BAD_REQUEST, "weekly LIMIT day above 1440 is rejected");
+}
+
+static void test_expected_rules_hash_parsing(void)
+{
+#define HASH "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+#define UPPER_HASH "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
+#define REQUEST "{\"version\":1,\"request_id\":\"cas\",\"type\":\"status\",\"created_at\":1,\"payload\":"
+    static const struct { const char *text, *expected; } cases[] = {
+        {REQUEST "{}}", ""},
+        {REQUEST "{},\"expected_rules_sha256\":\"\"}", ""},
+        {REQUEST "{},\"expected_rules_sha256\":\"" HASH "\"}", HASH},
+        {REQUEST "{},\"expected_rules_sha256\":\"" UPPER_HASH "\"}", HASH},
+        {REQUEST "{},\"expected_rules_sha\\u003256\":\"" UPPER_HASH "\"}", HASH},
+        {REQUEST "{\"note\":\"expected_rules_sha256\"}}", ""},
+        {REQUEST "{},\"expected_rules_sha256\":\"a\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":\"" HASH "0\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":\"g" "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":\"\\u0000\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":null}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":42}", NULL},
+        {REQUEST "{\"nested\":[{\"expected_rules_sha256\":\"" HASH "\"}]}}", NULL},
+        {REQUEST "{\"expected_rules_sha\\u003256\":\"\"},\"expected_rules_sha256\":\"" HASH "\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":\"\",\"expected_rules_sha\\u003256\":\"\"}", NULL},
+        {REQUEST "{},\"expected_rules_sha256\":\"" HASH "\",\"created_at\":2}", NULL},
+    };
+#undef REQUEST
+#undef UPPER_HASH
+#undef HASH
+    PtcRequest request;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        PtcErrorCode error = ptc_request_parse(cases[i].text, &request);
+        check_int(error, cases[i].expected ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST, cases[i].text);
+        if (cases[i].expected) check_true(strcmp(request.expected_rules_sha256, cases[i].expected) == 0,
+            "top-level rules hash is normalized");
+    }
 }
 
 static void test_2027_holiday_calendar(void)
@@ -1985,6 +2021,101 @@ static void seed_active_buffer_fixture(PtcMemStorage *mem, PtcPctlStub *pctl,
         "{\"version\":1,\"phase\":\"active\",\"compatibility_status\":\"verified\","
         "\"restriction_cleared\":true,\"snapshot_available\":true,\"activate_after\":0,"
         "\"last_error\":\"\"}"), "seed active setup for autonomy");
+}
+
+static void test_serial_rules_cas(void)
+{
+    static const struct { const char *type, *payload; } stale[] = {
+        {"set_today_limit", "{\"minutes\":100}"},
+        {"disable_today_limit", "{}"},
+        {"set_school_policy", "{\"school\":{\"enabled\":false,\"pause_on_holidays\":false,"
+            "\"days\":[[],[],[],[],[],[],[]],\"date\":{\"mode\":0,\"start\":0,\"end\":0,\"windows\":[]}}}"},
+        {"set_dock_policy", "{\"force_docked\":false,\"undocked_limit_enabled\":false,\"undocked_daily_minutes\":45}"},
+    };
+    PtcMemStorage mem;
+    PtcPctlStub pctl;
+    PtcFakeTime clock;
+    PtcSysmodule core;
+    char rules[6145], committed[6145], receipt[8193], hash[65], request[768];
+    seed_active_buffer_fixture(&mem, &pctl, &clock, &core, 60, 10, true);
+    const PtcStorageVTable *ops = mem.storage.vtable;
+    check_true(ops->read_text(&mem.storage, "app/rules.json", rules, sizeof(rules)) &&
+        ptc_remote_sha256_hex((const uint8_t *)rules, strlen(rules), hash), "hash original rules bytes");
+    snprintf(request, sizeof(request), "{\"version\":1,\"request_id\":\"cas-ok\",\"type\":\"set_today_limit\","
+        "\"created_at\":1,\"expected_rules_sha256\":\"%s\",\"payload\":{\"minutes\":90}}", hash);
+    PtcStorageVTable text_only = *ops;
+    text_only.read_range = NULL;
+    mem.storage.vtable = &text_only;
+    check_true(ops->write_text_atomic(&mem.storage, "app/inbox/pending/cas-ok.json", request), "queue matching CAS");
+    check_int(ptc_sysmodule_process_all(&core), 1, "matching CAS processes with read_text fallback");
+    mem.storage.vtable = ops;
+    check_true(ops->read_text(&mem.storage, "app/results/cas-ok.json", receipt, sizeof(receipt)) &&
+        strstr(receipt, "\"status\":\"ok\""), "matching CAS succeeds");
+    check_true(ops->read_text(&mem.storage, "app/rules.json", committed, sizeof(committed)) &&
+        strstr(committed, "\"today_override_minutes\":90"), "matching CAS writes new rules");
+    check_true(pctl.apply_target_calls > 0, "matching CAS applies target");
+    unsigned writes = pctl.apply_target_calls, starts = pctl.start_timer_calls;
+    for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); ++i) {
+        char path[128];
+        snprintf(request, sizeof(request), "{\"version\":1,\"request_id\":\"stale-%s\",\"type\":\"%s\","
+            "\"created_at\":1,\"expected_rules_sha256\":\"%s\",\"payload\":%s}",
+            stale[i].type, stale[i].type, hash, stale[i].payload);
+        snprintf(path, sizeof(path), "app/inbox/pending/stale-%s.json", stale[i].type);
+        check_true(ops->write_text_atomic(&mem.storage, path, request), "queue stale CAS");
+        mem.fail_write_path_contains_once = "recovery/active/";
+        check_int(ptc_sysmodule_process_all(&core), 1, "stale CAS processes");
+        snprintf(path, sizeof(path), "app/results/stale-%s.json", stale[i].type);
+        check_true(ops->read_text(&mem.storage, path, receipt, sizeof(receipt)) &&
+            strstr(receipt, "\"code\":606,\"reason\":\"remote_rules_conflict\""), stale[i].type);
+        check_true(ops->read_text(&mem.storage, "app/rules.json", rules, sizeof(rules)) &&
+            strcmp(rules, committed) == 0, "stale CAS preserves rules byte for byte");
+        check_true(mem.fail_write_path_contains_once && !ops->exists(&mem.storage, "app/recovery/active/meta.json"),
+            "stale CAS never opens a recovery transaction");
+        check_int(pctl.apply_target_calls, writes, "stale CAS performs no PCTL write");
+        check_int(pctl.start_timer_calls, starts, "stale CAS never starts the timer");
+        check_true(!pctl.restore_called && !pctl.timer_stopped, "stale CAS never restores or stops the timer");
+    }
+    memset(rules, ' ', sizeof(rules));
+    check_true(ptc_remote_sha256_hex((const uint8_t *)rules, sizeof(rules) - 1u, hash),
+        "hash the truncated prefix for the oversized rules fixture");
+    check_true(ptc_mem_storage_write_bytes(&mem, "app/rules.json", rules, sizeof(rules)), "seed oversized rules");
+    snprintf(request, sizeof(request), "{\"version\":1,\"request_id\":\"cas-read\",\"type\":\"set_today_limit\","
+        "\"created_at\":1,\"expected_rules_sha256\":\"%s\",\"payload\":{\"minutes\":100}}", hash);
+    check_true(ops->write_text_atomic(&mem.storage, "app/inbox/pending/cas-read.json", request), "queue oversized CAS");
+    check_int(ptc_sysmodule_process_all(&core), 1, "oversized CAS processes");
+    check_true(ops->read_text(&mem.storage, "app/results/cas-read.json", receipt, sizeof(receipt)) &&
+        strstr(receipt, "\"code\":500,\"reason\":\"storage_read_failed\""), "oversized rules fail before comparison");
+    check_true(mem.fail_write_path_contains_once, "an oversized rules file never starts recovery");
+    check_int(pctl.apply_target_calls, writes, "an oversized rules file performs no PCTL write");
+}
+
+static void test_status_calendar_day_type(void)
+{
+    static const struct { uint16_t year; uint8_t month, day; const char *expected; } cases[] = {
+        {2027, 1, 1, "statutory_holiday"}, {2027, 1, 31, "makeup_workday"},
+        {2027, 1, 4, "ordinary"}, {2028, 1, 1, "ordinary"},
+    };
+    PtcMemStorage mem;
+    PtcPctlStub pctl;
+    PtcFakeTime clock;
+    PtcSysmodule core;
+    char receipt[8193], expected[64], request[256], path[128];
+    seed_active_buffer_fixture(&mem, &pctl, &clock, &core, 60, 10, true);
+    const PtcStorageVTable *ops = mem.storage.vtable;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        check_true(ptc_day_index_from_date(cases[i].year, cases[i].month, cases[i].day, &clock.snapshot.day_index),
+            "calendar fixture date is representable");
+        clock.snapshot.unix_seconds = PTC_DAY_INDEX_EPOCH_UNIX + 86400 * (int64_t)clock.snapshot.day_index + 43200;
+        snprintf(request, sizeof(request), "{\"version\":1,\"request_id\":\"cal-status-%u\",\"type\":\"status\","
+            "\"created_at\":1,\"payload\":{}}", (unsigned)i);
+        snprintf(path, sizeof(path), "app/inbox/pending/cal-status-%u.json", (unsigned)i);
+        check_true(ops->write_text_atomic(&mem.storage, path, request), "queue calendar status request");
+        check_int(ptc_sysmodule_process_all(&core), 1, "calendar status processes");
+        snprintf(expected, sizeof(expected), "\"calendar_day_type\":\"%s\"", cases[i].expected);
+        snprintf(path, sizeof(path), "app/results/cal-status-%u.json", (unsigned)i);
+        check_true(ops->read_text(&mem.storage, path, receipt, sizeof(receipt)) &&
+            strstr(receipt, expected), "status classifies dates even with holiday rules disabled");
+    }
 }
 
 static void test_daily_buffer_transactions(void)
@@ -4828,6 +4959,8 @@ int main(void)
     test_tokens();
     test_release_request_contract();
     test_2027_holiday_calendar();
+    test_expected_rules_hash_parsing();
+    test_status_calendar_day_type();
     test_holiday_calendar_and_priority();
     test_imported_region_calendar();
     test_calendar_import_activation_transactions();
@@ -4852,6 +4985,7 @@ int main(void)
     test_daily_buffer_transactions();
     test_daily_buffer_failure_rollbacks();
     test_activity_history_retention_and_clear_rollback();
+    test_serial_rules_cas();
     test_setup_direct_takeover_recovers_exhausted_failed_release();
     test_setup_direct_takeover_zero_with_temporary_unlock();
     test_setup_refuses_unknown_handover_total();

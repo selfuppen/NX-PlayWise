@@ -354,6 +354,23 @@ PtcErrorCode ptc_remote_auth_verify_http(PtcRemoteAuthState *state, const char *
     return PTC_ERR_OK;
 }
 
+bool ptc_remote_request_requires_rules_hash(PtcRequestType type)
+{
+    switch (type) {
+    case PTC_REQUEST_SET_WEEKLY_TEMPLATE:
+    case PTC_REQUEST_SET_SCHEDULED_OVERRIDE:
+    case PTC_REQUEST_SET_HOLIDAY_POLICY:
+    case PTC_REQUEST_SET_AUTONOMY_POLICY:
+    case PTC_REQUEST_SET_BEDTIME_POLICY:
+    case PTC_REQUEST_SET_SCHOOL_POLICY:
+    case PTC_REQUEST_SET_EYE_CARE_POLICY:
+    case PTC_REQUEST_SET_DOCK_POLICY:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool ptc_remote_request_allowed_lan_v1(PtcRequestType type)
 {
     switch (type) {
@@ -370,7 +387,7 @@ bool ptc_remote_request_allowed_lan_v1(PtcRequestType type)
     case PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY:
         return true;
     default:
-        return false;
+        return ptc_remote_request_requires_rules_hash(type);
     }
 }
 
@@ -507,9 +524,13 @@ PtcErrorCode ptc_remote_verify_action_envelope(PtcRemoteAuthState *state, const 
     if (ptc_request_parse(payload, &request) != PTC_ERR_OK || !action_identity_matches(payload, &request) ||
         strcmp(request.request_id, request_id) != 0) return PTC_ERR_BAD_REQUEST;
     if (!ptc_remote_request_allowed_lan_v1(request.type)) return PTC_ERR_REMOTE_REQUEST_FORBIDDEN;
+    if ((ptc_remote_request_requires_rules_hash(request.type) || *request.expected_rules_sha256) &&
+        (!*rules_hash || !digest_equal(rules_hash, request.expected_rules_sha256))) return PTC_ERR_BAD_REQUEST;
     if (meta.expected_day_index && meta.expected_day_index != current_day_index) return PTC_ERR_REQUEST_EXPIRED;
-    if (*rules_hash && current_rules_sha256 && *current_rules_sha256 &&
-        !digest_equal(rules_hash, current_rules_sha256)) return PTC_ERR_REMOTE_RULES_CONFLICT;
+    if (*rules_hash) {
+        if (!current_rules_sha256 || !*current_rules_sha256) return PTC_ERR_STORAGE_READ_FAILED;
+        if (!digest_equal(rules_hash, current_rules_sha256)) return PTC_ERR_REMOTE_RULES_CONFLICT;
+    }
 
     record_nonce(slot, nonce_bytes, now);
     session->last_seq = meta.seq;

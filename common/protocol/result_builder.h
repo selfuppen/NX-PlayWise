@@ -46,6 +46,7 @@ typedef struct {
     const char *rule_source;
     bool calendar_covered;
     bool calendar_update_warning;
+    const char *calendar_day_type;
     const char *calendar_option_id;
     const char *calendar_source;
     PtcResultForecastDay forecast[PTC_RESULT_FORECAST_DAYS];

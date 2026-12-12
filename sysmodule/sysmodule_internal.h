@@ -124,6 +124,7 @@ bool load_config(PtcSysmodule *sysmodule, PtcRuntimeConfig *config);
 bool load_rules(PtcSysmodule *sysmodule, PtcRules *rules);
 bool load_rules_for_day(PtcSysmodule *sysmodule, uint16_t day_index, PtcRules *rules);
 bool save_rules(PtcSysmodule *sysmodule, const PtcRules *rules);
+PtcErrorCode check_expected_rules_sha256(PtcSysmodule *sysmodule, const PtcRequest *request);
 bool restore_rules(PtcSysmodule *sysmodule, const PtcRules *rules, bool existed);
 bool load_state(PtcSysmodule *sysmodule, PtcRuntimeState *state);
 bool save_state(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t updated_at);

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from datetime import date, timedelta
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,8 @@ API = "/api/v1"
 DEVICE = "preview-switch"
 RESULTS = API + "/results/"
 EPOCH = 1577836800
+EPOCH_DATE = date(2020, 1, 1)
+SCHOOL_INSTANCE_TAG = 1 << 38
 SCENARIOS = {
     "normal": "常规计划与可用额度",
     "bedtime": "当前处于就寝时段",
@@ -42,17 +45,28 @@ SCENARIOS = {
     "dock": "掌机模式受电视规则限制",
     "disabled": "停用保护已开启",
 }
+RULE_EDIT_ACTIVITY = {
+    "set_weekly_template": "weekly_update", "set_scheduled_override": "scheduled_update",
+    "set_holiday_policy": "holiday_update", "set_autonomy_policy": "autonomy_update",
+    "set_bedtime_policy": "bedtime_update", "set_school_policy": "school_update",
+    "set_eye_care_policy": "eye_care_update", "set_dock_policy": "dock_update",
+}
 ACTIONS = {
     "status", "add_today_minutes", "set_today_limit", "disable_today_limit", "restore_today_policy",
     "skip_bedtime", "clear_bedtime_skip", "skip_school", "clear_school_skip",
     "skip_eye_care_break", "waive_dock_policy_today",
+    *RULE_EDIT_ACTIVITY,
 }
 ERRORS = {
     101: (400, "bad_request"), 103: (409, "request_expired"),
     300: (200, "disabled"), 317: (200, "bedtime_active"),
-    318: (200, "bedtime_instance_not_active"), 322: (200, "eye_care_break_not_active"),
-    324: (200, "eye_care_active"), 326: (200, "dock_active"), 329: (200, "dock_date_mismatch"),
+    318: (200, "bedtime_instance_not_active"), 319: (200, "bedtime_confirmation_required"),
+    321: (200, "overlay_unverified"), 322: (200, "eye_care_break_not_active"),
+    323: (200, "eye_care_confirmation_required"), 324: (200, "eye_care_active"),
+    326: (200, "dock_active"), 327: (200, "dock_mode_unavailable"), 328: (200, "dock_confirmation_required"),
+    329: (200, "dock_date_mismatch"), 330: (200, "dock_unsupported"),
     331: (200, "school_active"), 332: (200, "school_instance_not_active"),
+    500: (500, "storage_read_failed"),
     600: (401, "remote_auth_required"), 601: (401, "remote_auth_invalid"),
     602: (401, "remote_challenge_expired"), 603: (409, "remote_replay_detected"),
     604: (429, "remote_auth_locked"), 605: (403, "remote_request_forbidden"),
@@ -62,10 +76,25 @@ ENVELOPE_META = ("device_id", "request_id", "timestamp", "nonce", "seq", "expect
                  "expected_rules_sha256")
 ENVELOPE_FIELDS = {*ENVELOPE_META, "envelope_version", "payload", "signature"}
 REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{1,79}")
-DECODER = json.JSONDecoder()
+HASH_FIELD = "expected_rules_sha256"
 CONTAINERS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.S)
 SPACE = re.compile(r"[ \t\r\n]*")
 Json = dict[str, Any]
+
+# Built-in mainland China calendar in common/rules/holiday_calendar.c.
+HOLIDAYS = {
+    2026: {(1, 1, 3), (2, 15, 23), (4, 4, 6), (5, 1, 5), (6, 19, 21), (9, 25, 27), (10, 1, 7)},
+    2027: {(1, 1, 3), (2, 5, 13), (4, 3, 5), (5, 1, 5), (6, 9, 9), (9, 15, 15), (10, 1, 7)},
+}
+MAKEUP_DAYS = {
+    2026: {(1, 4), (2, 14), (2, 28), (5, 9), (9, 20), (10, 10)},
+    2027: {(1, 31), (2, 14), (5, 8), (9, 26), (10, 9)},
+}
+BEDTIME_SPECIALS = {
+    "bedtime_holiday": ("custom", True, 1320, 480),
+    "bedtime_makeup": ("custom", True, 1260, 420),
+    "bedtime_scheduled": ("inherit", False, 1260, 420),
+}
 
 
 def encode(value: Json) -> bytes:
@@ -98,6 +127,179 @@ class ProtocolError(Exception):
     def __init__(self, code: int, retry_after: int = 0) -> None:
         self.code = code
         self.retry_after = retry_after
+
+
+def unique_object(pairs: list[tuple[str, Any]]) -> Json:
+    values = {}
+    for name, value in pairs:
+        if name in values:
+            raise ValueError("repeated JSON key")
+        values[name] = value
+    return values
+
+
+def reject_constant(value: str) -> None:
+    raise ValueError(value)
+
+
+DECODER = json.JSONDecoder(object_pairs_hook=unique_object, parse_constant=reject_constant)
+
+
+def contains_rules_hash(value: object) -> bool:
+    if isinstance(value, dict):
+        return HASH_FIELD in value or any(contains_rules_hash(child) for child in value.values())
+    return isinstance(value, list) and any(contains_rules_hash(child) for child in value)
+
+
+def calendar_day(day: int) -> tuple[bool, str]:
+    current = EPOCH_DATE + timedelta(days=day)
+    year, month, number = current.year, current.month, current.day
+    if year not in HOLIDAYS:
+        return False, "ordinary"
+    if (month, number) in MAKEUP_DAYS[year]:
+        return True, "makeup_workday"
+    if any(month == holiday_month and start <= number <= end for holiday_month, start, end in HOLIDAYS[year]):
+        return True, "statutory_holiday"
+    return True, "ordinary"
+
+
+def weekday(day: int) -> int:
+    return (day + 3) % 7  # 2020-01-01 was Wednesday, with Sunday at index zero.
+
+
+def validated_bool(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ProtocolError(101)
+    return value
+
+
+def validated_int(value: object, low: int, high: int) -> int:
+    if not integer(value, low, high):
+        raise ProtocolError(101)
+    return value
+
+
+def validated_range(start: object, end: object) -> tuple[int, int]:
+    first = validated_int(start, 0, 65535)
+    return first, validated_int(end, first, min(65535, first + 365))
+
+
+def validated_day_rule(rule: object) -> Json:
+    if not isinstance(rule, dict) or rule.get("mode") not in ("limit", "unlimited"):
+        raise ProtocolError(101)
+    minutes = rule.get("minutes")
+    if rule["mode"] == "limit":
+        minutes = validated_int(minutes, 1, 1440)
+    elif not integer(minutes, 0, 65535):
+        minutes = 0  # The C parser ignores invalid or absent minutes for unlimited.
+    return {"mode": rule["mode"], "minutes": minutes}
+
+
+def bedtime_window(enabled: bool, start: int, end: int) -> Json:
+    return {"enabled": enabled, "start_minute": start, "end_minute": end}
+
+
+def validated_bedtime_window(window: object, maximum: int = 65535) -> Json:
+    if not isinstance(window, dict):
+        raise ProtocolError(101)
+    enabled = validated_bool(window.get("enabled"))
+    start = validated_int(window.get("start_minute"), 0, maximum)
+    end = validated_int(window.get("end_minute"), 0, maximum)
+    if enabled and not 0 <= end < start < 1440:
+        raise ProtocolError(101)
+    return bedtime_window(enabled, start, end)
+
+
+def bedtime_fields(prefix: str, mode: str, window: Json) -> Json:
+    return {f"{prefix}_mode": mode, **{f"{prefix}_{key}": value for key, value in window.items()}}
+
+
+def validated_bedtime(args: Json) -> Json:
+    week = args.get("bedtime_days")
+    if not isinstance(week, list) or len(week) != 7 or args.get("activation") not in ("immediate", "next_window"):
+        raise ProtocolError(101)
+    week = [validated_bedtime_window(window) for window in week]
+    scheduled = validated_bool(args.get("bedtime_scheduled_present"))
+    start_key, end_key = "bedtime_scheduled_start_day_index", "bedtime_scheduled_end_day_index"
+    if scheduled:
+        start, end = validated_range(args.get(start_key), args.get(end_key))
+    else:
+        start = validated_int(args.get(start_key, 0), 0, 65535)
+        end = validated_int(args.get(end_key, 0), 0, 65535)
+    fields = {"bedtime_enabled": validated_bool(args.get("bedtime_enabled")), "bedtime_week": week,
+              "bedtime_calendar_enabled": validated_bool(args.get("bedtime_calendar_enabled")),
+              "bedtime_scheduled_present": scheduled, start_key: start, end_key: end}
+    special_windows = []
+    for prefix, (default_mode, enabled, start, end) in BEDTIME_SPECIALS.items():
+        defaults = bedtime_window(enabled, start, end)
+        mode_key = f"{prefix}_mode"
+        if prefix == "bedtime_scheduled" and not scheduled and mode_key not in args:
+            fields.update(bedtime_fields(prefix, default_mode, defaults))
+            continue
+        mode = args.get(mode_key)
+        if mode not in ("inherit", "disabled", "custom"):
+            raise ProtocolError(101)
+        window = validated_bedtime_window({
+            key: args.get(f"{prefix}_{key}", value if mode != "custom" else None)
+            for key, value in defaults.items()
+        }, 1439)
+        if mode == "custom":
+            if not window["enabled"]:
+                raise ProtocolError(101)
+            special_windows.append(window)
+        fields.update(bedtime_fields(prefix, mode, window))
+
+    adjacent = list(zip(week, week[1:] + week[:1]))
+    for special in special_windows:
+        adjacent.extend((special, other) for other in week + special_windows)
+        adjacent.extend((other, special) for other in week)
+    if any(previous["enabled"] and following["enabled"] and previous["end_minute"] > following["start_minute"]
+           for previous, following in adjacent):
+        raise ProtocolError(101)
+    return fields
+
+
+def school_number(value: object, maximum: int) -> int:
+    # cJSON accepts numeric representations such as 480.0 only when integral.
+    if type(value) not in (int, float) or not 0 <= value <= maximum or value != int(value):
+        raise ProtocolError(101)
+    return int(value)
+
+
+def school_windows(windows: object) -> list[list[int]]:
+    if not isinstance(windows, list) or len(windows) > 3:
+        raise ProtocolError(101)
+    result = []
+    previous_end = 0
+    for window in windows:
+        if not isinstance(window, list) or len(window) != 2:
+            raise ProtocolError(101)
+        start, end = (school_number(value, 1440) for value in window)
+        if not previous_end <= start < end:
+            raise ProtocolError(101)
+        previous_end = end
+        result.append([start, end])
+    return result
+
+
+def validated_school(school: object) -> Json:
+    if not isinstance(school, dict) or not isinstance(school.get("date"), dict):
+        raise ProtocolError(101)
+    week, override = school.get("days"), school["date"]
+    if not isinstance(week, list) or len(week) != 7:
+        raise ProtocolError(101)
+    mode = school_number(override.get("mode"), 2)
+    start = school_number(override.get("start"), 65535)
+    end = school_number(override.get("end"), 65535)
+    windows = school_windows(override.get("windows"))
+    if mode:
+        validated_range(start, end)
+    if mode == 2 and not windows:
+        raise ProtocolError(101)
+    return {"enabled": validated_bool(school.get("enabled")),
+            "pause_on_holidays": validated_bool(school.get("pause_on_holidays")),
+            "days": [school_windows(day) for day in week],
+            "date": {"mode": mode, "start": start, "end": end, "windows": windows}}
 
 
 def decode_object(raw: bytes) -> tuple[Json, dict[str, bytes]]:
@@ -165,15 +367,35 @@ class Preview:
         self.guard = Lock()
         self.failed = self.locked_until = 0
         self.day = (int(time.time()) - EPOCH) // 86400
+        self.minute = {"bedtime": 1270, "school": 790}.get(scenario, 720)
         self.port = 0
-        self.default_limit = 90
-        self.override: int | None = None  # -1 represents unlimited.
+        self.rule_model = {
+            "week": [{"mode": "limit", "minutes": 90} for _ in range(7)],
+            "today_override_present": False, "today_override_day_index": 0,
+            "today_override_mode": "limit", "today_override_minutes": 60,
+            "scheduled_override_enabled": False, "scheduled_override_start_day_index": 0,
+            "scheduled_override_end_day_index": 0, "scheduled_override_mode": "limit",
+            "scheduled_override_minutes": 60, "holiday_enabled": False, "holiday_mode": "unlimited",
+            "holiday_minutes": 120, "makeup_workday_mode": "limit", "makeup_workday_minutes": 60,
+            "daily_buffer_minutes": 0, "bedtime_enabled": True,
+            "bedtime_week": [bedtime_window(True, 1260, 420) for _ in range(7)],
+            "bedtime_calendar_enabled": False, "bedtime_scheduled_present": False,
+            "bedtime_scheduled_start_day_index": 0, "bedtime_scheduled_end_day_index": 0,
+            "school": {"enabled": True, "pause_on_holidays": False,
+                       "days": [[[780, 840]] for _ in range(7)],
+                       "date": {"mode": 0, "start": 0, "end": 0, "windows": []}},
+            "eye_care_enabled": True, "eye_care_play_minutes": 40, "eye_care_rest_minutes": 5,
+            "force_docked": scenario == "dock", "undocked_limit_enabled": True, "undocked_daily_minutes": 30,
+        }
+        for prefix, (mode, enabled, start, end) in BEDTIME_SPECIALS.items():
+            self.rule_model.update(bedtime_fields(prefix, mode, bedtime_window(enabled, start, end)))
         self.used = 35
         self.disabled = scenario == "disabled"
-        self.bed_skipped = self.school_skipped = self.waived = False
-        self.bed_id = self.day * 1440 + 1260
-        self.school_id = self.day * 1440 + 780
+        self.waived = False
+        self.bed_skip = 0
+        self.school_skips: set[int] = set()
         self.break_id = self.day * (1 << 32) + 1
+        self.eye_used = 12
         self.rest_end = time.monotonic() + 300 if scenario == "eye_care" else 0
         self.activity: list[Json] = []
         self.record("today_add", 15, int(time.time()) - 1200)
@@ -255,52 +477,146 @@ class Preview:
                               "action": action, "minutes": minutes, "effective_minutes": minutes})
         del self.activity[:-30]
 
-    def rules(self) -> Json:
-        return {
-            "version": 2, "week": [{"mode": "limit", "minutes": self.default_limit} for _ in range(7)],
-            "today_override_present": self.override is not None, "today_override_day_index": self.day,
-            "today_override_mode": "unlimited" if self.override == -1 else "limit",
-            "today_override_minutes": max(0, self.override or 0),
-            "bedtime_enabled": True, "eye_care_enabled": True, "eye_care_play_minutes": 40,
-            "eye_care_rest_minutes": 5, "force_docked": self.scenario == "dock",
-            "undocked_limit_enabled": True, "undocked_daily_minutes": 30,
-        }
+    def allowance(self, day: int) -> Json:
+        rules = self.rule_model
+        covered, day_type = calendar_day(day)
+        if rules["today_override_present"] and rules["today_override_day_index"] == day:
+            prefix, source = "today_override", "today_override"
+        elif (rules["scheduled_override_enabled"] and
+              rules["scheduled_override_start_day_index"] <= day <= rules["scheduled_override_end_day_index"]):
+            prefix, source = "scheduled_override", "scheduled_override"
+        elif rules["holiday_enabled"] and day_type == "statutory_holiday":
+            prefix, source = "holiday", day_type
+        elif rules["holiday_enabled"] and day_type == "makeup_workday":
+            prefix, source = "makeup_workday", day_type
+        else:
+            prefix, source = "", "weekly"
+        rule = ({"mode": rules[f"{prefix}_mode"], "minutes": rules[f"{prefix}_minutes"]}
+                if prefix else rules["week"][weekday(day)])
+        return {"day_index": day, "mode": 2 if rule["mode"] == "unlimited" else 1, "minutes": rule["minutes"],
+                "rule_source": source, "calendar_covered": covered}
+
+    def bedtime_on(self, day: int) -> Json:
+        rules = self.rule_model
+        source = "weekly"
+        prefix = ""
+        _, day_type = calendar_day(day)
+        if (rules["bedtime_scheduled_present"] and
+            rules["bedtime_scheduled_start_day_index"] <= day <= rules["bedtime_scheduled_end_day_index"]):
+            prefix, source = "bedtime_scheduled", "scheduled_override"
+        elif rules["bedtime_calendar_enabled"] and day_type == "statutory_holiday":
+            prefix, source = "bedtime_holiday", day_type
+        elif rules["bedtime_calendar_enabled"] and day_type == "makeup_workday":
+            prefix, source = "bedtime_makeup", day_type
+        window = rules["bedtime_week"][weekday(day)]
+        mode = rules[f"{prefix}_mode"] if prefix else "inherit"
+        if mode == "custom":
+            window = {key: rules[f"{prefix}_{key}"] for key in window}
+        if mode == "inherit":
+            source = "weekly"
+        return {"available": rules["bedtime_enabled"] and window["enabled"] and mode != "disabled",
+                "window_instance_id": (day << 16) | window["start_minute"], "start_day_index": day,
+                "start_minute": window["start_minute"], "end_minute": window["end_minute"], "source": source}
+
+    def bedtime_state(self) -> Json:
+        windows = [self.bedtime_on(day) for day in range(self.day - 1, self.day + 8)]
+        empty = {"available": False, "window_instance_id": 0, "start_day_index": 0,
+                 "start_minute": 0, "end_minute": 0, "source": "weekly"}
+        yesterday, today = windows[:2]
+        active = empty
+        if today["available"] and today["start_minute"] <= self.minute:
+            active = today
+        elif yesterday["available"] and self.minute < yesterday["end_minute"]:
+            active = yesterday
+        upcoming = [window for window in windows[1:] if window["available"] and
+                    (window["start_day_index"] > self.day or window["start_minute"] > self.minute)]
+        next_window = next((window for window in upcoming if window["window_instance_id"] != self.bed_skip), empty)
+        skipped = next((window for window in [active, *upcoming]
+                        if window["available"] and window["window_instance_id"] == self.bed_skip), empty)
+        return {"enabled": self.rule_model["bedtime_enabled"], "active": active["available"],
+                "skipped": active["available"] and active == skipped,
+                **{key: value for key, value in active.items() if key != "available"},
+                **{f"next_{key}": value for key, value in next_window.items() if key != "source"},
+                "skipped_window": skipped, "official_setting_confirmed": True, "overlay_verified": True,
+                "recovery_phase": "restricted" if active["available"] and active != skipped else "idle"}
+
+    def school_on(self, day: int) -> list[Json]:
+        school = self.rule_model["school"]
+        if not school["enabled"]:
+            return []
+        override = school["date"]
+        if override["mode"] and override["start"] <= day <= override["end"]:
+            windows = override["windows"] if override["mode"] == 2 else []
+        else:
+            _, day_type = calendar_day(day)
+            if school["pause_on_holidays"] and day_type == "statutory_holiday":
+                return []
+            if school["pause_on_holidays"] and day_type == "makeup_workday":
+                windows = school["days"][1]
+            else:
+                windows = school["days"][weekday(day)]
+        return [{"id": SCHOOL_INSTANCE_TAG | (day << 22) | (start << 11) | end,
+                 "day": day, "start": start, "end": end} for start, end in windows]
+
+    def school_state(self) -> Json:
+        days = [self.school_on(day) for day in range(self.day, self.day + 8)]
+        windows = [window for day in days for window in day
+                   if window["day"] > self.day or window["end"] > self.minute]
+        eligible = [window for window in windows if window["id"] not in self.school_skips]
+        current = next((window for window in eligible if window["day"] == self.day and
+                        window["start"] <= self.minute), None)
+        upcoming = next((window for window in eligible if window != current), None)
+        skipped = next((window for window in windows if window["id"] in self.school_skips), None)
+        return {"enabled": self.rule_model["school"]["enabled"], "forecast": [len(day) for day in days[:7]],
+                "current": current, "next": upcoming, "skipped": skipped}
 
     def dashboard(self, now: int) -> Json:
-        limit = self.default_limit if self.override is None else self.override
-        unlimited = limit == -1
-        remaining = max(0, limit - self.used) if not unlimited else -1
-        bed_active = self.scenario == "bedtime"
-        school_active = self.scenario == "school"
-        school_window = {"id": self.school_id, "day": self.day, "start": 780, "end": 840}
+        forecast = [self.allowance(day) for day in range(self.day, self.day + 7)]
+        today = forecast[0]
+        unlimited = today["mode"] == 2
+        remaining = -1 if unlimited else max(0, today["minutes"] - self.used)
+        bedtime, school = self.bedtime_state(), self.school_state()
+        rules = self.rule_model
         rest_seconds = max(0, int(self.rest_end - time.monotonic()))
-        reasons = {"daily_allowance": remaining == 0, "bedtime": bed_active and not self.bed_skipped,
-                   "school": school_active and not self.school_skipped, "eye_care": rest_seconds > 0,
-                   "dock": self.scenario == "dock" and not self.waived}
-        today = {"day_index": self.day, "mode": 2 if unlimited else 1, "minutes": max(0, limit),
-                 "rule_source": "today_override" if self.override is not None else "weekly", "calendar_covered": False}
-        rules = self.rules()
+        undocked = self.scenario == "dock"
+        dock_used = 30 if undocked else 0
+        dock_remaining = max(0, rules["undocked_daily_minutes"] - dock_used)
+        reasons = {"daily_allowance": remaining == 0, "bedtime": bedtime["active"] and not bedtime["skipped"],
+                   "school": school["current"] is not None, "eye_care": rest_seconds > 0,
+                   "dock": undocked and not self.waived and (rules["force_docked"] or
+                                                            (rules["undocked_limit_enabled"] and dock_remaining == 0))}
+        buffer = rules["daily_buffer_minutes"]
+        if reasons["dock"]:
+            buffer_reason = "dock_active"
+        elif reasons["school"]:
+            buffer_reason = "school_active"
+        elif not buffer:
+            buffer_reason = "disabled"
+        elif unlimited:
+            buffer_reason = "today_unlimited"
+        else:
+            buffer_reason = "available"
         state = {
             "day_index": self.day, "restricted_now": int(any(reasons.values()) or self.disabled),
             "blocked_today": int(remaining == 0), "limited_today": int(not unlimited),
             "unrestricted_today": int(unlimited), "remaining_available": not unlimited,
             "remaining_minutes": remaining, "played_minutes_available": True, "played_minutes": self.used,
-            "forecast": [today], "rule_source": today["rule_source"], "restriction_reasons": reasons,
-            "bedtime": {"enabled": True, "active": bed_active, "skipped": self.bed_skipped,
-                        "window_instance_id": self.bed_id if bed_active else 0, "start_minute": 1260, "end_minute": 420,
-                        "next_available": not bed_active, "next_start_minute": 1260, "next_end_minute": 420,
-                        "skipped_window": {"available": self.bed_skipped, "window_instance_id": self.bed_id,
-                                           "start_minute": 1260, "end_minute": 420}},
-            "school": {"enabled": True, "current": school_window if reasons["school"] else None,
-                       "next": None if school_active else school_window,
-                       "skipped": school_window if self.school_skipped else None},
-            "eye_care": {"enabled": True, "phase": "resting" if rest_seconds else "playing", "used_minutes": 40 if rest_seconds else 12,
-                         "play_minutes": 40, "rest_minutes": 5, "rest_remaining_seconds": rest_seconds,
-                         "break_id": self.break_id if rest_seconds else 0},
-            "dock": {"available": True, "operation_mode": "undocked" if self.scenario == "dock" else "docked",
-                     "force_docked": rules["force_docked"], "undocked_limit_enabled": True, "undocked_daily_minutes": 30,
-                     "usage_available": True, "remaining_minutes": 0 if self.scenario == "dock" else 30,
-                     "waived_today": self.waived},
+            "forecast": forecast, "rule_source": today["rule_source"], "restriction_reasons": reasons,
+            "calendar_covered": today["calendar_covered"], "calendar_day_type": calendar_day(self.day)[1],
+            "calendar_option_id": "builtin-cn", "calendar_source": "builtin",
+            "autonomy": {"daily_buffer_minutes": buffer, "claimed_today": False,
+                         "available": buffer_reason == "available", "reason": buffer_reason},
+            "bedtime": bedtime, "school": school,
+            "eye_care": {"enabled": rules["eye_care_enabled"],
+                         "phase": "resting" if rest_seconds else "playing" if rules["eye_care_enabled"] else "off",
+                         "used_minutes": rules["eye_care_play_minutes"] if rest_seconds else self.eye_used,
+                         "play_minutes": rules["eye_care_play_minutes"], "rest_minutes": rules["eye_care_rest_minutes"],
+                         "rest_remaining_seconds": rest_seconds, "break_id": self.break_id if rest_seconds else 0},
+            "dock": {"available": True, "operation_mode": "undocked" if undocked else "docked",
+                     "force_docked": rules["force_docked"], "undocked_limit_enabled": rules["undocked_limit_enabled"],
+                     "undocked_daily_minutes": rules["undocked_daily_minutes"], "dock_supported_available": True,
+                     "dock_supported": True, "usage_available": True, "used_minutes": dock_used,
+                     "remaining_minutes": dock_remaining, "waived_today": self.waived},
         }
         return {"ok": True, "state": state, "setup": {"phase": "active"}, "environment": None, "recent_events": [],
                 "rules_sha256": sha256(encode(rules)), "rules_summary": {**rules, "today": today},
@@ -339,10 +655,16 @@ class Preview:
             raise ProtocolError(101)
         if kind not in ACTIONS:
             raise ProtocolError(605)
-        self.validate_args(kind, args)
+        inner_hash = request.get(HASH_FIELD, "")
+        if (any(contains_rules_hash(value) for name, value in request.items() if name != HASH_FIELD)
+            or (inner_hash != "" and not is_hex(inner_hash, 64))
+            or (kind in RULE_EDIT_ACTIVITY and not inner_hash)
+            or (inner_hash and inner_hash.lower() != rules_hash.lower())):
+            raise ProtocolError(101)
+        changes = self.validate_args(kind, args)
         if day and day != self.day:
             raise ProtocolError(103)
-        if rules_hash and not hmac.compare_digest(rules_hash.lower(), sha256(encode(self.rules()))):
+        if rules_hash and not hmac.compare_digest(rules_hash.lower(), sha256(encode(self.rule_model))):
             raise ProtocolError(606)
         self.nonces[nonce.lower()] = now + 600
         session.seq = seq
@@ -351,7 +673,7 @@ class Preview:
             if self.results[request_id].payload_raw != payload_raw:
                 return 409, {"ok": False, "reason": "request_id_conflict"}
             return self.lookup(request_id, include_id=True)
-        code = self.apply(kind, args, now)
+        code = self.apply(kind, args, now, changes)
         receipt = {"version": 1, "request_id": request_id, "type": kind, "status": "error" if code else "ok",
                    "state": self.dashboard(now)["state"]}
         if code:
@@ -360,59 +682,128 @@ class Preview:
         return self.lookup(request_id, include_id=True)
 
     @staticmethod
-    def validate_args(kind: str, args: Json) -> None:
+    def validate_args(kind: str, args: Json) -> Json:
         fields = {
             "add_today_minutes": ("minutes", 1, 1440), "set_today_limit": ("minutes", 1, 1440),
             "skip_bedtime": ("window_instance_id", 1, (1 << 64) - 1),
             "clear_bedtime_skip": ("window_instance_id", 1, (1 << 64) - 1),
-            "skip_school": ("window_instance_id", 1, (1 << 64) - 1),
-            "clear_school_skip": ("window_instance_id", 1, (1 << 64) - 1),
+            "skip_school": ("window_instance_id", SCHOOL_INSTANCE_TAG, (1 << 39) - 1),
+            "clear_school_skip": ("window_instance_id", SCHOOL_INSTANCE_TAG, (1 << 39) - 1),
             "skip_eye_care_break": ("break_id", 1, (1 << 64) - 1),
             "waive_dock_policy_today": ("expected_day_index", 1, 65535),
         }
         if kind in fields:
             key, low, high = fields[kind]
-            if not integer(args.get(key), low, high):
+            validated_int(args.get(key), low, high)
+        if kind == "set_weekly_template":
+            week = args.get("days")
+            if not isinstance(week, list) or len(week) != 7:
                 raise ProtocolError(101)
+            return {"week": [validated_day_rule(day) for day in week]}
+        if kind == "set_scheduled_override":
+            enabled = validated_bool(args.get("enabled"))
+            start, end = validated_range(args.get("start_day_index"), args.get("end_day_index")) if enabled else (0, 0)
+            rule = validated_day_rule(args.get("rule")) if enabled else {"mode": "limit", "minutes": 60}
+            return {"scheduled_override_enabled": enabled, "scheduled_override_start_day_index": start,
+                    "scheduled_override_end_day_index": end, "scheduled_override_mode": rule["mode"],
+                    "scheduled_override_minutes": rule["minutes"]}
+        if kind == "set_holiday_policy":
+            holiday = validated_day_rule(args.get("holiday_rule"))
+            makeup = validated_day_rule(args.get("makeup_workday_rule"))
+            return {"holiday_enabled": validated_bool(args.get("enabled")),
+                    "holiday_mode": holiday["mode"], "holiday_minutes": holiday["minutes"],
+                    "makeup_workday_mode": makeup["mode"], "makeup_workday_minutes": makeup["minutes"]}
+        if kind == "set_autonomy_policy":
+            minutes = validated_int(args.get("daily_buffer_minutes"), 0, 15)
+            if minutes not in (0, 5, 10, 15):
+                raise ProtocolError(101)
+            return {"daily_buffer_minutes": minutes}
+        if kind == "set_bedtime_policy":
+            return validated_bedtime(args)
+        if kind == "set_school_policy":
+            return {"school": validated_school(args.get("school"))}
+        if kind == "set_eye_care_policy":
+            return {"eye_care_enabled": validated_bool(args.get("enabled")),
+                    "eye_care_play_minutes": validated_int(args.get("play_minutes"), 1, 240),
+                    "eye_care_rest_minutes": validated_int(args.get("rest_minutes"), 1, 60)}
+        if kind == "set_dock_policy":
+            return {"force_docked": validated_bool(args.get("force_docked")),
+                    "undocked_limit_enabled": validated_bool(args.get("undocked_limit_enabled")),
+                    "undocked_daily_minutes": validated_int(args.get("undocked_daily_minutes"), 0, 1440)}
+        return {}
 
-    def apply(self, kind: str, args: Json, now: int) -> int:
+    def apply(self, kind: str, args: Json, now: int, changes: Json) -> int:
         if self.disabled and kind not in {"status", "skip_bedtime", "skip_school",
                                          "waive_dock_policy_today", "skip_eye_care_break"}:
             return 300
+        rules = self.rule_model
+        if kind in RULE_EDIT_ACTIVITY:
+            bedtime_was_active = kind == "set_bedtime_policy" and self.bedtime_state()["active"]
+            old_rest_minutes = rules["eye_care_rest_minutes"]
+            rules.update(changes)
+            if kind == "set_bedtime_policy" and args["activation"] == "next_window" and not bedtime_was_active:
+                self.bed_skip = self.bedtime_state()["window_instance_id"]
+            if kind == "set_school_policy":
+                self.school_skips.intersection_update(window["id"] for day in range(self.day, self.day + 8)
+                                                      for window in self.school_on(day)
+                                                      if day > self.day or window["end"] > self.minute)
+            if kind == "set_eye_care_policy":
+                if not rules["eye_care_enabled"]:
+                    self.rest_end = 0
+                    self.eye_used = 0
+                elif self.rest_end > time.monotonic():
+                    self.rest_end += (rules["eye_care_rest_minutes"] - old_rest_minutes) * 60
+            self.record(RULE_EDIT_ACTIVITY[kind], 0, now)
+            return 0
         mins = args.get("minutes", 0)
         if kind == "add_today_minutes":
             reasons = self.dashboard(now)["state"]["restriction_reasons"]
             for reason, code in (("bedtime", 317), ("school", 331), ("dock", 326), ("eye_care", 324)):
                 if reasons[reason]:
                     return code
-            base = self.default_limit if self.override is None else self.used if self.override == -1 else self.override
-            self.override = min(1440, max(base, self.used) + min(mins, 240))
+            today = self.allowance(self.day)
+            base = self.used if today["mode"] == 2 else max(today["minutes"], self.used)
+            rules.update(today_override_present=True, today_override_day_index=self.day,
+                         today_override_mode="limit", today_override_minutes=min(1440, base + min(mins, 240)))
             self.record("today_add", min(mins, 240), now)
         elif kind == "set_today_limit":
-            self.override = mins
+            rules.update(today_override_present=True, today_override_day_index=self.day,
+                         today_override_mode="limit", today_override_minutes=mins)
             self.record("today_limit", mins, now)
         elif kind == "disable_today_limit":
-            self.override = -1
+            rules.update(today_override_present=True, today_override_day_index=self.day,
+                         today_override_mode="unlimited", today_override_minutes=0)
             self.record("today_unlimited", 0, now)
         elif kind == "restore_today_policy":
-            self.override = None
+            rules["today_override_present"] = False
             self.record("today_restore", 0, now)
         elif kind in {"skip_bedtime", "clear_bedtime_skip"}:
             skip = kind == "skip_bedtime"
-            if self.scenario != "bedtime" or args["window_instance_id"] != self.bed_id or self.bed_skipped == skip:
+            bedtime = self.bedtime_state()
+            if skip:
+                target = bedtime["window_instance_id"] or bedtime["next_window_instance_id"]
+            else:
+                target = bedtime["skipped_window"]["window_instance_id"]
+            if not target or args["window_instance_id"] != target or (skip and target == self.bed_skip):
                 return 318
-            self.bed_skipped = skip
+            self.bed_skip = target if skip else 0
             self.record("bedtime_skip" if skip else "bedtime_skip_cleared", 0, now)
         elif kind in {"skip_school", "clear_school_skip"}:
             skip = kind == "skip_school"
-            if self.scenario != "school" or args["window_instance_id"] != self.school_id or self.school_skipped == skip:
+            school = self.school_state()
+            target = (school["current"] or school["next"]) if skip else school["skipped"]
+            if not target or args["window_instance_id"] != target["id"]:
                 return 332
-            self.school_skipped = skip
+            if skip:
+                self.school_skips.add(target["id"])
+            else:
+                self.school_skips.remove(target["id"])
             self.record("school_skip" if skip else "school_skip_cleared", 0, now)
         elif kind == "skip_eye_care_break":
             if time.monotonic() >= self.rest_end or args["break_id"] != self.break_id:
                 return 322
             self.rest_end = 0
+            self.eye_used = 0
             self.record("eye_care_skip", 0, now)
         elif kind == "waive_dock_policy_today":
             if args["expected_day_index"] != self.day:

@@ -95,6 +95,7 @@ PtcErrorCode ptc_remote_auth_verify_http(PtcRemoteAuthState *state, const char *
     uint8_t session_key_out[32]);
 
 bool ptc_remote_request_allowed_lan_v1(PtcRequestType type);
+bool ptc_remote_request_requires_rules_hash(PtcRequestType type);
 bool ptc_remote_extract_raw_object_member(const char *json, const char *member_name,
     const char **start_out, size_t *len_out);
 PtcErrorCode ptc_remote_verify_action_envelope(PtcRemoteAuthState *state, const char *session_id,

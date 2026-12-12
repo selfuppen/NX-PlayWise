@@ -352,6 +352,193 @@ static void fuzz_json(void)
     }
 }
 
+#define HASH_FIELD "\"expected_rules_sha256\":"
+#define OTHER_HASH "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+#define LIMIT_DAY "{\"mode\":\"limit\",\"minutes\":60}"
+#define BEDTIME_DAY "{\"enabled\":true,\"start_minute\":1260,\"end_minute\":420}"
+#define BEDTIME_ARGS(days) "{\"bedtime_enabled\":true,\"bedtime_days\":[" days "]," \
+    "\"bedtime_calendar_enabled\":false,\"bedtime_holiday_mode\":\"inherit\"," \
+    "\"bedtime_makeup_mode\":\"inherit\",\"bedtime_scheduled_present\":false,\"activation\":\"next_window\"}"
+
+static void fuzz_stage2_rules(void)
+{
+    static const struct {
+        const char *kind, *args;
+    } edits[] = {
+        {"set_weekly_template", "{\"days\":[" LIMIT_DAY "," LIMIT_DAY "," LIMIT_DAY "," LIMIT_DAY ","
+            LIMIT_DAY "," LIMIT_DAY "," LIMIT_DAY "]}"},
+        {"set_scheduled_override", "{\"enabled\":true,\"start_day_index\":2380,\"end_day_index\":2381,"
+            "\"rule\":" LIMIT_DAY "}"},
+        {"set_holiday_policy", "{\"enabled\":true,\"holiday_rule\":" LIMIT_DAY ",\"makeup_workday_rule\":" LIMIT_DAY "}"},
+        {"set_autonomy_policy", "{\"daily_buffer_minutes\":15}"},
+        {"set_bedtime_policy", BEDTIME_ARGS(BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY ","
+            BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY)},
+        {"set_school_policy", "{\"school\":{\"enabled\":true,\"pause_on_holidays\":true,"
+            "\"days\":[[[480,540],[600,660]],[],[],[],[],[],[]],"
+            "\"date\":{\"mode\":2,\"start\":2380,\"end\":2380,\"windows\":[[750,780]]}}}"},
+        {"set_eye_care_policy", "{\"enabled\":true,\"play_minutes\":30,\"rest_minutes\":8}"},
+        {"set_dock_policy", "{\"force_docked\":false,\"undocked_limit_enabled\":true,\"undocked_daily_minutes\":45}"},
+    };
+    static const char *const bad_school_windows[] = {
+        "[[0,1441]]", "[[-1,60]]", "[[1,65536]]", "[[1,18446744073709551616]]", "[[1,1.5]]",
+        "[[480,540],[539,600]]", "[[0,1],[2,3],[4,5],[6,7]]", "[[[480],540]]", "[{\"start\":480}]",
+    };
+    static const char *const bad_bedtime_days[] = {
+        "{\"enabled\":true,\"start_minute\":420,\"end_minute\":420}",
+        "{\"enabled\":true,\"start_minute\":1440,\"end_minute\":420}",
+        "{\"enabled\":true,\"start_minute\":1260,\"end_minute\":65536}",
+        "{\"enabled\":true,\"start_minute\":1000,\"end_minute\":900},"
+            "{\"enabled\":true,\"start_minute\":800,\"end_minute\":400}",
+        "[]",
+    };
+    static const char client_nonce[] = "0102030405060708";
+    static const char digest[] = HASH_FIELD "\"" RULES_HASH "\",";
+    static const char escaped_digest[] = "\"\\u0065xpected_rules_sha256\":\"\\u0041" RULES_HASH "\",";
+    static const char matching_escaped_digest[] =
+        "\"\\u0065xpected_rules_sha256\":\"\\u0041"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",";
+    PtcRemoteAuthState baseline;
+    struct {
+        unsigned char prefix[16];
+        PtcRemoteAuthState state;
+        unsigned char suffix[16];
+    } auth;
+    struct {
+        unsigned char prefix[16];
+        PtcRemoteVerifiedAction action;
+        unsigned char suffix[16];
+    } output;
+    struct {
+        unsigned char prefix[16];
+        char text[PTC_IPC_MAX_REQUEST_SIZE + 512u];
+        unsigned char suffix[16];
+    } wire;
+    unsigned char entropy[32] = {2};
+    uint8_t lan_key[32], key[32];
+    char challenge_id[33], challenge[33], session[33], proof[65], signature[65];
+    size_t session_slot = 0;
+    int64_t expires;
+
+    suite = "stage 2 rules";
+    seed = UINT64_C(0xb033ede8f4572c1d);
+    ptc_remote_auth_init(&baseline);
+    CHECK(ptc_remote_derive_lan_key(SECRET, DEVICE, lan_key));
+    CHECK(ptc_remote_auth_issue_challenge(&baseline, NOW, entropy, challenge_id, challenge, &expires) == PTC_ERR_OK);
+    CHECK(ptc_remote_compute_session_proof(lan_key, DEVICE, challenge_id, challenge, client_nonce, proof));
+    CHECK(ptc_remote_auth_exchange_session(&baseline, lan_key, DEVICE, DEVICE, challenge_id,
+        client_nonce, proof, NOW, entropy, session, &expires, NULL) == PTC_ERR_OK);
+    CHECK(ptc_remote_derive_session_key(lan_key, session, challenge, client_nonce, key));
+    while (session_slot < COUNT(baseline.sessions) && strcmp(baseline.sessions[session_slot].id, session))
+        ++session_slot;
+    CHECK(session_slot < COUNT(baseline.sessions));
+
+    for (iteration = 0; iteration < 1280; ++iteration) {
+        unsigned variant = iteration % 16u;
+        size_t edit = iteration / 16u % COUNT(edits);
+        const char *kind = edits[edit].kind, *args = edits[edit].args;
+        const char *inner = digest, *extra = "", *current = RULES_HASH;
+        size_t target_size = 0, length;
+        char mutated_args[1024], payload[PTC_IPC_MAX_REQUEST_SIZE + 2u];
+        PtcRemoteEnvelopeMeta meta = {DEVICE, "req-1", NOW, "a1b2c3d4e5f60708", 1, 2380, RULES_HASH};
+        PtcErrorCode expected = PTC_ERR_BAD_REQUEST, result;
+        int written;
+        switch (variant) {
+        case 0: expected = PTC_ERR_OK; break;
+        case 1: break; /* Flip a byte after signing. */
+        case 2: break; /* Truncate at a fixed-seed offset. */
+        case 3: target_size = PTC_IPC_MAX_REQUEST_SIZE; expected = PTC_ERR_OK; break;
+        case 4: target_size = PTC_IPC_MAX_REQUEST_SIZE + 1u; break;
+        case 5: inner = ""; break;
+        case 6: meta.expected_rules_sha256 = ""; break;
+        case 7: inner = HASH_FIELD "\"" OTHER_HASH "\","; break;
+        case 8: inner = matching_escaped_digest; expected = PTC_ERR_OK; break;
+        case 9: extra = "," HASH_FIELD "\"" RULES_HASH "\""; break;
+        case 10:
+            inner = HASH_FIELD "\"" RULES_HASH "\"," HASH_FIELD "\"" RULES_HASH "\",";
+            if (pick(2)) inner = HASH_FIELD "\"" RULES_HASH "\"," "\"\\u0065xpected_rules_sha256\":\"\",";
+            break;
+        case 11:
+            inner = "\"nested\":{" HASH_FIELD "\"" RULES_HASH "\"},";
+            if (pick(2)) inner = HASH_FIELD "\"" RULES_HASH "\",\"nested\":{\"\\u0065xpected_rules_sha256\":\"\"},";
+            break;
+        case 12:
+            kind = "set_school_policy";
+            written = snprintf(mutated_args, sizeof(mutated_args),
+                "{\"school\":{\"enabled\":true,\"pause_on_holidays\":true,\"days\":[%s,[],[],[],[],[],[]],"
+                "\"date\":{\"mode\":0,\"start\":0,\"end\":0,\"windows\":[]}}}",
+                bad_school_windows[(iteration / 16u) % COUNT(bad_school_windows)]);
+            CHECK(written > 0 && (size_t)written < sizeof(mutated_args));
+            args = mutated_args;
+            break;
+        case 13:
+            kind = "set_bedtime_policy";
+            written = snprintf(mutated_args, sizeof(mutated_args), BEDTIME_ARGS("%s," BEDTIME_DAY ","
+                BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY),
+                bad_bedtime_days[(iteration / 16u) % COUNT(bad_bedtime_days)]);
+            CHECK(written > 0 && (size_t)written < sizeof(mutated_args));
+            args = mutated_args;
+            break;
+        case 14: current = OTHER_HASH; expected = PTC_ERR_REMOTE_RULES_CONFLICT; break;
+        case 15:
+            kind = "status";
+            args = "{}";
+            if (pick(2)) {
+                inner = escaped_digest;
+            } else {
+                inner = "";
+                meta.expected_rules_sha256 = "";
+                expected = PTC_ERR_OK;
+            }
+            break;
+        }
+        written = snprintf(payload, sizeof(payload),
+            "{\"version\":1,\"request_id\":\"req-1\",\"type\":\"%s\",\"created_at\":1,%s\"payload\":%s}",
+            kind, inner, args);
+        CHECK(written > 0 && (size_t)written < sizeof(payload));
+        length = (size_t)written;
+        if (target_size) {
+            CHECK(length < target_size && target_size < sizeof(payload));
+            memset(payload + length - 1u, ' ', target_size - length);
+            payload[target_size - 1u] = '}';
+            payload[target_size] = '\0';
+            length = target_size;
+        }
+        CHECK(ptc_remote_compute_envelope_signature(key, &meta, payload, length, signature));
+        if (variant == 1) flip_byte(payload + 1, length - 2u);
+        memset(&wire, CANARY, sizeof(wire));
+        written = snprintf(wire.text, sizeof(wire.text),
+            "{\"envelope_version\":1,\"device_id\":\"" DEVICE "\",\"request_id\":\"req-1\","
+            "\"timestamp\":%" PRId64 ",\"nonce\":\"%s\",\"seq\":1,\"expected_day_index\":2380,"
+            HASH_FIELD "\"%s\",\"payload\":%s,\"signature\":\"%s\"%s}",
+            NOW, meta.nonce, meta.expected_rules_sha256, payload, signature, extra);
+        CHECK(written > 0 && (size_t)written < sizeof(wire.text));
+        if (variant == 2) wire.text[pick((size_t)written)] = '\0';
+
+        memset(&auth, CANARY, sizeof(auth));
+        memset(&output, CANARY, sizeof(output));
+        memcpy(&auth.state, &baseline, sizeof(baseline));
+        result = ptc_remote_verify_action_envelope(&auth.state, session, DEVICE, 2380, current,
+            wire.text, NOW, &output.action);
+        CHECK(result == expected || (variant == 1 && result == PTC_ERR_REMOTE_AUTH_INVALID));
+        if (expected == PTC_ERR_OK) {
+            CHECK(auth.state.sessions[session_slot].last_seq == 1);
+            CHECK(!strcmp(output.action.payload_json, payload));
+            CHECK(output.action.request.type == ptc_request_type_from_string(kind));
+            CHECK(ptc_remote_verify_action_envelope(&auth.state, session, DEVICE, 2380, current,
+                wire.text, NOW, &output.action) == PTC_ERR_REMOTE_REPLAY_DETECTED);
+        } else {
+            CHECK(auth.state.sessions[session_slot].last_seq == 0);
+            CHECK(memcmp(&auth.state, &baseline, sizeof(baseline)) == 0);
+        }
+        canary(auth.prefix, sizeof(auth.prefix));
+        canary(auth.suffix, sizeof(auth.suffix));
+        canary(output.prefix, sizeof(output.prefix));
+        canary(output.suffix, sizeof(output.suffix));
+        canary(wire.prefix, sizeof(wire.prefix));
+        canary(wire.suffix, sizeof(wire.suffix));
+    }
+}
+
 static void put(const char *path, const char *text)
 {
     CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, path, text));
@@ -453,6 +640,7 @@ int main(void)
     fuzz_http();
     fuzz_json();
     fuzz_local_data();
-    puts("PASS: net fuzz (2400 HTTP, 2400 JSON/action, 1200 local data)");
+    fuzz_stage2_rules();
+    puts("PASS: net fuzz (2400 HTTP, 2400 JSON/action, 1200 local data, 1280 stage 2 rules)");
     return 0;
 }

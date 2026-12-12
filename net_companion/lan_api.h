@@ -54,7 +54,6 @@ typedef struct {
     bool identity_ready;
     bool backend_ready;
     bool quiescing;
-    PtcRemoteVerifiedAction verified;
     PtcNetSnapshotScratch snapshot;
     char receipt[PTC_IPC_MAX_RESULT_SIZE + 1u];
 } PtcNetApi;

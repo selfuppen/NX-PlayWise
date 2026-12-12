@@ -41,6 +41,10 @@ ACTIONS = f"{API}/actions"
 HEALTH = f"{API}/health"
 RESULTS = f"{API}/results"
 WEEK = [{"mode": "limit", "minutes": 60} for _ in range(7)]
+RULE_EDITS = {
+    "set_weekly_template", "set_scheduled_override", "set_holiday_policy", "set_autonomy_policy",
+    "set_bedtime_policy", "set_school_policy", "set_eye_care_policy", "set_dock_policy",
+}
 BEDTIME = {
     "bedtime_enabled": True,
     "bedtime_calendar_enabled": False,
@@ -342,18 +346,26 @@ class Client:
     def action(self, request_id: str, kind: str, arguments: JsonObject | None = None, *,
                day: int = DAY, rules_hash: str = "", action_nonce: str | None = None,
                http_nonce: str | None = None, seq: int | None = None,
-               envelope_timestamp: int | None = None) -> Response:
+               envelope_timestamp: int | None = None, inner_rules_hash: str | None = None,
+               omit_inner_rules_hash: bool = False, omit_outer_rules_hash: bool = False) -> Response:
         if seq is None:
             self.seq += 1
             seq = self.seq
         # Keep spaces and field order in the actual bytes signed and sent.
-        payload = json_bytes({"version": 1, "request_id": request_id, "type": kind,
-                              "created_at": self.now, "payload": arguments or {}})
+        request = {"version": 1, "request_id": request_id, "type": kind,
+                   "created_at": self.now, "payload": arguments or {}}
+        if inner_rules_hash is None and kind in RULE_EDITS and rules_hash:
+            inner_rules_hash = rules_hash
+        if inner_rules_hash is not None and not omit_inner_rules_hash:
+            request["expected_rules_sha256"] = inner_rules_hash
+        payload = json_bytes(request)
         meta = {"envelope_version": 1, "device_id": DEVICE, "request_id": request_id,
                 "timestamp": self.now if envelope_timestamp is None else envelope_timestamp,
                 "nonce": action_nonce or self.nonce(), "seq": seq,
                 "expected_day_index": day, "expected_rules_sha256": rules_hash}
         signature = envelope_signature(self.key, meta, payload)
+        if omit_outer_rules_hash:
+            del meta["expected_rules_sha256"]
         body = (json_bytes(meta)[:-1] + b', "payload": ' + payload
                 + b', "signature": "' + signature.encode("ascii") + b'"}')
         return self.request("POST", ACTIONS, body, signed=True, nonce=http_nonce)
@@ -547,6 +559,275 @@ def test_dashboard_and_actions(client: Client) -> None:
     assert restored["restriction_reasons"]["bedtime"] is True
 
 
+def test_stage2_rules_and_conflicts(client: Client) -> None:
+    rules_path = client.root / "rules.json"
+
+    def replace_rules_with_same_mtime(raw: bytes) -> None:
+        # The backend's parsed rules cache compares whole-second mtimes.
+        previous = rules_path.stat()
+        replace_bytes(rules_path, raw)
+        os.utime(rules_path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+
+    def limit(minutes: int) -> JsonObject:
+        return {"mode": "limit", "minutes": minutes}
+
+    def window(start: int, end: int) -> JsonObject:
+        return {"enabled": True, "start_minute": start, "end_minute": end}
+
+    edits = {
+        "set_weekly_template": {"days": [*WEEK[:2], limit(105), *WEEK[3:6],
+                                         {"mode": "unlimited", "minutes": 0}]},
+        "set_scheduled_override": {"enabled": True, "start_day_index": DAY, "end_day_index": DAY,
+                                   "rule": limit(75)},
+        "set_holiday_policy": {"enabled": True, "holiday_rule": limit(180), "makeup_workday_rule": limit(45)},
+        "set_autonomy_policy": {"daily_buffer_minutes": 15},
+        "set_bedtime_policy": {
+            **BEDTIME, "bedtime_days": BEDTIME_WEEK, "bedtime_calendar_enabled": True,
+            "bedtime_holiday_mode": "custom", "bedtime_holiday_enabled": True,
+            "bedtime_holiday_start_minute": 1320, "bedtime_holiday_end_minute": 450,
+            "bedtime_makeup_mode": "custom", "bedtime_makeup_enabled": True,
+            "bedtime_makeup_start_minute": 1200, "bedtime_makeup_end_minute": 390,
+            "bedtime_scheduled_present": True, "bedtime_scheduled_start_day_index": DAY,
+            "bedtime_scheduled_end_day_index": DAY, "bedtime_scheduled_mode": "custom",
+            "bedtime_scheduled_enabled": True, "bedtime_scheduled_start_minute": 700,
+            "bedtime_scheduled_end_minute": 420, "activation": "next_window",
+        },
+        "set_school_policy": {"school": {"enabled": True, "pause_on_holidays": True,
+                                         "days": [[[480, 540], [600, 660]]] * 7,
+                                         "date": {"mode": 2, "start": DAY, "end": DAY,
+                                                  "windows": [[750, 780], [800, 840], [855, 900]]}}},
+        "set_eye_care_policy": {"enabled": True, "play_minutes": 30, "rest_minutes": 8},
+        "set_dock_policy": {"force_docked": False, "undocked_limit_enabled": True, "undocked_daily_minutes": 45},
+    }
+    assert set(edits) == RULE_EDITS
+    rules = json.loads(rules_path.read_bytes())
+    rules.update(bedtime_enabled=False, eye_care_enabled=False, force_docked=False)
+    rules["school"]["enabled"] = False
+    replace_bytes(rules_path, json_bytes(rules))
+    original = rules_path.read_bytes()
+
+    client.handshake()
+    view = client.dashboard()
+    for kind, code, reason in (
+        ("set_bedtime_policy", 319, "bedtime_confirmation_required"),
+        ("set_school_policy", 319, "bedtime_confirmation_required"),
+        ("set_eye_care_policy", 323, "eye_care_confirmation_required"),
+        ("set_dock_policy", 328, "dock_confirmation_required"),
+    ):
+        request_id = f"unconfirmed-{kind}"
+        result = receipt(client.action(request_id, kind, edits[kind], rules_hash=view["rules_sha256"]),
+                         request_id, kind, error=True)
+        assert (result["error"]["code"], result["error"]["reason"]) == (code, reason), result
+        assert rules_path.read_bytes() == original
+    assert not (client.root / "overlay" / "ready.json").exists()
+    confirmation = dict(
+        bedtime_confirmed_environment=hashlib.sha256((client.root / "environment.json").read_bytes()).hexdigest(),
+        bedtime_confirmation_version=1, bedtime_official_setting_confirmed_at=NOW,
+        bedtime_overlay_risk_accepted=True,
+    )
+    rules.update(confirmation)
+    replace_rules_with_same_mtime(json_bytes(rules))
+    view = client.dashboard()
+
+    def save(request_id: str, kind: str, args: JsonObject) -> JsonObject:
+        nonlocal view
+        old_hash = view["rules_sha256"]
+        response = receipt(client.action(request_id, kind, args, rules_hash=old_hash), request_id, kind)
+        assert client.result(request_id).json(200)["receipt"] == response
+        view = client.dashboard()
+        raw = rules_path.read_bytes()
+        assert view["rules_sha256"] == hashlib.sha256(raw).hexdigest() != old_hash
+        saved = json.loads(raw)
+        assert {key: saved[key] for key in confirmation} == confirmation
+        summary = view["rules_summary"]
+        assert summary["today"] == view["state"]["forecast"][0]
+        assert all(saved[key] == value for key, value in summary.items() if key != "today")
+        return saved
+
+    def allowance(source: str, minutes: int) -> None:
+        state = view["state"]
+        assert (state["rule_source"], state["remaining_minutes"]) == (source, minutes), state
+        forecast = state["forecast"]
+        assert [day["day_index"] for day in forecast] == list(range(state["day_index"], state["day_index"] + 7))
+        assert (forecast[0]["rule_source"], forecast[0]["minutes"]) == (source, minutes), forecast
+
+    kind = "set_weekly_template"
+    assert save("weekly", kind, edits[kind])["week"] == edits[kind]["days"]
+    allowance("weekly", 105)
+    assert view["state"]["forecast"][4]["mode"] == 2  # Saturday.
+
+    kind = "set_scheduled_override"
+    saved = save("schedule", kind, edits[kind])
+    assert saved["scheduled_override_enabled"] and saved["scheduled_override_minutes"] == 75
+    assert saved["scheduled_override_start_day_index"] == saved["scheduled_override_end_day_index"] == DAY
+    allowance("scheduled_override", 75)
+    assert save("clear-schedule", kind, {"enabled": False})["scheduled_override_enabled"] is False
+    allowance("weekly", 105)
+
+    kind = "set_holiday_policy"
+    saved = save("holiday", kind, edits[kind])
+    assert (saved["holiday_enabled"], saved["holiday_mode"], saved["holiday_minutes"],
+            saved["makeup_workday_mode"], saved["makeup_workday_minutes"]) == (True, "limit", 180, "limit", 45)
+    allowance("weekly", 105)
+
+    kind = "set_autonomy_policy"
+    for minutes in (15, 0):
+        saved = save(f"buffer-{minutes}", kind, {"daily_buffer_minutes": minutes})
+        assert saved["daily_buffer_minutes"] == view["state"]["autonomy"]["daily_buffer_minutes"] == minutes
+
+    kind = "set_bedtime_policy"
+    bedtime = edits[kind]
+    saved = save("bedtime-next", kind, bedtime)
+    assert saved["bedtime_week"] == bedtime["bedtime_days"]
+    assert all(saved[key] == value for key, value in bedtime.items() if key.startswith("bedtime_")
+               and key != "bedtime_days")
+    state = view["state"]["bedtime"]
+    assert state["official_setting_confirmed"] is True and state["overlay_verified"] is False
+    assert state["active"] is True and state["skipped"] is True, state
+    assert (state["source"], state["start_minute"], state["end_minute"]) == ("scheduled_override", 700, 420)
+    saved = save("bedtime-now", kind, {**bedtime, "bedtime_scheduled_start_minute": 705,
+                                      "bedtime_days": [window(1275, 405)] * 7, "activation": "immediate"})
+    state = view["state"]["bedtime"]
+    assert saved["bedtime_week"] == [window(1275, 405)] * 7
+    assert state["enabled"] and state["active"] and not state["skipped"]
+    assert state["start_minute"] == saved["bedtime_scheduled_start_minute"] == 705
+    assert view["state"]["restriction_reasons"]["bedtime"]
+    saved = save("bedtime-later", kind, {**bedtime, "bedtime_scheduled_start_minute": 1215,
+                                        "bedtime_days": saved["bedtime_week"], "activation": "immediate"})
+    state = view["state"]["bedtime"]
+    assert not state["active"] and not view["state"]["restriction_reasons"]["bedtime"]
+    assert state["next_start_minute"] == saved["bedtime_scheduled_start_minute"] == 1215
+
+    kind = "set_school_policy"
+    assert save("school", kind, edits[kind])["school"] == edits[kind]["school"]
+    school = view["state"]["school"]
+    assert school["enabled"] and school["current"] is None
+    assert (school["next"]["start"], school["next"]["end"]) == (750, 780), school
+    kind = "set_eye_care_policy"
+    save("eye-care", kind, edits[kind])
+    eye = view["state"]["eye_care"]
+    assert (eye["enabled"], eye["play_minutes"], eye["rest_minutes"]) == (True, 30, 8)
+    kind = "set_dock_policy"
+    save("dock", kind, edits[kind])
+    dock = view["state"]["dock"]
+    assert (dock["force_docked"], dock["undocked_limit_enabled"], dock["undocked_daily_minutes"]) == (False, True, 45)
+
+    # Advance beyond the shared nonce retention window before the next batch.
+    client.set_clock(601)
+    client.handshake()
+    old_hash = view["rules_sha256"]
+    rules = json.loads(rules_path.read_bytes())
+    rules["week"][2] = limit(115)
+    external = json_bytes(rules)
+    replace_rules_with_same_mtime(external)
+    kind = "set_autonomy_policy"
+    client.action("stale-edit", kind, edits[kind], rules_hash=old_hash).json(409, 606, "remote_rules_conflict")
+    assert rules_path.read_bytes() == external
+    client.result("stale-edit").json(404, reason="not_found")
+    view = client.dashboard()
+    assert view["rules_sha256"] != old_hash
+    assert save("retry-edit", kind, edits[kind])["week"][2] == limit(115)
+    allowance("weekly", 115)
+
+    current = rules_path.read_bytes()
+    h0 = view["rules_sha256"]
+    nro_week = [limit(80 + i) for i in range(7)]
+    nro_id = "00-nro-weekly"
+    replace_bytes(client.root / "inbox" / "pending" / f"{nro_id}.json", json_bytes({
+        "version": 1, "request_id": nro_id, "type": "set_weekly_template", "created_at": client.now,
+        "payload": {"days": nro_week},
+    }))
+    assert hashlib.sha256(current).hexdigest() == h0 and rules_path.read_bytes() == current
+    lan_id = "zz-lan-autonomy"
+    (client.root / ".test-defer-once").touch()
+    client.action(lan_id, kind, {"daily_buffer_minutes": 5}, rules_hash=h0).json(202)
+    assert rules_path.read_bytes() == current
+    assert all((client.root / "inbox" / "pending" / f"{request_id}.json").is_file()
+               for request_id in (nro_id, lan_id))
+    result = receipt(client.result(lan_id), lan_id, kind, error=True)
+    assert (result["error"]["code"], result["error"]["reason"]) == (606, "remote_rules_conflict"), result
+    assert client.result(nro_id).json(200)["receipt"]["status"] == "ok"
+    assert client.result(lan_id).json(200)["receipt"] == result
+    saved = json.loads(rules_path.read_bytes())
+    assert saved["week"] == nro_week and saved["daily_buffer_minutes"] == 15
+    view = client.dashboard()
+    assert view["rules_sha256"] == hashlib.sha256(rules_path.read_bytes()).hexdigest() != h0
+    assert view["rules_summary"]["week"] == nro_week
+    allowance("weekly", 82)
+
+    original = rules_path.read_bytes()
+    digest = view["rules_sha256"]
+    for kind, args in edits.items():
+        for suffix, options in (
+            ("outer", {"omit_outer_rules_hash": True}), ("inner", {"omit_inner_rules_hash": True}),
+            ("empty", {"inner_rules_hash": ""}), ("mismatch", {"inner_rules_hash": h0}),
+        ):
+            client.action(f"{kind}-{suffix}", kind, args, rules_hash=digest, **options).json(400, 101, "bad_request")
+    for index, (kind, args) in enumerate((
+        ("set_weekly_template", {"days": [limit(0), *WEEK[1:]]}),
+        ("set_weekly_template", {"days": [limit(1441), *WEEK[1:]]}),
+        ("set_scheduled_override", {**edits["set_scheduled_override"], "end_day_index": DAY - 1}),
+        ("set_scheduled_override", {**edits["set_scheduled_override"], "end_day_index": DAY + 366}),
+        ("set_holiday_policy", {**edits["set_holiday_policy"], "makeup_workday_rule": limit(0)}),
+        ("set_autonomy_policy", {"daily_buffer_minutes": 6}),
+        ("set_bedtime_policy", {**bedtime, "bedtime_days": [window(420, 420)] + BEDTIME_WEEK[1:]}),
+        ("set_bedtime_policy", {**bedtime, "bedtime_days": [window(1000, 900), window(800, 400)]
+                                                          + BEDTIME_WEEK[2:]}),
+        ("set_school_policy", {"school": {**edits["set_school_policy"]["school"],
+                                         "days": [[[1, 2], [3, 4], [5, 6], [7, 8]]] * 7}}),
+        ("set_school_policy", {"school": {**edits["set_school_policy"]["school"],
+                                         "days": [[[1, 4], [3, 5]]] * 7}}),
+        ("set_eye_care_policy", {"enabled": True, "play_minutes": 0, "rest_minutes": 8}),
+        ("set_eye_care_policy", {"enabled": True, "play_minutes": 30, "rest_minutes": 61}),
+        ("set_dock_policy", {**edits["set_dock_policy"], "undocked_daily_minutes": 1441}),
+    )):
+        client.action(f"invalid-rule-{index}", kind, args, rules_hash=digest).json(400, 101, "bad_request")
+    assert rules_path.read_bytes() == original
+
+    client.set_clock(1202)
+    client.handshake()
+    disable = client.root / "flags" / "disable.flag"
+    disable.write_bytes(b"stage2-test\n")
+    for kind, args in edits.items():
+        request_id = f"disabled-{kind}"
+        result = receipt(client.action(request_id, kind, args, rules_hash=digest), request_id, kind, error=True)
+        assert (result["error"]["code"], result["error"]["reason"]) == (300, "disabled"), result
+        assert rules_path.read_bytes() == original
+    disable.unlink()
+    forbidden = {
+        "complete_setup": {}, "restore_install_snapshot": {}, "create_config_backup": {},
+        "restore_config_backup": {"groups": 1, "stage_id": "stage2", "sha256": "a" * 64},
+        "import_holiday_calendar": {"file_name": "calendar.json", "sha256": "a" * 64},
+        "activate_holiday_calendar": {"option_id": "builtin-cn", "catalog_sha256": "a" * 64},
+        "confirm_bedtime_requirements": {"official_setting_confirmed": True, "overlay_risk_accepted": True,
+                                         "confirmation_version": 1, "environment_fingerprint": "a" * 64},
+        "disable_bedtime": {}, "offline_code": {"code": "12345678"},
+        "clear_activity_history": {}, "clear_redemption_history": {},
+    }
+    for kind, args in forbidden.items():
+        client.action(kind, kind, args).json(403, 605, "remote_request_forbidden")
+        client.result(kind).json(404, reason="not_found")
+        assert not (client.root / "results" / f"{kind}.json").exists()
+
+    # A status request runs the real scheduler at the new clock before reading the snapshot.
+    client.set_clock(1860)
+    receipt(client.action("school-window", "status"), "school-window", "status")
+    school = client.dashboard()["state"]["school"]
+    assert (school["current"]["start"], school["current"]["end"]) == (750, 780), school
+    for month, day, source, minutes in ((10, 1, "statutory_holiday", 180), (10, 10, "makeup_workday", 45)):
+        when = datetime(2026, month, day, 12, tzinfo=timezone.utc)
+        day_index = (when.date() - date(2020, 1, 1)).days
+        client.set_clock(int(when.timestamp()) - NOW)
+        client.handshake()
+        request_id = f"calendar-{day}"
+        receipt(client.action(request_id, "status", day=day_index), request_id, "status")
+        view = client.dashboard()
+        state = view["state"]
+        assert state["day_index"] == day_index
+        assert state["calendar_covered"] and state["calendar_day_type"] == source
+        allowance(source, minutes)
+
+
 def test_concurrent_clients(client: Client) -> None:
     client_count = 4
     rounds = 2
@@ -713,8 +994,10 @@ def test_security_and_operations(client: Client) -> None:
         "restore_install_snapshot": {},
         "create_config_backup": {},
         "restore_config_backup": {"groups": 1, "stage_id": "forbidden-restore", "sha256": "a" * 64},
-        "set_weekly_template": {"days": WEEK},
-        "set_bedtime_policy": {**BEDTIME, "bedtime_days": BEDTIME_WEEK, "activation": "immediate"},
+        "confirm_bedtime_requirements": {"official_setting_confirmed": True, "overlay_risk_accepted": True,
+                                         "confirmation_version": 1, "environment_fingerprint": "a" * 64},
+        "disable_bedtime": {},
+        "activate_holiday_calendar": {"option_id": "JP", "catalog_sha256": "b" * 64},
         "import_holiday_calendar": {"file_name": "test-calendar.json", "sha256": "b" * 64},
         "offline_code": {"code": "12345678"},
     }
@@ -820,7 +1103,7 @@ def main() -> int:
     if not __debug__:
         raise RuntimeError("The LAN regression suite requires Python assertions")
     for test in (test_health_and_page, test_handshake, test_dashboard_and_actions,
-                 test_concurrent_clients, test_active_eye_care_skip, test_deferred_result,
+                 test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip, test_deferred_result,
                  test_security_and_operations, test_tcp_boundaries):
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)

@@ -31,6 +31,8 @@ static bool process_disable_today_limit(
     if (disable_flag) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
     }
+    err = check_expected_rules_sha256(sysmodule, request);
+    if (err != PTC_ERR_OK) return finish_with_error(sysmodule, request, "release", true, err, now.day_index);
     PtcErrorCode schedule_error = schedule_grant_error(sysmodule, now);
     if (schedule_error != PTC_ERR_OK) {
         return finish_with_error(sysmodule, request, "release", true,
@@ -392,6 +394,8 @@ static bool process_school_request(PtcSysmodule *sysmodule, const PtcRequest *re
     PtcRuntimeState state;
     if (disabled && request->type != PTC_REQUEST_SKIP_SCHOOL)
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
+    err = check_expected_rules_sha256(sysmodule, request);
+    if (err != PTC_ERR_OK) return finish_with_error(sysmodule, request, "release", true, err, now.day_index);
     if (!load_rules_for_day(sysmodule, now.day_index, &rules) || !load_state(sysmodule, &state))
         return finish_with_error(sysmodule, request, "release", false, PTC_ERR_RULES_INVALID, now.day_index);
     PtcScheduleEvaluation before = schedule_at(&rules, &state, now);

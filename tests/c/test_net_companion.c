@@ -20,10 +20,10 @@
 #define SECRET "e1a969d17fb64423b0f405bcc058f418e1a969d17fb64423b0f405bcc058f418"
 #define ROTATED_SECRET "e1a969d17fb64423b0f405bcc058f418e1a969d17fb64423b0f405bcc058f417"
 #define CONFIG(epoch) "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":" epoch "}"
-#define WEEK "[{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
+#define WEEK(last_minutes) "[{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
     "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
     "{\"mode\":\"limit\",\"minutes\":60},{\"mode\":\"limit\",\"minutes\":60}," \
-    "{\"mode\":\"limit\",\"minutes\":60}]"
+    "{\"mode\":\"limit\",\"minutes\":" last_minutes "}]"
 
 static PtcNetHttpParser parser;
 static PtcNetConnectionPool pool;
@@ -221,7 +221,7 @@ static void fixture(void)
     seed("app/credentials.json", "{\"version\":1,\"grant_secret\":\"" ROTATED_SECRET "\",\"remote_secret\":\"" SECRET "\"}");
     seed("app/auth.json", "{\"pin_hash\":\"secret-pin\",\"pin_salt\":\"hidden\"}");
     seed("app/remote.json", CONFIG("1"));
-    seed("app/rules.json", "{\"version\":1,\"week\":" WEEK "}");
+    seed("app/rules.json", "{\"version\":1,\"week\":" WEEK("60") "}");
     seed("app/setup.json", "{\"version\":1,\"phase\":\"active\",\"compatibility_status\":\"verified\","
         "\"restriction_cleared\":true,\"snapshot_available\":true,\"activate_after\":0,\"last_error\":\"\"}");
     seed("app/environment.json", "{\"read_ok\":true,\"hos\":\"22.5.0\",\"model\":\"mariko-oled\"}");
@@ -319,13 +319,15 @@ static void signed_get(const char *path)
     route("GET", path, "", http_nonce, false);
 }
 
-static void action(const char *id, const char *type, const char *arguments,
-    unsigned expected_day, const char *expected_rules, bool same_nonce)
+static void action_with_hash(const char *id, const char *type, const char *arguments,
+    unsigned expected_day, const char *expected_rules, const char *inner_hash, bool same_nonce)
 {
     char payload[1024], envelope[1600], signature[65], body_nonce[17], http_nonce[17];
-    snprintf(payload, sizeof(payload),
-        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"%s\",\"created_at\":%" PRId64 ",\"payload\":%s}",
-        id, type, test_now(NULL), arguments);
+    int written = snprintf(payload, sizeof(payload),
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"%s\",\"created_at\":%" PRId64 ",\"payload\":%s%s%s%s}",
+        id, type, test_now(NULL), arguments, inner_hash ? ",\"expected_rules_sha256\":\"" : "",
+        inner_hash ? inner_hash : "", inner_hash ? "\"" : "");
+    CHECK(written > 0 && (size_t)written < sizeof(payload));
     nonce(body_nonce);
     if (same_nonce) memcpy(http_nonce, body_nonce, sizeof(http_nonce));
     else nonce(http_nonce);
@@ -338,6 +340,12 @@ static void action(const char *id, const char *type, const char *arguments,
         "\"expected_rules_sha256\":\"%s\",\"payload\":%s,\"signature\":\"%s\"}",
         id, meta.timestamp, body_nonce, meta.seq, expected_day, expected_rules, payload, signature);
     route("POST", "/api/v1/actions", envelope, http_nonce, false);
+}
+
+static void action(const char *id, const char *type, const char *arguments,
+    unsigned expected_day, const char *expected_rules, bool same_nonce)
+{
+    action_with_hash(id, type, arguments, expected_day, expected_rules, NULL, same_nonce);
 }
 
 static void test_snapshot(char hash[65])
@@ -362,6 +370,8 @@ static void test_snapshot(char hash[65])
     expect(200, "\"remaining_minutes\":60");
     CHECK(!strstr(response.body, "pin_hash") && !strstr(response.body, "grant_secret") &&
         !strstr(response.body, "remote_secret") && !strstr(response.body, SECRET));
+    CHECK(!strstr(response.body, "bedtime_confirmed_environment") &&
+        !strstr(response.body, "bedtime_confirmation_version") && !strstr(response.body, "used_nonces"));
     CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
     CHECK(mem.storage.vtable->read_text(&mem.storage, "app/rules.json", raw, sizeof(raw)));
     CHECK(ptc_remote_sha256_hex((const uint8_t *)raw, strlen(raw), expected_hash));
@@ -370,6 +380,10 @@ static void test_snapshot(char hash[65])
     CHECK(json && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "setup")) &&
         cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "environment")));
     CHECK(cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(json, "recent_events")));
+    CHECK(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(json, "rules_summary"), "daily_buffer_minutes")));
+    CHECK(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(json, "state"), "calendar_day_type")));
     CHECK(cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(
         cJSON_GetObjectItemCaseSensitive(json, "rules_summary"), "today")));
     activity = cJSON_GetObjectItemCaseSensitive(json, "activity");
@@ -382,10 +396,65 @@ static void test_snapshot(char hash[65])
         &api.snapshot, small, sizeof(small)) && !small[0]);
 }
 
+static void test_snapshot_activity_capacity(void)
+{
+    char rules[6145] = "{\"school\":{\"windows\":[0";
+    char receipt[PTC_IPC_MAX_RESULT_SIZE + 1u] = "{\"status\":\"ok\",\"state\":{\"large_field\":\"";
+    const char receipt_end[] = "\"}}";
+    size_t used = strlen(rules);
+    while (used + sizeof(",1440]}}") <= sizeof(rules)) {
+        memcpy(rules + used, ",1440", sizeof(",1440") - 1u);
+        used += sizeof(",1440") - 1u;
+    }
+    strcpy(rules + used, "]}}");
+    used = strlen(receipt);
+    memset(receipt + used, 'x', sizeof(receipt) - used - sizeof(receipt_end));
+    memcpy(receipt + sizeof(receipt) - sizeof(receipt_end), receipt_end, sizeof(receipt_end));
+    fixture();
+    seed("app/rules.json", rules);
+    for (unsigned i = 0; i < PTC_NET_ACTIVITY_COUNT; ++i) {
+        char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+        PtcActivityHistoryRecord record = {0};
+        record.occurred_at = INT64_MAX - PTC_NET_ACTIVITY_COUNT + i;
+        record.day_index = UINT16_MAX;
+        record.minutes = record.effective_minutes = 1440;
+        strcpy(record.action, "bedtime_skip_cleared");
+        CHECK(ptc_activity_history_format_line(line, sizeof(line), &record));
+        CHECK(mem.storage.vtable->append_line(&mem.storage, "app/activity/history.jsonl", line));
+    }
+    CHECK(sizeof(response.body) == 16384u);
+    CHECK(ptc_net_build_dashboard_json(&mem.storage, "app", receipt, &api.config, DEVICE, test_now(NULL),
+        &api.snapshot, response.body, sizeof(response.body)));
+    cJSON *json = cJSON_ParseWithOpts(response.body, NULL, true);
+    CHECK(json && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(json, "remote")));
+    const cJSON *activity = cJSON_GetObjectItemCaseSensitive(json, "activity");
+    int count = cJSON_GetArraySize(activity);
+    CHECK(count > 0 && (unsigned)count < PTC_NET_ACTIVITY_COUNT);
+    const char *line = strstr(response.body, "\"activity\":[");
+    CHECK(line);
+    line += sizeof("\"activity\":[") - 1u;
+    for (int i = 0; i < count; ++i) {
+        char time_field[64];
+        snprintf(time_field, sizeof(time_field), "{\"version\":1,\"occurred_at\":%" PRId64 ",",
+            INT64_MAX - count + i);
+        CHECK(strncmp(line, time_field, strlen(time_field)) == 0);
+        line = strchr(line, '}');
+        CHECK(line);
+        ++line;
+        if (i + 1 < count) { CHECK(*line == ','); ++line; }
+    }
+    CHECK(*line == ']');
+    cJSON_Delete(json);
+}
+
 static void test_api(void)
 {
-    static const char *const forbidden[] = {
-        "complete_setup", "restore_install_snapshot", "create_config_backup", "set_weekly_template",
+    static const struct { const char *type, *arguments; } forbidden[] = {
+        {"complete_setup", "{}"}, {"restore_install_snapshot", "{}"}, {"create_config_backup", "{}"},
+        {"restore_config_backup", "{\"groups\":1,\"stage_id\":\"forbidden\",\"sha256\":\""
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"},
+        {"confirm_bedtime_requirements", "{\"official_setting_confirmed\":true,\"overlay_risk_accepted\":true,"
+            "\"confirmation_version\":1,\"environment_fingerprint\":\"fixture\"}"},
     };
     char hash[65], http_nonce[17], args[80], headers[640];
     unsigned i, before;
@@ -425,7 +494,7 @@ static void test_api(void)
     action("uses-same-nonce", "add_today_minutes", "{\"minutes\":10}", DAY, "", true);
     expect(409, "\"error_code\":603");
     for (i = 0; i < sizeof(forbidden) / sizeof(forbidden[0]); ++i) {
-        action(forbidden[i], forbidden[i], i == 3 ? "{\"days\":" WEEK "}" : "{}", DAY, "", false);
+        action(forbidden[i].type, forbidden[i].type, forbidden[i].arguments, DAY, "", false);
         expect(403, "\"error_code\":605");
     }
     action("old-day", "add_today_minutes", "{\"minutes\":10}", DAY - 1, "", false);
@@ -511,6 +580,71 @@ static void test_api(void)
     seed("app/credentials.json", "{\"version\":1,\"remote_secret\":\"bad\"}");
     CHECK(ptc_net_api_sync_config(&api) == (PTC_NET_CONFIG_REVOKED | PTC_NET_CONFIG_UNAVAILABLE));
     CHECK(!api.identity_ready && !api.identity.secret_sha256[0]);
+}
+
+static void test_signed_rule_edits(void)
+{
+#define BEDTIME_DAY "{\"enabled\":false,\"start_minute\":1320,\"end_minute\":420}"
+    static const struct { const char *type, *arguments, *saved; } edits[] = {
+        {"set_weekly_template", "{\"days\":" WEEK("65") "}", "\"minutes\":65"},
+        {"set_autonomy_policy", "{\"daily_buffer_minutes\":10}", "\"daily_buffer_minutes\":10"},
+        {"set_holiday_policy", "{\"enabled\":true,\"holiday_rule\":{\"mode\":\"limit\",\"minutes\":90},"
+            "\"makeup_workday_rule\":{\"mode\":\"limit\",\"minutes\":45}}", "\"holiday_minutes\":90"},
+        {"set_scheduled_override", "{\"enabled\":true,\"start_day_index\":2381,\"end_day_index\":2382,"
+            "\"rule\":{\"mode\":\"limit\",\"minutes\":95}}", "\"scheduled_override_minutes\":95"},
+        {"set_eye_care_policy", "{\"enabled\":false,\"play_minutes\":35,\"rest_minutes\":5}", "\"eye_care_play_minutes\":35"},
+        {"set_bedtime_policy", "{\"bedtime_enabled\":false,\"bedtime_days\":[" BEDTIME_DAY "," BEDTIME_DAY ","
+            BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "],"
+            "\"bedtime_calendar_enabled\":false,\"bedtime_holiday_mode\":\"inherit\","
+            "\"bedtime_makeup_mode\":\"inherit\",\"bedtime_scheduled_present\":false,\"activation\":\"next_window\"}",
+            "\"bedtime_enabled\":false"},
+        {"set_school_policy", "{\"school\":{\"enabled\":false,\"pause_on_holidays\":true,"
+            "\"days\":[[],[],[],[],[],[],[]],\"date\":{\"mode\":0,\"start\":0,\"end\":0,\"windows\":[]}}}",
+            "\"pause_on_holidays\":true"},
+        {"set_dock_policy", "{\"force_docked\":false,\"undocked_limit_enabled\":false,\"undocked_daily_minutes\":50}",
+            "\"undocked_daily_minutes\":50"},
+    };
+#undef BEDTIME_DAY
+    char hash[65], old_hash[65], raw[6145];
+    fixture();
+    handshake(SECRET, true, 200);
+    CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", old_hash));
+    action("missing-inner-cas", edits[0].type, edits[0].arguments, DAY, old_hash, false);
+    expect(400, "\"error_code\":101");
+    action_with_hash("empty-inner-cas", edits[0].type, edits[0].arguments, DAY, old_hash, "", false);
+    expect(400, "\"error_code\":101");
+    action_with_hash("empty-envelope-cas", edits[0].type, edits[0].arguments, DAY, "", old_hash, false);
+    expect(400, "\"error_code\":101");
+    CHECK(accepted == 0);
+
+    for (size_t i = 0; i < sizeof(edits) / sizeof(edits[0]); ++i) {
+        CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
+        action_with_hash(edits[i].type, edits[i].type, edits[i].arguments, DAY, hash, hash, false);
+        expect(200, "\"status\":\"ok\"");
+        CHECK(mem.storage.vtable->read_text(&mem.storage, "app/rules.json", raw, sizeof(raw)));
+        CHECK(strstr(raw, edits[i].saved));
+    }
+    unsigned before = accepted;
+    action_with_hash("stale-rule-cas", edits[1].type, edits[1].arguments, DAY, old_hash, old_hash, false);
+    expect(409, "\"error_code\":606");
+    CHECK(accepted == before);
+
+    /* The NRO request is already queued when LAN validates the same snapshot. */
+    CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
+    seed("app/inbox/pending/nro-first.json", "{\"version\":1,\"request_id\":\"nro-first\","
+        "\"type\":\"set_autonomy_policy\",\"created_at\":1,\"payload\":{\"daily_buffer_minutes\":15}}");
+    defer_processing = true;
+    action_with_hash("lan-second", edits[1].type, edits[1].arguments, DAY, hash, hash, false);
+    CHECK(response.kind == PTC_NET_WAIT_ACTION && accepted == before + 1u);
+    ptc_net_api_poll_result(&api, &response, true);
+    expect(202, "\"status\":\"pending\"");
+    CHECK(ptc_sysmodule_process_all(&core) == 2);
+    CHECK(mem.storage.vtable->read_text(&mem.storage, "app/results/nro-first.json", raw, sizeof(raw)));
+    CHECK(strstr(raw, "\"status\":\"ok\""));
+    signed_get("/api/v1/results/lan-second");
+    expect(200, "\"code\":606,\"reason\":\"remote_rules_conflict\"");
+    CHECK(mem.storage.vtable->read_text(&mem.storage, "app/rules.json", raw, sizeof(raw)));
+    CHECK(strstr(raw, "\"daily_buffer_minutes\":15"));
 }
 
 static uint8_t web_data[PTC_NET_IO_SIZE * 2u + 31u];
@@ -634,6 +768,8 @@ int main(void)
     test_parser();
     test_config();
     test_api();
+    test_snapshot_activity_capacity();
+    test_signed_rule_edits();
     test_pool();
     test_recovery();
     puts("net companion tests passed");

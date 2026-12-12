@@ -513,6 +513,7 @@ bool write_current_status_result(
     PtcErrorCode err;
     PtcEffectiveRule effective;
     uint32_t check_day;
+    bool covered = false;
     if (!load_rules(sysmodule, &rules)) {
         (void)finish_with_error(sysmodule, request, mode, dry_run, PTC_ERR_RULES_INVALID, now.day_index);
         return false;
@@ -533,6 +534,9 @@ bool write_current_status_result(
     effective = ptc_rules_resolve(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
     state.rule_source = ptc_rule_source_name(effective.source);
     state.calendar_covered = effective.calendar_covered;
+    PtcCalendarDayType day_type = ptc_holiday_calendar_classify_in(rules.calendar, now.day_index, &covered);
+    if (covered && day_type == PTC_CALENDAR_DAY_STATUTORY_HOLIDAY) state.calendar_day_type = "statutory_holiday";
+    if (covered && day_type == PTC_CALENDAR_DAY_MAKEUP_WORKDAY) state.calendar_day_type = "makeup_workday";
     state.calendar_option_id = sysmodule->calendar_runtime.option_id;
     state.calendar_source = sysmodule->calendar_runtime.builtin ? "builtin" : "user_import";
     if (rules.holiday_enabled || (rules.bedtime.enabled && rules.bedtime.calendar_enabled) ||

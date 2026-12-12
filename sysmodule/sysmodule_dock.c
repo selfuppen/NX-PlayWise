@@ -308,15 +308,18 @@ bool process_dock_request(PtcSysmodule *sysmodule, const PtcRequest *request,
 {
     PtcRules rules;
     PtcRuntimeState state;
-    PtcErrorCode err = PTC_ERR_OK;
+    PtcErrorCode err;
     bool waive = request->type == PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY;
     if (request->type != PTC_REQUEST_SET_DOCK_POLICY && !waive) return false;
-    if (!load_rules(sysmodule, &rules) || !load_state(sysmodule, &state))
-        err = PTC_ERR_RULES_INVALID;
-    else if (waive && request->dock_expected_day_index != now.day_index)
-        err = PTC_ERR_DOCK_DATE_MISMATCH;
-    else if (disabled && !waive) err = PTC_ERR_DISABLED;
-    else if (!waive) err = validate_dock_enable(sysmodule, &rules, &request->dock_policy);
+    err = disabled && !waive ? PTC_ERR_OK : check_expected_rules_sha256(sysmodule, request);
+    if (err == PTC_ERR_OK) {
+        if (!load_rules(sysmodule, &rules) || !load_state(sysmodule, &state))
+            err = PTC_ERR_RULES_INVALID;
+        else if (waive && request->dock_expected_day_index != now.day_index)
+            err = PTC_ERR_DOCK_DATE_MISMATCH;
+        else if (disabled && !waive) err = PTC_ERR_DISABLED;
+        else if (!waive) err = validate_dock_enable(sysmodule, &rules, &request->dock_policy);
+    }
     if (err != PTC_ERR_OK) {
         (void)finish_with_error(sysmodule, request, "release", true, err, now.day_index);
         return true;

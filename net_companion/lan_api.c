@@ -106,6 +106,7 @@ static void auth_error(PtcNetResponse *r, PtcErrorCode error)
     case PTC_ERR_REQUEST_EXPIRED:
     case PTC_ERR_REMOTE_RULES_CONFLICT:
     case PTC_ERR_REMOTE_REPLAY_DETECTED: status = 409; break;
+    case PTC_ERR_STORAGE_READ_FAILED: status = 500; break;
     default: status = 400; break;
     }
     ptc_net_response_error(r, status, error);
@@ -308,6 +309,7 @@ static void action(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse 
     JsonSpan field;
     char rules_hash[65] = "", provided[65];
     const char *body = (const char *)req->body;
+    PtcRemoteVerifiedAction verified;
     uint16_t day;
     PtcErrorCode error;
     if (!net_json_fields(body, &rules_field, &field, 1, false) ||
@@ -315,22 +317,19 @@ static void action(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse 
         ptc_net_response_error(r, 400, PTC_ERR_BAD_REQUEST);
         return;
     }
-    if (*provided && !ptc_net_hash_rules(api->storage, api->app_root,
-            api->snapshot.rules, NULL, rules_hash)) {
-        ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
-        return;
-    }
+    if (*provided) (void)ptc_net_hash_rules(api->storage, api->app_root,
+        api->snapshot.rules, NULL, rules_hash);
     day = api->ops->current_day_index(api->backend);
     error = ptc_remote_verify_action_envelope(&api->auth, req->session, api->identity.device_id,
-        day, rules_hash, body, now, &api->verified);
+        day, rules_hash, body, now, &verified);
     if (error != PTC_ERR_OK) {
         auth_error(r, error);
         return;
     }
     r->kind = PTC_NET_WAIT_ACTION;
-    r->type = api->verified.request.type;
-    (void)snprintf(r->request_id, sizeof(r->request_id), "%s", api->verified.request.request_id);
-    submit(api, r, api->verified.payload_json);
+    r->type = verified.request.type;
+    (void)snprintf(r->request_id, sizeof(r->request_id), "%s", verified.request.request_id);
+    submit(api, r, verified.payload_json);
 }
 
 void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse *r)

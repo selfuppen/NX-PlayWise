@@ -14,6 +14,7 @@ typedef struct {
     char request_id[80];
     char type_text[40];
     int64_t created_at;
+    char expected_rules_sha256[65];
     char code[80];
     uint16_t minutes;
     PtcDayRule week[7];

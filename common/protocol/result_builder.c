@@ -168,7 +168,7 @@ static void append_state(char *out, size_t out_size, const PtcResultState *state
         "\"unrestricted_today\":%d,\"remaining_available\":%s,\"remaining_minutes\":%lld,"
         "\"played_minutes_available\":%s,\"played_minutes\":%lld,"
         "\"play_timer_enabled\":%d,\"restricted_now\":%d,"
-        "\"rule_source\":\"%s\",\"calendar_covered\":%s,\"calendar_update_warning\":%s,"
+        "\"rule_source\":\"%s\",\"calendar_covered\":%s,\"calendar_day_type\":\"%s\",\"calendar_update_warning\":%s,"
         "\"calendar_option_id\":\"%s\",\"calendar_source\":\"%s\",",
         state->day_index,
         clock,
@@ -187,6 +187,7 @@ static void append_state(char *out, size_t out_size, const PtcResultState *state
         state->restricted_now,
         state->rule_source ? state->rule_source : "weekly",
         json_bool(state->calendar_covered),
+        state->calendar_day_type ? state->calendar_day_type : "ordinary",
         json_bool(state->calendar_update_warning),
         state->calendar_option_id ? state->calendar_option_id : "builtin-cn",
         state->calendar_source ? state->calendar_source : "builtin");
@@ -312,6 +313,7 @@ void ptc_result_state_default(PtcResultState *state, uint16_t day_index)
     state->restricted_now = -1;
     state->rule_source = "weekly";
     state->calendar_covered = false;
+    state->calendar_day_type = "ordinary";
     state->calendar_update_warning = false;
     state->calendar_option_id = "builtin-cn";
     state->calendar_source = "builtin";

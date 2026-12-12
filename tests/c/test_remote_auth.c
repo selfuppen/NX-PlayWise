@@ -278,35 +278,56 @@ static void test_action_allowlist(const uint8_t lan[32])
 {
 #define WEEK_DAY "{\"mode\":\"limit\",\"minutes\":60}"
 #define BEDTIME_DAY "{\"enabled\":false,\"start_minute\":1320,\"end_minute\":420}"
+    enum { DENIED, ALLOWED, RULE_EDIT };
     static const struct {
         PtcRequestType type;
         const char *payload_fields;
-        bool allowed;
+        int access;
     } cases[] = {
-        {PTC_REQUEST_STATUS, "", true},
-        {PTC_REQUEST_ADD_TODAY_MINUTES, "\"minutes\":10", true},
-        {PTC_REQUEST_SET_TODAY_LIMIT, "\"minutes\":120", true},
-        {PTC_REQUEST_DISABLE_TODAY_LIMIT, "", true},
-        {PTC_REQUEST_RESTORE_TODAY_POLICY, "", true},
-        {PTC_REQUEST_SKIP_BEDTIME, "\"window_instance_id\":12345", true},
-        {PTC_REQUEST_CLEAR_BEDTIME_SKIP, "\"window_instance_id\":12345", true},
-        {PTC_REQUEST_SKIP_SCHOOL, "\"window_instance_id\":274877906944", true},
-        {PTC_REQUEST_CLEAR_SCHOOL_SKIP, "\"window_instance_id\":274877906944", true},
-        {PTC_REQUEST_SKIP_EYE_CARE_BREAK, "\"break_id\":1", true},
-        {PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY, "\"expected_day_index\":2380", true},
-        {PTC_REQUEST_COMPLETE_SETUP, "", false},
-        {PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT, "", false},
-        {PTC_REQUEST_CREATE_CONFIG_BACKUP, "", false},
-        {PTC_REQUEST_RESTORE_CONFIG_BACKUP, "\"groups\":1,\"stage_id\":\"staged\",\"sha256\":\"" HASH_A "\"", false},
+        {PTC_REQUEST_STATUS, "", ALLOWED},
+        {PTC_REQUEST_ADD_TODAY_MINUTES, "\"minutes\":10", ALLOWED},
+        {PTC_REQUEST_SET_TODAY_LIMIT, "\"minutes\":120", ALLOWED},
+        {PTC_REQUEST_DISABLE_TODAY_LIMIT, "", ALLOWED},
+        {PTC_REQUEST_RESTORE_TODAY_POLICY, "", ALLOWED},
+        {PTC_REQUEST_SKIP_BEDTIME, "\"window_instance_id\":12345", ALLOWED},
+        {PTC_REQUEST_CLEAR_BEDTIME_SKIP, "\"window_instance_id\":12345", ALLOWED},
+        {PTC_REQUEST_SKIP_SCHOOL, "\"window_instance_id\":274877906944", ALLOWED},
+        {PTC_REQUEST_CLEAR_SCHOOL_SKIP, "\"window_instance_id\":274877906944", ALLOWED},
+        {PTC_REQUEST_SKIP_EYE_CARE_BREAK, "\"break_id\":1", ALLOWED},
+        {PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY, "\"expected_day_index\":2380", ALLOWED},
         {PTC_REQUEST_SET_WEEKLY_TEMPLATE, "\"days\":[" WEEK_DAY "," WEEK_DAY "," WEEK_DAY "," WEEK_DAY ","
-            WEEK_DAY "," WEEK_DAY "," WEEK_DAY "]", false},
+            WEEK_DAY "," WEEK_DAY "," WEEK_DAY "]", RULE_EDIT},
+        {PTC_REQUEST_SET_SCHEDULED_OVERRIDE, "\"enabled\":false", RULE_EDIT},
+        {PTC_REQUEST_SET_HOLIDAY_POLICY, "\"enabled\":true,\"holiday_rule\":" WEEK_DAY
+            ",\"makeup_workday_rule\":" WEEK_DAY, RULE_EDIT},
+        {PTC_REQUEST_SET_AUTONOMY_POLICY, "\"daily_buffer_minutes\":10", RULE_EDIT},
         {PTC_REQUEST_SET_BEDTIME_POLICY,
             "\"bedtime_enabled\":false,\"bedtime_days\":[" BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY ","
             BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "," BEDTIME_DAY "],"
             "\"bedtime_calendar_enabled\":false,\"bedtime_holiday_mode\":\"inherit\","
-            "\"bedtime_makeup_mode\":\"inherit\",\"bedtime_scheduled_present\":false,\"activation\":\"next_window\"", false},
-        {PTC_REQUEST_IMPORT_HOLIDAY_CALENDAR, "\"file_name\":\"calendar.json\",\"sha256\":\"" HASH_A "\"", false},
-        {PTC_REQUEST_OFFLINE_CODE, "\"code\":\"ABCD-EFGH\"", false},
+            "\"bedtime_makeup_mode\":\"inherit\",\"bedtime_scheduled_present\":false,\"activation\":\"next_window\"", RULE_EDIT},
+        {PTC_REQUEST_SET_SCHOOL_POLICY, "\"school\":{\"enabled\":false,\"pause_on_holidays\":false,"
+            "\"days\":[[],[],[],[],[],[],[]],\"date\":{\"mode\":0,\"start\":0,\"end\":0,\"windows\":[]}}", RULE_EDIT},
+        {PTC_REQUEST_SET_EYE_CARE_POLICY, "\"enabled\":true,\"play_minutes\":30,\"rest_minutes\":5", RULE_EDIT},
+        {PTC_REQUEST_SET_DOCK_POLICY, "\"force_docked\":false,\"undocked_limit_enabled\":false,"
+            "\"undocked_daily_minutes\":30", RULE_EDIT},
+        {PTC_REQUEST_COMPLETE_SETUP, "", DENIED},
+        {PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT, "", DENIED},
+        {PTC_REQUEST_CREATE_CONFIG_BACKUP, "", DENIED},
+        {PTC_REQUEST_RESTORE_CONFIG_BACKUP, "\"groups\":1,\"stage_id\":\"staged\",\"sha256\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_IMPORT_HOLIDAY_CALENDAR, "\"file_name\":\"calendar.json\",\"sha256\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR, "\"option_id\":\"JP\",\"catalog_sha256\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_CONFIRM_BEDTIME_REQUIREMENTS, "\"official_setting_confirmed\":true,\"overlay_risk_accepted\":true,"
+            "\"confirmation_version\":1,\"environment_fingerprint\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_DISABLE_BEDTIME, "", DENIED},
+        {PTC_REQUEST_OFFLINE_CODE, "\"code\":\"ABCD-EFGH\"", DENIED},
+        {PTC_REQUEST_PREVIEW_OFFLINE_CODE, "\"code\":\"ABCD-EFGH\"", DENIED},
+        {PTC_REQUEST_CLEAR_REDEMPTION_HISTORY, "", DENIED},
+        {PTC_REQUEST_CLEAR_ACTIVITY_HISTORY, "", DENIED},
+        {PTC_REQUEST_CLAIM_DAILY_BUFFER, "", DENIED},
+        {PTC_REQUEST_OVERLAY_READY, "\"release_id\":\"test\",\"boot_id\":\"test\","
+            "\"environment_fingerprint\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_RETRY_SETUP_RELEASE, "", DENIED},
     };
 #undef BEDTIME_DAY
 #undef WEEK_DAY
@@ -322,29 +343,48 @@ static void test_action_allowlist(const uint8_t lan[32])
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         const char *name = ptc_request_type_name(cases[i].type);
         int len = snprintf(payload, sizeof(payload),
-            "{\"version\":1,\"request_id\":\"req-1\",\"type\":\"%s\",\"created_at\":1,\"payload\":{%s}}",
+            "{\"version\":1,\"request_id\":\"req-1\",\"type\":\"%s\",\"created_at\":1,\"payload\":{%s}",
             name, cases[i].payload_fields);
-        PtcErrorCode expected = cases[i].allowed ? PTC_ERR_OK : PTC_ERR_REMOTE_REQUEST_FORBIDDEN;
+        PtcErrorCode expected = cases[i].access == DENIED ? PTC_ERR_REMOTE_REQUEST_FORBIDDEN : PTC_ERR_OK;
         PtcErrorCode actual;
-        assert(len > 0 && (size_t)len < sizeof(payload));
+        assert(len > 0 && (size_t)len + sizeof(",\"expected_rules_sha256\":\"" HASH_A "\"}") <= sizeof(payload));
         assert(snprintf(nonce, sizeof(nonce), "%016x", i) == 16);
         meta.seq = i + 1u;
         meta.nonce = nonce;
+        meta.expected_rules_sha256 = "";
+        strcpy(payload + len, "}");
+        if (cases[i].access == RULE_EDIT) {
+            meta.expected_rules_sha256 = HASH_A;
+            envelope_json(raw, sizeof(raw), &meta, &s, payload, "");
+            assert(verify_action(&state, &s, raw, &out) == PTC_ERR_BAD_REQUEST);
+            strcpy(payload + len, ",\"expected_rules_sha256\":\"\"}");
+            envelope_json(raw, sizeof(raw), &meta, &s, payload, "");
+            assert(verify_action(&state, &s, raw, &out) == PTC_ERR_BAD_REQUEST);
+            strcpy(payload + len, ",\"expected_rules_sha256\":\"" HASH_A_UPPER "\"}");
+            meta.expected_rules_sha256 = "";
+            envelope_json(raw, sizeof(raw), &meta, &s, payload, "");
+            assert(verify_action(&state, &s, raw, &out) == PTC_ERR_BAD_REQUEST);
+            meta.expected_rules_sha256 = HASH_B;
+            envelope_json(raw, sizeof(raw), &meta, &s, payload, "");
+            assert(verify_action(&state, &s, raw, &out) == PTC_ERR_BAD_REQUEST);
+            meta.expected_rules_sha256 = HASH_A;
+        }
         envelope_json(raw, sizeof(raw), &meta, &s, payload, "");
         actual = verify_action(&state, &s, raw, &out);
         if (actual != expected) fprintf(stderr, "%s: got %d, expected %d\n", name, actual, expected);
         assert(actual == expected);
-        if (cases[i].allowed) {
+        if (cases[i].access != DENIED) {
             assert(out.request.type == cases[i].type);
             assert(strcmp(out.payload_json, payload) == 0);
         }
     }
     for (type = -1; type <= 55; ++type) {
-        bool allowed = false;
+        int access = DENIED;
         for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-            if ((int)cases[i].type == type) allowed = cases[i].allowed;
+            if ((int)cases[i].type == type) access = cases[i].access;
         }
-        assert(ptc_remote_request_allowed_lan_v1((PtcRequestType)type) == allowed);
+        assert(ptc_remote_request_allowed_lan_v1((PtcRequestType)type) == (access != DENIED));
+        assert(ptc_remote_request_requires_rules_hash((PtcRequestType)type) == (access == RULE_EDIT));
     }
 }
 
@@ -415,9 +455,21 @@ static void test_action_validation(const uint8_t lan[32])
     envelope_json(envelope, sizeof(envelope), &meta, &s, STATUS_JSON, "");
     assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_REQUEST_EXPIRED);
     meta.expected_day_index = DAY;
+    envelope_json(envelope, sizeof(envelope), &meta, &s, STATUS_JSON, "");
+    assert(ptc_remote_verify_action_envelope(&state, s.id, DEVICE, DAY, NULL, envelope, NOW, &out) ==
+        PTC_ERR_STORAGE_READ_FAILED);
+    assert(ptc_remote_verify_action_envelope(&state, s.id, DEVICE, DAY, "", envelope, NOW, &out) ==
+        PTC_ERR_STORAGE_READ_FAILED);
     meta.expected_rules_sha256 = HASH_B;
     envelope_json(envelope, sizeof(envelope), &meta, &s, STATUS_JSON, "");
     assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_REMOTE_RULES_CONFLICT);
+    assert(snprintf(padded, sizeof(padded), "%.*s,\"expected_rules_sha256\":\"" HASH_A "\"}",
+        (int)prefix_len, STATUS_JSON) > 0);
+    envelope_json(envelope, sizeof(envelope), &meta, &s, padded, "");
+    assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_BAD_REQUEST);
+    meta.expected_rules_sha256 = "";
+    envelope_json(envelope, sizeof(envelope), &meta, &s, padded, "");
+    assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_BAD_REQUEST);
     meta.expected_rules_sha256 = HASH_A_UPPER;
     envelope_json(envelope, sizeof(envelope), &meta, &s, STATUS_JSON, "");
     assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_OK);
@@ -439,6 +491,12 @@ static void test_action_validation(const uint8_t lan[32])
     assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_REMOTE_REPLAY_DETECTED);
 
     meta.nonce = "0000000000000002";
+    meta.seq = 43;
+    envelope_json(envelope, sizeof(envelope), &meta, &s, padded, "");
+    assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_OK);
+    assert(strcmp(out.request.expected_rules_sha256, HASH_A) == 0);
+    meta.nonce = "0000000000000003";
+    meta.seq = UINT64_MAX;
     memcpy(padded, STATUS_JSON, prefix_len);
     memset(padded + prefix_len, ' ', sizeof(padded) - prefix_len);
     padded[PTC_IPC_MAX_REQUEST_SIZE] = '}';

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "json_view.h"
 #include "schema_version.h"
 
 static const cJSON *school_field(const cJSON *object, const char *key)
@@ -654,6 +655,60 @@ const char *ptc_request_type_name(PtcRequestType type)
     }
 }
 
+static const char RULES_HASH_FIELD[] = "expected_rules_sha256";
+
+typedef struct {
+    const char *first;
+    const char *hash_key;
+    char *digest;
+    bool found;
+} RulesHashField;
+
+static bool collect_rules_hash(JsonSpan name, JsonSpan value, void *context)
+{
+    RulesHashField *field = context;
+    const char *p = field->first;
+    while (p < name.start) {
+        JsonSpan prior, prior_value;
+        if (!json_member(p, &prior, &prior_value) || json_names_equal(name, prior)) return false;
+        p = json_space(json_space(prior_value.end) + 1);
+    }
+    if (name.start != field->hash_key) return true;
+    field->found = true;
+    if (!json_ascii(value, field->digest, 65u)) return false;
+    if (!*field->digest) return true;
+    if (strlen(field->digest) != 64u) return false;
+    for (size_t i = 0; i < 64u; ++i) {
+        int digit = json_hex_digit((unsigned char)field->digest[i]);
+        if (digit < 0) return false;
+        field->digest[i] = "0123456789abcdef"[digit];
+    }
+    return true;
+}
+
+static bool parse_expected_rules_hash(const char *text, char digest[65])
+{
+    const char *p = text;
+    const char *root = json_space(text);
+    RulesHashField field = {NULL, NULL, digest, false};
+    if (!strstr(text, "\"expected_rules_sha256\"") && !strchr(text, '\\')) return true;
+    /* Find decoded keys at any depth so a nested copy cannot silently turn
+       off CAS. Leave requests without the field on the legacy parser path. */
+    while ((p = strchr(p, '"')) != NULL) {
+        const char *end = json_string_end(p);
+        if (!end) return !field.hash_key && !find_key(text, RULES_HASH_FIELD);
+        if (*json_space(end) == ':' && json_name_is((JsonSpan){p, end}, RULES_HASH_FIELD)) {
+            if (field.hash_key) return false;
+            field.hash_key = p;
+        }
+        p = end;
+    }
+    if (!field.hash_key) return true;
+    if (*root != '{') return false;
+    field.first = json_space(root + 1);
+    return json_visit_members(root, collect_rules_hash, &field) && field.found;
+}
+
 PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
 {
     int64_t version;
@@ -661,6 +716,7 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
         return PTC_ERR_BAD_REQUEST;
     }
     memset(out, 0, sizeof(*out));
+    if (!parse_expected_rules_hash(text, out->expected_rules_sha256)) return PTC_ERR_BAD_REQUEST;
     if (!json_i64(text, "version", &version)) {
         return PTC_ERR_BAD_REQUEST;
     }

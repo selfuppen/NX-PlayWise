@@ -93,6 +93,8 @@ static bool process_rule_request(PtcSysmodule *sysmodule, const PtcRequest *requ
     if (disable_flag) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
     }
+    err = check_expected_rules_sha256(sysmodule, request);
+    if (err != PTC_ERR_OK) return finish_with_error(sysmodule, request, "release", true, err, now.day_index);
     if (!load_rules_for_day(sysmodule, now.day_index, &rules)) {
         return finish_with_error(sysmodule, request, "release", true, PTC_ERR_RULES_INVALID, now.day_index);
     }

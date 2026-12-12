@@ -10,6 +10,7 @@ static const char *const RULE_KEYS[] = {
     "today_override_minutes", "scheduled_override_enabled", "scheduled_override_start_day_index",
     "scheduled_override_end_day_index", "scheduled_override_mode", "scheduled_override_minutes",
     "holiday_enabled", "holiday_mode", "holiday_minutes", "makeup_workday_mode", "makeup_workday_minutes",
+    "daily_buffer_minutes",
     "bedtime_enabled", "bedtime_week", "bedtime_calendar_enabled",
     "bedtime_holiday_mode", "bedtime_holiday_enabled", "bedtime_holiday_start_minute",
     "bedtime_holiday_end_minute", "bedtime_makeup_mode", "bedtime_makeup_enabled",
@@ -191,8 +192,10 @@ bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
     static const char *const names[] = {"status", "state", "setup", "environment", "recent_events"};
     JsonSpan fields[COUNT(names)], rules, today;
     char path[320], digest[65], status[8], line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+    char suffix[256];
     PtcNetJson json = net_json_output(out, size);
-    size_t rules_length, records, i, first;
+    PtcNetJson tail = net_json_output(suffix, sizeof(suffix));
+    size_t rules_length, records, i, first, available;
     bool disabled;
 
     if (!ptc_device_id_valid(device_id) ||
@@ -224,16 +227,29 @@ bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
         net_json_put(&json, "}");
     }
     net_json_put(&json, ",\"activity\":[");
-    first = records > PTC_NET_ACTIVITY_COUNT ? records - PTC_NET_ACTIVITY_COUNT : 0;
+    net_json_format(&tail, "],\"disable_flag_present\":%s,\"remote\":{\"protocol_version\":1,"
+        "\"device_id\":\"%s\",\"lan_port\":%u,\"key_epoch\":%" PRIu32 ",\"server_time\":%" PRId64 "}}",
+        net_bool(disabled), device_id, (unsigned)config->lan_port, config->key_epoch, server_time);
+    if (!json.ok || !tail.ok || tail.length >= size - json.length) goto fail;
+    available = size - json.length - tail.length - 1u;
+    /* Reserve the suffix and keep the newest contiguous set of whole rows. */
+    first = records;
+    while (first && records - first < PTC_NET_ACTIVITY_COUNT) {
+        size_t length;
+        if (!ptc_activity_history_format_line(line, sizeof(line),
+                &scratch->activity[(first - 1u) % PTC_NET_ACTIVITY_COUNT])) goto fail;
+        length = strlen(line) + (first != records);
+        if (length > available) break;
+        available -= length;
+        --first;
+    }
     for (i = first; i < records; ++i) {
         if (!ptc_activity_history_format_line(line, sizeof(line), &scratch->activity[i % PTC_NET_ACTIVITY_COUNT]))
             goto fail;
         if (i != first) net_json_put(&json, ",");
         net_json_put(&json, line);
     }
-    net_json_format(&json, "],\"disable_flag_present\":%s,\"remote\":{\"protocol_version\":1,"
-        "\"device_id\":\"%s\",\"lan_port\":%u,\"key_epoch\":%" PRIu32 ",\"server_time\":%" PRId64 "}}",
-        net_bool(disabled), device_id, (unsigned)config->lan_port, config->key_epoch, server_time);
+    net_json_text(&json, suffix, tail.length);
     return json.ok;
 
 fail:
