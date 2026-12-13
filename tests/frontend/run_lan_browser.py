@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 SUITE_SCENARIOS = {
     "smoke": None,  # All preview scenarios.
     "faults": ("normal", "rotated"),
+    "concurrency": ("normal",),
     "rules": ("normal",),
 }
 
