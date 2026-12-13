@@ -4,11 +4,12 @@ export const actions = "/api/v1/actions";
 export const results = "/api/v1/results/";
 export const add = '[data-add="15"]';
 
-export async function pairedPage(browser, link, device, errors, width = 390) {
+export async function pairedPage(browser, link, device, errors, width = 390, observe) {
   const url = new URL(link);
   assert.equal(url.hostname, "127.0.0.1");
   const page = await browser.newPage({viewport: {width, height: 844}, serviceWorkers: "block"});
   page.setDefaultTimeout(8000);
+  observe?.(page);
   page.on("pageerror", error => errors.push(error.message));
   const secret = new URLSearchParams(url.hash.slice(1)).get("remote_secret");
   page.on("request", request => {
