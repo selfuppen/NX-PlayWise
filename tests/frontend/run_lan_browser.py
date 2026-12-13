@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional browser regression against isolated LAN preview servers."""
+"""Optional browser regressions against isolated loopback LAN servers."""
 from __future__ import annotations
 
 import argparse
@@ -20,25 +20,25 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.build.build_lan_web import build_bundle
-from tools.build.lan_preview import DEVICE, SCENARIOS, Preview, PreviewServer
+SUITE_SCENARIOS = {
+    "smoke": None,  # All preview scenarios.
+    "rules": ("normal",),
+}
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("node_modules", nargs="?", type=Path, help="directory containing Playwright")
-    args = parser.parse_args()
-    command = ["node", str(Path(__file__).with_name("lan_browser.mjs"))]
-    if args.node_modules:
-        command.append(str(args.node_modules.resolve()))
+def run_preview(command: list[str], suite: str) -> int:
+    from tools.build.build_lan_web import build_bundle
+    from tools.build.lan_preview import DEVICE, SCENARIOS, Preview, PreviewServer
+
     _, page = build_bundle()
+    scenarios = SUITE_SCENARIOS[suite]
     links: dict[str, str] = {}
     # Fix the preview's calendar and instance IDs while allowing receipt polling to advance.
     now = datetime(2026, 10, 20, 12, tzinfo=timezone.utc).timestamp()
     clock = SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
     with ExitStack() as stack:
         stack.enter_context(patch("tools.build.lan_preview.time", clock))
-        for scenario in SCENARIOS:
+        for scenario in SCENARIOS if scenarios is None else scenarios:
             preview = Preview(scenario, page)
             server = stack.enter_context(PreviewServer(("127.0.0.1", 0), preview))
             worker = Thread(target=server.serve_forever, args=(0.05,))
@@ -49,7 +49,19 @@ def main() -> int:
             links[scenario] = f"http://127.0.0.1:{server.server_port}/#{fragment}"
 
         # Keep ephemeral pairing links out of command lines and test output.
-        return subprocess.run(command, input=json.dumps(links).encode(), timeout=120).returncode
+        payload = {"suite": suite, "links": links, "device": DEVICE}
+        return subprocess.run(command, input=json.dumps(payload).encode("utf-8"), timeout=120).returncode
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("node_modules", nargs="?", type=Path, help="directory containing Playwright")
+    parser.add_argument("--suite", choices=SUITE_SCENARIOS, default="smoke")
+    args = parser.parse_args()
+    command = ["node", str(Path(__file__).with_name("lan_browser.mjs"))]
+    if args.node_modules:
+        command.append(str(args.node_modules.resolve()))
+    return run_preview(command, args.suite)
 
 
 if __name__ == "__main__":
