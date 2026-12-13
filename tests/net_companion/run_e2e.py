@@ -225,6 +225,15 @@ class Response:
         assert value["ok"] is (status < 400), value
         return value
 
+    def receipt(self, request_id: str, kind: str, *, error: bool = False) -> JsonObject:
+        assert_redacted(self)
+        ready = self.json(200)
+        assert ready["status"] == "ready", ready
+        result = ready["receipt"]
+        assert result["request_id"] == request_id and result["type"] == kind, result
+        assert result["status"] == ("error" if error else "ok"), result
+        return result
+
 
 def receive(sock: socket.socket, *, head: bool = False, allow_reset: bool = False) -> Response:
     chunks = bytearray()
@@ -380,12 +389,7 @@ class Client:
 
 
 def receipt(response: Response, request_id: str, kind: str, *, error: bool = False) -> JsonObject:
-    ready = response.json(200)
-    assert ready["status"] == "ready", ready
-    result = ready["receipt"]
-    assert result["request_id"] == request_id and result["type"] == kind, result
-    assert result["status"] == ("error" if error else "ok"), result
-    return result
+    return response.receipt(request_id, kind, error=error)
 
 
 def streaming_page(root: Path) -> tuple[bytes, bytes]:
@@ -1099,17 +1103,30 @@ def test_tcp_boundaries(client: Client) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the PlayWise LAN v1 TCP/HTTP black-box suite")
     parser.add_argument("host_server", type=Path)
-    executable = parser.parse_args().host_server.resolve(strict=True)
+    parser.add_argument("--suite", choices=("all", "time"), default="all",
+                        help="run all LAN tests (default) or only the virtual-time transitions")
+    args = parser.parse_args()
+    executable = args.host_server.resolve(strict=True)
     if not __debug__:
         raise RuntimeError("The LAN regression suite requires Python assertions")
-    for test in (test_health_and_page, test_handshake, test_dashboard_and_actions,
-                 test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip, test_deferred_result,
-                 test_security_and_operations, test_tcp_boundaries):
+    # Keep the sibling import local to the CLI. The LAN preview loads the
+    # fixture with runpy.run_path without adding this directory to sys.path.
+    from time_suite import seed_time_rules, test_overnight_bedtime, test_today_rollover
+
+    time_tests = (test_today_rollover, test_overnight_bedtime)
+    tests = time_tests
+    if args.suite == "all":
+        tests = (test_health_and_page, test_handshake, test_dashboard_and_actions,
+                 test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip,
+                 test_deferred_result, test_security_and_operations, test_tcp_boundaries, *time_tests)
+    for test in tests:
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)
             seed(root)
             if test is test_active_eye_care_skip:
                 seed_active_eye_care_rest(root)
+            if test in time_tests:
+                seed_time_rules(root, bedtime=test is test_overnight_bedtime)
             with running_server(executable, root) as port:
                 test(Client(port, root))
         print(f"{test.__name__}: passed", flush=True)
