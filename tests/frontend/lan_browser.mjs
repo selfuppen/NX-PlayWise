@@ -6,6 +6,7 @@ import {pathToFileURL} from "node:url";
 
 const suites = new Map([
   ["smoke", async () => (await import("./lan/smoke.mjs")).runSmoke],
+  ["faults", async () => (await import("./lan/faults.mjs")).runFaults],
   ["rules", async () => (await import("./lan/rules.mjs")).runRules],
 ]);
 

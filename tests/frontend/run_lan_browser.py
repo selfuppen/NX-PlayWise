@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 
 SUITE_SCENARIOS = {
     "smoke": None,  # All preview scenarios.
+    "faults": ("normal", "rotated"),
     "rules": ("normal",),
 }
 
@@ -39,7 +40,7 @@ def run_preview(command: list[str], suite: str) -> int:
     with ExitStack() as stack:
         stack.enter_context(patch("tools.build.lan_preview.time", clock))
         for scenario in SCENARIOS if scenarios is None else scenarios:
-            preview = Preview(scenario, page)
+            preview = Preview("normal" if scenario == "rotated" else scenario, page)
             server = stack.enter_context(PreviewServer(("127.0.0.1", 0), preview))
             worker = Thread(target=server.serve_forever, args=(0.05,))
             worker.start()
