@@ -9,6 +9,7 @@ const suites = new Map([
   ["smoke", async () => (await import("./lan/smoke.mjs")).runSmoke],
   ["faults", async () => (await import("./lan/faults.mjs")).runFaults],
   ["concurrency", async () => (await import("./lan/concurrency.mjs")).runConcurrency],
+  ["visual", async () => (await import("./lan/visual.mjs")).runVisual],
   ["rules", async () => (await import("./lan/rules.mjs")).runRules],
   ["c-host", async () => (await import("./lan/c_host.mjs")).runCBackend],
 ]);

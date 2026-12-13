@@ -24,6 +24,7 @@ SUITE_SCENARIOS = {
     "smoke": None,  # All preview scenarios.
     "faults": ("normal", "rotated"),
     "concurrency": ("normal",),
+    "visual": ("normal",),
     "rules": ("normal",),
 }
 
