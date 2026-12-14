@@ -201,6 +201,8 @@ bool ptc_input_owner_acquire(PtcInputOwnerWriter *w, uint64_t now)
     w->expires_ns = now <= UINT64_MAX - PTC_INPUT_OWNER_LEASE_NS ? now + PTC_INPUT_OWNER_LEASE_NS : 0;
     w->renew_ns = now <= UINT64_MAX - PTC_INPUT_OWNER_RENEW_NS ? now + PTC_INPUT_OWNER_RENEW_NS : 0;
     w->next_slot = 0;
+    if (w->active && w->renew_ipc)
+        (void)w->renew_ipc(w->ipc_ctx, boot, w->owner, w->expires_ns);
     return w->active;
 }
 
@@ -223,9 +225,17 @@ bool ptc_input_owner_maintain(PtcInputOwnerWriter *w, uint64_t now)
     if (rt != 1 || strcmp(boot, w->context.boot)) goto failed;
     for (slot = 0; slot < 2; ++slot)
         if (read_lease(&w->context, slot, &lease) != 1 || strcmp(lease.owner, w->owner) || !lease.visible) goto failed;
-    if (!write_lease(w, w->next_slot, now, true)) goto failed;
+    /* A RAM denial may skip one renewal, never extend the disk deadline.
+       The newest slot still covers the next remove/rename gap. */
+    if (w->renew_ipc && w->expires_ns - now > PTC_INPUT_OWNER_RENEW_NS &&
+        w->renew_ipc(w->ipc_ctx, boot, w->owner, w->expires_ns)) {
+        w->renew_ns = now + PTC_INPUT_OWNER_RENEW_NS;
+        return true;
+    }
+    if (now > UINT64_MAX - PTC_INPUT_OWNER_LEASE_NS || !write_lease(w, w->next_slot, now, true)) goto failed;
     w->next_slot ^= 1;
     w->expires_ns = now + PTC_INPUT_OWNER_LEASE_NS;
+    if (w->renew_ipc) (void)w->renew_ipc(w->ipc_ctx, boot, w->owner, w->expires_ns);
     w->renew_ns = now + PTC_INPUT_OWNER_RENEW_NS;
     return true;
 failed:
@@ -271,6 +281,7 @@ void ptc_input_owner_release(PtcInputOwnerWriter *w, uint64_t now)
     if (!w || !w->owner[0] || w->released) return;
     w->active = false;
     w->released = true;
+    if (w->renew_ipc) (void)w->renew_ipc(w->ipc_ctx, w->context.boot, w->owner, 0);
     if (now < w->last_ns) { w->failed = true; return; }
     for (slot = 0; slot < 2; ++slot) {
         int found = read_lease(&w->context, slot, &lease);
@@ -323,6 +334,10 @@ static bool owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral, 
     if (now < r->next_poll_ns && (!non_neutral || r->blocked || r->needs_neutral))
         return r->blocked || r->needs_neutral;
     r->next_poll_ns = now <= UINT64_MAX - PTC_INPUT_OWNER_POLL_NS ? now + PTC_INPUT_OWNER_POLL_NS : now;
+    /* A positive hint can only prolong an existing block. All grants still
+       require fresh identity, both slots, and a neutral frame. */
+    if (r->blocked && r->context.bound && r->blocked_ipc &&
+        r->blocked_ipc(r->ipc_ctx, r->context.boot, now)) return true;
     binding = runtime(&r->context, boot, use_read_status);
     if (binding == -1) unknown = true;
     if (binding == 1 && (!r->context.bound || strcmp(boot, r->context.boot))) {

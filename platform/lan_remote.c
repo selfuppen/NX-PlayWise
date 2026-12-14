@@ -1,4 +1,5 @@
 #include "lan_remote.h"
+#include "../common/crypto/sha256.h"
 
 #include "../common/protocol/remote_auth.h"
 #include "../net_companion/net_config.h"
@@ -109,6 +110,24 @@ static void probe_runtime(PtcStorage *storage, const char *root, PtcLanRemoteSta
     out->updated_at = updated;
     strcpy(out->ip, ip);
     strcpy(out->runtime_state, state);
+    const char *pid_field = "pid";
+    JsonSpan pid;
+    if (net_json_fields(text, &pid_field, &pid, 1, false) && json_uint64(pid, &out->runtime_pid)) {
+        PtcSha256Ctx hash;
+        ptc_sha256_init(&hash);
+        ptc_sha256_update(&hash, (const uint8_t *)text, strlen(text));
+        ptc_sha256_final(&hash, out->runtime_digest);
+    }
+}
+
+bool ptc_lan_remote_renew(PtcLanRemoteStatus *status, const PtcIpcNetHeartbeat *beat, const char *release)
+{
+    if (!status->runtime_present || !status->running || !status->runtime_pid || beat->pid != status->runtime_pid ||
+        !memchr(beat->release, 0, sizeof(beat->release)) || strcmp(beat->release, release) ||
+        memcmp(beat->digest, status->runtime_digest, sizeof(beat->digest)) ||
+        beat->updated_at < status->updated_at) return false;
+    status->updated_at = beat->updated_at;
+    return true;
 }
 
 bool ptc_lan_remote_probe(PtcStorage *storage, const char *app_root, const char *content_root,

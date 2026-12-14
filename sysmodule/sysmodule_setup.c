@@ -778,24 +778,30 @@ static PtcErrorCode validate_runtime_fingerprint(
     bool current_read_ok = false;
 
     join_path(path, sizeof(path), sysmodule->app_root, "build.json");
-    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, build, sizeof(build)) ||
-        !json_string(build, "profile", build_profile, sizeof(build_profile)) || strcmp(build_profile, PLAYWISE_PROFILE_NAME) != 0 ||
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, build, sizeof(build)))
+        return PTC_ERR_RELEASE_MANIFEST_INVALID;
+    join_path(path, sizeof(path), sysmodule->app_root, "compatibility.json");
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, compatibility, sizeof(compatibility)))
+        return PTC_ERR_RELEASE_MANIFEST_INVALID;
+    join_path(path, sizeof(path), sysmodule->app_root, "environment.json");
+    bool environment_ok = sysmodule->storage->vtable->read_text(sysmodule->storage, path, environment, sizeof(environment));
+    if (!environment_ok) environment[0] = '\0';
+    if (!first_boot_check && environment_ok && sysmodule->verified_build[0] &&
+        !strcmp(build, sysmodule->verified_build) && !strcmp(compatibility, sysmodule->verified_compatibility) &&
+        !strcmp(environment, sysmodule->verified_environment)) return PTC_ERR_OK;
+    sysmodule->verified_build[0] = '\0';
+    if (!json_string(build, "profile", build_profile, sizeof(build_profile)) || strcmp(build_profile, PLAYWISE_PROFILE_NAME) != 0 ||
         !json_string(build, "playwise_version", build_version, sizeof(build_version)) || strcmp(build_version, PLAYWISE_VERSION) != 0 ||
         !json_string(build, "release_id", build_release_id, sizeof(build_release_id))) {
         return PTC_ERR_RELEASE_MANIFEST_INVALID;
     }
-    join_path(path, sizeof(path), sysmodule->app_root, "compatibility.json");
-    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, compatibility, sizeof(compatibility)) ||
-        !json_string(compatibility, "release_id", accepted_release_id, sizeof(accepted_release_id)) ||
+    if (!json_string(compatibility, "release_id", accepted_release_id, sizeof(accepted_release_id)) ||
         strcmp(build_release_id, accepted_release_id) != 0) {
         return PTC_ERR_RELEASE_MANIFEST_INVALID;
     }
-    join_path(path, sizeof(path), sysmodule->app_root, "environment.json");
     /* Environment metadata is advisory, including old records with read_ok=false,
        missing files and null AMS versions. Actual PCTL and build checks remain
        mandatory; never turn an optional set:sys failure into a version ban. */
-    environment[0] = '\0';
-    (void)sysmodule->storage->vtable->read_text(sysmodule->storage, path, environment, sizeof(environment));
     (void)json_bool_value(environment, "read_ok", &current_read_ok);
     (void)json_string(compatibility, "hos", accepted_hos, sizeof(accepted_hos));
     (void)json_string(environment, "hos", current_hos, sizeof(current_hos));
@@ -829,12 +835,18 @@ static PtcErrorCode validate_runtime_fingerprint(
             current_atmosphere, current_atmosphere_version);
         if (err != PTC_ERR_OK) return err;
         if (!save_setup_state(sysmodule, setup)) return PTC_ERR_STORAGE_WRITE_FAILED;
+    } else if (environment_ok && strlen(build) < sizeof(sysmodule->verified_build) &&
+        strlen(compatibility) < sizeof(sysmodule->verified_compatibility) &&
+        strlen(environment) < sizeof(sysmodule->verified_environment)) {
+        strcpy(sysmodule->verified_build, build);
+        strcpy(sysmodule->verified_compatibility, compatibility);
+        strcpy(sysmodule->verified_environment, environment);
     }
     return PTC_ERR_OK;
 }
 #endif
 
-int ptc_sysmodule_bootstrap_setup(PtcSysmodule *sysmodule)
+int bootstrap_setup_for_tick(PtcSysmodule *sysmodule, bool *active)
 {
     char restore_flag[320];
     char retry_flag[320];
@@ -843,6 +855,7 @@ int ptc_sysmodule_bootstrap_setup(PtcSysmodule *sysmodule)
     PtcClockSnapshot now;
     PtcErrorCode err = PTC_ERR_OK;
     bool check_startup_recovery;
+    if (active) *active = false;
     if (!sysmodule || !load_setup_state(sysmodule, &setup)) return -1;
     check_startup_recovery = !sysmodule->startup_recovery_checked;
     sysmodule->startup_recovery_checked = true;
@@ -906,5 +919,11 @@ int ptc_sysmodule_bootstrap_setup(PtcSysmodule *sysmodule)
         setup.last_error[0] = '\0';
         return save_setup_state(sysmodule, &setup) ? 1 : -1;
     }
+    if (active) *active = !strcmp(setup.phase, "active");
     return 0;
+}
+
+int ptc_sysmodule_bootstrap_setup(PtcSysmodule *sysmodule)
+{
+    return bootstrap_setup_for_tick(sysmodule, NULL);
 }

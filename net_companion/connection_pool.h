@@ -23,7 +23,11 @@ typedef struct {
     PtcNetConnectionPhase phase;
     int64_t deadline_ns;
     int64_t next_query_ns;
-    PtcNetHttpParser parser;
+    /* Streaming starts only after routing has finished consuming the request. */
+    union {
+        PtcNetHttpParser parser;
+        uint8_t chunk[PTC_NET_IO_SIZE];
+    };
     PtcNetResponse response;
     char header[640];
     size_t header_length;
@@ -31,7 +35,6 @@ typedef struct {
     uint64_t body_length;
     uint64_t body_sent;
     void *stream;
-    uint8_t chunk[PTC_NET_IO_SIZE];
     size_t chunk_length;
     size_t chunk_sent;
 } PtcNetConnection;

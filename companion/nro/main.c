@@ -54,6 +54,14 @@ static void run_console_fallback(void)
     consoleExit(NULL);
 }
 
+#ifndef PLAYWISE_EDEN
+static bool input_blocked_by_overlay(void *ctx, const char *boot, uint64_t now_ns)
+{
+    UiState *ui = ctx;
+    return !ui->transport.suspended && ptc_switch_ipc_input_blocked(&ui->ipc, boot, now_ns);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     PtcFsStorage fs;
@@ -159,6 +167,8 @@ int main(int argc, char **argv)
     backend_expected = standard_backend_expected() && ui.updater.status != PTC_UPDATE_RECOVERY_REQUIRED && ui.hot_reload.phase != PTC_HOT_RELOAD_PHASE_FAILED &&
         ui.hot_reload.status != PTC_HOT_RELOAD_RUNNING;
     if (backend_expected) ptc_switch_ipc_client_init(&ui.ipc);
+    ui.input_owner.blocked_ipc = input_blocked_by_overlay;
+    ui.input_owner.ipc_ctx = &ui;
     ptc_companion_transport_init(&ui.transport, APP_ROOT, ptc_fs_storage_as_storage(&fs),
         (backend_expected || ui.hot_reload.status == PTC_HOT_RELOAD_RUNNING) ? ptc_switch_ipc_backend() : NULL, &ui.ipc);
     if (ui.hot_reload.phase == PTC_HOT_RELOAD_PHASE_FAILED || ui.hot_reload.status == PTC_HOT_RELOAD_RUNNING)

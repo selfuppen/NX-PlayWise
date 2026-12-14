@@ -7,6 +7,7 @@
 #include "sysmodule_core.h"
 #ifndef PLAYWISE_DEVICE_LAB
 #include "../platform/reason_detail.h"
+#include "../common/protocol/ipc_protocol.h"
 #endif
 
 typedef struct {
@@ -44,6 +45,9 @@ typedef struct {
     bool reason_ready_valid;
     bool reason_wake_recheck;
     bool reason_stopping;
+    Handle net_session, input_session;
+    PtcIpcNetHeartbeat net_heartbeat;
+    PtcIpcInputOwner input_owner;
 #endif
     Event wake_event;
     Event error_event;

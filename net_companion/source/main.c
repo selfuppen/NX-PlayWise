@@ -5,11 +5,13 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "../connection_pool.h"
+#include "../../common/crypto/sha256.h"
 #include "../net_recovery.h"
 #include "../../companion/switch_ipc_client.h"
 #include "../../platform/switch/fs_storage.h"
@@ -21,7 +23,8 @@
 #define NET_BOOT_FLAG "sdmc:/atmosphere/contents/" PLAYWISE_NET_TITLE_ID "/flags/boot2.flag"
 #define NET_RUNTIME_PATH NET_ROOT "/handover/net-runtime.json"
 #define NET_INNER_HEAP_SIZE 0x60000
-#define NET_POLL_MS 100
+#define NET_IDLE_MS 1000
+#define NET_HEARTBEAT_NS INT64_C(9000000000)
 #define NS_PER_MS INT64_C(1000000)
 #define NS_PER_SEC INT64_C(1000000000)
 
@@ -252,15 +255,61 @@ static void service_peer(unsigned slot, short events, int64_t now)
     if (pool.slots[slot].phase == PTC_NET_CONNECTION_FREE) close_peer(slot);
 }
 
-static void publish_status(bool running, const char *state)
+static void publish_status(bool running, const char *state, bool force)
 {
+    static int64_t last_ns, last_wall, verified_ns;
+    static char published[512];
+    static PtcIpcNetHeartbeat beat;
     char ip[INET_ADDRSTRLEN] = "", text[512];
     struct in_addr address = {recovery.ipv4_be};
+    int64_t now = monotonic_ns();
     if (running && listener >= 0) (void)inet_ntop(AF_INET, &address, ip, sizeof(ip));
-    if (ptc_net_format_runtime_status(&api.config, PLAYWISE_BUILD_RELEASE_ID, pid, running,
-        ip, state, clock_sample.unix_seconds, text, sizeof(text))) {
-        (void)api.storage->vtable->write_text_atomic(api.storage, NET_RUNTIME_PATH, text);
+    /* Recover a removed or replaced handover file even during long IPC sessions. */
+    if (!force && published[0] && now - verified_ns >= 60 * NS_PER_SEC) {
+        force = !api.storage->vtable->read_text(api.storage, NET_RUNTIME_PATH, text, sizeof(text)) ||
+            strcmp(text, published) != 0;
+        verified_ns = now;
     }
+    /* Compare all published fields except the timestamp. Keep headroom for
+       one failed refresh before the NRO's 15-second freshness limit. */
+    if (!force && published[0] && now >= last_ns && clock_sample.unix_seconds >= last_wall &&
+        ptc_net_format_runtime_status(&api.config, PLAYWISE_BUILD_RELEASE_ID, pid, running,
+            ip, state, last_wall, text, sizeof(text)) && !strcmp(text, published)) {
+        beat.updated_at = clock_sample.unix_seconds;
+        if (ptc_switch_ipc_net_heartbeat(&ipc, &beat) ||
+            (now - last_ns < NET_HEARTBEAT_NS && clock_sample.unix_seconds - last_wall < 9)) return;
+    }
+    if (ptc_net_format_runtime_status(&api.config, PLAYWISE_BUILD_RELEASE_ID, pid, running,
+            ip, state, clock_sample.unix_seconds, text, sizeof(text)) &&
+        api.storage->vtable->write_text_atomic(api.storage, NET_RUNTIME_PATH, text)) {
+        strcpy(published, text);
+        verified_ns = last_ns = now;
+        last_wall = clock_sample.unix_seconds;
+        PtcSha256Ctx hash;
+        ptc_sha256_init(&hash);
+        ptc_sha256_update(&hash, (const uint8_t *)text, strlen(text));
+        ptc_sha256_final(&hash, beat.digest);
+        beat.pid = pid;
+        snprintf(beat.release, sizeof(beat.release), "%s", PLAYWISE_BUILD_RELEASE_ID);
+    } else {
+        published[0] = '\0';
+    }
+}
+
+static int next_wait_ms(int64_t now)
+{
+    int64_t left = PTC_NET_NETWORK_CHECK_NS - (now - recovery.last_sample_ns);
+    if (recovery.state == PTC_NET_BACKOFF && recovery.retry_at_ns - now < left)
+        left = recovery.retry_at_ns - now;
+    if (listener >= 0 && left > NET_IDLE_MS * NS_PER_MS) left = NET_IDLE_MS * NS_PER_MS;
+    for (unsigned i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
+        const PtcNetConnection *conn = &pool.slots[i];
+        if (conn->phase == PTC_NET_CONNECTION_FREE) continue;
+        if (conn->deadline_ns - now < left) left = conn->deadline_ns - now;
+        if (conn->phase == PTC_NET_CONNECTION_WAIT && conn->next_query_ns - now < left)
+            left = conn->next_query_ns - now;
+    }
+    return left <= 0 ? 1 : (int)((left + NS_PER_MS - 1) / NS_PER_MS);
 }
 
 static bool update_network(int64_t now)
@@ -274,7 +323,7 @@ static bool update_network(int64_t now)
     bool connected;
     (void)now_unix(NULL);
     if (should_stop) {
-        (void)ptc_net_recovery_tick(&recovery, now, NET_POLL_MS * NS_PER_MS, true);
+        (void)ptc_net_recovery_tick(&recovery, now, 0, true);
         return false;
     }
     if (changed & PTC_NET_CONFIG_REVOKED) {
@@ -285,6 +334,7 @@ static bool update_network(int64_t now)
     connected = nifm_ready && !(changed & PTC_NET_CONFIG_UNAVAILABLE) &&
         R_SUCCEEDED(nifmGetInternetConnectionStatus(NULL, NULL, &status)) &&
         status == NifmInternetConnectionStatus_Connected && R_SUCCEEDED(nifmGetCurrentIpAddress(&ipv4));
+    bool woke = recovery.wake_detected;
     action = ptc_net_recovery_sample(&recovery, now, connected, ipv4,
         (changed & PTC_NET_CONFIG_REBIND) != 0);
     if (action == PTC_NET_CLOSE_ALL_AND_REBIND || action == PTC_NET_CLOSE_ALL) close_all();
@@ -293,7 +343,7 @@ static bool update_network(int64_t now)
         else socket_failed(now);
     }
     publish_status(true, (changed & PTC_NET_CONFIG_UNAVAILABLE) ? "configuration_unavailable" :
-        ptc_net_recovery_state_name(recovery.state));
+        ptc_net_recovery_state_name(recovery.state), woke || clock_rebased || (changed & PTC_NET_CONFIG_REVOKED));
     api.backend_ready = ptc_switch_ipc_client_probe(&ipc);
     if (!api.backend_ready) api.quiescing = false;
     return true;
@@ -302,6 +352,7 @@ static bool update_network(int64_t now)
 int main(void)
 {
     unsigned i;
+    int wait_ms = 0;
     if (!sd_ready) return 1;
     (void)svcGetProcessId(&pid, CUR_PROCESS_HANDLE);
     ptc_fs_storage_init(&fs);
@@ -309,7 +360,7 @@ int main(void)
     ptc_net_api_init(&api, ptc_fs_storage_as_storage(&fs), NET_ROOT, &BACKEND, &ipc);
     if (!time_ready) {
         (void)ptc_net_load_config(api.storage, NET_ROOT, &api.config);
-        publish_status(false, "stopped");
+        publish_status(false, "stopped", true);
         return 1;
     }
     ptc_switch_ipc_client_init(&ipc);
@@ -320,14 +371,15 @@ int main(void)
         int64_t now = monotonic_ns();
         bool free_slot = false;
         int result;
-        PtcNetRecoveryAction action = ptc_net_recovery_tick(&recovery, now, NET_POLL_MS * NS_PER_MS, false);
+        PtcNetRecoveryAction action = ptc_net_recovery_tick(&recovery, now, wait_ms * NS_PER_MS, false);
         if (action == PTC_NET_CHECK_NETWORK && !update_network(now)) break;
         if (clock_rebased) {
             for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) close_peer(i);
             clock_rebased = false;
         }
         if (listener < 0) {
-            svcSleepThread(NET_POLL_MS * NS_PER_MS);
+            wait_ms = next_wait_ms(monotonic_ns());
+            svcSleepThread(wait_ms * NS_PER_MS);
             continue;
         }
         for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
@@ -343,15 +395,16 @@ int main(void)
         }
         fds[0].fd = listener;
         fds[0].events = free_slot ? POLLIN : 0;
-        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, NET_POLL_MS);
+        wait_ms = next_wait_ms(monotonic_ns());
+        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, wait_ms);
         if (result < 0 && errno == EINTR) continue;
         now = monotonic_ns();
         /* Run recovery before processing socket events from a pre-sleep poll. */
         if (now >= recovery.last_tick_ns &&
-            now - recovery.last_tick_ns >= NET_POLL_MS * NS_PER_MS + PTC_NET_NETWORK_CHECK_NS) continue;
+            now - recovery.last_tick_ns >= wait_ms * NS_PER_MS + PTC_NET_NETWORK_CHECK_NS) continue;
         if (result < 0 || (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
             socket_failed(now);
-            publish_status(true, ptc_net_recovery_state_name(recovery.state));
+            publish_status(true, ptc_net_recovery_state_name(recovery.state), true);
             continue;
         }
         for (i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
@@ -366,7 +419,7 @@ int main(void)
     }
     close_all();
     ptc_remote_auth_revoke_all(&api.auth);
-    publish_status(false, "stopped");
+    publish_status(false, "stopped", true);
     ptc_switch_ipc_client_exit(&ipc);
     return 0;
 }

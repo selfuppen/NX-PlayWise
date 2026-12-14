@@ -31,6 +31,16 @@ int main(void)
     assert(ptc_overlay_hidden_runtime_next_ms(UINT64_MAX - 5, true) == UINT64_MAX);
     PtcOverlayHiddenTiming timing;
     ptc_overlay_hidden_timing_init(&timing);
+    for (uint64_t second = 1; second <= 3600; ++second) {
+        uint64_t now = second * 1000;
+        if (ptc_overlay_ready_sd_allowed(timing.ready_fallback_streak, timing.ready_fallback_since_ms, now))
+            ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_SD, now);
+    }
+    assert(timing.ready_sd_fallback_count == 60);
+    assert(!ptc_overlay_ready_sd_allowed(2, 1000, 61000));
+    ptc_overlay_hidden_timing_note_ready_channel(&timing, PTC_OVERLAY_READY_CHANNEL_IPC, 3601000);
+    assert(ptc_overlay_ready_sd_allowed(timing.ready_fallback_streak, timing.ready_fallback_since_ms, 3602000));
+    ptc_overlay_hidden_timing_init(&timing);
     assert(timing.clock_order_valid && !timing.ready_write_ok);
     ptc_overlay_hidden_timing_poll(&timing, 1000, true);
     ptc_overlay_hidden_timing_ready_begin(&timing, 1000, 2500, 1040);

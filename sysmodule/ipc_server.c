@@ -423,10 +423,58 @@ bool ptc_ipc_server_take_reason_wake_recheck(PtcIpcServer *server)
 }
 #endif
 
+#ifndef PLAYWISE_DEVICE_LAB
+/* Owned solely by the IPC thread. These optional hints never grant input or
+   supply a network address. Disconnect invalidates both immediately. */
+static void update_heartbeat(PtcIpcServer *server, Handle session, u64 pid, const void *data, size_t size)
+{
+    PtcIpcNetHeartbeat beat;
+    if (size >= sizeof(beat)) {
+        memcpy(&beat, data, sizeof(beat));
+        if (pid && beat.pid == pid && beat.updated_at > 0 && memchr(beat.release, 0, sizeof(beat.release)) &&
+            !strcmp(beat.release, PLAYWISE_BUILD_RELEASE_ID)) {
+            server->net_session = session;
+            server->net_heartbeat = beat;
+            make_response(0, NULL, 0);
+            return;
+        }
+    }
+    make_response(MAKERESULT(Module_Libnx, LibnxError_BadInput), NULL, 0);
+}
+
+static void update_input_owner(PtcIpcServer *server, Handle session, const void *data, size_t size)
+{
+    PtcIpcInputOwner lease;
+    uint64_t now = armTicksToNs(armGetSystemTick());
+    if (size >= sizeof(lease)) {
+        memcpy(&lease, data, sizeof(lease));
+        if (!memcmp(lease.boot, server->sysmodule->boot_id, sizeof(lease.boot)) &&
+            lease.owner[32] == 0 && strspn(lease.owner, "0123456789abcdef") == 32 &&
+            ((!lease.expires_ns && server->input_session == session &&
+                !strcmp(lease.owner, server->input_owner.owner)) ||
+             (lease.expires_ns > now && lease.expires_ns - now <= UINT64_C(30000000000)))) {
+            server->input_session = session;
+            server->input_owner = lease;
+            make_response(0, NULL, 0);
+            return;
+        }
+    }
+    make_response(MAKERESULT(Module_Libnx, LibnxError_BadInput), NULL, 0);
+}
+#endif
+
 static void close_session(PtcIpcServer *server, unsigned index)
 {
     Handle session = server->sessions[index];
 #ifndef PLAYWISE_DEVICE_LAB
+    if (server->net_session == session) {
+        server->net_session = INVALID_HANDLE;
+        memset(&server->net_heartbeat, 0, sizeof(server->net_heartbeat));
+    }
+    if (server->input_session == session) {
+        server->input_session = INVALID_HANDLE;
+        memset(&server->input_owner, 0, sizeof(server->input_owner));
+    }
     mutexLock(&server->reason_mutex);
     for (unsigned i = 0; i < 8; ++i) {
         PtcIpcReasonSubscriber *subscriber = &server->reason_subscribers[i];
@@ -470,6 +518,18 @@ static bool dispatch(PtcIpcServer *server, unsigned index)
         break;
     case PTC_IPC_CMD_REQUEST_WAKE_REASON_RECHECK:
         handle_reason_wake_recheck(server, data, data_size);
+        break;
+    case PTC_IPC_CMD_UPDATE_NET_HEARTBEAT:
+        update_heartbeat(server, server->sessions[index], hipc.pid, data, data_size);
+        break;
+    case PTC_IPC_CMD_QUERY_NET_HEARTBEAT:
+        make_response(0, &server->net_heartbeat, sizeof(server->net_heartbeat));
+        break;
+    case PTC_IPC_CMD_UPDATE_INPUT_OWNER:
+        update_input_owner(server, server->sessions[index], data, data_size);
+        break;
+    case PTC_IPC_CMD_QUERY_INPUT_OWNER:
+        make_response(0, &server->input_owner, sizeof(server->input_owner));
         break;
 #else
     (void)index;

@@ -41,6 +41,8 @@ PtcErrorCode read_control_observation(PtcSysmodule *sysmodule, PtcClockSnapshot 
     PtcControlObservation *observation, PtcPctlStatus *out);
 PtcOperationModeStatus ptc_read_operation_mode(PtcSysmodule *sysmodule);
 bool dock_policy_enabled(const PtcRules *rules);
+int bootstrap_setup_for_tick(PtcSysmodule *sysmodule, bool *active);
+uint32_t sampled_state_interval(const PtcSysmodule *sysmodule, const PtcRuntimeState *state);
 bool dock_policy_blocks(PtcSysmodule *sysmodule, const PtcRules *rules,
     const PtcRuntimeState *state, PtcClockSnapshot now);
 bool dock_policy_blocks_with_mode(const PtcRules *rules,
@@ -176,6 +178,8 @@ bool write_current_status_result(
 bool process_status(PtcSysmodule *sysmodule, const PtcRequest *request,
     PtcClockSnapshot now);
 int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcControlObservation *observation);
+int usage_summary_for_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const PtcControlObservation *observation, const PtcRules *validated_rules, bool active_setup);
 bool request_file_path(char *out, size_t out_size, const PtcSysmodule *sysmodule, const char *queue, const char *name);
 PtcErrorCode ptc_backup_before_write(
     PtcSysmodule *sysmodule,

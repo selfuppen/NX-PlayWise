@@ -115,9 +115,34 @@ bool eye_care_sample_direct(const PtcRules *rules, PtcRuntimeState *state,
     return true;
 }
 
-static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
-    const PtcRules *tick_rules, uint16_t rules_day_index, PtcControlObservation *summary_observation)
+static void schedule_dock_probe(PtcSysmodule *sysmodule, const PtcRules *rules,
+    const PtcRuntimeState *state, const PtcPctlStatus *status, PtcClockSnapshot now)
 {
+    /* A direct usage observation already has a five-second sampling period.
+       Only bridge the first three seconds of an unrestricted, stable pass. */
+    const uint64_t margin = UINT64_C(15000000000);
+    const uint64_t limit = (uint64_t)rules->dock_policy.undocked_daily_minutes * PTC_USAGE_MINUTE_NS;
+    if (!dock_policy_enabled(rules) || !sysmodule->reason_observation.reliable ||
+        sysmodule->reason_observation.restricted || status->temporary_unlocked ||
+        !status->play_timer_enabled_available || !status->play_timer_enabled ||
+        rules->eye_care.enabled || state->eye_care_resting || state->bedtime_enforced || state->dock_enforced ||
+        !state->dock_usage_known || state->dock_interval_unknown || !state->dock_usage_counter.known ||
+        state->dock_usage_counter.source != PTC_USAGE_SOURCE_PCTL_1952 ||
+        state->dock_usage_counter.captured_at != now.unix_seconds || state->dock_last_mode == PTC_OPERATION_MODE_UNKNOWN ||
+        (status->limited_today && (!status->remaining_ns_available || status->remaining_ns <= (int64_t)margin)) ||
+        (rules->dock_policy.undocked_limit_enabled &&
+            (state->undocked_used_ns >= limit || limit - state->undocked_used_ns <= margin)) ||
+        now.unix_seconds <= 0 || now.unix_seconds > INT64_MAX - 3) return;
+    sysmodule->dock_probe_mode = state->dock_last_mode;
+    sysmodule->dock_probe_at = now.unix_seconds;
+    sysmodule->dock_recheck_at = now.unix_seconds + 3;
+}
+
+static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
+    const PtcRules *tick_rules, uint16_t rules_day_index, PtcControlObservation *summary_observation,
+    bool active_setup)
+{
+    sysmodule->dock_recheck_at = 0;
     ++sysmodule->reason_observation.revision;
     sysmodule->reason_observation.reliable = false;
     PtcRuntimeConfig config;
@@ -149,7 +174,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     if (!load_config(sysmodule, &config)) {
         return 0;
     }
-    if (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0) {
+    if (!active_setup && (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0)) {
         return 0;
     }
     join_path(disable_path, sizeof(disable_path), sysmodule->app_root, "flags/disable.flag");
@@ -392,6 +417,8 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             if (eye_exit) clear_eye_care_snapshot(sysmodule);
             if (observation.sampled && observation.error == PTC_ERR_OK) {
                 ptc_sysmodule_note_reason(sysmodule, &rules, &runtime_state, &observed_status, now);
+                if (tick_rules && !request && !restore_bedtime)
+                    schedule_dock_probe(sysmodule, &rules, &runtime_state, &observed_status, now);
                 if (summary_observation && !restore_bedtime) *summary_observation = observation;
             }
             return 0;
@@ -494,7 +521,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
 
 int ptc_sysmodule_enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request)
 {
-    return enforce_request(sysmodule, request, NULL, 0, NULL);
+    return enforce_request(sysmodule, request, NULL, 0, NULL, false);
 }
 
 int ptc_sysmodule_enforce_tick(PtcSysmodule *sysmodule)
@@ -516,6 +543,8 @@ void ptc_sysmodule_init(
     sysmodule->pctl = pctl;
     sysmodule->operation_mode_provider = NULL;
     sysmodule->dock_last_sample_at = 0;
+    sysmodule->dock_probe_at = 0;
+    sysmodule->dock_probe_mode = PTC_OPERATION_MODE_UNKNOWN;
     sysmodule->dock_boot_sampled = false;
     sysmodule->time_provider = time_provider;
     sysmodule->scan_backoff_ms = 500;
@@ -532,6 +561,12 @@ void ptc_sysmodule_init(
     sysmodule->wait_hint_eye_deadline = 0;
     sysmodule->setup_activate_after_hint = 0;
     sysmodule->state_persist_interval_s = 0;
+    sysmodule->timestamp_persist_interval_s = 0;
+    sysmodule->coalesce_summary = false;
+    sysmodule->summary_dirty = sysmodule->summary_retry = false;
+    sysmodule->summary_saved_at = 0;
+    sysmodule->summary_saved_ns = 0;
+    memset(&sysmodule->summary_latest, 0, sizeof(sysmodule->summary_latest));
     sysmodule->state_dirty = false;
     sysmodule->state_persisted_valid = false;
     sysmodule->state_dirty_at = 0;
@@ -897,6 +932,17 @@ int ptc_sysmodule_rollover_legacy_logs(PtcSysmodule *sysmodule)
     return moved;
 }
 
+static bool state_flush_due(const PtcSysmodule *sysmodule, int64_t now)
+{
+    return sysmodule->state_dirty && (now < sysmodule->state_dirty_at || now < sysmodule->state_persisted_at ||
+        (uint64_t)(now - sysmodule->state_persisted_at) >= sampled_state_interval(sysmodule, &sysmodule->state_cache));
+}
+
+static bool dock_sample_due(const PtcSysmodule *sysmodule, int64_t now)
+{
+    return sysmodule->dock_last_sample_at != now || (sysmodule->dock_recheck_at && now < sysmodule->dock_probe_at);
+}
+
 int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
 {
     char disable_path[320];
@@ -908,14 +954,16 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     bool reload;
     int processed;
     bool setup_changed = false;
+    bool active_setup = false;
     int actions = 0;
     if (!sysmodule || sysmodule->quiescing) return 0;
+    sysmodule->config_read_in_tick = false;
 #ifdef PLAYWISE_DEVICE_LAB
     actions += ptc_lab_scheduler_tick(sysmodule);
     actions += ptc_lab_selfdrive_tick(sysmodule);
 #endif
     {
-        int setup_actions = ptc_sysmodule_bootstrap_setup(sysmodule);
+        int setup_actions = bootstrap_setup_for_tick(sysmodule, &active_setup);
         setup_changed = setup_actions > 0;
         if (setup_actions > 0) actions += setup_actions;
     }
@@ -925,6 +973,11 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     disable_present = sysmodule->storage->vtable->exists(sysmodule->storage, disable_path);
     disable_changed = !sysmodule->disable_initialized || sysmodule->disable_present != disable_present;
     reload = sysmodule->storage->vtable->exists(sysmodule->storage, reload_path);
+#ifndef PLAYWISE_DEVICE_LAB
+    if (reload || (sysmodule->summary_dirty && sysmodule->summary_latest.day_index != now.day_index)) {
+        if (ptc_sysmodule_flush_summary(sysmodule)) sysmodule->summary_saved_at = 0;
+    }
+#endif
     if (reload) {
         /* 重载会丢弃缓存：写入失败时保留采样及标记，下一轮重试；不能继续控制
            或确认已重载，否则后续事务前像会退回旧用量。 */
@@ -951,7 +1004,7 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     uint16_t rules_day_index = sysmodule->time_provider->vtable->now(sysmodule->time_provider).day_index;
     bool rules_ok = load_rules_for_day(sysmodule, rules_day_index, &tick_rules);
     bool dock_tick = rules_ok && dock_policy_enabled(&tick_rules) &&
-        (sysmodule->dock_last_sample_at != now.unix_seconds);
+        dock_sample_due(sysmodule, now.unix_seconds);
     bool eye_pending = false;
     bool eye_deadline_due = false;
     bool enforce_ran = false;
@@ -979,8 +1032,15 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
         bool summarize = minute_changed || reload || storage_notified || disable_changed || processed > 0;
         PtcControlObservation summary_observation = {0};
         actions += enforce_request(sysmodule, NULL, rules_ok ? &tick_rules : NULL, rules_day_index,
-            summarize ? &summary_observation : NULL);
-        if (summarize) actions += usage_summary_tick(sysmodule, now, &summary_observation);
+            summarize ? &summary_observation : NULL, active_setup && !reload && !processed && !storage_notified);
+        if (summarize) {
+            /* Only the unchanged-target path supplies an observation. Recovery
+               or a write may have replaced the underlying calendar runtime. */
+            bool reuse = summary_observation.sampled && rules_ok && rules_day_index == now.day_index &&
+                sysmodule->time_provider->vtable->now(sysmodule->time_provider).day_index == rules_day_index;
+            actions += usage_summary_for_tick(sysmodule, now, &summary_observation,
+                reuse ? &tick_rules : NULL, reuse);
+        }
 #endif
         sysmodule->last_minute_day_index = now.day_index;
         sysmodule->last_minute_of_day = now.minute_of_day;
@@ -1002,8 +1062,7 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     store_wait_hints(sysmodule, rules_ok && dock_policy_enabled(&tick_rules), eye_pending, eye_deadline);
     /* 合并落盘的到期补写不依赖下一次采样：采样停止后最迟一个间隔内仍会写入。
        写入失败时保留待写内容，下一个完整轮次重试。 */
-    if (sysmodule->state_dirty && (now.unix_seconds < sysmodule->state_dirty_at ||
-        (uint64_t)(now.unix_seconds - sysmodule->state_dirty_at) >= sysmodule->state_persist_interval_s))
+    if (state_flush_due(sysmodule, now.unix_seconds))
         (void)ptc_sysmodule_flush_state(sysmodule);
     if (sysmodule->overlay_input_cleanup_pending) cleanup_old_overlay_input_leases(sysmodule);
     return actions;
@@ -1033,7 +1092,10 @@ bool ptc_sysmodule_tick_due(PtcSysmodule *sysmodule, uint32_t elapsed_ms)
     /* 以下条件逐项对应完整轮次中会产生可观察动作的触发器。 */
     if (sysmodule->last_minute_day_index != now.day_index ||
         sysmodule->last_minute_of_day != now.minute_of_day) return true;
-    if (sysmodule->wait_hint_dock_policy && sysmodule->dock_last_sample_at != now.unix_seconds) return true;
+    if (state_flush_due(sysmodule, now.unix_seconds)) return true;
+    bool dock_due = sysmodule->wait_hint_dock_policy && dock_sample_due(sysmodule, now.unix_seconds);
+    if (dock_due && (now.unix_seconds >= sysmodule->dock_recheck_at ||
+        now.unix_seconds < sysmodule->dock_probe_at || now.unix_seconds - sysmodule->dock_probe_at > 1)) return true;
     if (sysmodule->wait_hint_eye_valid && now.unix_seconds >= sysmodule->wait_hint_eye_deadline) return true;
     if (sysmodule->setup_activate_after_hint > 0 &&
         now.unix_seconds >= sysmodule->setup_activate_after_hint) return true;
@@ -1048,11 +1110,16 @@ bool ptc_sysmodule_tick_due(PtcSysmodule *sysmodule, uint32_t elapsed_ms)
     /* 未经 IPC 通知直接写入 SD 队列的请求仍按每次唤醒的节奏被发现。 */
     if (!sysmodule->storage->vtable->list_json) return true;
     snprintf(path, sizeof(path), "%s/inbox/pending", sysmodule->app_root);
-    if (sysmodule->storage->vtable->list_json(sysmodule->storage, path, names, 1, &count) && count > 0) return true;
+    if (!sysmodule->storage->vtable->list_json(sysmodule->storage, path, names, 1, &count)) return dock_due;
+    if (count > 0) return true;
 #else
     (void)names;
     (void)count;
 #endif
+    if (dock_due && now.unix_seconds != sysmodule->dock_probe_at) {
+        if (ptc_read_operation_mode(sysmodule).mode != sysmodule->dock_probe_mode) return true;
+        sysmodule->dock_probe_at = now.unix_seconds;
+    }
     return false;
 #endif
 }

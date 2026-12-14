@@ -96,10 +96,10 @@ namespace tsl::detail {
         }
     };
 
-    // Held buttons or active touch retain fast sampling so chord completion and
-    // lock-screen taps remain responsive. Hidden idle avoids 50Hz wakes.
-    constexpr uint64_t inputPollNs(bool visible, bool buttonsHeld) {
-        return visible || buttonsHeld ? 20'000'000ULL : 50'000'000ULL;
+    constexpr uint64_t inputPollNs(bool visible, uint64_t held, uint64_t combo,
+                                   bool touch, uint64_t wakeNs, uint64_t nowNs) {
+        const bool unlocking = wakeNs && nowNs >= wakeNs && nowNs - wakeNs < WAKE_RECHECK_WINDOW_NS;
+        return visible || touch || (held & combo) || (unlocking && held) ? 20'000'000ULL : 50'000'000ULL;
     }
     constexpr uint64_t hiddenPollNs(bool blocked, uint64_t interval) {
         return blocked ? UINT64_MAX : interval;

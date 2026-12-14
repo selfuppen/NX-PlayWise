@@ -15,6 +15,11 @@
 #define PTC_OVERLAY_HIDDEN_RUNTIME_MS 10000u
 #define PTC_OVERLAY_HIDDEN_RUNTIME_RETRY_MS 1000u
 
+static inline bool ptc_overlay_ready_sd_allowed(uint64_t streak, uint64_t since_ms, uint64_t now_ms)
+{
+    return !streak || (streak < 60 && now_ms >= since_ms && now_ms - since_ms < 60000);
+}
+
 static inline uint64_t ptc_overlay_hidden_poll_ns(bool automatic_enabled, unsigned failures)
 {
     if (failures >= PTC_OVERLAY_HIDDEN_FAILURE_LIMIT) return UINT64_MAX;

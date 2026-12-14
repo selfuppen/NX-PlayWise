@@ -27,7 +27,7 @@ NET_SANITIZE_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
 NET_SANITIZE_ENV := ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 NET_SANITIZED_TESTS := $(addsuffix _asan,$(HOST_REMOTE_AUTH_TEST) $(HOST_LAN_REMOTE_TEST) $(HOST_NET_COMPANION_TEST) $(HOST_NET_FUZZ_TEST) $(HOST_NET_SWITCH_MAIN_TEST))
 NET_SANITIZED_TARGETS := $(NET_SANITIZED_TESTS) $(HOST_NET_COMPANION_SERVER)_asan $(HOST_BUILD_DIR)/net_switch_main_asan.o
-NET_SWITCH_SCENARIOS := network backoff wall config
+NET_SWITCH_SCENARIOS := network backoff wall config idle ipc_idle ipc_repair
 HOST_TIME_CLIENT_TEST := $(HOST_BUILD_DIR)/test_time_client
 HOST_ONLINE_UPDATE_TEST := $(HOST_BUILD_DIR)/test_online_update
 HOST_ONLINE_PACKAGE_TEST := $(HOST_BUILD_DIR)/test_online_package

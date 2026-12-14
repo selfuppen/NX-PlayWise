@@ -12,6 +12,7 @@
 #include "../common/rules/rules.h"
 #include "runtime_state.h"
 #include "../common/notification/reason_event.h"
+#include "../common/usage/daily_summary.h"
 
 typedef struct {
     char app_root[96];
@@ -39,6 +40,13 @@ typedef struct {
        使同一轮次内的规则/日历与状态只加载一次。仅主循环线程读写，不跨进程；
        它们只决定何时执行完整轮次，完整轮次仍重新读取并校验全部输入。 */
     bool wait_hint_dock_policy;
+    int64_t dock_recheck_at;
+    int64_t dock_probe_at;
+    PtcOperationMode dock_probe_mode;
+    /* Exact bytes from the last matching fingerprint, never metadata alone. */
+    char verified_build[2048];
+    char verified_compatibility[768];
+    char verified_environment[512];
     bool wait_hint_eye_valid;
     int64_t wait_hint_eye_deadline;
     /* 最近一次读到或写入的 setup 为 released 且带宽限期限时的到期秒，否则为 0。 */
@@ -52,6 +60,7 @@ typedef struct {
     PtcStorageMetadata rules_meta;
     PtcStorageMetadata state_meta;
     bool config_cache_valid;
+    bool config_read_in_tick;
     bool rules_cache_valid;
     bool state_cache_valid;
     /* 采样合并落盘：0 表示每次都立即写入（Host 回归与 Device Lab 的默认值）。
@@ -59,11 +68,19 @@ typedef struct {
        该秒数、出现任何控制相关变化、开始恢复事务、交接或退出时才写 state.json。
        state_persisted 是磁盘上最近一次成功写入或读回的内容。 */
     uint32_t state_persist_interval_s;
+    uint32_t timestamp_persist_interval_s;
     bool state_dirty;
     bool state_persisted_valid;
     int64_t state_dirty_at;
     int64_t state_persisted_at;
     PtcRuntimeState state_persisted;
+    /* Only reliable direct observations can be deferred. */
+    bool coalesce_summary;
+    bool summary_dirty;
+    bool summary_retry;
+    int64_t summary_saved_at;
+    uint64_t summary_saved_ns;
+    PtcDailySummaryRecord summary_latest;
     PtcCalendarRuntime calendar_runtime;
 } PtcSysmodule;
 
@@ -93,6 +110,7 @@ bool ptc_sysmodule_refresh_caches(PtcSysmodule *sysmodule);
 /* 把尚未落盘的采样状态写入 state.json。没有待写内容时直接返回 true；写入失败
    返回 false 并保留待写内容，下次调用重试。交接静默前与进程退出前必须调用。 */
 bool ptc_sysmodule_flush_state(PtcSysmodule *sysmodule);
+bool ptc_sysmodule_flush_summary(PtcSysmodule *sysmodule);
 #ifdef PLAYWISE_EDEN
 /* Emulator-only synchronous bridge. Eden's host-backed SD filesystem cannot
    reliably rename open queue files across directories. */

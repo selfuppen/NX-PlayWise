@@ -186,19 +186,28 @@ static void measure_summary_and_status(IdleFixture *f)
     char result[8192];
     f->pctl->direct_usage_model = true;
     f->pctl->played_minutes_today = 3;
+    f->core->coalesce_summary = true;
 
-    summary_writes = 0;
+    unsigned full_ticks = 0;
+    uint32_t elapsed_ms = 0;
+    storage_calls = storage_writes = summary_writes = 0;
     pctl_reads = f->pctl->read_status_calls;
-    for (unsigned minute = 0; minute < 60; ++minute) {
-        f->clock->snapshot.unix_seconds += 60;
-        ++f->clock->snapshot.minute_of_day;
+    for (unsigned second = 1; second <= 3600; ++second) {
+        ++f->clock->snapshot.unix_seconds;
+        if (second % 60 == 0) ++f->clock->snapshot.minute_of_day;
         f->pctl->status.usage_captured_at = f->clock->snapshot.unix_seconds;
         f->pctl->status.usage_day_index = f->clock->snapshot.day_index;
+        elapsed_ms += 1000;
+        if (!ptc_sysmodule_tick_due(f->core, elapsed_ms)) continue;
         (void)ptc_sysmodule_scheduler_tick(f->core, false);
+        ++full_ticks;
+        elapsed_ms = 0;
     }
-    fprintf(stderr, "Stationary same-day usage, 60 minute ticks: %u summary replacements, %u PCTL reads\n",
-        summary_writes, f->pctl->read_status_calls - pctl_reads);
-    check(summary_writes == 60, "stationary 1952 still writes one summary per minute tick");
+    fprintf(stderr, "Idle hour: %u full ticks, %u storage calls, %u replacements, %u summary writes, %u PCTL reads\n",
+        full_ticks, storage_calls, storage_writes, summary_writes, f->pctl->read_status_calls - pctl_reads);
+    check(full_ticks <= 720 && storage_calls <= 24000, "idle hour respects scheduler and storage budgets");
+    check(storage_writes == 4 && summary_writes == 4 && f->pctl->read_status_calls - pctl_reads == 60,
+        "one hour of stationary direct usage needs four writes and one observation per minute");
 
     put(f->mem, "idle/inbox/pending/perf-status.json",
         "{\"version\":1,\"request_id\":\"perf-status\",\"type\":\"status\","
@@ -372,15 +381,20 @@ int main(void)
     check(idle_probe.core->reason_observation.revision == reason_revision + 1 &&
         idle_probe.core->dock_last_sample_at == idle_probe.clock->snapshot.unix_seconds &&
         library_reads == 4, "television tick validates every calendar year only once for enforcement");
-    check(config_reads == 0 && config_metadata > 0, "unchanged television tick has no fresh config to share");
+    check(config_reads == 0 && config_metadata > 0 && !idle_probe.core->config_read_in_tick,
+        "unchanged television tick has no fresh config to share");
+    library_reads = 0;
     config_reads = config_metadata = 0;
     (void)ptc_sysmodule_scheduler_tick(idle_probe.core, true);
-    check(config_reads == 0 && config_metadata > 0, "IPC wake alone has no fresh config to share");
+    check(config_reads == 0 && config_metadata > 0 && !idle_probe.core->config_read_in_tick,
+        "IPC wake alone has no fresh config to share");
+    check(library_reads == 4, "summary reuses the validated calendar from unchanged-target enforcement");
     put(idle_probe.mem, "idle/config.json",
         "{\"version\":1,\"device_id\":\"probe\",\"reason_notifications_enabled\":true}");
     config_reads = config_metadata = 0;
     (void)ptc_sysmodule_scheduler_tick(idle_probe.core, true);
-    check(config_reads == 1 && config_metadata > 0, "changed config can overlap the notification refresh on IPC wake");
+    check(config_reads == 1 && config_metadata > 0 && idle_probe.core->config_read_in_tick,
+        "changed config can overlap the notification refresh on IPC wake");
     snprintf(path, sizeof(path), "idle/calendars/library/JP-2029-%s.json", selection->entries[3].sha256);
     put(idle_probe.mem, path, "{}");
     ++idle_probe.clock->snapshot.minute_of_day;

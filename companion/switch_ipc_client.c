@@ -292,7 +292,40 @@ bool ptc_switch_ipc_client_probe(PtcSwitchIpcClient *client)
 {
     return backend_connect(client);
 }
+#ifdef PTC_IPC_CLIENT_NET
+bool ptc_switch_ipc_net_heartbeat(PtcSwitchIpcClient *client, const PtcIpcNetHeartbeat *heartbeat)
+{
+    return client->initialized && R_SUCCEEDED(serviceDispatchIn(&client->service,
+        PTC_IPC_CMD_UPDATE_NET_HEARTBEAT, *heartbeat, .in_send_pid = true));
+}
+#endif
+#ifdef PTC_IPC_CLIENT_NRO
+bool ptc_switch_ipc_query_net_heartbeat(PtcSwitchIpcClient *client, PtcIpcNetHeartbeat *out)
+{
+    return client->initialized && R_SUCCEEDED(serviceDispatchOut(&client->service,
+        PTC_IPC_CMD_QUERY_NET_HEARTBEAT, *out));
+}
+
+bool ptc_switch_ipc_input_blocked(void *ctx, const char *boot, uint64_t now_ns)
+{
+    PtcSwitchIpcClient *client = ctx;
+    PtcIpcInputOwner lease = {0};
+    return client->initialized && boot[0] && R_SUCCEEDED(serviceDispatchOut(&client->service,
+        PTC_IPC_CMD_QUERY_INPUT_OWNER, lease)) && lease.expires_ns > now_ns &&
+        !memcmp(lease.boot, boot, sizeof(lease.boot));
+}
+#endif
 #ifdef PTC_IPC_CLIENT_OVERLAY
+bool ptc_switch_ipc_input_renew(void *ctx, const char *boot, const char *owner, uint64_t expires_ns)
+{
+    PtcSwitchIpcClient *client = ctx;
+    PtcIpcInputOwner lease = {0};
+    if (!client->initialized) return false;
+    memcpy(lease.boot, boot, sizeof(lease.boot));
+    memcpy(lease.owner, owner, sizeof(lease.owner));
+    lease.expires_ns = expires_ns;
+    return R_SUCCEEDED(serviceDispatchIn(&client->service, PTC_IPC_CMD_UPDATE_INPUT_OWNER, lease));
+}
 bool ptc_switch_ipc_subscribe_reason(PtcSwitchIpcClient *client, const char *release, const char *boot, Event *event)
 {
     PtcIpcReasonSubscription request = {0};

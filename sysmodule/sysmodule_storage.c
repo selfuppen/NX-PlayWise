@@ -49,6 +49,7 @@ static bool read_cached_text(PtcSysmodule *sysmodule, const char *relative, char
         return true;
     }
     if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, cache, cache_size)) { *cache_valid = false; return false; }
+    sysmodule->config_read_in_tick = true;
     *cached_meta = current;
     *cache_valid = true;
     if (strlen(cache) >= out_size) return false;
@@ -85,7 +86,10 @@ static bool read_parsed_source(PtcSysmodule *sysmodule, const char *relative,
 
 void invalidate_all_caches(PtcSysmodule *sysmodule)
 {
+    sysmodule->verified_build[0] = '\0';
+    sysmodule->dock_recheck_at = 0;
     sysmodule->config_cache_valid = false;
+    sysmodule->config_read_in_tick = false;
     sysmodule->rules_cache_valid = false;
     sysmodule->state_cache_valid = false;
     /* 失效之后磁盘内容才是权威来源（回滚刚写回前像，或外部要求重载）。尚未落盘
@@ -1499,6 +1503,17 @@ static bool state_sampling_advanced(const PtcRuntimeState *state, const PtcRunti
         state->dock_last_used_ns >= persisted->dock_last_used_ns;
 }
 
+uint32_t sampled_state_interval(const PtcSysmodule *sysmodule, const PtcRuntimeState *state)
+{
+    if (sysmodule->timestamp_persist_interval_s > sysmodule->state_persist_interval_s) {
+        PtcRuntimeState probe = *state;
+        probe.eye_usage_counter.captured_at = sysmodule->state_persisted.eye_usage_counter.captured_at;
+        probe.dock_usage_counter.captured_at = sysmodule->state_persisted.dock_usage_counter.captured_at;
+        if (!memcmp(&probe, &sysmodule->state_persisted, sizeof(probe))) return sysmodule->timestamp_persist_interval_s;
+    }
+    return sysmodule->state_persist_interval_s;
+}
+
 bool save_state_sampled(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t updated_at)
 {
     PtcRuntimeState probe;
@@ -1511,7 +1526,7 @@ bool save_state_sampled(PtcSysmodule *sysmodule, const PtcRuntimeState *state, i
     if (memcmp(&probe, &sysmodule->state_persisted, sizeof(probe)) != 0 ||
         !state_sampling_advanced(state, &sysmodule->state_persisted) ||
         updated_at < sysmodule->state_persisted_at ||
-        (uint64_t)(updated_at - sysmodule->state_persisted_at) >= sysmodule->state_persist_interval_s)
+        (uint64_t)(updated_at - sysmodule->state_persisted_at) >= sampled_state_interval(sysmodule, state))
         return save_state(sysmodule, state, updated_at);
     /* 只留在缓存：load_state 的元数据校验仍然命中，后续读取看到的是最新采样。
        掉电只丢失不超过一个间隔的采样，计数器与累计值来自同一时刻，重启后的

@@ -112,6 +112,7 @@ static void test_sd_logical_usage(bool growing)
     SdLogicCounter counter;
     PtcDailySummaryRecord rows[PTC_DAILY_SUMMARY_MAX_RECORDS + 2u];
     init_fixture(&f);
+    f.core.coalesce_summary = true;
     count_sd_begin(&counter, &f.mem->storage);
     for (unsigned minute = 1; minute <= 60; ++minute) {
         /* Both scenarios have a fresh 1952 read each minute. The constant
@@ -120,14 +121,35 @@ static void test_sd_logical_usage(bool growing)
         f.clock.snapshot.minute_of_day = (uint16_t)(720 + minute);
         expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "baseline minute stores current summary");
     }
-    expect(counter.current_summary_writes == 60 && counter.write_atomic_count == 60 && counter.bytes_written > 0 &&
+    size_t budget = growing ? 12u : 4u;
+    expect(counter.current_summary_writes == budget && counter.write_atomic_count == budget && counter.bytes_written > 0 &&
         counter.append_count == 0 && !f.mem->storage.vtable->exists(&f.mem->storage, "app/stats/daily-summaries.jsonl"),
-        "baseline usage writes current summary once per minute without archive writes");
+        "one hour of direct usage respects the active/idle write budget");
+    print_sd_baseline(growing ? "usage_60m_increasing" : "usage_60m_constant", &counter);
+    expect(f.core.summary_dirty, "last minutes remain visible in memory until flush");
+    char needle[96];
+    snprintf(needle, sizeof(needle), "\"last_observed_at\":%lld", (long long)f.clock.snapshot.unix_seconds);
+    request(&f, "cached-summary", "status", "{}");
+    expect(result_has(&f, "cached-summary", needle) && counter.current_summary_writes == budget,
+        "status sees pending observation without forcing a write");
+    f.mem->fail_write_path_contains = "daily-summaries-current";
+    expect(!ptc_sysmodule_flush_summary(&f.core) && f.core.summary_dirty, "failed summary flush retains the sample");
+    direct_sample(&f, 61 * PTC_USAGE_MINUTE_NS, 60);
+    expect(!usage_summary_tick(&f.core, f.clock.snapshot, NULL) && f.core.summary_retry &&
+        f.core.summary_latest.total_ns == 61 * PTC_USAGE_MINUTE_NS, "persistent failure retains newer reliable usage");
+    f.mem->fail_write_path_contains = NULL;
+    expect(ptc_sysmodule_flush_summary(&f.core) && ptc_sysmodule_flush_summary(&f.core) &&
+        !f.core.summary_dirty && counter.current_summary_writes == budget + 1, "summary retry writes only once");
     expect(read_usage_rows(&f, rows) == 1 && rows[0].direct_source && rows[0].latest_available &&
         rows[0].observed_at == f.clock.snapshot.unix_seconds &&
         rows[0].captured_at == f.clock.snapshot.unix_seconds &&
-        rows[0].total_ns == (growing ? 60u : 1u) * PTC_USAGE_MINUTE_NS, "baseline retains actual 1952 sample and receipt");
-    print_sd_baseline(growing ? "usage_60m_increasing" : "usage_60m_constant", &counter);
+        rows[0].total_ns == 61 * PTC_USAGE_MINUTE_NS, "baseline retains actual 1952 sample and receipt");
+    direct_sample(&f, 62 * PTC_USAGE_MINUTE_NS, 60);
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) && f.core.summary_dirty, "usage before midnight");
+    ++f.clock.snapshot.day_index;
+    direct_sample(&f, 0, 60);
+    expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) && read_usage_rows(&f, rows) == 2 &&
+        rows[0].total_ns == 62 * PTC_USAGE_MINUTE_NS && rows[1].total_ns == 0, "rollover archives latest pending total");
     free(f.mem);
 }
 

@@ -3629,11 +3629,12 @@ namespace tsl {
                     shData->keysDownPending |= shData->keysDown;
                 }
 
-                // Visible/held input stays fast; hidden idle avoids 50Hz wakes.
+                // Keep chord completion, wake tracking and touch responsive.
                 s32 idx = 0;
                 const uint64_t pollerWaitStartNs = armTicksToNs(armGetSystemTick());
                 const uint64_t pollerTimeoutNs = detail::inputPollNs(
-                    shData->overlayOpen.load(), shData->keysHeld != 0 || shData->touchState.count != 0);
+                    shData->overlayOpen.load(), shData->keysHeld, tsl::cfg::launchCombo,
+                    shData->touchState.count != 0, pollerTrackedWakeNs, pollerWaitStartNs);
                 Result rc = waitObjects(&idx, objects, WaiterObject_Count, pollerTimeoutNs);
                 const uint64_t pollerWakeNowNs = armTicksToNs(armGetSystemTick());
                 const bool pollerSleepJump = detail::sleepJumpDetected(pollerWaitStartNs, pollerWakeNowNs, pollerTimeoutNs);

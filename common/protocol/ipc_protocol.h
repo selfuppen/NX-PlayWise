@@ -21,7 +21,25 @@ typedef enum {
     PTC_IPC_CMD_UPDATE_REASON_READY = 5,
     PTC_IPC_CMD_QUERY_REASON_READY = 6,
     PTC_IPC_CMD_REQUEST_WAKE_REASON_RECHECK = 7,
+    PTC_IPC_CMD_UPDATE_NET_HEARTBEAT = 8,
+    PTC_IPC_CMD_QUERY_NET_HEARTBEAT = 9,
+    PTC_IPC_CMD_UPDATE_INPUT_OWNER = 10,
+    PTC_IPC_CMD_QUERY_INPUT_OWNER = 11,
 } PtcIpcCommand;
+
+/* Only renew the exact SD snapshot previously published by this process. */
+typedef struct {
+    uint64_t pid;
+    int64_t updated_at;
+    uint8_t digest[32];
+    char release[128];
+} PtcIpcNetHeartbeat;
+
+typedef struct {
+    uint64_t expires_ns;
+    char boot[17];
+    char owner[33];
+} PtcIpcInputOwner;
 
 typedef struct {
     char release[128];

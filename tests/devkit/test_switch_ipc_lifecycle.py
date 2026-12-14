@@ -112,9 +112,10 @@ def main() -> None:
     require("Overlay::get()->hide()" not in poller and "shData->hideRequested = true;" in poller,
             "the input thread must signal hide instead of modifying GUI state")
     loop = libtesla[libtesla.index("static inline int loop(int argc, char** argv)"):]
-    require("detail::inputPollNs(\n                    shData->overlayOpen.load(), shData->keysHeld != 0 || shData->touchState.count != 0)" in poller and
+    require("detail::inputPollNs(\n                    shData->overlayOpen.load(), shData->keysHeld, tsl::cfg::launchCombo," in poller and
+            "shData->touchState.count != 0, pollerTrackedWakeNs, pollerWaitStartNs" in poller and
             "wakeUnlockTracker.observeSample(" in poller,
-            "idle input throttling must preserve visible, held-button and active-touch sampling plus 3-press/3-tap unlock tracking")
+            "hidden input cadence must account for shortcut, touch and wake unlock tracking")
     require("detail::hiddenWaitNs(overlay->hasHiddenFrame()," in loop and
             "detail::sleepJumpDetected(waitStartNs, wakeNowNs, timeout)" in loop and
             "detail::sleepJumpDetected(pollerWaitStartNs, pollerWakeNowNs, pollerTimeoutNs)" in poller and
@@ -180,10 +181,23 @@ def main() -> None:
     # Switch-only wiring that Host C tests cannot compile: the production loop must
     # enable sampled-state coalescing, flush it before the handoff freezes writes and
     # after the loop ends, and keep the freeze ledger free of periodic I/O.
-    require("sysmodule.state_persist_interval_s = 30;" in sysmodule,
+    require("sysmodule.state_persist_interval_s = 30;" in sysmodule and
+            "sysmodule.timestamp_persist_interval_s = 60;" in sysmodule and
+            "sysmodule.coalesce_summary = true;" in sysmodule,
             "standard backend must coalesce sampling-only state writes")
+    require("due && sysmodule.config_read_in_tick && sysmodule.config_cache_valid" in preferences,
+            "only current full reads can satisfy a scheduled preference refresh")
+    require("!ui->transport.suspended && ptc_switch_ipc_input_blocked" in nro_main and
+            "ptc_overlay_ready_sd_allowed(" in overlay and "!ipc_ok && sd_allowed &&" in overlay,
+            "input hints must respect handoff and ready fallback must stay bounded")
+    server = (ROOT / "sysmodule/ipc_server.c").read_text(encoding="utf-8")
+    for command in ("UPDATE_NET_HEARTBEAT", "QUERY_NET_HEARTBEAT", "UPDATE_INPUT_OWNER", "QUERY_INPUT_OWNER"):
+        require(f"case PTC_IPC_CMD_{command}:" in server and f"PTC_IPC_CMD_{command}" in client,
+                f"optional IPC command {command} must have both endpoints")
     quiesce_pos = sysmodule.index("sysmodule->quiescing = true;")
     require(sysmodule.rfind("ptc_sysmodule_flush_state(sysmodule)", 0, quiesce_pos) != -1 and
+            sysmodule.rfind("ptc_sysmodule_flush_summary(sysmodule)", 0, quiesce_pos) != -1 and
+            sysmodule.index("ptc_sysmodule_flush_summary(&sysmodule)") > sysmodule.index("while (!exit_for_handoff)") and
             sysmodule.index("ptc_sysmodule_flush_state(&sysmodule)") > sysmodule.index("while (!exit_for_handoff)"),
             "coalesced samples must be flushed before quiescing and after the control loop")
     lab_guard = sysmodule.rfind("#ifndef PLAYWISE_DEVICE_LAB", 0, sysmodule.index("sysmodule.state_persist_interval_s = 30;"))

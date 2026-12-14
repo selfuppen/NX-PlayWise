@@ -4,6 +4,7 @@
 #include "storage.h"
 #include "../common/security/credential_policy.h"
 #include "../common/version.h"
+#include "../common/protocol/ipc_protocol.h"
 
 #define PTC_LAN_REMOTE_NET_CONTENT_DIR "sdmc:/atmosphere/contents/" PLAYWISE_NET_TITLE_ID
 #define PTC_LAN_REMOTE_PRESET_COUNT 4
@@ -27,7 +28,11 @@ typedef struct {
     uint32_t runtime_key_epoch;
     char runtime_state[32];
     int64_t updated_at;
+    uint64_t runtime_pid;
+    uint8_t runtime_digest[32];
 } PtcLanRemoteStatus;
+
+bool ptc_lan_remote_renew(PtcLanRemoteStatus *status, const PtcIpcNetHeartbeat *beat, const char *release);
 
 bool ptc_lan_remote_probe(PtcStorage *storage, const char *app_root, const char *content_root,
                           PtcLanRemoteStatus *out);

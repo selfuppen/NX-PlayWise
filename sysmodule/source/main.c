@@ -193,6 +193,10 @@ static bool handoff_tick(PtcSysmodule *sysmodule, PtcIpcServer *ipc_server,
     /* Coalesced usage samples must reach state.json before autonomous writes
        freeze. A failed flush leaves the handoff unacknowledged for a retry. */
     if (!sysmodule->quiescing && !ptc_sysmodule_flush_state(sysmodule)) return false;
+#ifndef PLAYWISE_DEVICE_LAB
+    /* A damaged statistics file must not prevent a controlled handoff. */
+    if (!sysmodule->quiescing) (void)ptc_sysmodule_flush_summary(sysmodule);
+#endif
     /* The current serial transaction has finished. Freeze both SD consumption
        and autonomous writes until this handoff exits or its intent is removed. */
     sysmodule->quiescing = true;
@@ -286,9 +290,11 @@ int main(int argc, char **argv)
     ptc_sysmodule_set_boot_id(&sysmodule, boot_id);
 #ifndef PLAYWISE_DEVICE_LAB
     /* 用量采样合并落盘：电视模式策略每秒采样一次，逐秒原子重写 state.json 会让
-       SD 卡持续处于写入状态。仅采样字段前进时最多 30 秒写一次；任何控制相关
+       SD 卡持续处于写入状态。用量增长按 30 秒、仅采样时间前进按 60 秒合并。任何控制相关
        变化、恢复事务开始、交接静默与退出仍立即落盘。Device Lab 保持逐次写入。 */
     sysmodule.state_persist_interval_s = 30;
+    sysmodule.timestamp_persist_interval_s = 60;
+    sysmodule.coalesce_summary = true;
 #endif
 #ifndef PLAYWISE_DEVICE_LAB
     ptc_reason_notification_init(&reason_notification, storage, PTC_APP_ROOT,
@@ -408,7 +414,10 @@ int main(int argc, char **argv)
            Slow SD can still delay this serial loop. */
         uint64_t reason_ns = armTicksToNs(armGetSystemTick());
         if (notified || reason_ns >= reason_config_ns) {
-            bool read_ok = storage->vtable->read_text(storage, PTC_APP_ROOT "/config.json",
+            /* Only a full read in this iteration can replace a preference refresh. */
+            bool read_ok = due && sysmodule.config_read_in_tick && sysmodule.config_cache_valid;
+            if (read_ok) snprintf(reason_config, sizeof(reason_config), "%s", sysmodule.config_cache_text);
+            else read_ok = storage->vtable->read_text(storage, PTC_APP_ROOT "/config.json",
                 reason_config, sizeof(reason_config));
             ptc_reason_preferences_update(&reason_preferences, read_ok ? reason_config : NULL);
             /* Presentation preferences may lag five seconds after an external SD
@@ -442,6 +451,9 @@ int main(int argc, char **argv)
     /* Nothing may stay only in memory once the control loop has ended. */
     if (ipc_available) ptc_ipc_server_lock_storage(&ipc_server);
     (void)ptc_sysmodule_flush_state(&sysmodule);
+#ifndef PLAYWISE_DEVICE_LAB
+    (void)ptc_sysmodule_flush_summary(&sysmodule);
+#endif
     if (ipc_available) ptc_ipc_server_unlock_storage(&ipc_server);
 #ifndef PLAYWISE_DEVICE_LAB
     ptc_usage_evidence_stop(&usage_evidence, "process_handoff");

@@ -7,9 +7,12 @@
 #include "companion/overlay/vendor/libtesla/include/playwise_glyph_cache.hpp"
 #include "companion/overlay/vendor/libtesla/include/playwise_poll_policy.hpp"
 
-static_assert(tsl::detail::inputPollNs(true, false) == 20'000'000ULL);
-static_assert(tsl::detail::inputPollNs(false, true) == 20'000'000ULL);
-static_assert(tsl::detail::inputPollNs(false, false) == 50'000'000ULL);
+static_assert(tsl::detail::inputPollNs(true, 0, 3, false, 0, 0) == 20'000'000ULL);
+static_assert(tsl::detail::inputPollNs(false, 1, 3, false, 0, 0) == 20'000'000ULL);
+static_assert(tsl::detail::inputPollNs(false, 4, 3, false, 0, 0) == 50'000'000ULL);
+static_assert(tsl::detail::inputPollNs(false, 4, 3, false, 1, 2) == 20'000'000ULL);
+static_assert(tsl::detail::inputPollNs(false, 0, 3, true, 0, 0) == 20'000'000ULL);
+static_assert(tsl::detail::inputPollNs(false, 0, 3, false, 0, 0) == 50'000'000ULL);
 static_assert(tsl::detail::hiddenPollNs(true, 250'000'000ULL) == UINT64_MAX);
 static_assert(tsl::detail::hiddenPollNs(false, 250'000'000ULL) == 250'000'000ULL);
 static_assert(tsl::detail::hiddenPollNs(false, UINT64_MAX) == UINT64_MAX);

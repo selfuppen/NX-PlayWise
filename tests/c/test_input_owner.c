@@ -183,6 +183,49 @@ static void test_fresh_byte_cache(void)
     cJSON_InitHooks(NULL);
 }
 
+static bool renew_hint(void *ctx, const char *boot, const char *owner, uint64_t expires)
+{
+    check(!strcmp(boot, "0123456789abcdef") && !strcmp(owner, writer.owner), "hint binds the same lease");
+    *(uint64_t *)ctx = expires;
+    return true;
+}
+
+static bool blocked_hint(void *ctx, const char *boot, uint64_t now)
+{
+    return !strcmp(boot, "0123456789abcdef") && *(uint64_t *)ctx > now;
+}
+
+static void test_ipc_lease_budget(void)
+{
+    fixture();
+    uint64_t hint = 0;
+    writer.renew_ipc = renew_hint;
+    writer.ipc_ctx = &hint;
+    reader.blocked_ipc = blocked_hint;
+    reader.ipc_ctx = &hint;
+    check(ptc_input_owner_acquire(&writer, START), "IPC lease also has a durable pair");
+    int initial = writes;
+    check(ptc_input_owner_block(&reader, START + 1, true), "visible lease blocks input");
+    hooked.read_text = count_read;
+    fresh_reads = 0;
+    check(ptc_input_owner_block(&reader, START + PTC_INPUT_OWNER_POLL_NS + 1, true) && !fresh_reads,
+        "IPC may repeat a denial without reading SD");
+    for (unsigned k = 1; k <= 360; ++k) {
+        uint64_t now = START + k * PTC_INPUT_OWNER_RENEW_NS;
+        check(ptc_input_owner_maintain(&writer, now) && hint == writer.expires_ns &&
+            ptc_input_owner_confirm(&mem.storage, "app", RELEASE, writer.context.boot, writer.owner, now + 1),
+            "legacy readers and ACK retain a live SD lease throughout an IPC hour");
+    }
+    check(writes == initial + 180, "one hour needs 180 SD renewals with IPC");
+    writer.renew_ipc = NULL;
+    hint = 0;
+    uint64_t now = START + 361 * PTC_INPUT_OWNER_RENEW_NS;
+    check(ptc_input_owner_maintain(&writer, now) && writes == initial + 181 &&
+        ptc_input_owner_block(&reader, now + 1, true), "disconnect resumes SD renewal and fresh denial");
+    ptc_input_owner_release(&writer, now + 2);
+    check(!ptc_input_owner_block(&reader, now + PTC_INPUT_OWNER_POLL_NS + 2, false), "neutral after SD release");
+}
+
 static void test_blocked_input_read_budget(void)
 {
     fixture();
@@ -419,6 +462,7 @@ int main(void)
     test_notification_suppression_reads();
     test_fresh_byte_cache();
     test_blocked_input_read_budget();
+    test_ipc_lease_budget();
     test_release_mismatch_distinction();
     if (failures) return 1;
     puts("PASS: bounded Overlay ownership, notification runtime read, atomic-gap protection and NRO neutral drain");

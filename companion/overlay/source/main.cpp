@@ -1807,7 +1807,9 @@ public:
                 armTicksToNs(armGetSystemTick()) / 1000000);
             bool ipc_ok = bridge_.ipc.initialized &&
                 ptc_switch_ipc_update_reason_ready(&bridge_.ipc, &ready);
-            bool sd_ok = !ipc_ok && ptc_reason_detail_write(s, APP_ROOT, "ready", &ready);
+            bool sd_allowed = ptc_overlay_ready_sd_allowed(hidden_timing_.ready_fallback_streak,
+                hidden_timing_.ready_fallback_since_ms, ms);
+            bool sd_ok = !ipc_ok && sd_allowed && ptc_reason_detail_write(s, APP_ROOT, "ready", &ready);
             bool written = ipc_ok || sd_ok;
             uint64_t ready_done_ms = armTicksToNs(armGetSystemTick()) / 1000000;
             ptc_overlay_hidden_timing_ready_end(&hidden_timing_, ready_done_ms, written);
@@ -1824,7 +1826,9 @@ public:
                     next_reason_subscribe_ms_ = ready_done_ms + step;
                 }
             }
-            if (!written) { ++automatic_failures_; return false; }
+            /* Exhaustion only suspends SD leases. Keep checking IPC so a
+               recovered backend can resume automatic details immediately. */
+            if (!written && sd_allowed) { ++automatic_failures_; return false; }
         }
         if (wake_recheck_pending_) {
             const uint64_t wake_now_ns = armTicksToNs(armGetSystemTick());
@@ -1965,6 +1969,8 @@ public:
             PLAYWISE_BUILD_RELEASE_ID, armTicksToNs(armGetSystemTick()));
         load_overlay_config(ptc_fs_storage_as_storage(&storage_));
         ptc_overlay_bridge_init(&bridge_, APP_ROOT, ptc_fs_storage_as_storage(&storage_));
+        s_input_owner.renew_ipc = ptc_switch_ipc_input_renew;
+        s_input_owner.ipc_ctx = &bridge_.ipc;
         ptc_ui_status_trace_init(&s_status_trace, ptc_fs_storage_as_storage(&storage_), APP_ROOT,
             PLAYWISE_BUILD_COMMIT, PLAYWISE_BUILD_RELEASE_ID, "overlay", armTicksToNs(armGetSystemTick()));
         ptc_overlay_input_init(&input_);

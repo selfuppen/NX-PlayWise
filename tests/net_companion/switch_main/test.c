@@ -8,7 +8,7 @@
 #include "io_shim.h"
 #include "release_manifest.h"
 #include "companion/switch_ipc_client.h"
-#include "net_companion/lan_api.h"
+#include "net_companion/connection_pool.h"
 #include "platform/host/mem_storage.h"
 #include "platform/switch/fs_storage.h"
 #include "platform/switch/time_client.h"
@@ -24,9 +24,11 @@
 #define CLIENT_NONCE "0102030405060708"
 #define RESULTS_PATH "/api/v1/results/req-1"
 #define SEC UINT64_C(1000000000)
-#define POLL_NS UINT64_C(100000000)
 #define PORT 8787
 #define PID 42
+
+_Static_assert(sizeof(PtcNetConnection) <= sizeof(PtcNetHttpParser) + sizeof(PtcNetResponse) + 1024,
+    "each slot must reuse the request buffer for page streaming");
 
 int net_companion_switch_main(void);
 void __appInit(void);
@@ -64,6 +66,8 @@ static Page pages[PTC_NET_MAX_CONNECTIONS];
 static const unsigned char page_bytes[] = {0x1f, 0x8b, 0x08, 0x00};
 static Exchange exchange;
 static PtcMemStorage storage;
+static unsigned runtime_writes;
+static unsigned heartbeats;
 static char request[1024], session_id[33], challenge[33];
 static uint8_t lan_key[32], session_key[32];
 
@@ -184,7 +188,7 @@ Result svcGetProcessId(u64 *pid, u32 process)
 
 void svcSleepThread(int64_t ns)
 {
-    CHECK(ns == (int64_t)POLL_NS && ++iterations < 400);
+    CHECK(ns > 0 && ns <= (int64_t)(3 * SEC) && ++iterations < 400);
     CHECK(listening < 0 && !active(&bsd));
     if (!connected) {
         CHECK(samples == 1 && bsd.initialized == 0 && binds == 0);
@@ -206,10 +210,20 @@ void randomGet(void *out, size_t size)
     memset(out, ++call, size);
 }
 
+static bool count_write(PtcStorage *s, const char *path, const char *text)
+{
+    if (!strcmp(path, RUNTIME)) ++runtime_writes;
+    return storage.storage.vtable->write_text_atomic(s, path, text);
+}
+
 void ptc_fs_storage_init(PtcFsStorage *adapter)
 {
+    static PtcStorageVTable counted;
     CHECK(active(&sd));
     adapter->storage = storage.storage;
+    counted = *storage.storage.vtable;
+    counted.write_text_atomic = count_write;
+    adapter->storage.vtable = &counted;
 }
 
 PtcStorage *ptc_fs_storage_as_storage(PtcFsStorage *adapter) { return &adapter->storage; }
@@ -249,6 +263,14 @@ bool ptc_switch_ipc_client_probe(PtcSwitchIpcClient *client)
 {
     CHECK(client->initialized && active(&ipc));
     return true;
+}
+
+bool ptc_switch_ipc_net_heartbeat(PtcSwitchIpcClient *client, const PtcIpcNetHeartbeat *beat)
+{
+    CHECK(client->initialized && beat->pid == PID && beat->updated_at == wall_now());
+    CHECK(!strcmp(beat->release, PLAYWISE_BUILD_RELEASE_ID));
+    ++heartbeats;
+    return !strcmp(scenario, "ipc_idle") || !strcmp(scenario, "ipc_repair");
 }
 
 bool ptc_switch_ipc_net_submit(PtcSwitchIpcClient *client, const char *json, PtcIpcSubmitStatus *status)
@@ -699,7 +721,7 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
 {
     size_t i;
     int events;
-    CHECK(++iterations < 400 && milliseconds == 100 && count == PTC_NET_MAX_CONNECTIONS + 1u);
+    CHECK(++iterations < 3700 && milliseconds > 0 && milliseconds <= 1000 && count == PTC_NET_MAX_CONNECTIONS + 1u);
     CHECK(listening >= 0 && fds[0].fd == listening);
     for (i = 0; i < count; ++i) {
         CHECK(!fds[i].revents);
@@ -710,12 +732,33 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
         events = mark_event(fds, exchange.fd, exchange.received ? POLLOUT : POLLIN);
     else {
         exchange.active = false;
-        if (!strcmp(scenario, "network")) events = network_step(fds);
+        if (!strcmp(scenario, "ipc_repair")) {
+            events = 0;
+            if (ticks == 59 * SEC) {
+                CHECK(storage.storage.vtable->remove_path(&storage.storage, RUNTIME));
+                storage.fail_write_path_contains = "net-runtime.json";
+            } else if (ticks == 60 * SEC) {
+                CHECK(runtime_writes == 2 && !storage.storage.vtable->exists(&storage.storage, RUNTIME));
+                storage.fail_write_path_contains = NULL;
+            } else if (!step && ticks == 63 * SEC) {
+                CHECK(runtime_writes == 3);
+                check_status(true, "listening", "192.0.2.10", PORT, 1);
+                events = begin_page(fds);
+            } else if (step == 1) events = remove_boot_flag();
+        } else if (!strcmp(scenario, "idle") || !strcmp(scenario, "ipc_idle")) {
+            events = 0;
+            if (!step && ticks == 3600 * SEC) {
+                CHECK(iterations == 3601 && samples == 1201 && heartbeats == 1200);
+                CHECK(runtime_writes == (!strcmp(scenario, "idle") ? 401u : 1u));
+                check_status(true, "listening", "192.0.2.10", PORT, 1);
+                events = begin_page(fds);
+            } else if (step == 1) events = remove_boot_flag();
+        } else if (!strcmp(scenario, "network")) events = network_step(fds);
         else if (!strcmp(scenario, "backoff")) events = backoff_step(fds);
         else if (!strcmp(scenario, "wall")) events = wall_step(fds);
         else events = config_step(fds);
     }
-    if (!events) ticks += POLL_NS;
+    if (!events) ticks += (u64)milliseconds * 1000000;
     return events;
 }
 
@@ -729,7 +772,8 @@ int main(int argc, char **argv)
     scenario = argc == 2 ? argv[1] : "(missing scenario)";
     disabled = !strcmp(scenario, "config");
     CHECK(!strcmp(scenario, "network") || !strcmp(scenario, "backoff") ||
-        !strcmp(scenario, "wall") || disabled);
+        !strcmp(scenario, "wall") || !strcmp(scenario, "idle") || !strcmp(scenario, "ipc_idle") ||
+        !strcmp(scenario, "ipc_repair") || disabled);
     connected = strcmp(scenario, "network") != 0;
     ipv4 = address(10);
     ptc_mem_storage_init(&storage);

@@ -533,7 +533,47 @@ bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,
 }
 
 #ifndef PLAYWISE_DEVICE_LAB
-int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcControlObservation *observation)
+bool ptc_sysmodule_flush_summary(PtcSysmodule *sysmodule)
+{
+    if (!sysmodule->summary_dirty) return true;
+    const PtcDailySummaryRecord *pending = &sysmodule->summary_latest;
+    if (!save_daily_summary(sysmodule, pending, false)) {
+        sysmodule->summary_retry = true;
+        return false;
+    }
+    sysmodule->summary_saved_at = pending->observed_at;
+    sysmodule->summary_saved_ns = pending->total_ns;
+    sysmodule->summary_dirty = sysmodule->summary_retry = false;
+    return true;
+}
+
+static bool store_sample(PtcSysmodule *sysmodule, const PtcDailySummaryRecord *record, bool read_failed)
+{
+    const PtcDailySummaryRecord *last = &sysmodule->summary_latest;
+    bool reliable = record->direct_source && record->latest_available;
+    bool continuous = reliable && (sysmodule->summary_saved_at > 0 || sysmodule->summary_dirty) &&
+        last->day_index == record->day_index &&
+        record->observed_at >= last->observed_at && record->captured_at >= last->captured_at &&
+        record->total_ns >= last->total_ns;
+    if (!continuous) {
+        /* Never discard a pending lower bound on a fault, rollover or clock jump. */
+        if (!ptc_sysmodule_flush_summary(sysmodule)) return false;
+        sysmodule->summary_saved_at = 0;
+    }
+    if (!sysmodule->coalesce_summary || !reliable)
+        return save_daily_summary(sysmodule, record, read_failed);
+    bool changed = !continuous || sysmodule->summary_retry || record->limited != last->limited ||
+        record->configured_minutes != last->configured_minutes || record->granted_minutes != last->granted_minutes ||
+        record->remaining_available != last->remaining_available || strcmp(record->rule_source, last->rule_source);
+    sysmodule->summary_latest = *record;
+    sysmodule->summary_dirty = true;
+    int64_t interval = record->total_ns == sysmodule->summary_saved_ns ? 900 : 300;
+    if (!changed && record->observed_at - sysmodule->summary_saved_at < interval) return true;
+    return ptc_sysmodule_flush_summary(sysmodule);
+}
+
+int usage_summary_for_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const PtcControlObservation *observation, const PtcRules *validated_rules, bool active_setup)
 {
     PtcSetupState setup;
     PtcRules rules;
@@ -543,8 +583,12 @@ int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcC
     PtcDailySummaryRecord record;
     int64_t consumed;
     bool read_failed;
-    if (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0 ||
-        !load_rules(sysmodule, &rules) || !load_state(sysmodule, &runtime_state)) return 0;
+    if (!active_setup && (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0)) return 0;
+    if (!validated_rules) {
+        if (!load_rules(sysmodule, &rules)) return 0;
+        validated_rules = &rules;
+    }
+    if (!load_state(sysmodule, &runtime_state)) return 0;
     PtcClockSnapshot current = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
     if (observation && observation->sampled && observation->error == PTC_ERR_OK &&
         observation->clock.day_index == now.day_index && observation->clock.day_index == current.day_index &&
@@ -558,7 +602,7 @@ int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcC
         if (read_failed) memset(&pctl_status, 0, sizeof(pctl_status));
     }
     memset(&record, 0, sizeof(record));
-    effective = ptc_rules_resolve(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
+    effective = ptc_rules_resolve(validated_rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
     record.day_index = now.day_index;
     record.captured_at = now.unix_seconds;
     snprintf(record.rule_source, sizeof(record.rule_source), "%s", ptc_rule_source_name(effective.source));
@@ -587,6 +631,11 @@ int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcC
         record.consumed_minutes = (uint16_t)(record.total_ns / PTC_USAGE_MINUTE_NS);
         if (record.observed_at <= 0) return 0;
     }
-    return save_daily_summary(sysmodule, &record, read_failed) ? 1 : 0;
+    return store_sample(sysmodule, &record, read_failed) ? 1 : 0;
+}
+
+int usage_summary_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now, const PtcControlObservation *observation)
+{
+    return usage_summary_for_tick(sysmodule, now, observation, NULL, false);
 }
 #endif

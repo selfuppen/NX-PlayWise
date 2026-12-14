@@ -43,6 +43,8 @@ typedef struct {
     uint64_t last_ns;
     uint64_t expires_ns;
     uint64_t renew_ns;
+    bool (*renew_ipc)(void *ctx, const char *boot, const char *owner, uint64_t expires_ns);
+    void *ipc_ctx;
     unsigned next_slot;
     bool active;
     bool released;
@@ -55,6 +57,8 @@ typedef struct {
     char acknowledged_owner[33];
     uint64_t last_ns;
     uint64_t next_poll_ns;
+    bool (*blocked_ipc)(void *ctx, const char *boot, uint64_t now_ns);
+    void *ipc_ctx;
     bool blocked;
     bool needs_neutral;
 } PtcInputOwnerReader;

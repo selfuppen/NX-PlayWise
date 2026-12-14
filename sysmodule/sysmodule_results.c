@@ -223,7 +223,18 @@ static bool load_daily_summary_aggregate(PtcSysmodule *sysmodule, uint16_t today
             2u * PTC_DAILY_SUMMARY_LINE_SIZE + 1u, records, PTC_DAILY_SUMMARY_MAX_RECORDS + 2u, &count, &current_exists)) {
         return false;
     }
-    if (!history_exists && !current_exists) return false;
+    if (!history_exists && !current_exists && !sysmodule->summary_dirty) return false;
+    if (sysmodule->summary_dirty) {
+        const PtcDailySummaryRecord *pending = &sysmodule->summary_latest;
+        size_t i;
+        for (i = 0; i < count; ++i) {
+            if (records[i].day_index == pending->day_index && records[i].direct_source) {
+                ptc_daily_summary_merge(&records[i], pending);
+                break;
+            }
+        }
+        if (i == count && count < PTC_DAILY_SUMMARY_MAX_RECORDS + 2u) records[count++] = *pending;
+    }
     ptc_daily_summary_aggregate(records, count, today, aggregate);
     return true;
 }

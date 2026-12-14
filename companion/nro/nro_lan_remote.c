@@ -20,6 +20,9 @@ void refresh_lan_remote_state(UiState *ui)
     char address[sizeof(model->lan_display_url)] = "";
     (void)ptc_lan_remote_probe(ui->client.storage, APP_ROOT, NET_CONTENT_ROOT, &status);
 #ifndef PLAYWISE_EDEN
+    PtcIpcNetHeartbeat beat;
+    if (status.running && !ui->transport.suspended && ptc_switch_ipc_query_net_heartbeat(&ui->ipc, &beat))
+        (void)ptc_lan_remote_renew(&status, &beat, PLAYWISE_BUILD_RELEASE_ID);
     /* The handover file survives process exits and boots. */
     int64_t now = (int64_t)time(NULL);
     if (status.updated_at <= 0 || status.updated_at > now || now - status.updated_at > 15)
@@ -117,6 +120,7 @@ static void toggle_lan_qr(UiState *ui)
         ptc_audio_play(PTC_SE_TOGGLE);
         return;
     }
+    refresh_lan_remote_state(ui);
     if (!model->lan_display_url[0]) {
         lan_feedback(ui, PTC_UI_T_LAN_PAIRING_UNAVAILABLE, false);
         return;

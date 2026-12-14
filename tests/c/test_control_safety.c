@@ -2771,6 +2771,19 @@ static void test_sampled_state_boundaries(void)
     state.eye_care_rest_deadline = f.clock.snapshot.unix_seconds + 60;
     expect(save_state_sampled(&f.core, &state, f.clock.snapshot.unix_seconds) && !f.core.state_dirty,
         "starting a rest commits its deadline immediately");
+    f.core.timestamp_persist_interval_s = 60;
+    f.clock.snapshot.unix_seconds += 30;
+    state.eye_usage_counter.captured_at = f.clock.snapshot.unix_seconds;
+    expect(save_state_sampled(&f.core, &state, f.clock.snapshot.unix_seconds) && f.core.state_dirty,
+        "timestamp alone can stay in memory for a minute");
+    f.clock.snapshot.unix_seconds += 30;
+    state.eye_usage_counter.captured_at = f.clock.snapshot.unix_seconds;
+    expect(save_state_sampled(&f.core, &state, f.clock.snapshot.unix_seconds) && !f.core.state_dirty,
+        "timestamp persistence is bounded at sixty seconds");
+    f.clock.snapshot.unix_seconds += 30;
+    ++state.eye_usage_counter.total_ns;
+    expect(save_state_sampled(&f.core, &state, f.clock.snapshot.unix_seconds) && !f.core.state_dirty,
+        "actual consumption keeps its thirty second limit");
     free(f.mem);
 }
 
@@ -2956,6 +2969,25 @@ static void test_dock_operation_mode_dedup(void)
     counted.reads = 0;
     (void)ptc_sysmodule_enforce_tick(&f.core);
     expect(counted.reads == 1, "steady-state docked pass queries operation mode once");
+    direct_sample(&f, 21 * PTC_USAGE_MINUTE_NS, 1);
+    (void)ptc_sysmodule_scheduler_tick(&f.core, true);
+    f.core.scan_backoff_ms = 5000;
+    unsigned reads_before = f.pctl.read_status_calls;
+    counted.reads = 0;
+    for (unsigned i = 1; i <= 2; ++i) {
+        ++f.clock.snapshot.unix_seconds;
+        expect(!ptc_sysmodule_tick_due(&f.core, i * 1000), "fresh stable TV uses a mode-only probe");
+    }
+    expect(counted.reads == 2 && f.pctl.read_status_calls == reads_before, "two probes avoid full PCTL reads");
+    ++f.clock.snapshot.unix_seconds;
+    expect(ptc_sysmodule_tick_due(&f.core, 3000), "full TV recheck within three seconds");
+    direct_sample(&f, 21 * PTC_USAGE_MINUTE_NS, 0);
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    ++f.clock.snapshot.unix_seconds;
+    counted.status.mode = PTC_OPERATION_MODE_UNDOCKED;
+    expect(ptc_sysmodule_tick_due(&f.core, 1000), "undocking immediately requires a full pass");
+    (void)ptc_sysmodule_scheduler_tick(&f.core, false);
+    expect(f.pctl.status.blocked_today && !f.core.dock_recheck_at, "handheld restriction takes effect in the same pass");
     free(f.mem);
 }
 
