@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 import sys
 import tempfile
@@ -116,16 +117,25 @@ def _run_overlay_case(*, receipt_status: str | None) -> tuple[dict, list[str], l
         with _FakeBatch(bot, out, device=device, on_y=on_y, **kwargs) as batch:
             yield batch
 
+    elapsed = 0.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    observe = partial(runner.observe_ui_receipts, clock=lambda: elapsed, sleep=advance)
     with tempfile.TemporaryDirectory() as tmp_dir:
         out = Path(tmp_dir) / "overlay-refresh"
         session = _FakeSession(device, out)
         with (
             patch.object(runner, "BoundedInputBatch", fake_batch_factory),
             patch.object(runner, "prepare_controller_connection", lambda _b: None),
+            patch.object(runner, "observe_ui_receipts", observe),
             patch.object(update, "names", fake_names),
             patch.object(update, "optional", fake_optional),
         ):
             runner.overlay(session, "01001B90277BE000", "refresh")
+        assert elapsed == 6 and len(device.done_scans) == 8, "the full receipt window must be observed"
         summary = json.loads((out / "refresh-summary.json").read_bytes())
         return summary, events, device.done_scans
 

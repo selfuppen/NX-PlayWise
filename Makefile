@@ -410,7 +410,7 @@ convert-previews: render-nro-previews render-overlay-previews
 ui-previews: convert-previews
 
 test-python:
-	$(STAGE_TIMER) global test-python -- python3 tools/test.py
+	$(STAGE_TIMER) global test-python -- python3 tools/test.py --report build/host/python-tests.json --replace-report
 
 test: test-host test-python
 

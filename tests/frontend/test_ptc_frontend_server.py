@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
+from collections.abc import Sequence
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -34,7 +36,7 @@ def assert_true(value, label: str) -> None:
 def request(url: str, *, method: str = "GET") -> tuple[int, dict[str, str], bytes]:
     req = Request(url, data=b"{}" if method == "POST" else None, method=method)
     try:
-        with urlopen(req) as response:
+        with urlopen(req, timeout=5) as response:
             return response.status, {key.lower(): value for key, value in response.headers.items()}, response.read()
     except HTTPError as exc:
         return exc.code, {key.lower(): value for key, value in exc.headers.items()}, exc.read()
@@ -107,7 +109,7 @@ def test_static_assets_and_copy() -> None:
 
 def test_http_surface() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
@@ -150,19 +152,25 @@ def test_http_surface() -> None:
 def test_javascript_modules() -> None:
     node = shutil.which("node")
     if node is None:
+        print("SKIP: Node.js is unavailable for the offline frontend modules")
         return
     runner = ROOT / "tests" / "frontend" / "test_ptc_frontend_modules.mjs"
-    result = subprocess.run([node, str(runner)], cwd=ROOT, text=True, capture_output=True)
+    result = subprocess.run([node, str(runner)], cwd=ROOT, encoding="utf-8", capture_output=True, timeout=30)
     if result.returncode != 0:
         raise AssertionError(f"JavaScript frontend tests failed:\n{result.stdout}\n{result.stderr}")
     assert_true("PTC frontend JavaScript tests passed" in result.stdout, "JavaScript test completion")
+    print("PASS: PTC frontend JavaScript modules")
 
 
-def main() -> int:
-    test_static_assets_and_copy()
-    test_http_surface()
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Test the static frontend and its JavaScript modules.")
+    parser.add_argument("--node-only", action="store_true", help="run the JavaScript modules")
+    args = parser.parse_args(argv)
     test_javascript_modules()
-    print("PTC static frontend tests passed")
+    if not args.node_only:
+        test_static_assets_and_copy()
+        test_http_surface()
+        print("PTC static frontend tests passed")
     return 0
 
 

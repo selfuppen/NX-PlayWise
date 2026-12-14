@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {actions, pairedPage, submit} from "./browser.mjs";
+import {actions, openRule, pairedPage, readDashboard, submit} from "./browser.mjs";
 
 const previewDay = 2484; // 2026-10-20
 const hashPattern = /^[a-f0-9]{64}$/i;
@@ -154,24 +154,10 @@ const edits = [
   },
 ];
 
-async function openRule(page, title) {
-  await button(page, "规则管理").click();
-  await page.locator("#rule-picker").getByText(title, {exact: true}).click();
-  await page.getByRole("heading", {name: title, exact: true}).waitFor();
-  return page.locator("#rule-fields");
-}
-
 async function dashboardHash(page, update) {
-  const [response] = await Promise.all([
-    page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/dashboard"
-      && response.request().method() === "GET" && response.status() === 200),
-    update(),
-  ]);
-  const dashboard = await response.json();
-  assert.equal(dashboard.ok, true);
+  const dashboard = await readDashboard(page, update);
   assert.equal(dashboard.state.day_index, previewDay);
   assert.match(dashboard.rules_sha256, hashPattern);
-  await page.locator("#refresh:enabled").waitFor();
   return dashboard.rules_sha256;
 }
 

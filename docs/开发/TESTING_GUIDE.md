@@ -12,6 +12,22 @@ This guide covers PlayWise's core testing gates, authoritative container builds,
 
 > Maintenance rule: keep core workflows and gates at the top; place per-feature regression details under `## Feature & Visual Regression Notes` (and in the Chinese [Feature Regression Details](测试与模拟器/功能回归明细.md)) rather than stacking loose paragraphs before the first section.
 
+## When to run tests
+
+Use the [change and retest matrix](测试与模拟器/分层测试策略.md#什么时候运行什么测试) to select one gate for a batch of related changes. Combine the required checks across affected areas. The commands below are alternatives for different stages.
+
+| Trigger | Scope |
+| --- | --- |
+| Review or prose-only change | Inspect existing evidence. Run `python tests/devkit/test_docs_integrity.py` after documentation changes and verify examples against the CLI. Treat executable assets and baselines according to their use. |
+| Reproduction and editing | Run the smallest deterministic success and failure cases. Use `python tools/verify.py quick` when a full Python pass will help during development. |
+| Handoff or merge | Preview `python tools/verify.py plan --base <starting-commit>` and apply the same base to `daily` for committed work. The default scope includes local changes. Review actual behavior against path selection. The devkitPro gate already runs Python, C and UI tests. |
+| LAN integration | Select Chrome suites by risk. Use `python tools/verify.py feature lan` for the complete add-on and browser batch. Check platform-specific omissions in the child reports. |
+| Push or PR | Review Host CI and the conditional golden-image job on the relevant revision. Complete any applicable local artifact checks. |
+| Frozen release candidate | Review `plan --profile release` against the previous release. Run a single clean release build, the applicable browser suites, Eden `main` and affected extensions. Reuse verified artifacts when the release process has already built the candidate. Schedule physical checks for hardware risks and satisfy the candidate qualification contract. |
+| Failure or follow-up | Stop dependent actions. Resume at the earliest affected layer and retain original results. Recheck reports offline. A focused emulator or hardware investigation may run earlier with a defined scope and the required authorization. |
+
+Compare actual inputs, artifact hashes, environment, test versions and assertions before citing a prior result. Inspect `gate_complete`, `status`, workspace drift and child skips together. A successful command can still have platform gaps. Keep partial runs and independent follow-ups identifiable. See the [execution procedure](测试操作手册.md#平台缺项与失败续测).
+
 ## Batch execution and evidence
 
 Select regression coverage for the change and use the [test procedure](测试操作手册.md) (Chinese) for execution and recovery. Keep stage progress, scheduling and pending confirmations in the relevant task documents. A failed prerequisite stops dependent deployment or commit commands. Read persisted JSON back and repeat offline verification before sealing; schema keys and types must follow the relevant contract.
@@ -24,7 +40,7 @@ Keep human statements in separate records bound to the gallery, image and machin
 python tools/test.py
 ```
 
-A passing run concludes with `PASS: local tests`. This entry point covers:
+Review `SKIP` and `DEFERRED` entries even when the runner prints `PASS: local tests`. The following checks cover the local regression scope.
 
 - Token v1/v2, 8-character codes, calendar dates, signatures, replay prevention, nonce submission ordering, and cooldown periods;
 - Request/result schemas, atomic request queue, IPC deduplication, and stuck request recovery;
@@ -47,17 +63,17 @@ Tests must use fixed timestamps, deterministic fixtures, and host mock adapters 
 
 ## Continuous Integration Gate
 
-`.github/workflows/ci.yml` runs `make test` on `ubuntu-latest` for push and pull requests: `test-host` builds and runs the C host suites plus `ui_preview --check-primitives` entirely with gcc/g++ (no devkitPro), and `test-python` runs every `tools/test.py` regression. A UI golden-image job runs `make ui-previews` (with a pinned preview display version `PTC_UI_PREVIEW_VERSION`) and compares decoded pixels against committed previews via `python3 tools/build/sync_doc_previews.py --check` whenever UI or preview inputs change (or on manual dispatch). CI has no devkitPro container, so the authoritative gates for the NRO, Overlay, sysmodule, standard package, complete package, and Device Lab package must still run locally through `python tools/package_remote.py`.
+`.github/workflows/ci.yml` runs `make test` on `ubuntu-latest` for push and pull requests: `test-host` builds and runs the C host suites plus `ui_preview --check-primitives` entirely with gcc/g++ (no devkitPro), and `test-python` runs every `tools/test.py` regression. A UI golden-image job runs `make ui-previews` (with a pinned preview display version `PTC_UI_PREVIEW_VERSION`) and compares decoded pixels against committed previews via `python3 tools/build/sync_doc_previews.py --check` when UI or preview inputs change, on manual dispatch, or when the comparison base is unavailable. The default golden check covers Chinese documentation images. Use the `docs` scope for bilingual updates. CI has no devkitPro container, so the authoritative gates for the NRO, Overlay, sysmodule, standard package, complete package, and Device Lab package must still run locally through `python tools/package_remote.py`.
 
 ## Authoritative Container Verification
 
-Whenever C, C++, Makefile, NRO, Overlay, sysmodule, or packaging logic is modified, run:
+Before handing off a batch affecting C, C++, Makefiles, NRO, Overlay, sysmodule or packaging, run this gate once, directly or through the scheduler.
 
 ```bash
 python tools/package_remote.py
 ```
 
-The script cleans existing build artifacts in a single SSH session, executes C host, UI, and Python regressions, compiles the three standard distribution binaries, and generates the standard install package and complete delivery package.
+The default SSH session runs C Host, UI and Python regressions, incrementally builds the three production components, and verifies the standard Zip and Eden NRO. Use `--with-complete` for the complete delivery package and `--with-net-companion` for the separate LAN add-on. The package gate already runs the Python suite.
 
 Distribution gate assertions:
 
@@ -106,7 +122,7 @@ Host unit tests with Eden in their names remain daily tests. The unified build a
 | PCTL private commands, 0x44 layout, 1952 usage and actual enforcement/recovery | Hardware evidence bound to the frozen production candidate |
 | Tesla Overlay, daemon startup/hot reload, real sleep and physical docking | Hardware integration and physical actions; editing simulated operation mode is insufficient |
 
-Build and validate the application through the unified entrypoint:
+Reuse the verified candidate NRO and manifest. To prepare only the Eden artifact for a focused diagnostic run, use the following command.
 
 ```powershell
 python -X utf8 tools/package_remote.py --only eden
@@ -217,11 +233,11 @@ Target baseline:
 - HOS 22.5.0;
 - Atmosphère 1.11.2.
 
-Authoritative qualification commands:
+Use the following commands at the corresponding qualification stages. Skip the build step if the same frozen candidate already has a verified release package set. Check the exit code before each dependent action.
 
 ```powershell
-python tools/test.py
-python tools/package_remote.py
+python tools/package_remote.py --release --clean
+if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
 python tools/qualification/make_bedtime_qualification_template.py `
   --commit <candidate-commit> `
   --release-id <candidate-release-id> `
@@ -285,15 +301,17 @@ Never transmit `credentials.json`, `auth.json`, full ledger, or raw offline code
 
 ## Feature & Visual Regression Notes
 
+The checks below apply when the corresponding behavior changes. Combine them in one build. Add `--with-previews` for Chinese documentation images, `--preview-scope docs` for both documentation languages, or `--preview-scope all` for an explicit full visual matrix. Routine layout checks run in memory.
+
 ### Config import regression
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews` (includes the Eden NRO). Host C regressions cover snapshots, selective merge/defaults, expired dates, PIN/key rotation, calendar restore, atomic overwrite, write/PCTL/readback/result failures and interrupted restart rollback. Check twelve selectors (including school hours), PIN/hold/cancel/failure flows, eight settings cards and four 90px independent plan cards in three languages and both themes. Eden simulation must preserve use while testing TV-only, exhausted non-TV, combined restrictions and restart. Production package gates must exclude simulation controls.
+Run `python tools/package_remote.py` (includes the Eden NRO). Host C regressions cover snapshots, selective merge/defaults, expired dates, PIN/key rotation, calendar restore, atomic overwrite, write/PCTL/readback/result failures and interrupted restart rollback. Check twelve selectors (including school hours), PIN/hold/cancel/failure flows, eight settings cards and four 90px independent plan cards in three languages and both themes. Eden simulation must preserve use while testing TV-only, exhausted non-TV, combined restrictions and restart. Production package gates must exclude simulation controls.
 
 ### TV mode policy acceptance
 
 Deterministic C tests cover sub-minute consumption, conservative transition attribution, stable TV, sleep, restart, day rollover, zero/disabled allowance, first enable, shared unlimited cap, waiver dates, Lite, prerequisites, nonce/buffer preservation and write/result rollback. UI tests cover controller/touch entry and fields, three languages, missing old status, draft retention and immediate-restriction hold gates. The actual renderer produces `dock-*` dark/light previews in all three languages.
 
-Run `python tools/test.py` and `python tools/package_remote.py`; the latter must build and verify the standard Zip and `build/eden-test/pctc-eden.nro`. Add `--with-previews` for visual QA. Eden reads `sdmc:/switch/playwise-eden/operation-mode.txt`: `docked`, `undocked`, or other text for unknown; a missing file defaults to undocked. Changes are sampled on the next second and provide no hardware evidence.
+Run `python tools/package_remote.py`. This command must build and verify the standard Zip and `build/eden-test/pctc-eden.nro`. Add `--with-previews` for visual QA. Eden reads `sdmc:/switch/playwise-eden/operation-mode.txt`: `docked`, `undocked`, or other text for unknown; a missing file defaults to undocked. Changes are sampled on the next second and provide no hardware evidence.
 
 Hardware acceptance must bind candidate Zip SHA-256 and model/HOS/Atmosphere, exercise dock transitions (begin within two seconds), HOME/game/sleep, fragmented use, midnight/restart, edits, waiver expiry, simultaneous total/bedtime/eye-care limits, grants without bypass, restricted Overlay single-use PIN recovery, unavailable readings, write/readback/restore failures, emergency disable and installation snapshot restore. Keep qualification pending until these pass; Host/Eden never substitute for real-device evidence.
 
@@ -311,7 +329,7 @@ Verify default calendar positioning during holidays, between holidays, on makeup
 
 During a break, verify `daily_allowance:false` and `eye_care:true`, no false quota exhaustion in today's status or `X Details`, the break and cycle in the left preview, and the cycle in the persistent header. The temporary PCTL block must not disable skipping the current break. The Time Plan eye care switch should appear as a capsule slider with the same controller and touch action.
 
-Host regression should cover default-off legacy rules, the 1–240/1–60 bounds, 40/10 cycles, unchanged usage during sleep, breaks spanning sleep and restart, day rollover, daily and bedtime priority, immediate policy changes, the 1440-minute unlimited mapping, current and stale `break_id` skips, and PCTL write, readback, and recovery failures. Run `python tools/test.py` and `python tools/package_remote.py`; the latter builds and validates `build/eden-test/pctc-eden.nro` by default.
+Host regression should cover default-off legacy rules, the 1–240/1–60 bounds, 40/10 cycles, unchanged usage during sleep, breaks spanning sleep and restart, day rollover, daily and bedtime priority, immediate policy changes, the 1440-minute unlimited mapping, current and stale `break_id` skips, and PCTL write, readback, and recovery failures. Run `python tools/package_remote.py`. This command builds and validates `build/eden-test/pctc-eden.nro` by default.
 
 > [!NOTE]
 > `python tools/package_remote.py --only eden` builds and validates the Eden artifact; it does not launch Eden or establish that UI or business scenarios passed. Eden runs in-process with mock PCTL and cannot validate real cross-process IPC (`pctc:u`), Horizon PCTL enforcement, or production Sysmodule and Tesla Overlay integration. See [Eden testing](#eden-emulator-testing) for scenario evidence. The standard production build gate remains `python tools/package_remote.py`.
@@ -327,7 +345,7 @@ Status confirmation checks only whether Nintendo Parental Controls is enabled. E
 
 `make test-host` includes `test_nro_setup`, which runs the real NRO preferences, wizard, polling and export code against fixed time, memory storage and host libnx/input shims without including implementation files. Coverage includes four languages and glyph refreshes, session choices after failed writes, default PIN errors allowing progress, mismatched PIN preservation, reopening a skipped/completed guide, read-only Support without valid credentials, offline sanitized export, activation pending after 30 seconds with the original request retained, late success and explicit failure. UI C tests cover three-page hit targets, inert collapsed controls, reference matching and safe diagnostic categories.
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews`; the default Eden NRO must still build and validate. Inspect all three pages in both themes and all three languages, expanded preferences, time help and error paths. Hardware checks cover system language, enabled/disabled/unreadable parental controls, current firmware, offline Support/export, touch and controller navigation. Host/Eden do not establish PCTL evidence.
+Run `python tools/package_remote.py`; the default Eden NRO must still build and validate. Inspect all three pages in both themes and all three languages, expanded preferences, time help and error paths. Hardware checks cover system language, enabled/disabled/unreadable parental controls, current firmware, offline Support/export, touch and controller navigation. Host/Eden do not establish PCTL evidence.
 
 ### Console Application Visual Refresh Acceptance
 
@@ -350,7 +368,7 @@ Testing is split into deterministic host regression, devkitPro container builds,
 - **Parent Schedule Page**: Eight unified action cards on the right: Quick Grant, Today Quota, Unlimited Today, Clear Today Adjustment, Skip Eye Care, Skip Current Block (Bedtime/School by active/upcoming priority), Autonomous Buffer, and Today's TV Waiver. "Skip Current Block" acts as a quick shortcut to skip the active or upcoming bedtime/school window once. Today Quota card covers active, cleared in session, unset, pending, unconfirmed, disabled, recovering, and temporary unlock states. Quick grant fixed and custom values require confirmation via "Current Balance -> Balance After Operation" summary.
 - **Unlimited Today Interaction**: Quick grant card is grayed out, displaying reason and re-enable prompt; neither `A` nor touch may initiate status refresh or grant requests. When both bedtime and school schedules are disabled, have no upcoming window, or the target window is already skipped, the block-skip card shows the exact unavailable reason. Stale states (>120 seconds) must refresh first before determining button availability.
 - **Modals and Editors**: `+` and touch open details; parent details default to "Today Decision", switchable via touch or `L/R` to "Usage & Status". Decision chain covers all 4 rule levels, bedtime/school windows, and buffer status. Today quota editor supports `ZL` limited, `ZR` unlimited, and touch mode toggle; unlimited mode rejects minute input and submits unlimited request. Play-block Schedule (Bedtime / School Hours) pages verify D-pad navigation, `A` toggle, `-` shortcut, touch, and `L/R` tabs; shared status bar prompts `Y` at 120/121-second boundary.
-- **Preview Generation**: The pinned font and sample clock (08:16) remain deterministic. `make test` and default `python tools/package_remote.py` omit documentation images. `--with-previews` or `--previews` selects only Chinese documentation references (currently 114 images). Add `--preview-scope docs` for Chinese/English references (228 images), or `--preview-scope all` for the full language/style/theme/state matrix; `--release` always uses the full matrix. Parallelism and incremental reuse are enabled by default, with a budget of 8; `--jobs 1` runs serially. Renderer/font/scope/output metadata changes invalidate the render cache. PNG conversion handles only selected, updated images; layout checks still execute independently. Direct Make use accepts `PREVIEW_SCOPE=docs-zh PREVIEW_JOBS=8`. Synchronize or check Chinese references with `python3 tools/build/sync_doc_previews.py --scope docs-zh` (append `--check`); use `--scope docs` explicitly for both languages. Existing full-matrix files remain on disk and do not count toward the selected preview result. Fonts and previews are excluded from distribution ZIPs.
+- **Preview Generation**: The pinned font and sample clock (08:16) remain deterministic. `make test` and default `python tools/package_remote.py` omit documentation images. `--with-previews` or `--previews` selects only Chinese documentation references. Add `--preview-scope docs` for Chinese/English references, or `--preview-scope all` for the full language/style/theme/state matrix; `--release` defaults to `docs`. Parallelism and incremental reuse are enabled by default, with a budget of 8; `--jobs 1` runs serially. Renderer/font/scope/output metadata changes invalidate the render cache. PNG conversion handles only selected, updated images; layout checks still execute independently. Direct Make use accepts `PREVIEW_SCOPE=docs-zh PREVIEW_JOBS=8`. Synchronize or check Chinese references with `python3 tools/build/sync_doc_previews.py --scope docs-zh` (append `--check`); use `--scope docs` explicitly for both languages. Existing full-matrix files remain on disk and do not count toward the selected preview result. Fonts and previews are excluded from distribution ZIPs.
 
 ### Console UI Details and Curve Rendering Regression
 
@@ -362,7 +380,7 @@ Testing is split into deterministic host regression, devkitPro container builds,
 - Unified package gate generates real renderer previews: inspect `details-*`, `parent-details-*`, `child-details-*`, `settings-advanced-*`, `support-*`, and all modal matrices.
 - Open console application and Overlay under System Traditional Chinese, Manual Simplified Chinese, Manual Traditional Chinese, and English; verify titles, decision reasons, plan save results, PIN error/cooldown countdowns, and confirmations use the selected locale without glyph corruption or clipping. `tests/devkit/test_ui_text_catalog.py` verifies all keyed messages across all three language catalogs.
 - Weekly quota set to 1, 14, 15 minutes saves, persists across exit/re-entry, and rejects 0 or 1441 minutes.
-- Conclude by running `python tools/test.py` and `python tools/package_remote.py`; physical console verification further inspects handheld and docked display edge rendering, controller/touch navigation hierarchy, and overall interaction smoothness.
+- Conclude by running `python tools/package_remote.py`; physical console verification further inspects handheld and docked display edge rendering, controller/touch navigation hierarchy, and overall interaction smoothness.
 
 Calendar UI regression: verify B back, Y refresh, X format help, L/R lists, ZL/ZR paging and matching touch buttons. Help must block touches on the underlying list and preserve selection/page when closed, including during refresh. Verify visible back/refresh geometry on every plan editor and the equal-width eye care skip/save buttons without footer overlap.
 
@@ -370,13 +388,13 @@ Calendar UI regression: verify B back, Y refresh, X format help, L/R lists, ZL/Z
 
 Pure UI projection/navigation regression covers the fixed 16:00 example (16:15 break, 16:25 resume, 16:28 stop with 33 total minutes left), TV/non-TV consumption, unlimited total, TV-only rules, today's waiver, existing break deadlines, repeated cycles, simultaneous limits, previous-night windows with different rules, instance skips and midnight. Unsaved health drafts do not affect forecasts. Unknown, stale, cross-day, failed-refresh, recovery and pending-readback states suppress estimates. Refresh integration verifies status-only requests and preserved page/focus/expansion/drafts, including child failures staying in details. Missing consumption readings and next-day refreshes must not inherit cached numbers.
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews`. Inspect all three languages and both themes for `today-planning`, `parent-details-rules`, `parent-details-rules-restricted`, `child-exhausted`, `plan/eye-care-switch-on`, `today-child-data`, `today-stale` and `today-multiple-limits`, including text, legends, concurrent restrictions, clipping and child privacy. The unified build must produce and validate production components, standard Zip and default Eden NRO.
+Run `python tools/package_remote.py`. Inspect all three languages and both themes for `today-planning`, `parent-details-rules`, `parent-details-rules-restricted`, `child-exhausted`, `plan/eye-care-switch-on`, `today-child-data`, `today-stale` and `today-multiple-limits`, including text, legends, concurrent restrictions, clipping and child privacy. The unified build must produce and validate production components, standard Zip and default Eden NRO.
 
 ### Bedtime and TV overview regression
 
 `tests/c/test_policy_status.inc` runs in the host UI suite with explicit civil dates and seconds. It covers today's upcoming bedtime, overnight release, positive partial-minute rounding, boundary confirmation, future dates, instance skips, disabled policies, stale/cross-day snapshots, clock rollback and missing fields. TV cases cover mode changes, balances independent of wall time, empty non-TV allowance while on TV, active restrictions, waivers, TV-only and unknown usage. Layout checks cover the global bar with all policies enabled and the Overlay strip boundaries; existing touch, settings-return and focus tests remain active.
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews`, including default Eden NRO and standard Zip build/validation. New previews include three-language NRO light/dark `child/policy-*` and `parent/policy-*` scenes and `overlay/overlay-policy-*` scenes. Inspect upcoming/overnight/skipped bedtime, empty allowance on TV, stale state, no bedtime today, simultaneous restrictions, expanded details and success/failure details.
+Run `python tools/package_remote.py`, including default Eden NRO and standard Zip build/validation. New previews include three-language NRO light/dark `child/policy-*` and `parent/policy-*` scenes and `overlay/overlay-policy-*` scenes. Inspect upcoming/overnight/skipped bedtime, empty allowance on TV, stale state, no bedtime today, simultaneous restrictions, expanded details and success/failure details.
 
 
 ### Child overview layout B
@@ -390,7 +408,7 @@ The four actions are code, buffer, details, and PIN-protected parent entry; a re
 
 Host checks cover the five child/parent panels, separate balance, rules entry and footer, plus three non-overlapping event cells below the continuous-use rail and above its note. Production rendering covers TV/unlimited, rest, concurrent limits, dense cycles, stale/failed refresh, recovery and disabled guardians. Three-language, dual-theme previews check the child guide and shared bottom at 616. Existing projection tests retain timing, freshness and concurrent-reason behavior.
 
-Use the unified `tools/package_remote.py --with-previews --preview-scope docs` gate for C rendering/layout changes, retaining default Eden NRO build and artifact validation. Daily emulator scenarios are not executed by policy.
+Use `python tools/package_remote.py` for C rendering/layout changes and add `--with-previews --preview-scope docs` when updating bilingual images, retaining default Eden NRO build and artifact validation. Daily emulator scenarios are not executed by policy.
 
 ### Weekly plan A layout and navigation regression
 
@@ -408,9 +426,9 @@ Opening the QR tab requires the parent PIN, including when returning from anothe
 
 Border pixel regression calls production surface rendering for code slots, keypad keys, refresh and footer buttons, and child/parent card dimensions. Check four-neighbor connectivity of normal 1px and emphasized 2px gray/blue/red outlines so all four corners join the horizontal and vertical strokes without gaps.
 
-Child dashboard regression calls production rendering from `tests/overlay_preview/render.cpp`, recording visible text sizes and positions. Eye-care, bedtime and TV titles must share 32px type, summaries 28px and notes 24px. Short rows reserve icon space with edge-aligned values; long rows omit icons, stack and stay within text padding. Semantic color checks cover unknown/boundary states, exhausted allowance while connected to TV, active restrictions, disabled rules and the 15-minute bedtime warning boundary. Existing three-language scenes cover entry, refreshing, unknown/stale status, restrictions, redemption confirmation/success/failure and scrolling details. Common child pages must fit one screen and fixed buttons stay above Y=647. Run `python tools/test.py` and `python tools/package_remote.py --with-previews` (Eden included by default); inspect chamfers, highlights, rule icons, time texture, status panels and focus, and inspect parent grouping, state rails, focus fills and PIN/confirmation/result panels. Hardware glyphs, readability and touch/controller behavior still require manual acceptance.
+Child dashboard regression calls production rendering from `tests/overlay_preview/render.cpp`, recording visible text sizes and positions. Eye-care, bedtime and TV titles must share 32px type, summaries 28px and notes 24px. Short rows reserve icon space with edge-aligned values; long rows omit icons, stack and stay within text padding. Semantic color checks cover unknown/boundary states, exhausted allowance while connected to TV, active restrictions, disabled rules and the 15-minute bedtime warning boundary. Existing three-language scenes cover entry, refreshing, unknown/stale status, restrictions, redemption confirmation/success/failure and scrolling details. Common child pages must fit one screen and fixed buttons stay above Y=647. Run `python tools/package_remote.py` (Eden included by default); inspect chamfers, highlights, rule icons, time texture, status panels and focus, and inspect parent grouping, state rails, focus fills and PIN/confirmation/result panels. Hardware glyphs, readability and touch/controller behavior still require manual acceptance.
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews`, including standard package and Eden build/verification. C regression covers measured scroll limits, all eight actions, clipped touch rejection, drag-release cancellation, page-change cancellation and enlarged keypad boundaries. Production rendering previews also check wrapping in three languages, blank lines, oversized words, emoji filtering, fixed-button text fit and full focus visibility of every measured action card.
+Run `python tools/package_remote.py`, including standard package and Eden build/verification. C regression covers measured scroll limits, all eight actions, clipped touch rejection, drag-release cancellation, page-change cancellation and enlarged keypad boundaries. Production rendering previews also check wrapping in three languages, blank lines, oversized words, emoji filtering, fixed-button text fit and full focus visibility of every measured action card.
 
 The Overlay renders 56 scenes / 168 screenshots across Simplified Chinese, Traditional Chinese and English: parent list top/middle/bottom, PIN/errors, restore confirmation/results; child overview, full/unlimited/busy code entry, ordinary/dangerous/capped/changed previews, pending/failed outcomes, bedtime/eye-care/TV restrictions, maximum minute values, scrolled content and restriction activation during code entry. Inspect `build/ui-previews/{overlay,en/overlay,zh_hant/overlay}/`; the unified entrypoint synchronizes documentation images. The fixed Host font cannot replace verification of the Switch system font.
 
@@ -428,8 +446,8 @@ Unified navigation and footer regression: every non-child-overview preview must 
 
 ### Overlay previews and troubleshooting regression
 
-Child eye-care regression covers backend play minutes independent of wall time, rest seconds, boundary confirmation, paused/disabled states, missing instances or legacy fields, failed refreshes and stale/cross-day/clock-rollback snapshots. Inspect three-language `overlay-eye-*` overview, rest, details and concurrent-limit scenes. Common child pages must fit one screen with fixed entry, buffer and parent controls unobstructed. Run `python tools/package_remote.py --with-previews` with standard Zip and default Eden NRO validation.
+Child eye-care regression covers backend play minutes independent of wall time, rest seconds, boundary confirmation, paused/disabled states, missing instances or legacy fields, failed refreshes and stale/cross-day/clock-rollback snapshots. Inspect three-language `overlay-eye-*` overview, rest, details and concurrent-limit scenes. Common child pages must fit one screen with fixed entry, buffer and parent controls unobstructed. Run `python tools/package_remote.py` with standard Zip and default Eden NRO validation.
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews`, including standard package and default Eden validation. Production Overlay previews are 448x720 in all three languages; documentation includes eye-care play and rest scenes. Support previews cover four help pages plus unknown, disabled and stale parental controls in light/dark themes. Run `python tools/build/sync_doc_previews.py --check` to check documentation freshness.
+For three-language image review, run `python tools/package_remote.py --with-previews --preview-scope all`. Production Overlay previews are 448x720 in all three languages; documentation includes eye-care play and rest scenes. Support previews cover four help pages plus unknown, disabled and stale parental controls in light/dark themes. Run `python tools/build/sync_doc_previews.py --check` to check documentation freshness.
 
 Host checks cover guide navigation with zero/three events, touch paging, wraparound, focus preservation, emergency-disable access, input blocking underneath and inactive-guide navigation. Inspect long text, page numbers, check status and buttons in all three languages/themes. Time sync is manual; unknown controls must not appear off. Verify controller/touch and unavailable-backend help on a Switch; manually refresh after DBI/QuickNTP sync and retest restrictions with a non-critical game.

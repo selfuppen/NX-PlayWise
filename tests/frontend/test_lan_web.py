@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-from collections.abc import Iterator
+import argparse
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
 import gzip
@@ -9,6 +10,7 @@ import hashlib
 import hmac
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 from queue import Queue
 import re
@@ -18,14 +20,17 @@ import sys
 import tempfile
 from threading import Thread
 import time
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools.build import lan_preview
 from tools.build.lan_preview import Preview, PreviewServer, calendar_day
 
 
@@ -165,12 +170,14 @@ console.log(JSON.stringify({
         "envelope": signature, "http": sign(key, "POST", ACTIONS, meta["timestamp"], meta["nonce"], sha(expected_body)),
         "sha": sha(raw_payload), "utf8": raw_payload.hex(), "random": "a5" * 8,
     }
+    print("PASS: LAN crypto vectors")
 
 
 @contextmanager
 def running_preview(scenario: str) -> Iterator[tuple[int, str, str]]:
     args = [sys.executable, "-u", str(PREVIEW), "--port", "0", "--scenario", scenario, "--no-browser"]
-    with subprocess.Popen(args, stdout=subprocess.PIPE, encoding="utf-8", text=True) as process:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    with subprocess.Popen(args, stdout=subprocess.PIPE, encoding="utf-8", env=env) as process:
         output: Queue[str] = Queue()
 
         def read_startup() -> None:
@@ -191,13 +198,14 @@ def running_preview(scenario: str) -> Iterator[tuple[int, str, str]]:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait()
+                process.wait(timeout=5)
             reader.join(timeout=5)
 
 
 class Client:
-    def __init__(self, port: int, device: str, secret: str) -> None:
+    def __init__(self, port: int, device: str, secret: str, *, wait: Callable[[float], None] = time.sleep) -> None:
         self.port, self.device, self.secret = port, device, secret
+        self.wait = wait
         self.count = self.seq = 0
 
     def nonce(self) -> str:
@@ -267,7 +275,7 @@ class Client:
         for _ in range(10):
             data = json.loads(self.send("GET", path, (200, 202), signed=True)[1])
             if data["status"] == "pending":
-                time.sleep(.22)
+                self.wait(.22)
                 continue
             receipt = data["receipt"]
             assert data["status"] == "ready" and receipt["request_id"] == request_id and receipt["type"] == kind
@@ -277,24 +285,32 @@ class Client:
 
 @contextmanager
 def running_rules_preview(scenario: str) -> Iterator[Client]:
-    preview = Preview(scenario, b"")
-    preview.day = (date(2026, 10, 4) - date(2020, 1, 1)).days
-    with PreviewServer(("127.0.0.1", 0), preview) as server:
-        worker = Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            client = Client(server.server_port, "preview-switch", preview.secret)
-            client.handshake()
-            yield client
-        finally:
-            server.shutdown()
-            worker.join()
+    day = (date(2026, 10, 4) - date(2020, 1, 1)).days
+    elapsed = 1.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: lan_preview.EPOCH + day * 86400)
+    with patch.object(lan_preview, "time", clock):
+        preview = Preview(scenario, b"")
+        with PreviewServer(("127.0.0.1", 0), preview) as server:
+            worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .01})
+            worker.start()
+            try:
+                client = Client(server.server_port, "preview-switch", preview.secret, wait=advance)
+                client.handshake()
+                yield client
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
 
 
 def test_rules_preview() -> None:
     node = shutil.which("node")
     if not node:
-        print("SKIP: Node.js rules editor vectors")
+        print("SKIP: Node.js is unavailable for LAN rules editor vectors")
         return
     js = """
 const assert = require('node:assert/strict');
@@ -746,13 +762,17 @@ def test_preview(html: bytes, compressed: bytes) -> None:
     test_preview_rules()
 
 
-def main() -> int:
-    html, compressed = test_bundle()
-    test_translations()
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Test LAN web assets and the HTTP preview.")
+    parser.add_argument("--node-only", action="store_true", help="run the JavaScript vectors")
+    args = parser.parse_args(argv)
     test_crypto()
     test_rules_preview()
-    test_preview(html, compressed)
-    print(f"PASS: LAN bundle ({len(compressed)} bytes), translations, crypto and rule vectors, HTTP preview")
+    if not args.node_only:
+        html, compressed = test_bundle()
+        test_translations()
+        test_preview(html, compressed)
+        print(f"PASS: LAN bundle ({len(compressed)} bytes), translations and HTTP preview")
     return 0
 
 

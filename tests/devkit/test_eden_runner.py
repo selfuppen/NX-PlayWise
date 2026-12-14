@@ -971,7 +971,7 @@ def test_profile_capacity_before_copy() -> None:
         with patch("tools.automation.eden_runner.os", SimpleNamespace(name="nt")), \
                 patch("tools.automation.eden_runner.prepare", side_effect=GateError("runtime disk space insufficient")), \
                 patch("tools.automation.eden_runner.McpClient") as client, redirect_stdout(StringIO()):
-            assert run(args) == 1
+            assert run(args, commit_query=lambda: 16 * 1024 ** 3) == 1
         client.assert_not_called()
         refusal = json.loads((root / "preparation.json").read_text())
         assert refusal["phase"] == "preparation" and refusal["status"] == "precondition_not_met"

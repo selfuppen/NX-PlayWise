@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 DAILY = {
     "test.py", "package_remote.py", "grant_code.py", "ptc_frontend_server.py",
-    "protocol_probe.py", "release_version.py",
+    "protocol_probe.py", "release_version.py", "verify.py",
 }
 
 

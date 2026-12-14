@@ -4,6 +4,25 @@ export const actions = "/api/v1/actions";
 export const results = "/api/v1/results/";
 export const add = '[data-add="15"]';
 
+export async function readDashboard(page, update) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/dashboard"
+      && response.request().method() === "GET" && response.status() === 200),
+    update(),
+  ]);
+  const dashboard = await response.json();
+  assert.equal(dashboard.ok, true);
+  await page.locator("#refresh:enabled").waitFor();
+  return dashboard;
+}
+
+export async function openRule(page, title) {
+  await page.getByRole("button", {name: "规则管理", exact: true}).click();
+  await page.locator("#rule-picker").getByText(title, {exact: true}).click();
+  await page.getByRole("heading", {name: title, exact: true}).waitFor();
+  return page.locator("#rule-fields");
+}
+
 export async function pairedPage(browser, link, device, errors, width = 390, observe) {
   const url = new URL(link);
   assert.equal(url.hostname, "127.0.0.1");

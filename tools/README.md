@@ -2,13 +2,14 @@
 
 [开发文档入口](../docs/开发/README.md) · [测试操作手册](../docs/开发/测试操作手册.md)
 
-Python／PowerShell脚本的当前数量与分类清单保存在[catalog.json](catalog.json)，每个脚本恰好一项；根目录仅保留6个日常入口，其余按实际子目录管理。`ptc_frontend/`保留家长网页产品源码。
+Python／PowerShell脚本的当前数量与分类清单保存在[catalog.json](catalog.json)，每个脚本恰好一项；根目录保留7个日常入口，其余按实际子目录管理。`ptc_frontend/`保留家长网页产品源码。
 
 ## 日常怎么选
 
+- 按改动规划验证：`python tools/verify.py plan`。执行使用 `quick`、`daily`、`release` 或 `feature lan`，支持 `--base`、`--path`、`--json` 和 `--report`。
 - Host回归：`python tools/test.py`。
 - C／NRO／Overlay／产物门禁：`python tools/package_remote.py`，保留默认Eden；不要用若干内部打包脚本拼接旁路。
-- 日常最小步骤、专项参数和缓存边界见[构建与测试分层](../docs/开发/测试与模拟器/构建与测试分层.md)；统一构建已运行完整 Python 回归，无需固定在其之前重复执行一遍。
+- 先按[测试时机与最低范围](../docs/开发/测试与模拟器/分层测试策略.md#什么时候运行什么测试)选择一轮验收。专项参数和缓存边界见[构建与测试分层](../docs/开发/测试与模拟器/构建与测试分层.md)；统一构建已运行完整 Python 回归，无需固定在其之前重复执行一遍。
 - 运行资源优化对比：[runtime_resource_report.py](build/runtime_resource_report.py) 保存固定预览基线、封存 Host 指标与像素等价报告，并从 JSON 重复离线核验；不操作真机。
 - 标准真机取证：先读开发手册和`device/pctl_standard_evidence.py`的prepare／audit边界，实际更新或同候选重启使用`device/auto_update.py`，需原候选、前像、正常PIN和有限租期。
 - 自然午夜离线核验：`device/pctl_production_midnight.py`；`legacy/pctl_midnight_evidence.py`是兼容旧报告的不同接口。
@@ -53,6 +54,7 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | --- | --- |
 | [test.py](test.py) | 完整Host回归 |
 | [package_remote.py](package_remote.py) | 统一devkitPro构建、标准包与默认Eden |
+| [verify.py](verify.py) | 按范围编排 Host、统一打包、局域网浏览器与发版模拟器验证 |
 | [grant_code.py](grant_code.py) | 显式生成测试或家长离线码，不把真实密钥写进示例 |
 | [ptc_frontend_server.py](ptc_frontend_server.py) | 本地前端与队列服务 |
 | [protocol_probe.py](protocol_probe.py) | 本地协议目录探测 |
@@ -187,6 +189,8 @@ POSIX 上可用 `--server <net_companion_host_server>` 直接运行已编译的 
 | 文件 | 用途 |
 | --- | --- |
 | [automation/eden_runner.py](automation/eden_runner.py) | 发版前隔离首次设置、PIN、加时码业务烟测，关联Windows事件、离线核验证据及过期共享运行态安全回收（`gc`） |
+| [automation/eden_preflight.py](automation/eden_preflight.py) | Eden 启动前检查系统可用提交内存、比对测试输入与已封存批次 |
+| [automation/evidence_index.py](automation/evidence_index.py) | 离线汇总候选与各层证据，列出待核实项和集中实体操作 |
 | [automation/eden_main_flow.py](automation/eden_main_flow.py) | 发版前中文业务旅程串行编排与离线断言复核 |
 | [automation/eden_refresh_flow.py](automation/eden_refresh_flow.py) | 导航快照、手动／过期刷新与重开专项，按原始UI流、回执和业务文件离线核验 |
 | [automation/eden_notification_flow.py](automation/eden_notification_flow.py) | 通知设置的setup／家长区、示意切换、浅暗主题与重开专项及离线断言，不证明真实通知显示 |

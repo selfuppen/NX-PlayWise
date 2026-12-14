@@ -338,6 +338,14 @@ def test_ssh_command() -> None:
     require(command[0] == "ssh", "build transport must use OpenSSH")
     require("1888" in command, "default container SSH port must be 1888")
     require("root@127.0.0.1" in command, "default container SSH target must be local root")
+    known_hosts = Path("test directory/known_hosts")
+    for host in ("127.0.0.1", "localhost", "::1"):
+        options = package_remote.ssh_command(host, known_hosts=known_hosts)
+        require('UserKnownHostsFile "test directory/known_hosts"' in options and
+                "StrictHostKeyChecking=accept-new" in options, "loopback builds must quote the isolated host file")
+    remote = package_remote.ssh_command("builder.example.invalid", known_hosts=known_hosts)
+    require(not any(arg.startswith(("UserKnownHostsFile", "StrictHostKeyChecking=")) for arg in remote),
+            "remote builders must retain the user's SSH host policy")
     require(command[-1] == package_remote.container_command(), "SSH must execute the container build command")
     without_eden_command = package_remote.ssh_command(with_eden=False)
     require(without_eden_command[-1] == package_remote.container_command(with_eden=False),
@@ -345,6 +353,30 @@ def test_ssh_command() -> None:
     lab_command = package_remote.ssh_command(only="device-lab")
     require(lab_command[-1] == package_remote.container_command(only="device-lab"),
             "only=device-lab must propagate to container command")
+
+
+def test_loopback_host_file_lifetime() -> None:
+    paths = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        option = next(arg for arg in command if arg.startswith("UserKnownHostsFile "))
+        file = Path(shlex.split(option)[1])
+        require(file.is_absolute() and file.parent != ROOT and not file.exists(), "fresh isolated SSH host file")
+        file.write_text("fixture", encoding="utf-8")
+        paths.append(file)
+        return subprocess.CompletedProcess(command, 0 if len(paths) == 1 else 255)
+
+    with mock.patch.object(package_remote, "host_git_autocrlf", return_value=None), \
+            mock.patch.object(subprocess, "run", side_effect=run):
+        package_remote.run_container()
+        try:
+            package_remote.run_container()
+        except package_remote.PackageError:
+            pass
+        else:
+            raise AssertionError("SSH failures must block the build")
+    require(len(set(paths)) == 2 and all(not path.parent.exists() for path in paths),
+            "each SSH build must clean its own known hosts directory on success and failure")
 
 
 def test_container_ssh_key_persistence() -> None:
@@ -1184,6 +1216,7 @@ def main() -> int:
     test_incremental_host_and_manifest_profiles()
     test_build_identity_detection()
     test_ssh_command()
+    test_loopback_host_file_lifetime()
     test_git_newline_transport()
     test_container_ssh_key_persistence()
     test_zip_verification()

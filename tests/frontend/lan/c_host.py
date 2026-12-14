@@ -10,6 +10,7 @@ from pathlib import Path
 import queue
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from threading import Thread
 import time
 from urllib.parse import urlencode
 
-from .c_host_fixture import DEVICE, PASS, REMOTE_SECRET, ROOT
+from .c_host_fixture import DEVICE, HOST_SERVER, PASS, REMOTE_SECRET, ROOT
 
 
 FIXTURE = "tests/frontend/lan/c_host_fixture.py"
@@ -28,9 +29,12 @@ LOOPBACK = "127.0.0.1"
 def ssh_profile(args: argparse.Namespace, directory: Path) -> list[str]:
     executable = "ssh"
     if os.name == "nt":
-        native_ssh = Path(os.environ["SystemRoot"]) / "System32" / "OpenSSH" / "ssh.exe"
-        if native_ssh.is_file():
+        system_root = os.environ.get("SystemRoot")
+        native_ssh = Path(system_root) / "System32" / "OpenSSH" / "ssh.exe" if system_root else None
+        if native_ssh and native_ssh.is_file():
             executable = str(native_ssh)
+    if shutil.which(executable) is None:
+        raise FileNotFoundError("OpenSSH is required for the C Host loopback profile")
     config = directory / "ssh_config"
     known_hosts = (directory / "known_hosts").as_posix()
     config.write_text(f'UserKnownHostsFile "{known_hosts}"\n', encoding="utf-8")
@@ -40,6 +44,8 @@ def ssh_profile(args: argparse.Namespace, directory: Path) -> list[str]:
         "-o", "ServerAliveCountMax=2", "-o", "StrictHostKeyChecking=accept-new",
     ]
     if args.identity:
+        if not args.identity.is_file():
+            raise FileNotFoundError("The supplied C Host SSH identity does not exist")
         command.extend(["-o", "IdentitiesOnly=yes", "-i", str(args.identity.absolute())])
     return command
 
@@ -61,7 +67,10 @@ def running_fixture(command: list[str]) -> Iterator[tuple[subprocess.Popen[bytes
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         assert process.stdout is not None and process.stdin is not None
         try:
-            match = re.fullmatch(rb"READY (\d+)", read_line(process, 64, 20))
+            reply = read_line(process, 64, 20)
+            if reply == b"MISSING_HOST" or not reply:
+                raise FileNotFoundError("The C Host fixture is unavailable")
+            match = re.fullmatch(rb"READY (\d+)", reply)
             if not match or not 0 < int(match[1]) <= 65535:
                 raise RuntimeError("C Host fixture did not announce a valid port")
             yield process, int(match[1])
@@ -114,16 +123,18 @@ def run_browser(command: list[str], config: dict[str, str | dict[str, str]],
         try:
             browser.stdin.write(json.dumps(config).encode() + b"\n")
             browser.stdin.flush()
-            message = read_line(browser, 64, 35)
-            if not message:
-                return browser.wait(timeout=5) or 1, b""
-            if message != b"ARM":
-                raise RuntimeError("Unexpected C Host browser control message")
-            fixture.stdin.write(b"ARM\n")
-            fixture.stdin.flush()
-            if read_line(fixture, 64, 10) != b"ARMED":
-                raise RuntimeError("C Host fixture did not arm the pending request")
-            browser.stdin.write(b"ARMED\n")
+            for _ in range(2):
+                message = read_line(browser, 64, 35)
+                if not message:
+                    return browser.wait(timeout=5) or 1, b""
+                if message != b"ARM":
+                    raise RuntimeError("Unexpected C Host browser control message")
+                fixture.stdin.write(b"ARM\n")
+                fixture.stdin.flush()
+                if read_line(fixture, 64, 10) != b"ARMED":
+                    raise RuntimeError("C Host fixture did not arm the pending request")
+                browser.stdin.write(b"ARMED\n")
+                browser.stdin.flush()
             evidence, _ = browser.communicate(timeout=75)
             return browser.returncode, evidence
         finally:
@@ -146,6 +157,8 @@ def run(command: list[str], args: argparse.Namespace) -> int:
             fixture = shlex.join(["python3", "-X", "utf8", str(args.container_path / FIXTURE)])
             fixture_command = [*ssh, LOOPBACK, fixture]
         else:
+            if not HOST_SERVER.is_file() or not os.access(HOST_SERVER, os.X_OK):
+                raise FileNotFoundError("An existing executable C Host binary is required")
             fixture_command = [sys.executable, "-X", "utf8", str(ROOT / FIXTURE)]
         with running_fixture(fixture_command) as (process, port):
             tunnel = forwarded_port(ssh, port) if use_ssh else nullcontext(port)

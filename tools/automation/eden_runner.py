@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
@@ -22,6 +23,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.lib.ptc_token_v2 import encode_token, tier_for_minutes
+from tools.automation import eden_preflight
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = Path("sdmc/switch/playwise-eden")
@@ -560,35 +562,12 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
     artifacts.mkdir()
     shutil.copy2(args.nro, artifacts / "pctc-eden.nro")
     shutil.copy2(args.manifest, artifacts / "manifest.json")
-    for name in ("eden_runner.py", "eden_mcp_bridge.py"):
-        shutil.copy2(Path(__file__).with_name(name), artifacts / name)
-    if args.suite == "notifications":
-        for name in ("eden_main_flow.py", "eden_notification_flow.py"):
-            shutil.copy2(Path(__file__).with_name(name), artifacts / name)
-    if args.suite in ("main", "support", "web", "plans", "school", "school-overlap", "input", "input-hold", "dock",
-                      "safeguards", "refresh"):
-        shutil.copy2(Path(__file__).with_name("eden_main_flow.py"), artifacts / "eden_main_flow.py")
-    if args.suite == "refresh":
-        shutil.copy2(Path(__file__).with_name("eden_refresh_flow.py"), artifacts / "eden_refresh_flow.py")
-    if args.suite == "safeguards":
-        shutil.copy2(Path(__file__).with_name("eden_safeguard_flow.py"), artifacts / "eden_safeguard_flow.py")
-    if args.suite == "dock":
-        shutil.copy2(Path(__file__).with_name("eden_dock_flow.py"), artifacts / "eden_dock_flow.py")
-    if args.suite == "support":
-        shutil.copy2(Path(__file__).with_name("eden_support_flow.py"), artifacts / "eden_support_flow.py")
-    if args.suite in ("plans", "input", "input-hold"):
-        shutil.copy2(Path(__file__).with_name("eden_plan_flow.py"), artifacts / "eden_plan_flow.py")
-    if args.suite in ("school", "school-overlap"):
-        shutil.copy2(Path(__file__).with_name("eden_school_flow.py"), artifacts / "eden_school_flow.py")
-    if args.suite in ("input", "input-hold"):
-        shutil.copy2(Path(__file__).with_name("eden_input_flow.py"), artifacts / "eden_input_flow.py")
+    for name, source in eden_preflight.execution_sources(args.suite, runtime_mode).items():
+        shutil.copy2(source, artifacts / name)
     if args.suite == "web":
-        for name in ("eden_web_flow.py", "eden_web_browser.js"):
-            shutil.copy2(Path(__file__).with_name(name), artifacts / name)
         shutil.copytree(ROOT / "tools/ptc_frontend", artifacts / "frontend")
     if runtime_mode == "shared":
-        for name in ("eden_runtime.py", "eden_runtime_cleanup.ps1"):
-            shutil.copy2(Path(__file__).with_name(name), artifacts / name)
+        save(output / "run-inputs.json", eden_preflight.inputs(args, ownership["protected_before"], artifacts=artifacts))
     config_text = "[portable]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in {
         "root": runtime.as_posix(), "executable": "eden.exe", "profile_template": "user",
         "session_root": (profile.parent / "sessions").as_posix(),
@@ -1135,6 +1114,24 @@ def verify(output: Path) -> dict:
     suite = summary.get("suite", "smoke")
     names = scenario_names(suite)
     require(summary.get("schema_version") == 1 and set(summary["scenarios"]) == set(names), "invalid summary schema")
+    if "run-inputs.json" in seen:
+        inputs = read(output / "run-inputs.json")
+        identity = read(output / "identity.json")
+        require(type(inputs.get("schema_version")) is int and inputs["schema_version"] == 1 and
+                inputs.get("suite") == suite and
+                inputs.get("runtime_mode") == identity.get("runtime_mode") == "shared" and
+                "runtime-ownership.json" in seen, "shared runtime input identity differs")
+        owner = read(output / "runtime-ownership.json")
+        evidence_digests = {row["path"]: row["sha256"] for row in manifest["files"]}
+        scripts = {Path(name).name: sha256 for name, sha256 in evidence_digests.items()
+                   if Path(name).parent == Path("artifacts") and Path(name).suffix in (".py", ".js", ".ps1")}
+        require("eden_runner.py" in scripts and "eden_mcp_bridge.py" in scripts and inputs.get("scripts_sha256") == scripts
+                and inputs.get("nro_sha256") == identity["nro_sha256"] == evidence_digests.get("artifacts/pctc-eden.nro")
+                and "artifacts/manifest.json" in seen
+                and inputs.get("manifest_sha256") == evidence_digests.get("artifacts/manifest.json")
+                and all(inputs.get(key) == value
+                        for key, value in eden_preflight.source_fingerprints(owner["protected_before"]).items()),
+                "sealed input fingerprints differ from recorded sources")
     if summary["overall"] == "pass":
         expected_exits = {"main": 3, "dock": 3, "school-overlap": 1}.get(suite, 2)
         require(all(row["status"] == "pass" for row in summary["scenarios"].values()) and not summary["errors"] and
@@ -1355,15 +1352,38 @@ def verify_input_evidence(output: Path, actions: int) -> None:
                 r["input_sequence"] > active[0]["input_sequence"] for r in rows), "sampled input lacks later neutral release")
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, *, commit_query: Callable[[], int] | None = None) -> int:
     require(os.name == "nt", "live suite requires Windows; offline verify is portable")
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    memory = None
+    duplicate = None
     try:
+        memory = eden_preflight.memory_preflight(getattr(args, "min_commit_mib", eden_preflight.MIN_COMMIT_MIB),
+                                                commit_query or eden_preflight.available_commit_bytes)
+        save(output / "resource-preflight.json", memory)
+        print(f"Windows commit headroom bytes: available={memory['available_bytes']}, "
+              f"minimum={memory['minimum_bytes']} (empirical)", flush=True)
+        require(memory["status"] == "ready", f"system commit preflight {memory['status']}; no profile prepared")
+        previous_run = getattr(args, "previous_run", None)
+        if previous_run:
+            from tools.automation import eden_runtime
+            previous_run = previous_run.resolve()
+            duplicate = eden_preflight.duplicate_status(
+                previous_run,
+                lambda: eden_preflight.inputs(args, eden_runtime.protected(args.eden, args.profile)),
+                read=read, verify=verify, verify_cleanup=eden_runtime.verify_cleanup,
+            )
+            duplicate["explicit_rerun"] = args.rerun
+            save(output / "duplicate-preflight.json", duplicate)
+            print(f"Eden prior run check: {duplicate['status']} ({previous_run})", flush=True)
+            require(duplicate["status"] != "already_verified" or args.rerun,
+                    "an equivalent sealed run already passed and was cleaned; use --rerun for a fresh run")
         runtime, identity = prepare(args, output)
     except (GateError, OSError, ValueError) as exc:
         failure = {"schema_version": 1, "phase": "preparation", "status": "precondition_not_met",
-                   "error": str(exc), "scenarios": {name: {"status": "not_executed"} for name in scenario_names(args.suite)}}
+                   "error": str(exc), "memory": memory, "duplicate": duplicate,
+                   "scenarios": {name: {"status": "not_executed"} for name in scenario_names(args.suite)}}
         save(output / "preparation.json", failure)
         if (output / "runtime-ownership.json").is_file():
             from tools.automation.eden_runtime import finish
@@ -1544,6 +1564,12 @@ def main() -> int:
     live.add_argument("--timeout", type=int, default=300, choices=range(60, 1201), metavar="60..1200")
     live.add_argument("--trace-progress", action="store_true",
                       help="Enable isolated bounded numeric stage diagnostics; not a business assertion")
+    live.add_argument("--min-commit-mib", type=int, default=eden_preflight.MIN_COMMIT_MIB,
+                      help="empirical minimum Windows system commit headroom in MiB (default: %(default)s)")
+    live.add_argument("--previous-run", type=Path,
+                      help="verify one explicitly selected sealed shared run for matching inputs")
+    live.add_argument("--rerun", action="store_true",
+                      help="explicitly run again if the selected previous run has passed with identical inputs")
     offline = commands.add_parser("verify")
     offline.add_argument("--run", type=Path, required=True)
     gc = commands.add_parser("gc", help="safely prune expired retained Eden shared runtimes (dry-run by default)")
@@ -1562,6 +1588,10 @@ def main() -> int:
     if args.command == 'run' and args.input_styles is not None:
         if args.suite != 'input' or len(set(args.input_styles)) != len(args.input_styles):
             parser.error('--input-styles requires --suite input and unique styles')
+    if args.command == "run" and args.min_commit_mib <= 0:
+        parser.error("--min-commit-mib must be positive")
+    if args.command == "run" and args.rerun and args.previous_run is None:
+        parser.error("--rerun requires --previous-run")
     try:
         if args.command == "verify":
             value = verify(args.run.resolve())

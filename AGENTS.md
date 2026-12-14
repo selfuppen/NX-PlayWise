@@ -31,8 +31,10 @@
 
 Host Python 回归入口跨平台可用；C host、Companion NRO 和 package 的权威验证通过统一的 devkitPro 构建入口执行。维护者默认环境为 Windows、PowerShell、Docker Desktop 和 OpenSSH，其他开发者可使用满足同一门禁的等价环境。
 
-- `python tools/test.py`：运行全部本地 Python、协议和安全打包回归。
-- `python tools/package_remote.py`：在 devkitPro 环境运行 C/Python 核心测试，增量生成并校验标准分发包与 Eden 模拟器测试应用（产物位于 `build/eden-test/pctc-eden.nro`）；发布前或需完整交付包、Device Lab 及文档 UI 截图时使用 `--release`（或追加 `--clean` 完整清理）。
+- `python tools/verify.py plan` 预览范围。已提交的改动用 `--base <起点提交>`。执行档位按[测试时机](docs/开发/测试与模拟器/分层测试策略.md#什么时候运行什么测试)选择。
+- `python tools/test.py` 运行完整 Host Python、协议与打包工具回归。定向调试可直接运行对应 `tests/.../test_*.py`。
+- `python tools/package_remote.py` 在 devkitPro 运行 C/Python/UI 门禁，构建并校验标准分发包与默认 Eden NRO。按本批交付物合并[专项参数](docs/开发/测试与模拟器/构建与测试分层.md#专项按影响选择)，冻结发布包组使用 `--release --clean`。
+
 - `python tools/build/make_fixtures.py`：重新生成确定性的令牌 fixture。
 - `python tools/grant_code.py --minutes 30 --device kid-switch --secret replace-with-long-random-secret --day-index 2380 --nonce 4660`：生成离线加时代码示例。
 - `python tools/protocol_probe.py init --root <tmp-dir> --device <id> --secret <secret>`：初始化本地协议目录用于手工探测。
@@ -57,7 +59,12 @@ Python 代码使用 4 空格缩进、类型注解和 `from __future__ import ann
 
 测试以主机侧脚本为主，当前不依赖 pytest。新增测试文件建议命名为 `test_<feature>.py`，放在对应阶段目录下。测试必须可重复，不依赖真实时间、真实 Switch 服务或手写随机 fixture。涉及令牌、请求队列、nonce 消耗、PCTL 写入路径或错误码的改动，至少补充一个成功路径和一个失败路径。
 
-日常基础回归使用 Host 确定性边界、故障注入和必要的统一构建／产物校验，不启动 Eden、不执行模拟器业务或稳定性回归。Eden 场景回归集中到发版前，覆盖页面、PIN、离线码／nonce、规则优先级、模拟限制与恢复、备份导入和重开应用持久化，减少真机重复导航；默认执行一批最小回归及受变更影响的场景，不把多批稳定性探测作为日常或每次发版的固定步骤。具体范围与记录要求见[测试指南](docs/开发/测试指南.md#eden-模拟器快速测试)。Eden 不覆盖真实 `pctc:u` IPC、SD 队列原子移动、PCTL 私有协议／1952计时、系统阻断与解除、Tesla Overlay、后台自启动／热更新、真实休眠或底座拔插，也不替代生产构建门禁与候选真机资格。
+按[分层测试策略](docs/开发/测试与模拟器/分层测试策略.md#什么时候运行什么测试)安排测试。按实际改动和本批交付目标选一次最终门禁，核对未覆盖项与[复测条件](docs/开发/测试与模拟器/分层测试策略.md#执行顺序与停止条件)。
+
+- 只读评估按需复现。仅改说明、规范或索引时检查内容和文档完整性。开发中先跑能复现问题的最小用例，跨模块快速反馈才用 `quick`。
+- 功能收敛、交接或合并前核对整批差异。默认按 `daily` 选测，完整 LAN 专项直接用 `feature lan`。档位按需选用。统一构建已含完整 Python 和文档检查，同一输入只补遗漏的平台、套件和新断言。
+- 影响生产组件或交付物时按[最低验证范围](docs/开发/测试与模拟器/分层测试策略.md#一批改动的最低验证范围)完成统一构建及相应附加包。检查计划与实际行为的差异，特别是跨端协议、Windows 专项和生成文件。
+- 日常不启动 Eden。冻结发版候选后用一次 `main` 覆盖入口烟测并补受影响扩展。明确的模拟器复现或执行器联调可提前做最小专项。稳定性复跑须有目标与停止上限。真机集中处理真实服务、系统效果和硬件生命周期，正式资格另按契约验收。
 
 Eden NRO 构建／产物校验通过、模拟器启动成功和业务场景通过必须分别记录；`python tools/package_remote.py --only eden` 不会启动模拟器或自动完成场景断言。场景记录绑定实际加载的 NRO SHA-256、对应构建身份、Eden 版本、数据前提、操作、回执及预期结果；旧日志和虚拟 SD 中保留的 `build.json` 不自动证明当前 NRO 已通过。无人值守运行须具备隔离数据、输入驱动、超时／失败上限、JSON 断言和必要截图留存后才能声明自动回归通过；未执行及前提不满足单独记录，不扩大为真机结论。
 
@@ -103,4 +110,4 @@ Eden 场景统一采用[正式执行器与共享资源流程](docs/开发/测试
 
 本仓库中文文档使用 UTF-8。PowerShell 默认编码或控制台显示可能把中文读成乱码；读取或写入 `AGENTS.md`、`docs/*.md` 等中文文档时，应显式使用 UTF-8，例如 `Get-Content <file> -Encoding utf8`，避免误判编码或把文档写坏。
 
-涉及 C 编译或 package 验证时运行 `python tools/package_remote.py`；保留默认 `--with-eden` 的 Eden NRO 构建／产物校验（`build/eden-test/pctc-eden.nro`），不要绕过其中的构建产物清理、C/Python/UI 测试和 Zip 校验。该构建不会启动模拟器，不等于 Eden 场景回归；名称含 Eden 的 Host 单元测试仍属日常确定性回归。Host 缺少本地 `make` 或 C 编译器时，仍须在满足项目契约的 devkitPro 环境完成验证。最终分别列出 Eden NRO 构建／校验和模拟器场景执行状态，日常场景注明“按策略未执行”，不记为失败或通过。
+涉及 C 编译或 package 最终验证时，由调度器调用或直接运行一次 `python tools/package_remote.py`。保留默认 `--with-eden` 的 Eden NRO 构建／产物校验（`build/eden-test/pctc-eden.nro`），不要绕过其中的构建产物清理、C/Python/UI 测试和 Zip 校验。该构建不会启动模拟器，不等于 Eden 场景回归；名称含 Eden 的 Host 单元测试仍属日常确定性回归。Host 缺少本地 `make` 或 C 编译器时，仍须在满足项目契约的 devkitPro 环境完成验证。最终分别列出 Eden NRO 构建／校验和模拟器场景执行状态，日常场景注明“按策略未执行”，不记为失败或通过。

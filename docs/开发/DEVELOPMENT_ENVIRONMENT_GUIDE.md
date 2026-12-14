@@ -29,13 +29,13 @@ Platform-neutral entry point for local protocol, Python, frontend, and security 
 python tools/test.py
 ```
 
-These tests run against fixed timestamps, deterministic fixtures, and host adapters without accessing real Switch services. When modifying only Python code, protocol documents, or static frontend pages, use this entry point for rapid feedback.
+These tests run against fixed timestamps, deterministic fixtures, and host adapters without accessing real Switch services. During editing, run the affected script first. For prose alone, run `python tests/devkit/test_docs_integrity.py`. Choose the final gate from the [test schedule](TESTING_GUIDE.md#when-to-run-tests).
 
 `make test` additionally compiles host C tests, requiring a C99 compiler and Make. Any C, C++, Makefile, NRO, Overlay, sysmodule, or package modification must proceed to the unified devkitPro build verification.
 
 ## Eden Emulator Fast Iteration (Optional)
 
-Run Eden scenarios before release, not as part of daily baseline testing. Use `make eden-test-nro` in devkitPro to generate `build/eden-test/pctc-eden.nro` and load that single NRO. It has an isolated `sdmc:/switch/playwise-eden` data root and an in-process simulated backend, without requiring a sysmodule or expanded packages. See the [Testing Guide](TESTING_GUIDE.md) for scenarios, fixed parameters and limits. Daily Host tests and the unified entrypoint's default Eden NRO build/artifact validation remain; neither launches the emulator. Simulator results do not establish PCTL private-command or timing behavior.
+Schedule Eden scenarios before release or for a specific emulator issue. Reuse the verified `build/eden-test/pctc-eden.nro` from the selected build. It has an isolated `sdmc:/switch/playwise-eden` data root and an in-process simulated backend, without requiring a sysmodule or expanded packages. See the [Testing Guide](TESTING_GUIDE.md) for scenarios, fixed parameters and limits. Daily Host tests and the unified entrypoint's default Eden NRO build/artifact validation remain; neither launches the emulator. Simulator results do not establish PCTL private-command or timing behavior.
 
 ## Full Switch Build
 
@@ -50,9 +50,9 @@ This entry point connects via a single SSH session into the devkitPro environmen
 Heavy and non-essential stages are decoupled from routine builds and can be triggered via dedicated flags:
 - `--with-device-lab` (or `--device-lab`): Build and verify the Device Lab experimental sysmodule, NRO, Overlay, and Zip package.
 - `--with-complete` (or `--complete`): Generate the standalone offline HTML frontend `playwise-offline.html` and package the user-facing `playwise-complete-<version>.zip` delivery bundle.
-- `--with-previews`: Render only Chinese documentation references (currently 131 console/Overlay images), convert to PNG (deleting intermediate `.ppm` files), and synchronize to `docs/images/usage/`.
-- `--preview-scope docs`: Select Chinese/English references (262 images; default for `--release`); `--preview-scope all` selects the full language/style/theme/state matrix on demand (in-memory zero-disk-write full-scene checks already run in `make test`). Combine with `--with-previews`, `--previews`, or `--release`.
-- `--release`: One-step authoritative release mode, packaging standard, Eden, complete, and Device Lab zips alongside bilingual documentation preview sync (defaults to `--preview-scope docs`; pass `--preview-scope all` if full matrix PNGs are needed).
+- `--with-previews`: Render only Chinese documentation references, convert to PNG (deleting intermediate `.ppm` files), and synchronize to `docs/images/usage/`.
+- `--preview-scope docs`: Select Chinese/English references (the default for `--release`); `--preview-scope all` selects the full language/style/theme/state matrix on demand (in-memory zero-disk-write full-scene checks already run in `make test`). Combine with `--with-previews`, `--previews`, or `--release`.
+- `--release`: Build and verify the standard, Complete and Device Lab ZIPs and the Eden NRO. Sync bilingual documentation previews by default. Request `--preview-scope all` for the full PNG matrix.
 - `--previews`: Only incrementally render and synchronize selected images, without compiling packages. The default worker budget is 8; `--jobs 1` runs serially.
 - `--skip-tests`: Diagnostic packaging only; it does not satisfy daily or release validation.
 

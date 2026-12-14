@@ -86,7 +86,7 @@ def create_fake_mtp_package(root: Path) -> Path:
 
 def test_install_script_preview() -> None:
     if sys.platform != "win32":
-        print("Skipping PowerShell script test on non-Windows platform")
+        print("SKIP: SD installation PowerShell preview requires Windows")
         return
 
     with tempfile.TemporaryDirectory(prefix="ptc-test-install-script-") as tmp_dir:
@@ -98,7 +98,7 @@ def test_install_script_preview() -> None:
         destinations = [letter for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ"
                         if letter != pkg.drive[0].upper() and Path(letter + ":/").is_dir()]
         if not destinations:
-            print("Skipping cross-drive preview: no second filesystem drive")
+            print("SKIP: SD installation cross-drive preview requires a second filesystem drive")
             return
 
         # 1. Incremental mode preview
@@ -151,7 +151,7 @@ def test_install_script_confirmation_uses_drive_letter_only() -> None:
 
 def test_dbi_mtp_install_script_preview() -> None:
     if sys.platform != "win32":
-        print("Skipping DBI MTP PowerShell script test on non-Windows platform")
+        print("SKIP: DBI MTP installation PowerShell preview requires Windows")
         return
 
     with tempfile.TemporaryDirectory(prefix="ptc-test-mtp-install-script-") as tmp_dir:
@@ -278,6 +278,8 @@ def test_ftp_install_preview() -> None:
             require(res_ps.returncode == 0, f"FTP PS1 preview failed: {res_ps.stderr}")
             require("PlayWise Switch FTP Full Clean Installer" in res_ps.stdout, "PS1 title missing")
             require("Target FTP:     ftp://192.168.8.178:5000/" in res_ps.stdout, "PS1 FTP target missing")
+        else:
+            print("SKIP: FTP installation PowerShell preview requires Windows")
 
 
 def test_ftp_install_safety_contract() -> None:

@@ -13,6 +13,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -58,6 +59,7 @@ from tools.build.render_ui_previews import SCOPES, selected_files
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SSH_HOST = "127.0.0.1"
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_SSH_PORT = 1888
 DEFAULT_SSH_USER = "root"
 DEFAULT_CONTAINER_PATH = "/ws/playwise"
@@ -842,6 +844,7 @@ def ssh_command(
     container_path: str = DEFAULT_CONTAINER_PATH,
     identity: Path | None = None,
     *,
+    known_hosts: Path | None = None,
     only: str = "default",
     with_eden: bool = True,
     with_device_lab: bool = False,
@@ -860,9 +863,10 @@ def ssh_command(
     git_autocrlf: str | None = None,
 ) -> list[str]:
     command = ["ssh", "-p", str(port), "-o", "ConnectTimeout=10"]
-    if host in {"127.0.0.1", "localhost", "::1"}:
-        # Local development containers can be recreated with a different host key.
-        command.extend(["-o", "StrictHostKeyChecking=no", "-o", f"UserKnownHostsFile={os.devnull}"])
+    if host in LOOPBACK_HOSTS and known_hosts is not None:
+        # Git for Windows SSH treats Python's os.devnull (nul) as a checkout file.
+        command.extend(["-o", "StrictHostKeyChecking=accept-new", "-o",
+                        f'UserKnownHostsFile "{known_hosts.as_posix()}"'])
     if identity is not None:
         command.extend(["-i", str(identity)])
     command.extend([
@@ -913,13 +917,15 @@ def run_container(
     build_image_digest: str | None = None,
     manual_verification: tuple[str, str, str] | None = None,
 ) -> None:
-    process = subprocess.run(
-        ssh_command(
+    temporary = tempfile.TemporaryDirectory(prefix="playwise-build-ssh-") if host in LOOPBACK_HOSTS else nullcontext()
+    with temporary as directory:
+        command = ssh_command(
             host,
             port,
             user,
             container_path,
             identity,
+            known_hosts=Path(directory) / "known_hosts" if directory else None,
             only=only,
             with_eden=with_eden,
             with_device_lab=with_device_lab,
@@ -936,10 +942,8 @@ def run_container(
             build_image_digest=build_image_digest,
             manual_verification=manual_verification,
             git_autocrlf=host_git_autocrlf(),
-        ),
-        cwd=ROOT,
-        stdin=None,
-    )
+        )
+        process = subprocess.run(command, cwd=ROOT, stdin=None)
     return_code = process.returncode
     if return_code != 0:
         raise PackageError(f"container package command failed with exit code {return_code}")

@@ -16,7 +16,7 @@ PlayWise validates protocols, queues, security state machines, and recovery tran
 
 ## Config import regression
 
-Run `python tools/test.py` and `python tools/package_remote.py --with-previews` (includes the Eden NRO). Host C regressions cover snapshots, selective merge/defaults, expired dates, PIN/key rotation, calendar restore, atomic overwrite, write/PCTL/readback/result failures and interrupted restart rollback. Check twelve selectors (including school hours), PIN/hold/cancel/failure flows, eight settings cards and four 90px independent plan cards in three languages and both themes. Eden simulation must preserve use while testing TV-only, exhausted non-TV, combined restrictions and restart. Production package gates must exclude simulation controls.
+Run the unified package gate once, adding preview output only when reviewing or updating the relevant images. Host C regressions cover snapshots, selective merge/defaults, expired dates, PIN/key rotation, calendar restore, atomic overwrite, write/PCTL/readback/result failures and interrupted restart rollback. Check twelve selectors (including school hours), PIN/hold/cancel/failure flows, eight settings cards and four 90px independent plan cards in three languages and both themes. Eden simulation must preserve use while testing TV-only, exhausted non-TV, combined restrictions and restart. Production package gates must exclude simulation controls.
 
 ## Architectural Boundaries
 
@@ -167,7 +167,7 @@ Using `python tools/package_remote.py --only eden` yields rapid test builds, but
   - **Real Horizon PCTL Enforcement**: Eden uses `pctl_stub.c`; private PCTL IPC commands, native popups, and hardware-level sleep/blocking cannot be tested in Eden.
   - **CFW & Security Preflights**: `-DPLAYWISE_EDEN` relaxes parental controls setup requirements and Overlay handshake checks.
   - **Other Production Components**: `--only eden` completely omits building the production background Sysmodule (`exefs.nsp`) and Tesla Overlay (`playwise.ovl`).
-- **Tiered Verification Workflow**: Daily work uses deterministic Host tests, fault injection and focused UI previews. C/NRO/Overlay/package changes still require the default `python tools/package_remote.py` production-suite and Eden NRO build/artifact checks, without launching the emulator. Run Eden business scenarios only before release: one minimum suite plus affected scenarios. `--only eden` prepares the test artifact separately; it is not a daily regression entrypoint or a replacement for production gates.
+- **Tiered Verification Workflow**: Daily work uses deterministic Host tests, fault injection and focused UI previews. C/NRO/Overlay/package changes still require the default `python tools/package_remote.py` production-suite and Eden NRO build/artifact checks, without launching the emulator. Run Eden `main` and affected extensions on the frozen release candidate. A focused emulator investigation can run earlier under the [test schedule](TESTING_GUIDE.md#when-to-run-tests). `--only eden` prepares the test artifact separately; it is not a daily regression entrypoint or a replacement for production gates.
 
 ## Security State Machine
 
@@ -216,7 +216,7 @@ Verify that an issue belongs to CFW infrastructure before consulting Atmosphère
 
 Atmosphère is not a generic Switch SDK. For libnx wrappers, service dispatching, and version gates, consult `../libnx`; for overlay lifecycle, input, and rendering, inspect vendored libtesla, referencing `../libtesla` as needed; for Device Lab real-hardware automation techniques such as remote input injection, memory read/write, or screen capture, consult `../sys-botbase`, which is only an external sysmodule example and not a PlayWise dependency, distribution component, or PCTL evidence source; PlayWise tokens, queues, recovery, and stable errors follow repository protocol specifications. Additional PCTL private command constraints are documented in [PCTL Integration Architecture](../设计/PCTL_ARCHITECTURE.md).
 
-Local regression testing:
+Use this entry point when the complete Python suite is the selected gate.
 
 ```text
 python tools/test.py
@@ -254,6 +254,8 @@ The script rejects invalid versions and existing `v<version>` tags, updates `com
 Maintainer container workflows must not be replaced with ad-hoc SSH, `docker exec`, or manual file copying. Other environments must reproduce identical clean, test, build, packaging, and validation gates. Device Lab builds remain internal and are excluded from standard distribution packaging.
 
 ## Pre-Merge Checklist
+
+Use the [test schedule](TESTING_GUIDE.md#when-to-run-tests) to review applicable checks against the full change set. Reuse matching evidence and run missing checks.
 
 - Are deterministic tests provided for both success and failure paths?
 - Do read-only preflight checks complete before setup writes?

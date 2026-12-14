@@ -1,9 +1,19 @@
 {
   "schema_version": 2,
-  "reviewed_date": "2026-11-12",
+  "reviewed_date": "2026-12-14",
   "scope": "playwise/tools",
-  "script_count": 83,
+  "script_count": 86,
   "scripts": [
+    {
+      "path": "automation/evidence_index.py",
+      "category": "automation",
+      "purpose": "离线汇总验证报告、候选证据与需集中完成的实体操作"
+    },
+    {
+      "path": "automation/eden_preflight.py",
+      "category": "automation",
+      "purpose": "Eden 启动前可用提交内存检查和同条件封存批次识别"
+    },
     {
       "path": "build/runtime_resource_report.py",
       "category": "build",
@@ -38,6 +48,11 @@
       "path": "test.py",
       "category": "daily",
       "purpose": "完整Host回归"
+    },
+    {
+      "path": "verify.py",
+      "category": "daily",
+      "purpose": "按 Git 或指定范围规划和执行分层验证，生成运行证据索引"
     },
     {
       "path": "package_remote.py",
