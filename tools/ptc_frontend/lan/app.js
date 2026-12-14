@@ -52,6 +52,8 @@
   let showRules = false;
   let renderedRule;
   let ruleViewState;
+  let usagePeriod = 7;
+  const expandedDays = new Map();
 
   function load(key) {
     try {
@@ -85,6 +87,7 @@
     root.lang = prefs.language;
     root.dataset.appearance = prefs.appearance;
     root.dataset.colorMode = prefs.mode === "system" ? (systemDark.matches ? "dark" : "light") : prefs.mode;
+    $("theme-switch").setAttribute("aria-pressed", String(root.dataset.colorMode === "dark"));
     for (const element of document.querySelectorAll("[data-i18n]")) {
       element.textContent = t(element.dataset.i18n);
     }
@@ -330,7 +333,7 @@
     };
     for (const [id, [type, , value]] of Object.entries(policyActions)) {
       setText(id, t(type));
-      $(id).disabled = !positiveId(value);
+      $(id).hidden = !positiveId(value);
     }
   }
 
@@ -342,12 +345,84 @@
   function renderEyeCountdown() {
     const eye = snapshot?.state.eye_care;
     if (!eye) return setText("eye-detail", t("unknown"));
-    const seconds = eyeSeconds();
+    const seconds = snapshotFresh() ? eyeSeconds() : null;
     if (eye.phase === "resting") {
       const value = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : t("unknown");
       return setText("eye-detail", t("restRemaining", {value}));
     }
     setText("eye-detail", eye.enabled ? t("cycle", {used: minutes(eye.used_minutes), total: minutes(eye.play_minutes)}) : t("off"));
+  }
+
+  function renderAddPreview() {
+    const input = $("custom-minutes");
+    const amount = input.valueAsNumber;
+    for (const button of document.querySelectorAll("[data-add]")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.add) === amount));
+    }
+    const {state, rules_summary: rules} = snapshot;
+    const today = rules?.today ?? state.forecast?.[0];
+    const used = state.played_minutes;
+    const unlimited = [2, "unlimited"].includes(today?.mode);
+    let message = "";
+    if (!snapshotFresh() || !input.validity.valid) {
+      message = "";
+    } else if (Object.keys(reasonTones).some(key => key !== "daily_allowance" && state.restriction_reasons?.[key])) {
+      message = t("addBlocked");
+    } else if (unlimited) {
+      message = t("replaceUnlimited");
+    } else if (state.played_minutes_available && Number.isInteger(used) && used >= 0 &&
+        Number.isInteger(today?.minutes) && today.minutes >= 0 && today.minutes <= 1440) {
+      const limit = Math.min(1440, Math.max(today.minutes, used) + amount);
+      message = t("addEstimate", {before: minutes(Math.max(0, today.minutes - used)), after: minutes(Math.max(0, limit - used))});
+    }
+    setText("add-preview", message);
+  }
+
+  function renderUsage() {
+    const root = $("trends");
+    const today = snapshot.state.day_index;
+    const data = snapshot.usage_days;
+    root.replaceChildren();
+    $("week-range").setAttribute("aria-pressed", String(usagePeriod === 7));
+    $("month-range").setAttribute("aria-pressed", String(usagePeriod === 30));
+    if (!dayIndexToDateStr(today) || ![data?.direct, data?.estimate].every(series => Array.isArray(series) &&
+        series.length === 30 && series.every(n => n === null || (Number.isInteger(n) && n >= 0 && n <= 1440)))) {
+      root.append(element("p", "quiet", t("usageUnavailable")));
+      return;
+    }
+    for (const source of ["direct", "estimate"]) {
+      const values = data[source].slice(-usagePeriod);
+      const known = values.filter(n => n !== null);
+      if (!known.length) continue;
+      const heading = element("div", "card-heading", [element("h3", "", t(source === "direct" ? "directUsage" : "estimatedUsage")),
+        element("small", "quiet", t("knownDays", {count: known.length, days: usagePeriod}))]);
+      const chart = element("div", usagePeriod === 7 ? "usage-week" : "usage-month");
+      const max = Math.max(1, ...known);
+      const detail = element("p", "usage-detail");
+      detail.setAttribute("aria-live", "polite");
+      for (const [index, value] of values.entries()) {
+        const day = today - usagePeriod + index + 1;
+        const date = dayIndexToDateStr(day);
+        if (!date) continue;
+        const description = date + " · " + (value === null ? t("missingDay") : minutes(value));
+        const show = () => {
+          for (const child of chart.children) child.setAttribute("aria-pressed", String(child === button));
+          detail.textContent = description;
+        };
+        const button = ruleButton("", show);
+        button.setAttribute("aria-label", description);
+        button.title = description;
+        button.classList.toggle("missing", value === null);
+        const bar = element("span", "usage-bar");
+        bar.style.setProperty("--amount", `${100 * (value ?? 0) / max}%`);
+        const label = usagePeriod === 7 ? date.slice(5).replace("-", "/") : date.slice(-2);
+        button.append(element("strong", "", value === null ? "—" : String(value)), bar, element("small", "", label));
+        chart.append(button);
+        if (day === today) show();
+      }
+      root.append(heading, chart, detail);
+    }
+    if (!root.childElementCount) root.append(element("p", "quiet", t("noUsage")));
   }
 
   function renderDashboard() {
@@ -365,7 +440,7 @@
       tag.textContent = t(key);
       return tag;
     }));
-    const today = snapshot.rules_summary?.today;
+    const today = snapshot.rules_summary?.today ?? state.forecast?.[0];
     const unlimited = today?.mode === 2 || today?.mode === "unlimited" ||
       (!today && state.unrestricted_today === 1);
     const exhausted = !unlimited && (flags.daily_allowance ||
@@ -376,10 +451,21 @@
     $("balance").toggleAttribute("data-numeric", numeric);
     setText("balance", unlimited ? t("unlimited") : exhausted ? t("exhausted") : numeric ? String(state.remaining_minutes) : t("unknown"));
     setText("balance-unit", numeric ? t("minuteUnit") : "");
+    const meter = $("quota-meter");
+    meter.hidden = !(numeric || exhausted) || !positiveId(today?.minutes);
+    if (!meter.hidden) {
+      const fraction = exhausted ? 0 : Math.min(1, state.remaining_minutes / today.minutes);
+      meter.firstElementChild.style.width = `${fraction * 100}%`;
+      meter.classList.toggle("low", fraction <= .2);
+    }
+    drawLandscape($("scene"), prefs.appearance, document.documentElement.dataset.colorMode === "dark" || flags.bedtime,
+      flags.eye_care || flags.bedtime, flags.school);
+    renderAddPreview();
     setText("used", state.played_minutes_available ? minutes(state.played_minutes) : t("unknown"));
     setText("source", t(today?.rule_source ?? state.rule_source ?? "unknown"));
     setText("updated", formatDate(snapshot.remote.server_time, {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
     renderPolicies(state);
+    renderUsage();
     const activity = Array.isArray(snapshot.activity) ? snapshot.activity : [];
     $("no-activity").hidden = activity.length > 0;
     $("activity-list").replaceChildren(...activity.slice().reverse().map(record => {
@@ -403,9 +489,11 @@
     $("pair-submit").disabled = !cryptoReady || busy || seconds > 0;
     $("forget").disabled = !pairing || busy;
     $("check-receipt").disabled = !canConnect() || busy;
-    $("action-fields").disabled = !canAct();
-    if (policyActions["eye-action"]) $("eye-action").disabled =
-      !positiveId(policyActions["eye-action"][2]) || eyeSeconds() === 0;
+    const locked = !canAct();
+    $("action-fields").disabled = $("limit-fields").disabled = locked;
+    for (const id of Object.keys(policyActions)) {
+      $(id).disabled = locked || $(id).hidden || (id === "eye-action" && eyeSeconds() === 0);
+    }
     const stale = snapshot && !snapshotFresh();
     const banner = notice ?? (maintenance ? {key: "error607", tone: "warning"} : stale ? {key: "stale", tone: "warning"} : null);
     $("notice").hidden = !banner;
@@ -417,6 +505,7 @@
     const viewState = [snapshotFresh(), busy, canAct()];
     if (viewState.some((value, i) => value !== ruleViewState?.[i])) {
       ruleViewState = viewState;
+      if (snapshot) renderAddPreview();
       if (showRules && snapshot) renderRuleStatus();
     }
   }
@@ -433,6 +522,8 @@
     $("connection").dataset.tone = {connected: "success", connecting: "accent", disconnected: "warning"}[connection] ?? "";
     setText("refresh", t(busy && !pending ? "refreshing" : "refresh"));
     $("receipt").hidden = !receipt;
+    $("receipt").dataset.tone = receipt?.key === "success" ? "success" : pending ? "warning" : "danger";
+    $("apply-add").textContent = t(busy && pending?.payload.type === "add_today_minutes" ? "pending" : "confirmAdd");
     $("check-receipt").hidden = !pending || busy;
     if (receipt) setText("receipt-text", t(ruleActionLabels[receipt.type] ?? receipt.type) + " · " + t(receipt.key,
       {seconds: Math.max(0, Math.ceil((lockUntil - performance.now()) / 1000))}));
@@ -574,6 +665,9 @@
   }
 
   function resetPairing(value) {
+    $("custom-minutes").value = "15";
+    $("limit-minutes").value = "";
+    expandedDays.clear();
     pairing = value;
     session = snapshot = receipt = pending = notice = null;
     policyActions = {};
@@ -726,6 +820,12 @@
 
   function renderRuleStatus() {
     const entry = ruleEntries[selectedRule];
+    if (selectedRule === "weekly") syncWeekChart(entry.draft.days);
+    for (const toggle of $("rule-fields").querySelectorAll("[data-weekday]")) {
+      const item = entry.draft.days[toggle.dataset.weekday];
+      const ranges = selectedRule === "school" ? item : item.enabled ? [[item.start_minute, item.end_minute]] : [];
+      toggle.textContent = ranges.length ? ranges.map(span => windowText(...span)).join(" · ") : t("noWindow");
+    }
     const validation = validateRuleDraft(selectedRule, entry.draft, {dockSupported: dockSupported()});
     if (selectedRule === "dock" && validation.errorKey === "invalidMinutes") validation.errorValues.min = 1;
     const dirty = ruleDirty(entry);
@@ -820,9 +920,27 @@
   }
 
   function numberField(key, model, property, min, max) {
-    return inputField(key, "number", model[property], field => {
+    const field = inputField(key, "number", model[property], field => {
       model[property] = field.validity.valid && Number.isInteger(field.valueAsNumber) ? field.valueAsNumber : null;
     }, {min, max, step: 1, inputMode: "numeric"});
+    if (selectedRule === "eye_care" || selectedRule === "dock") {
+      const input = field.lastElementChild;
+      const range = slider(t(key), min, max, input);
+      return element("div", "slider-field", [field, range]);
+    }
+    return field;
+  }
+
+  function slider(label, min, max, input) {
+    const range = element("input", "slider");
+    Object.assign(range, {type: "range", min, max, value: input.value});
+    range.setAttribute("aria-label", label + " · " + t("minuteUnit"));
+    range.addEventListener("input", () => {
+      input.value = range.value;
+      input.dispatchEvent(new Event("input"));
+    });
+    input.addEventListener("input", () => { range.value = input.value; });
+    return range;
   }
 
   function toggleField(key, value, onToggle, disabled = false) {
@@ -860,7 +978,25 @@
   }
 
   function weekRows(renderDay) {
-    return weekdays.map(day => ruleRow("weekday" + day, ...renderDay(day)));
+    return weekdays.map(day => {
+      const title = "weekday" + day;
+      if (selectedRule === "weekly") return ruleRow(title, ...renderDay(day));
+      const key = selectedRule + day;
+      const fields = element("div", "rule-stack", renderDay(day));
+      fields.id = "fields-" + key;
+      const toggle = ruleButton("", () => {
+        fields.hidden = !fields.hidden;
+        expandedDays.set(key, !fields.hidden);
+        toggle.setAttribute("aria-expanded", String(!fields.hidden));
+      });
+      fields.hidden = !(expandedDays.get(key) ?? day === weekdayFromDayIndex(snapshot.state.day_index));
+      toggle.dataset.weekday = day;
+      toggle.setAttribute("aria-expanded", String(!fields.hidden));
+      toggle.setAttribute("aria-controls", fields.id);
+      const row = ruleRow(title, toggle, fields);
+      row.classList.add("day-row");
+      return row;
+    });
   }
 
   function pairFields(...children) {
@@ -900,9 +1036,48 @@
     return inputField(key, "time", minutesToHHMM(value), input => apply(hhmmToMinutes(input.value)));
   }
 
+  function timeEditor(start, end, overnight) {
+    const track = element("div", "time-track");
+    const fill = element("div", "time-span");
+    const inputs = [start, end].map(field => field.querySelector("input"));
+    const handles = inputs.map((input, index) => {
+      if (!input) return null;
+      const handle = element("input", "time-handle");
+      Object.assign(handle, {type: "range", min: 0, max: 1439});
+      handle.setAttribute("aria-label", t("dragTime") + " · " + t(index ? "endTime" : "startTime"));
+      handle.addEventListener("input", () => {
+        input.value = minutesToHHMM(handle.valueAsNumber);
+        input.dispatchEvent(new Event("input"));
+      });
+      input.addEventListener("input", sync);
+      return handle;
+    });
+    function sync() {
+      const values = inputs.map(input => input ? hhmmToMinutes(input.value) : 1440);
+      const [from, to] = values;
+      track.classList.toggle("close-handles", Boolean(inputs[1]) && Math.abs(from - to) < 180);
+      fill.hidden = from === null || to === null || (overnight ? from <= to : from >= to);
+      handles.forEach((handle, index) => {
+        if (!handle) return;
+        handle.value = values[index] ?? 0;
+        handle.setAttribute("aria-valuetext", minutesToHHMM(values[index]) || t("unknown"));
+      });
+      fill.style.setProperty("--from", `${from / 14.4}%`);
+      fill.style.setProperty("--to", `${to / 14.4}%`);
+    }
+    if (overnight) {
+      fill.classList.add("overnight");
+      end.firstElementChild.append(` · ${t("nextMorning")}`);
+    }
+    track.append(fill, ...handles.filter(Boolean));
+    sync();
+    const scale = element("div", "time-scale", ["00", "06", "12", "18", "24"].map(hour => element("span", "", hour)));
+    return element("div", "time-editor", [pairFields(start, end), track, scale]);
+  }
+
   function bedtimeTimes(model) {
-    return pairFields(timeField("startTime", model.start_minute, value => { model.start_minute = value; }),
-      timeField("endTime", model.end_minute, value => { model.end_minute = value; }));
+    return timeEditor(timeField("startTime", model.start_minute, value => { model.start_minute = value; }),
+      timeField("endTime", model.end_minute, value => { model.end_minute = value; }), true);
   }
 
   function restoreMissingBedtimeTimes(model) {
@@ -955,7 +1130,7 @@
         timeField("endTime", span[1], value => { span[1] = value; });
       const remove = ruleButton(t("removeWindow"), () => updateRule(() => windows.splice(index, 1), true));
       remove.setAttribute("aria-label", t("removeWindowIndex", {index: index + 1}));
-      return element("div", "rule-slot", [pairFields(start, end),
+      return element("div", "rule-slot", [timeEditor(start, end, false),
         toggleField("endAtMidnight", allDayEnd, value => { span[1] = value ? 1440 : 1439; }), remove]);
     });
     if (windows.length < 3) slots.push(ruleButton(t("addWindow"), () => updateRule(() => {
@@ -987,7 +1162,34 @@
     ];
   }
 
+  function weekChart(rows) {
+    const columns = rows.map((row, index) => {
+      const day = t("weekday" + weekdays[index]);
+      const input = row.querySelector('input[type="number"]');
+      const bar = input ? slider(day, 1, 1440, input) : element("span", "unbounded", "∞");
+      const label = prefs.language === "en" ? day.slice(0, 3) : day;
+      return element("div", "week-column", [element("strong"), bar, element("span", "", label)]);
+    });
+    return element("div", "week-chart", columns);
+  }
+
+  function syncWeekChart(days) {
+    const columns = $("rule-fields").querySelectorAll(".week-column");
+    const max = Math.min(1440, Math.max(180, ...days.map(day => day.mode === "limit" ? day.minutes || 0 : 0)));
+    columns.forEach((column, index) => {
+      const rule = days[weekdays[index]];
+      const range = column.querySelector("input");
+      if (!range) return;
+      column.firstChild.textContent = rule.minutes ?? "—";
+      if (!range.matches(":active")) range.max = max;
+      range.value = rule.minutes ?? 1;
+      range.setAttribute("aria-valuetext", minutes(rule.minutes));
+      range.style.setProperty("--level", `${100 * range.valueAsNumber / Number(range.max)}%`);
+    });
+  }
+
   function weeklyEditor(draft) {
+    const rows = weekRows(day => [quotaFields(draft.days[day])]);
     return [optionButtons([["split", t("weeklySplit")], ["all", t("weeklyAll")], ["copy", t("copyMonday")]],
       undefined, preset => {
         const days = preset === "copy" ? weekdays.slice(1, 5) : weekdays;
@@ -996,7 +1198,7 @@
           draft.days[day] = preset === "copy" ? {...draft.days[1]} :
             {mode: "limit", minutes: preset === "split" && weekend ? 120 : 60};
         }
-      }), ...weekRows(day => [quotaFields(draft.days[day])])];
+      }), element("p", "quiet", t("dragWeek")), weekChart(rows), ...rows];
   }
 
   function dockEditor(draft) {
@@ -1076,6 +1278,17 @@
   });
 
   $("settings").addEventListener("click", openSettings);
+  for (const [id, days] of [["week-range", 7], ["month-range", 30]]) {
+    $(id).addEventListener("click", () => {
+      usagePeriod = days;
+      renderUsage();
+    });
+  }
+  $("theme-switch").addEventListener("click", () => {
+    prefs.mode = document.documentElement.dataset.colorMode === "dark" ? "light" : "dark";
+    save(PREFS_KEY, prefs);
+    applyPrefs();
+  });
   $("pair-open").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => closeDialog($("settings-drawer")));
   $("settings-drawer").addEventListener("close", () => { $("remote-secret").value = ""; });
@@ -1116,8 +1329,12 @@
   $("refresh").addEventListener("click", refresh);
   $("check-receipt").addEventListener("click", checkReceipt);
   for (const button of document.querySelectorAll("[data-add]")) {
-    button.addEventListener("click", () => submitAction("add_today_minutes", {minutes: Number(button.dataset.add)}));
+    button.addEventListener("click", () => {
+      $("custom-minutes").value = button.dataset.add;
+      renderAddPreview();
+    });
   }
+  $("custom-minutes").addEventListener("input", renderAddPreview);
   numberAction("add-form", "custom-minutes", "add_today_minutes");
   numberAction("limit-form", "limit-minutes", "set_today_limit");
   $("unlimited").addEventListener("click", () => {

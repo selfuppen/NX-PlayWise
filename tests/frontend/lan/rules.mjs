@@ -9,6 +9,7 @@ const row = (fields, name) => fields.locator(".rule-row").filter({
 });
 const minutes = fields => fields.getByLabel("分钟", {exact: true});
 const button = (fields, name) => fields.getByRole("button", {name, exact: true});
+const time = (fields, name) => fields.getByLabel(name).and(fields.locator('input[type="time"]'));
 
 const edits = [
   {
@@ -17,7 +18,11 @@ const edits = [
     payload: {days: [120, 60, 105, 60, 60, 60, 120].map(limit)},
     async edit(fields) {
       await button(fields, "工作日 60／周末 120").click();
+      const bar = fields.locator(".week-chart input").nth(1);
+      await bar.fill("98");
+      assert.equal(await minutes(row(fields, "周二")).inputValue(), "98");
       await minutes(row(fields, "周二")).fill("105");
+      assert.equal(await bar.inputValue(), "105");
     },
     async verify(fields) {
       const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -93,14 +98,16 @@ const edits = [
       await fields.getByLabel("生效时机").selectOption({label: "立即生效"});
       await fields.getByLabel("启用节假日就寝安排").check();
       const tuesday = row(fields, "周二");
-      await tuesday.getByLabel("开始时间").fill("22:15");
-      await tuesday.getByLabel("结束时间").fill("06:45");
+      await tuesday.locator(".time-handle").first().fill("1335");
+      assert.equal(await time(tuesday, "开始时间").inputValue(), "22:15");
+      await time(tuesday, "结束时间").fill("06:45");
+      assert.equal(await tuesday.locator(".time-handle").last().inputValue(), "405");
     },
     async verify(fields) {
       assert.ok(await fields.getByLabel("启用节假日就寝安排").isChecked());
       const tuesday = row(fields, "周二");
-      assert.equal(await tuesday.getByLabel("开始时间").inputValue(), "22:15");
-      assert.equal(await tuesday.getByLabel("结束时间").inputValue(), "06:45");
+      assert.equal(await time(tuesday, "开始时间").inputValue(), "22:15");
+      assert.equal(await time(tuesday, "结束时间").inputValue(), "06:45");
     },
   },
   {
@@ -116,15 +123,18 @@ const edits = [
       const tuesday = row(fields, "周二");
       await button(tuesday, "添加时段").click();
       const second = tuesday.locator(".rule-slot").nth(1);
-      await second.getByLabel("结束时间").fill("16:00");
-      await second.getByLabel("开始时间").fill("15:15");
+      await second.getByLabel("当天 24:00 结束").check();
+      assert.equal(await second.locator(".time-handle").count(), 1);
+      await second.getByLabel("当天 24:00 结束").uncheck();
+      await time(second, "结束时间").fill("16:00");
+      await time(second, "开始时间").fill("15:15");
     },
     async verify(fields) {
       assert.ok(await fields.getByLabel("法定假日暂停，调休工作日按周一课表").isChecked());
       const slots = row(fields, "周二").locator(".rule-slot");
       assert.equal(await slots.count(), 2);
-      assert.equal(await slots.nth(1).getByLabel("开始时间").inputValue(), "15:15");
-      assert.equal(await slots.nth(1).getByLabel("结束时间").inputValue(), "16:00");
+      assert.equal(await time(slots.nth(1), "开始时间").inputValue(), "15:15");
+      assert.equal(await time(slots.nth(1), "结束时间").inputValue(), "16:00");
     },
   },
   {

@@ -396,6 +396,50 @@ static void test_snapshot(char hash[65])
         &api.snapshot, small, sizeof(small)) && !small[0]);
 }
 
+static void test_snapshot_usage(void)
+{
+    const char receipt[] = "{\"status\":\"ok\",\"state\":{\"day_index\":2380}}";
+    const char *history = "app/stats/daily-summaries.jsonl";
+    const char *current = "app/stats/daily-summaries-current.jsonl";
+    char line[PTC_DAILY_SUMMARY_LINE_SIZE];
+    PtcDailySummaryRecord sample = {.day_index = DAY, .captured_at = 1, .consumed_available = true,
+        .consumed_minutes = 37, .rule_source = "weekly"};
+    fixture();
+    CHECK(ptc_daily_summary_format_line(line, sizeof(line), &sample));
+    CHECK(mem.storage.vtable->append_line(&mem.storage, history, line));
+    sample.direct_source = sample.latest_available = true;
+    sample.observed_at = 1;
+    sample.consumed_minutes = 0;
+    sample.day_index = DAY - 2;
+    CHECK(ptc_daily_summary_format_line(line, sizeof(line), &sample));
+    CHECK(mem.storage.vtable->append_line(&mem.storage, history, line));
+    sample.day_index = DAY;
+    sample.consumed_minutes = 20;
+    sample.total_ns = UINT64_C(1200000000000);
+    CHECK(ptc_daily_summary_format_line(line, sizeof(line), &sample));
+    CHECK(mem.storage.vtable->append_line(&mem.storage, history, line));
+    sample.captured_at = sample.observed_at = 2;
+    sample.consumed_minutes = 21;
+    sample.total_ns = UINT64_C(1260000000000);
+    CHECK(ptc_daily_summary_format_line(line, sizeof(line), &sample));
+    CHECK(mem.storage.vtable->append_line(&mem.storage, current, line));
+    CHECK(ptc_net_build_dashboard_json(&mem.storage, "app", receipt, &api.config, DEVICE, test_now(NULL),
+        &api.snapshot, response.body, sizeof(response.body)));
+    cJSON *json = cJSON_ParseWithOpts(response.body, NULL, true);
+    const cJSON *usage = cJSON_GetObjectItemCaseSensitive(json, "usage_days");
+    const cJSON *direct = cJSON_GetObjectItemCaseSensitive(usage, "direct");
+    const cJSON *estimate = cJSON_GetObjectItemCaseSensitive(usage, "estimate");
+    CHECK(cJSON_GetArraySize(direct) == 30 && cJSON_GetArraySize(estimate) == 30);
+    CHECK(cJSON_IsNumber(cJSON_GetArrayItem(direct, 27)) && cJSON_GetArrayItem(direct, 27)->valueint == 0);
+    CHECK(cJSON_IsNull(cJSON_GetArrayItem(direct, 28)) && cJSON_GetArrayItem(direct, 29)->valueint == 21);
+    CHECK(cJSON_GetArrayItem(estimate, 29)->valueint == 37 && !strstr(response.body, "total_ns"));
+    cJSON_Delete(json);
+    seed(current, "broken\n");
+    CHECK(ptc_net_build_dashboard_json(&mem.storage, "app", receipt, &api.config, DEVICE, test_now(NULL),
+        &api.snapshot, response.body, sizeof(response.body)));
+    CHECK(!strstr(response.body, "usage_days") && strstr(response.body, "rules_summary"));
+}
+
 static void test_snapshot_activity_capacity(void)
 {
     char rules[6145] = "{\"school\":{\"windows\":[0";
@@ -768,6 +812,7 @@ int main(void)
     test_parser();
     test_config();
     test_api();
+    test_snapshot_usage();
     test_snapshot_activity_capacity();
     test_signed_rule_edits();
     test_pool();

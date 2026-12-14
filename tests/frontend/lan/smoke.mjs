@@ -12,6 +12,22 @@ async function checkRecovery(page) {
   });
   await page.locator("#unlimited").click();
   await page.locator("#cancel-unlimited").click();
+  assert.equal(await page.locator(".usage-week button").count(), 7);
+  await page.locator(".usage-week .missing").click();
+  assert.match(await page.locator(".usage-detail").innerText(), /无记录/);
+  await page.locator(".usage-week button").nth(3).click();
+  assert.match(await page.locator(".usage-detail").innerText(), /0 分钟/);
+  await page.locator("#month-range").click();
+  assert.equal(await page.locator(".usage-month").count(), 2);
+  assert.equal(await page.locator(".usage-month button").count(), 60);
+  await page.locator("#week-range").click();
+  await page.locator('[data-add="30"]').click();
+  assert.equal(await page.locator("#custom-minutes").inputValue(), "30");
+  assert.match(await page.locator("#add-preview").innerText(), /55.*85/);
+  await page.locator("#custom-minutes").fill("241");
+  await page.locator(add).click();
+  assert.equal(await page.locator("#add-preview").innerText(), "");
+  await page.locator('[data-add="15"]').click();
   assert.equal(posts.length, 0);
 
   // Lose the response after the server applies the action, then lose the first poll.

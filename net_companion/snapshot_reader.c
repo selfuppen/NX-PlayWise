@@ -166,9 +166,64 @@ static bool read_activity(PtcStorage *storage, const char *root, PtcNetSnapshotS
     return true;
 }
 
-static JsonSpan first_forecast(JsonSpan state)
+static bool read_days(PtcStorage *storage, const char *root, const char *file, size_t max_rows,
+    uint16_t today, PtcNetSnapshotScratch *scratch)
+{
+    char path[320], line[PTC_DAILY_SUMMARY_LINE_SIZE];
+    size_t offset = 0, used = 0, count, rows = 0;
+    if (!net_path(path, root, file)) return false;
+    if (!storage->vtable->exists(storage, path)) return true;
+    do {
+        if (!storage->vtable->read_range(storage, path, offset, scratch->chunk, sizeof(scratch->chunk), &count) ||
+            count > sizeof(scratch->chunk) || offset + count > max_rows * sizeof(line)) return false;
+        for (size_t i = 0; i < count; ++i) {
+            char c = scratch->chunk[i];
+            if (c != '\n') {
+                if (!c || used >= sizeof(line) - 1u) return false;
+                line[used++] = c;
+                continue;
+            }
+            if (!used) continue;
+            PtcDailySummaryRecord sample;
+            line[used] = '\0';
+            used = 0;
+            if (++rows > max_rows || !ptc_daily_summary_parse_line(line, &sample)) return false;
+            if (sample.day_index > today || today - sample.day_index >= 30) continue;
+            PtcDailySummaryRecord *day = &scratch->workspace.days[sample.direct_source][today - sample.day_index];
+            if (!day->captured_at && !day->observed_at) *day = sample;
+            else ptc_daily_summary_merge(day, &sample);
+        }
+        offset += count;
+    } while (count == sizeof(scratch->chunk));
+    return used == 0;
+}
+
+/* Rules have already been serialized. Reuse their scratch space and publish only
+   daily minute counts, keeping observed usage and legacy estimates independent. */
+static void append_usage(PtcNetJson *json, PtcStorage *storage, const char *root,
+    PtcNetSnapshotScratch *scratch, uint16_t today, size_t reserved)
+{
+    if (!today || !json->ok || json->capacity - json->length <= reserved + 384u) return;
+    memset(scratch->workspace.days, 0, sizeof(scratch->workspace.days));
+    if (!read_days(storage, root, "stats/daily-summaries.jsonl", PTC_DAILY_SUMMARY_MAX_RECORDS, today, scratch) ||
+        !read_days(storage, root, "stats/daily-summaries-current.jsonl", 2u, today, scratch)) return;
+    net_json_put(json, ",\"usage_days\":{\"estimate\":[");
+    for (unsigned source = 0; source < 2; ++source) {
+        if (source) net_json_put(json, "],\"direct\":[");
+        for (int age = 29; age >= 0; --age) {
+            const PtcDailySummaryRecord *day = &scratch->workspace.days[source][age];
+            if (age != 29) net_json_put(json, ",");
+            if (day->consumed_available) net_json_format(json, "%u", (unsigned)day->consumed_minutes);
+            else net_json_put(json, "null");
+        }
+    }
+    net_json_put(json, "]}");
+}
+
+static JsonSpan first_forecast(JsonSpan state, uint16_t *day)
 {
     const char *p;
+    JsonSpan forecast = {0};
     if (!state.start || *state.start != '{') return (JsonSpan){0};
     p = json_space(state.start + 1);
     while (p < state.end - 1) {
@@ -176,13 +231,15 @@ static JsonSpan first_forecast(JsonSpan state)
         if (!json_member(p, &name, &value)) break;
         if (json_name_is(name, "forecast") && *value.start == '[') {
             const char *first = json_space(value.start + 1);
-            if (*first == '{') return (JsonSpan){first, json_value_end(first, 0)};
-            break;
+            if (*first == '{') forecast = (JsonSpan){first, json_value_end(first, 0)};
+        } else if (json_name_is(name, "day_index")) {
+            uint64_t index;
+            if (json_uint64(value, &index) && index <= UINT16_MAX) *day = (uint16_t)index;
         }
         p = json_space(value.end);
         if (*p == ',') p = json_space(p + 1);
     }
-    return (JsonSpan){0};
+    return forecast;
 }
 
 bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
@@ -197,16 +254,17 @@ bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
     PtcNetJson tail = net_json_output(suffix, sizeof(suffix));
     size_t rules_length, records, i, first, available;
     bool disabled;
+    uint16_t day = 0;
 
     if (!ptc_device_id_valid(device_id) ||
         !net_json_fields(status_receipt, names, fields, COUNT(names), false) ||
         !net_json_string(fields[0], status, sizeof(status)) ||
         !net_path(path, app_root, "flags/disable.flag")) return false;
     disabled = storage->vtable->exists(storage, path);
-    if (!ptc_net_hash_rules(storage, app_root, scratch->rules, &rules_length, digest) ||
-        memchr(scratch->rules, '\0', rules_length) ||
+    if (!ptc_net_hash_rules(storage, app_root, scratch->workspace.rules, &rules_length, digest) ||
+        memchr(scratch->workspace.rules, '\0', rules_length) ||
         !read_activity(storage, app_root, scratch, &records)) return false;
-    rules.start = json_space(scratch->rules);
+    rules.start = json_space(scratch->workspace.rules);
     rules.end = json_value_end(rules.start, 0);
     if (*rules.start != '{' || !rules.end || *json_space(rules.end)) return false;
 
@@ -219,17 +277,18 @@ bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
     }
     net_json_format(&json, ",\"rules_sha256\":\"%s\",\"rules_summary\":", digest);
     if (!project_value(&json, rules, true, 0)) goto fail;
-    today = first_forecast(fields[1]);
+    today = first_forecast(fields[1], &day);
     if (json.ok && today.start) {
         json.data[--json.length] = '\0';
         net_json_put(&json, json.data[json.length - 1] == '{' ? "\"today\":" : ",\"today\":");
         if (!project_value(&json, today, false, 0)) goto fail;
         net_json_put(&json, "}");
     }
-    net_json_put(&json, ",\"activity\":[");
     net_json_format(&tail, "],\"disable_flag_present\":%s,\"remote\":{\"protocol_version\":1,"
         "\"device_id\":\"%s\",\"lan_port\":%u,\"key_epoch\":%" PRIu32 ",\"server_time\":%" PRId64 "}}",
         net_bool(disabled), device_id, (unsigned)config->lan_port, config->key_epoch, server_time);
+    append_usage(&json, storage, app_root, scratch, day, tail.length + sizeof(",\"activity\":["));
+    net_json_put(&json, ",\"activity\":[");
     if (!json.ok || !tail.ok || tail.length >= size - json.length) goto fail;
     available = size - json.length - tail.length - 1u;
     /* Reserve the suffix and keep the newest contiguous set of whole rows. */

@@ -318,7 +318,7 @@ static void action(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse 
         return;
     }
     if (*provided) (void)ptc_net_hash_rules(api->storage, api->app_root,
-        api->snapshot.rules, NULL, rules_hash);
+        api->snapshot.workspace.rules, NULL, rules_hash);
     day = api->ops->current_day_index(api->backend);
     error = ptc_remote_verify_action_envelope(&api->auth, req->session, api->identity.device_id,
         day, rules_hash, body, now, &verified);

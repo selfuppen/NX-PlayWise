@@ -58,7 +58,7 @@ async function checkLayout(page, width, view) {
     }
     for (const parent of [...document.querySelectorAll(groups)].filter(visible)) {
       const bounds = parent.getBoundingClientRect();
-      const children = [...parent.children].filter(visible);
+      const children = [...parent.children].filter(child => child.id !== "scene" && visible(child));
       const boxes = children.map(child => child.getBoundingClientRect());
       if (!contains({left: 0, right: root.clientWidth}, bounds) || parent.scrollWidth > parent.clientWidth + tolerance) {
         problems.push(`horizontal overflow in ${name(parent)}`);
@@ -97,6 +97,11 @@ async function showToday(page, labels) {
     assert.ok(await page.locator(selector).isVisible(), `today control or status missing: ${selector}`);
   }
   assert.ok(await page.locator('[data-add="15"]').isEnabled());
+  assert.equal(await page.locator('[data-add="15"]').getAttribute("aria-pressed"), "true");
+  assert.match(await page.locator("#add-preview").innerText(), /55.*70/);
+  assert.ok(await page.locator("#quota-meter").isVisible());
+  const apply = await page.locator("#apply-add").boundingBox();
+  assert.ok(apply.y + apply.height <= 844, "quick extension must fit on the first screen");
 }
 
 async function showRules(page, labels) {

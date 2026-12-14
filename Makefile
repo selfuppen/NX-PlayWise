@@ -326,6 +326,7 @@ HOST_CACHED_TARGETS += $(HOST_LAN_REMOTE_TEST) $(NET_SANITIZED_TARGETS)
 $(NET_SANITIZED_TARGETS): private override HOST_CFLAGS += $(NET_SANITIZE_FLAGS)
 NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
 NET_HOST_TEST_SRCS := $(NET_COMPANION_SRCS) common/crypto/sha256.c common/protocol/remote_auth.c \
+	common/usage/daily_summary.c \
 	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c \
 	common/security/credential_policy.c common/time/ptc_time.c common/rules/rules.c \
 	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c \

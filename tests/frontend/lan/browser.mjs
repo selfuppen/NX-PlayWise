@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 export const actions = "/api/v1/actions";
 export const results = "/api/v1/results/";
-export const add = '[data-add="15"]';
+export const add = "#apply-add";
 
 export async function readDashboard(page, update) {
   const [response] = await Promise.all([

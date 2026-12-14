@@ -619,6 +619,9 @@ class Preview:
                      "remaining_minutes": dock_remaining, "waived_today": self.waived},
         }
         return {"ok": True, "state": state, "setup": {"phase": "active"}, "environment": None, "recent_events": [],
+                "usage_days": {"direct": [None, 43, 22, 58, 36, 51, 90, 74, None, 42, 63, 22, 31, 72, 85,
+                                          45, 65, 20, 33, 49, 60, 85, 40, 38, 51, None, 0, 85, 60, self.used],
+                               "estimate": [45, 31, 60] + [None] * 27},
                 "rules_sha256": sha256(encode(rules)), "rules_summary": {**rules, "today": today},
                 "activity": self.activity, "disable_flag_present": self.disabled,
                 "remote": {"protocol_version": 1, "device_id": DEVICE, "lan_port": self.port, "key_epoch": 1,

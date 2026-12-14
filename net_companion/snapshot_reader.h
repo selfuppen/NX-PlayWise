@@ -4,12 +4,16 @@
 #include "net_config.h"
 #include "../common/protocol/request_type.h"
 #include "../common/protocol/activity_history.h"
+#include "../common/usage/daily_summary.h"
 
 #define PTC_NET_ACTIVITY_COUNT 30u
 #define PTC_NET_RULES_BUFFER_SIZE 6145u
 
 typedef struct {
-    char rules[PTC_NET_RULES_BUFFER_SIZE];
+    union {
+        char rules[PTC_NET_RULES_BUFFER_SIZE];
+        PtcDailySummaryRecord days[2][30];
+    } workspace;
     char chunk[4096];
     PtcActivityHistoryRecord activity[PTC_NET_ACTIVITY_COUNT];
 } PtcNetSnapshotScratch;
