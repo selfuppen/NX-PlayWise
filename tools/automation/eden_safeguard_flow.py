@@ -131,15 +131,14 @@ class SafeguardFlow(MainFlow):
                                       "normal PIN works after expiry"], before_reopen=before, after_reopen=after)
 
     def export_pairing(self) -> tuple[dict, str]:
-        self.open_pairing()
-        self.action(button="A")
-        self.wait_ui(overlay=38, waiting=False)
+        self.page(2)
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=False, selected_index=0)
+        self.action(button="Down")
+        self.export_from_file_pairing()
         path = self.app / "parent-import.json"
         pairing = read(path), digest(path)
         self.action(button="B")
-        self.wait_ui(overlay=7)
-        self.action(button="B")
-        self.wait_ui(overlay=0, waiting=False)
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, selected_index=5, waiting=False)
         return pairing
 
     def pairing_restore(self) -> None:

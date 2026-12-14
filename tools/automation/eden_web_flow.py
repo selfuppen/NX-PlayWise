@@ -142,11 +142,7 @@ class WebFlow(MainFlow):
         self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=2, grant_qr_visible=False, selected_index=2, waiting=False)
         self.capture('grant-hub-local')
         self.action(button='Up')  # Back to config file pairing (sole export entry).
-        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, grant_qr_visible=False, selected_index=1, waiting=False)
-        self.action(button='Right')  # Focus export button on right workbench.
-        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, selected_index=5, waiting=False)
-        self.action(button='A')  # Export without redundant PIN prompt.
-        self.wait_ui(overlay=38, waiting=False)
+        self.export_from_file_pairing()
         pair = read(export)
         require(pair == {'version': 1, 'device_id': 'eden-switch',
                          'grant_secret': 'playwise-eden-test-secret-00000001'}, 'not the isolated Eden fixture export')

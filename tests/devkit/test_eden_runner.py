@@ -121,7 +121,7 @@ def test_snapshot_replace_contention() -> None:
         suite = Suite(None, root, root, {"manifest": {"release_id": "test"}}, 60)
         value = {"schema_version": 1, "release_id": "test", "instance": "abc", "sequence": 1, "ui": {}}
         save(suite.app / "support/automation-ui.json", value)
-        with patch("tools.automation.eden_runner.read_observation_file", side_effect=[PermissionError("replace"), (value, time.time())]) as reader:
+        with patch("tools.automation.eden_runner.read_observation_file", side_effect=[PermissionError("replace"), (value, time.time_ns())]) as reader:
             assert suite.observe() == value and reader.call_count == 2
         with patch("tools.automation.eden_runner.read_observation_file", side_effect=PermissionError("persistent")), \
              patch("tools.automation.eden_runner.time.monotonic", side_effect=[0, 0, 2]):
@@ -141,8 +141,68 @@ def test_reader_allows_emulator_delete_and_replace() -> None:
             os.remove(path)
             assert json.loads(previous.read()) == {"sequence": 1}
         os.replace(replacement, path)
-        value, modified = read_observation_file(path)
-        assert value == {"sequence": 2} and abs(modified - time.time()) < 10
+        value, modified_ns = read_observation_file(path)
+        assert value == {"sequence": 2} and modified_ns == path.stat().st_mtime_ns
+
+
+def test_observation_timestamp_boundaries() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        suite = Suite(None, root, root, {"manifest": {"release_id": "test"}}, 60)
+        ui = {"schema_version": 1, "release_id": "test", "instance": "a", "sequence": 1, "ui": {}}
+        hid = {"schema_version": 1, "input_stream_version": 1, "input_sampling_version": 2,
+               "instance": "a", "sequence": 1, "input_sequence": 1, "input_active": False, "tick": "1"}
+        # A Windows FILETIME for which floating-point seconds can differ by one ULP.
+        stamp = 1797244601365315100
+        for stream, sample, observe in (("ui", ui, suite.observe), ("input", hid, suite.observe_input)):
+            path = suite.app / f"support/automation-{stream}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((json.dumps(sample) + "\n").encode())
+            os.utime(path, ns=(stamp, stamp))
+            modified_ns = path.stat().st_mtime_ns
+            assert read_observation_stream(path) == (sample, modified_ns)
+            with patch("tools.automation.eden_runner.time.time_ns", return_value=modified_ns) as now:
+                assert observe() == sample
+                now.return_value = modified_ns - 1
+                try:
+                    observe()
+                except GateError as error:
+                    assert "future" in str(error) and not isinstance(error, ObservationPending)
+                else:
+                    raise AssertionError("future observation accepted")
+                expired = modified_ns + 4_000_000_000 + (stream == "input")
+                now.return_value = expired - 1
+                assert observe() == sample
+                now.return_value = expired
+                try:
+                    observe()
+                except ObservationPending:
+                    pass
+                else:
+                    raise AssertionError("stale observation accepted")
+
+
+def test_pairing_export_requires_file_mode() -> None:
+    from tools.automation.eden_safeguard_flow import SafeguardFlow
+
+    class Flow(SafeguardFlow, Suite):
+        pass
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        flow = Flow(None, root, root, {}, 60, "safeguards")
+        save(flow.app / "parent-import.json", {"version": 1})
+        with patch.object(flow, "page") as page, patch.object(flow, "action") as action, \
+                patch.object(flow, "wait_ui") as wait:
+            assert flow.export_pairing()[0] == {"version": 1}
+            page.assert_called_once_with(2)
+            assert [item.kwargs["button"] for item in action.call_args_list] == ["Down", "Right", "A", "B"]
+            assert [(item.kwargs["grant_hub_mode"], item.kwargs.get("selected_index"), item.kwargs["overlay"])
+                    for item in wait.call_args_list] == [(0, 0, 0), (1, 1, 0), (1, 5, 0), (1, None, 38), (1, 5, 0)]
+            action.reset_mock()
+            wait.side_effect = [None, None, GateError("wrong focus")]
+            rejected(flow.export_pairing)
+            assert [item.kwargs["button"] for item in action.call_args_list] == ["Down", "Right"]
 
 
 def test_pin_cancel_requires_unchanged_storage() -> None:
@@ -900,6 +960,14 @@ def test_first_neutral_sample_uses_the_action_readiness_window() -> None:
         with patch("tools.automation.eden_runner.time.monotonic", side_effect=lambda: clock[0]):
             rejected(lambda: suite.wait_input(True, after=neutral, before_action_deadline=20))
             rejected(lambda: suite.wait_input(False, before_action_deadline=21))
+        # The 20-second window crosses 2**21, where subtraction rounds above 20.
+        now = 2097142.001
+        suite.deadline = now + 60
+        with patch("tools.automation.eden_runner.time.monotonic", return_value=now), \
+                patch.object(suite, "observe_input", return_value=neutral):
+            assert suite.wait_input(False, before_action_deadline=now + 20) == neutral
+            rejected(lambda: suite.wait_input(False, before_action_deadline=now))
+            rejected(lambda: suite.wait_input(False, before_action_deadline=now + 20.001))
 
 
 def test_failure_metrics_preserve_original_error() -> None:
@@ -1014,7 +1082,7 @@ def test_independent_input_while_presentation_blocked() -> None:
             path.write_text(json.dumps(bad) + '\n', encoding="utf-8")
             rejected(suite.observe_input)
         path.write_text(json.dumps(idle) + '\n', encoding="utf-8")
-        with patch("tools.automation.eden_runner.time.time", return_value=path.stat().st_mtime + 5):
+        with patch("tools.automation.eden_runner.time.time_ns", return_value=path.stat().st_mtime_ns + 5_000_000_000):
             try:
                 suite.observe_input()
                 raise AssertionError("stale HID sample accepted")
@@ -1223,6 +1291,23 @@ def test_main_daily_summary_rollover_gates() -> None:
         save(root / "stats-evidence/after-rollover-status.json", after_status_doc)
         save(root / "stats-evidence/reopen-status.json", reopen_status_doc)
         verify_main(root)
+        eye = root / "assertions/eye_journey.json"
+        eye.write_text(json.dumps({**read(eye), "rules_dialog_checked": True}), encoding="utf-8")
+        guide = root / "checkpoints/eye-policy-guide.json"
+        save(guide, {"ui": {"plan_page": 4, "overlay": 49}, "screenshot_call": 42})
+        image = root / "screens/0042-0.png"
+        block = {"type": "image", "path": "screens/0042-0.png", "sha256": hashlib.sha256(b"image").hexdigest()}
+        save(root / "calls/0042.json", {"params": {"name": "eden_take_screenshot"}, "result": {"content": [block]}})
+        rejected(lambda: verify_main(root))
+        image.parent.mkdir()
+        image.write_bytes(b"changed")
+        rejected(lambda: verify_main(root))
+        image.write_bytes(b"image")
+        original = guide.read_bytes()
+        guide.write_text(json.dumps({"ui": {"plan_page": 4, "overlay": 0}, "screenshot_call": 42}), encoding="utf-8")
+        rejected(lambda: verify_main(root))
+        guide.write_bytes(original)
+        verify_main(root)
         # Missing rollover line in archive must fail.
         (root / "app-final/stats/daily-summaries.jsonl").write_bytes(
             (summary_row(archived_day, 25) + "\n").encode("utf-8"))
@@ -1266,6 +1351,8 @@ def main() -> None:
     test_stdio_and_tool_error()
     test_snapshot_replace_contention()
     test_reader_allows_emulator_delete_and_replace()
+    test_observation_timestamp_boundaries()
+    test_pairing_export_requires_file_mode()
     test_pin_cancel_requires_unchanged_storage()
     test_chinese_profile_preserved()
     test_actual_profile_paths_gate_input()

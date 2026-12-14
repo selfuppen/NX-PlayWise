@@ -133,15 +133,15 @@ def open_shared_read(path: Path):
     return os.fdopen(descriptor, "rb")
 
 
-def read_observation_file(path: Path) -> tuple[dict, float]:
+def read_observation_file(path: Path) -> tuple[dict, int]:
     with open_shared_read(path) as source:
         raw = source.read(65537)
-        modified = os.fstat(source.fileno()).st_mtime
+        modified_ns = os.fstat(source.fileno()).st_mtime_ns
     require(len(raw) <= 65536, "UI observation exceeds bounded size")
-    return decode(raw.decode("utf-8-sig")), modified
+    return decode(raw.decode("utf-8-sig")), modified_ns
 
 
-def read_observation_stream(path: Path) -> tuple[dict, float]:
+def read_observation_stream(path: Path) -> tuple[dict, int]:
     with open_shared_read(path) as source:
         info = os.fstat(source.fileno())
         source.seek(max(0, info.st_size - 65536))
@@ -151,7 +151,7 @@ def read_observation_stream(path: Path) -> tuple[dict, float]:
     if b"\n" not in raw:
         raise ObservationPending("no complete observation stream record")
     complete = raw.rsplit(b"\n", 1)[0].rsplit(b"\n", 1)[-1]
-    return decode(complete.decode("utf-8-sig")), info.st_mtime
+    return decode(complete.decode("utf-8-sig")), info.st_mtime_ns
 
 
 def save(path: Path, value: object) -> None:
@@ -620,16 +620,17 @@ class Suite:
         deadline = min(self.deadline, time.monotonic() + 1)
         while True:
             try:
-                value, modified = read_observation_stream(path) if path == stream else read_observation_file(path)
+                value, modified_ns = read_observation_stream(path) if path == stream else read_observation_file(path)
                 break
             except OSError:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.02)
         validate_observation(value, self.identity["manifest"]["release_id"])
-        age = time.time() - modified
-        require(age >= 0, "UI observation timestamp is in the future; input prohibited")
-        if age >= 4:
+        # On Windows, st_mtime and time.time() can round the same FILETIME in opposite directions.
+        age_ns = time.time_ns() - modified_ns
+        require(age_ns >= 0, "UI observation timestamp is in the future; input prohibited")
+        if age_ns >= 4_000_000_000:
             raise ObservationPending("UI observation heartbeat stale; input prohibited")
         return value
 
@@ -756,7 +757,7 @@ class Suite:
 
     def observe_input(self) -> dict:
         self.bounded()
-        value, modified = read_observation_stream(self.app / "support/automation-input.jsonl")
+        value, modified_ns = read_observation_stream(self.app / "support/automation-input.jsonl")
         require(type(value.get("schema_version")) is int and value["schema_version"] == 1 and
                 type(value.get("input_stream_version")) is int and value["input_stream_version"] == 1 and
                 type(value.get("input_sampling_version")) is int and value["input_sampling_version"] == 2 and
@@ -765,9 +766,9 @@ class Suite:
                 type(value.get("input_active")) is bool and isinstance(value.get("instance"), str) and value["instance"] and
                 isinstance(value.get("tick"), str) and value["tick"].isascii() and value["tick"].isdecimal(),
                 "invalid independent HID observation; input prohibited")
-        age = time.time() - modified
-        require(age >= 0, "input observation timestamp is in the future")
-        if age > 4:
+        age_ns = time.time_ns() - modified_ns
+        require(age_ns >= 0, "input observation timestamp is in the future")
+        if age_ns > 4_000_000_000:
             raise ObservationPending("input observation is stale")
         return value
 
@@ -782,7 +783,7 @@ class Suite:
             # readiness window. This never extends a held input's deadline.
             now = time.monotonic()
             require(not active and after is None and type(before_action_deadline) in (int, float) and
-                    0 < before_action_deadline - now <= 20, "invalid pre-action neutral deadline")
+                    now < before_action_deadline <= now + 20, "invalid pre-action neutral deadline")
             sampling_budget = 20
             deadline = min(self.deadline, before_action_deadline)
         else:

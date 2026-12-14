@@ -79,6 +79,20 @@ def verify_main(output: Path) -> None:
     }.items():
         ui = read(output / f"checkpoints/{name}.json")["ui"]
         require(all(ui.get(k) == v for k, v in expected.items()), f"main-flow checkpoint differs: {name}")
+    # Earlier archives captured the editor before opening the rules dialog.
+    eye = read(output / "assertions/eye_journey.json")
+    if "rules_dialog_checked" in eye:
+        guide = read(output / "checkpoints/eye-policy-guide.json")
+        ui = guide.get("ui", {})
+        number = guide.get("screenshot_call")
+        require(eye["rules_dialog_checked"] is True and ui.get("plan_page") == 4 and ui.get("overlay") == 49
+                and type(number) is int and number > 0, "eye care rules dialog checkpoint invalid")
+        call = read(output / f"calls/{number:04d}.json")
+        blocks = call.get("result", {}).get("content", [])
+        require(call.get("params", {}).get("name") == "eden_take_screenshot" and any(
+            block.get("type") == "image" and block.get("path") == f"screens/{number:04d}-{index}.png"
+            and digest(output / block["path"]) == block.get("sha256") for index, block in enumerate(blocks)
+        ), "eye care rules dialog screenshot missing or modified")
     reopen = read(output / "assertions/business_reopen.json")
     bedtime = read(output / "assertions/bedtime_journey.json")
     if bedtime.get("concurrent_daily_checked") is True:
@@ -162,6 +176,13 @@ class MainFlow:
         self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=False, selected_index=0)
         self.action(button="A")
         self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=0, grant_qr_visible=True, waiting=False)
+
+    def export_from_file_pairing(self) -> None:
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, grant_qr_visible=False, selected_index=1, waiting=False)
+        self.action(button="Right")
+        self.wait_ui(parent_page=2, overlay=0, grant_hub_mode=1, selected_index=5, waiting=False)
+        self.action(button="A")
+        self.wait_ui(parent_page=2, overlay=38, grant_hub_mode=1, waiting=False)
 
     def plan(self, card: int, page: int | None = None, overlay: int = 0) -> dict:
         self.page(1)
@@ -374,7 +395,16 @@ class MainFlow:
 
     def eye_journey(self) -> None:
         self.plan(4, page=4)
+        self.wait_ui(eye_resting=False, overlay=0, waiting=False)
+        # From the master switch, Up wraps to Save and then to Rules while idle.
+        for _ in range(2):
+            self.action(button="Up")
+            self.wait_ui(plan_page=4, overlay=0, waiting=False)
+        self.action(button="A")
+        self.wait_ui(plan_page=4, overlay=49, waiting=False)
         self.capture("eye-policy-guide")
+        self.action(button="B")
+        self.wait_ui(plan_page=4, overlay=0, waiting=False)
         self.action(target="eye_master")
         before = self.ids()
         self.action(button="Plus", hold_ms=600)
@@ -395,8 +425,9 @@ class MainFlow:
         self.submitted("set_eye_care_policy", before)
         self.action(button="B")
         self.wait_ui(plan_page=0)
-        self.checked("eye_journey", ["saved one-minute cycle naturally enters rest",
-                                    "natural deadline restores simulated availability", "disable persists"])
+        self.checked("eye_journey", ["rules dialog opens and closes", "saved one-minute cycle naturally enters rest",
+                                    "natural deadline restores simulated availability", "disable persists"],
+                     rules_dialog_checked=True)
 
     def bedtime_journey(self) -> None:
         self.today(1)
