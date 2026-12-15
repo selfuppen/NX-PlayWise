@@ -457,6 +457,19 @@ main { padding-block: clamp(.75rem, 2.2vw, 1.65rem) 2.75rem; }
 .welcome p { max-width: 44ch; color: var(--text-secondary); }
 .welcome-badges { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; margin-block: .2rem .5rem; }
 .welcome .primary { min-width: 210px; }
+.pin-form {
+  width: 100%;
+  max-width: 360px;
+  display: grid;
+  gap: .55rem;
+  text-align: left;
+  margin-top: .25rem;
+}
+.pin-form label { font-size: .86rem; font-weight: 700; }
+.pin-form .primary { width: 100%; min-width: 0; }
+.pin-hint { font-size: .84rem; text-align: center; justify-self: center; }
+.welcome-divider { font-size: .84rem; margin-top: .35rem; }
+#pair-open { min-width: 180px; }
 
 /* View switch tabs */
 .view-switch {

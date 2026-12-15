@@ -807,6 +807,107 @@ static void test_recovery(void)
     CHECK(r.state == PTC_NET_STOPPED);
 }
 
+static void seed_pin_auth_file(const char *pin, const char *salt_hex, int64_t cooldown_until, char out_json[512])
+{
+    uint8_t salt[16];
+    char pin_hash[65];
+    for (unsigned i = 0; i < 16u; ++i) {
+        unsigned byte = 0;
+        CHECK(sscanf(salt_hex + i * 2u, "%2x", &byte) == 1);
+        salt[i] = (uint8_t)byte;
+    }
+    CHECK(ptc_remote_compute_pin_hash(pin, salt, pin_hash));
+    snprintf(out_json, 512,
+        "{\"version\":1,\"pin_hash\":\"%s\",\"pin_salt\":\"%s\",\"hash\":\"hmac-sha256\","
+        "\"updated_at\":1,\"failed_attempts\":0,\"cooldown_until\":%" PRId64 "}\n",
+        pin_hash, salt_hex, cooldown_until);
+    seed("app/auth.json", out_json);
+}
+
+static void decode_key_hex(const char *hex, uint8_t out[32])
+{
+    for (unsigned i = 0; i < 32u; ++i) {
+        unsigned byte = 0;
+        CHECK(sscanf(hex + i * 2u, "%2x", &byte) == 1);
+        out[i] = (uint8_t)byte;
+    }
+}
+
+static void test_pin_login(void)
+{
+    char auth_initial[512], auth_after[512], headers[640], hash[65];
+    char pin_sid[33], key_hex[65], paired_sid[33];
+    uint8_t pin_key[32], paired_key[32];
+    unsigned changed;
+    fixture();
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"1234\"}", NULL, false);
+    expect(503, "pin_login_unavailable");
+
+    seed_pin_auth_file("4321", "00112233445566778899aabbccddeeff", 0, auth_initial);
+    CHECK(ptc_net_api_sync_config(&api) == PTC_NET_CONFIG_PIN_REVOKED);
+    route("GET", "/api/v1/pin-session", "", NULL, false);
+    expect(405, "\"error_code\":101");
+    CHECK(ptc_net_response_headers(&response, strlen(response.body), headers, sizeof(headers)));
+    CHECK(strstr(headers, "Allow: POST\r\n"));
+
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"110\"}", NULL, false);
+    expect(400, "\"error_code\":101");
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"4321\",\"extra\":1}", NULL, false);
+    expect(400, "\"error_code\":101");
+    for (unsigned i = 0; i < 3u; ++i) {
+        route("POST", "/api/v1/pin-session", "{\"pin\":\"9999\"}", NULL, false);
+        expect(i == 2u ? 429u : 401u, i == 2u ? "\"error_code\":604" : "\"error_code\":601");
+    }
+    CHECK(response.retry_after == 60);
+    CHECK(mem.storage.vtable->read_text(&mem.storage, "app/auth.json", auth_after, sizeof(auth_after)));
+    CHECK(strcmp(auth_initial, auth_after) == 0);
+
+    clock_fake.snapshot.unix_seconds += 60;
+    seed_pin_auth_file("4321", "00112233445566778899aabbccddeeff",
+        clock_fake.snapshot.unix_seconds + 45, auth_after);
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"4321\"}", NULL, false);
+    expect(429, "\"retry_after\":45");
+
+    clock_fake.snapshot.unix_seconds += 45;
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"4321\"}", NULL, false);
+    expect(200, "\"device_id\":\"" DEVICE "\"");
+    CHECK(!strstr(response.body, "remote_secret") && !strstr(response.body, "grant_secret") &&
+        !strstr(response.body, "pin_hash") && !strstr(response.body, "pin_salt"));
+    member_string("session_id", pin_sid, sizeof(pin_sid));
+    member_string("session_key", key_hex, sizeof(key_hex));
+    decode_key_hex(key_hex, pin_key);
+
+    handshake(SECRET, true, 200);
+    memcpy(paired_sid, session_id, sizeof(paired_sid));
+    memcpy(paired_key, session_key, sizeof(paired_key));
+
+    memcpy(session_id, pin_sid, sizeof(session_id));
+    memcpy(session_key, pin_key, sizeof(session_key));
+    seq = 0;
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"ok\":true");
+    CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
+    action("pin-add", "add_today_minutes", "{\"minutes\":15}", DAY, hash, false);
+    expect(200, "\"remaining_minutes\":75");
+    CHECK(ptc_net_compute_rules_sha256(&mem.storage, "app", hash));
+    action_with_hash("pin-rule", "set_autonomy_policy", "{\"daily_buffer_minutes\":10}", DAY, hash, hash, false);
+    expect(200, "\"status\":\"ok\"");
+
+    seed_pin_auth_file("246801", "ffeeddccbbaa99887766554433221100", 0, auth_after);
+    changed = ptc_net_api_sync_config(&api);
+    CHECK((changed & PTC_NET_CONFIG_PIN_REVOKED) && !(changed & PTC_NET_CONFIG_REVOKED));
+    signed_get("/api/v1/dashboard");
+    expect(401, "\"error_code\":600");
+
+    memcpy(session_id, paired_sid, sizeof(session_id));
+    memcpy(session_key, paired_key, sizeof(session_key));
+    signed_get("/api/v1/dashboard");
+    expect(200, "\"ok\":true");
+
+    route("POST", "/api/v1/pin-session", "{\"pin\":\"246801\"}", NULL, false);
+    expect(200, "\"session_id\":");
+}
+
 int main(void)
 {
     test_parser();
@@ -817,6 +918,7 @@ int main(void)
     test_signed_rule_edits();
     test_pool();
     test_recovery();
+    test_pin_login();
     puts("net companion tests passed");
     return 0;
 }

@@ -16,6 +16,19 @@ void ptc_net_api_init(PtcNetApi *api, PtcStorage *storage, const char *app_root,
     ptc_remote_auth_init(&api->auth);
 }
 
+static bool sync_pin_auth(PtcNetApi *api, bool enabled)
+{
+    PtcNetPinAuth pin_auth = {0};
+    bool pin_ready = enabled && ptc_net_load_pin_auth(api->storage, api->app_root, &pin_auth);
+    bool changed = pin_ready != api->pin_auth_ready ||
+        (pin_ready && (strcmp(pin_auth.pin_hash, api->pin_auth.pin_hash) ||
+            strcmp(pin_auth.pin_salt_hex, api->pin_auth.pin_salt_hex)));
+    if (changed) ptc_remote_auth_revoke_pin_sessions(&api->auth);
+    api->pin_auth = pin_auth;
+    api->pin_auth_ready = pin_ready;
+    return changed;
+}
+
 unsigned ptc_net_api_sync_config(PtcNetApi *api)
 {
     PtcNetConfig config = api->config;
@@ -32,6 +45,7 @@ unsigned ptc_net_api_sync_config(PtcNetApi *api)
         ptc_remote_auth_revoke_all(&api->auth);
         changed |= PTC_NET_CONFIG_REVOKED;
     }
+    if (sync_pin_auth(api, config_ok && config.lan_enabled)) changed |= PTC_NET_CONFIG_PIN_REVOKED;
     if (!config_ok || (config.lan_enabled && !ready)) changed |= PTC_NET_CONFIG_UNAVAILABLE;
     api->config = config;
     api->identity = identity;
@@ -167,6 +181,62 @@ static void session(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse
     (void)snprintf(r->body, sizeof(r->body),
         "{\"ok\":true,\"session_id\":\"%s\",\"expires_at\":%" PRId64 ",\"server_time\":%" PRId64 "}",
         result, expires, now);
+}
+
+static void clear_buffer(void *buffer, size_t size)
+{
+    volatile unsigned char *p = buffer;
+    while (size--) *p++ = 0;
+}
+
+static void pin_session(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse *r, int64_t now)
+{
+    static const char *const name = "pin";
+    JsonSpan field;
+    char pin[PTC_REMOTE_PIN_MAX_LEN + 1u] = "";
+    char session_id[33] = "", session_key_hex[65] = "";
+    uint8_t random[48] = {0};
+    int64_t expires = 0, mem_rem = 0, dev_rem = 0;
+    PtcErrorCode error;
+    (void)sync_pin_auth(api, api->config.lan_enabled);
+    if (!api->pin_auth_ready) {
+        server_error(r, 503, "pin_login_unavailable");
+        return;
+    }
+    (void)ptc_remote_auth_pin_is_locked(&api->auth, now, &mem_rem);
+    if (api->pin_auth.cooldown_until > now) dev_rem = api->pin_auth.cooldown_until - now;
+    if (mem_rem > 0 || dev_rem > 0) {
+        r->retry_after = mem_rem > dev_rem ? mem_rem : dev_rem;
+        auth_error(r, PTC_ERR_REMOTE_AUTH_LOCKED);
+        return;
+    }
+    if (!net_json_fields((const char *)req->body, &name, &field, 1, true) ||
+        !net_json_string(field, pin, sizeof(pin))) {
+        clear_buffer(pin, sizeof(pin));
+        ptc_net_response_error(r, 400, PTC_ERR_BAD_REQUEST);
+        return;
+    }
+    if (!api->ops->fill_random(api->backend, random, sizeof(random))) {
+        clear_buffer(pin, sizeof(pin));
+        clear_buffer(random, sizeof(random));
+        server_error(r, 503, "random_unavailable");
+        return;
+    }
+    error = ptc_remote_auth_create_pin_session(&api->auth, api->pin_auth.pin_hash,
+        api->pin_auth.pin_salt, api->pin_auth.cooldown_until, pin, now, random,
+        session_id, session_key_hex, &expires, &r->retry_after);
+    clear_buffer(pin, sizeof(pin));
+    clear_buffer(random, sizeof(random));
+    if (error != PTC_ERR_OK) {
+        clear_buffer(session_key_hex, sizeof(session_key_hex));
+        auth_error(r, error);
+        return;
+    }
+    (void)snprintf(r->body, sizeof(r->body),
+        "{\"ok\":true,\"device_id\":\"%s\",\"session_id\":\"%s\",\"session_key\":\"%s\""
+        ",\"expires_at\":%" PRId64 ",\"server_time\":%" PRId64 "}",
+        api->identity.device_id, session_id, session_key_hex, expires, now);
+    clear_buffer(session_key_hex, sizeof(session_key_hex));
 }
 
 static PtcErrorCode verify_http(PtcNetApi *api, const PtcNetHttpRequest *req, int64_t now)
@@ -339,6 +409,7 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     bool health = strcmp(req->path, "/api/v1/health") == 0;
     bool challenge_path = strcmp(req->path, "/api/v1/challenge") == 0;
     bool session_path = strcmp(req->path, "/api/v1/session") == 0;
+    bool pin_session_path = strcmp(req->path, "/api/v1/pin-session") == 0;
     bool dashboard_path = strcmp(req->path, "/api/v1/dashboard") == 0;
     bool action_path = strcmp(req->path, "/api/v1/actions") == 0;
     bool lookup = strncmp(req->path, prefix, sizeof(prefix) - 1u) == 0;
@@ -352,9 +423,10 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     r->status = 200;
     r->retry_after = 0;
     r->head_only = strcmp(req->method, "HEAD") == 0;
-    r->allow_post = session_path || action_path;
+    r->allow_post = session_path || pin_session_path || action_path;
 
-    if (!(page || health || challenge_path || session_path || dashboard_path || action_path || lookup)) {
+    if (!(page || health || challenge_path || session_path || pin_session_path ||
+          dashboard_path || action_path || lookup)) {
         server_error(r, 404, "not_found");
         return;
     }
@@ -390,6 +462,10 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     }
     if (session_path) {
         session(api, req, r, now);
+        return;
+    }
+    if (pin_session_path) {
+        pin_session(api, req, r, now);
         return;
     }
     error = verify_http(api, req, now);

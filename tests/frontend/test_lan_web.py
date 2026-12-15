@@ -689,6 +689,48 @@ def test_preview_rules() -> None:
         assert after["rules_sha256"] == view["rules_sha256"] and after["activity"] == view["activity"]
 
 
+def test_pin_login() -> None:
+    day = (date(2026, 10, 4) - date(2020, 1, 1)).days
+    now = lan_preview.EPOCH + day * 86400
+    elapsed = 1.0
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    clock = SimpleNamespace(monotonic=lambda: elapsed, time=lambda: now)
+    with patch.object(lan_preview, "time", clock):
+        preview = Preview("normal", b"")
+        with PreviewServer(("127.0.0.1", 0), preview) as server:
+            worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .01})
+            worker.start()
+            try:
+                client = Client(server.server_port, lan_preview.DEVICE, preview.secret, wait=advance)
+                headers, _ = client.send("GET", API + "/pin-session", 405)
+                assert headers["Allow"] == "POST"
+                for bad in ({}, {"pin": "110"}, {"pin": "1234", "extra": 1}, {"pin": "12ab"}):
+                    assert json.loads(client.send("POST", API + "/pin-session", 400, body=encode(bad))[1])["error_code"] == 101
+                for attempt in range(3):
+                    resp_headers, body = client.send("POST", API + "/pin-session", 429 if attempt == 2 else 401,
+                                                     body=encode({"pin": "9999"}))
+                    payload = json.loads(body)
+                    assert payload["error_code"] == (604 if attempt == 2 else 601)
+                assert int(resp_headers["Retry-After"]) == payload["retry_after"] == 60
+                now += 60
+                login = json.loads(client.send("POST", API + "/pin-session", 200, body=encode({"pin": "123456"}))[1])
+                assert login["ok"] is True and login["device_id"] == lan_preview.DEVICE
+                assert preview.secret not in json.dumps(login)
+                client.session_id = login["session_id"]
+                client.key = bytes.fromhex(login["session_key"])
+                client.now = login["server_time"]
+                view = client.get(DASH)
+                client.action(view, "pin-add", "add_today_minutes", {"minutes": 15})
+                assert client.receipt("pin-add", "add_today_minutes")["status"] == "ok"
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+
+
 def test_preview(html: bytes, compressed: bytes) -> None:
     header = (ROOT / "net_companion" / "lan_api.h").read_text(encoding="utf-8")
     csp = re.search(r'^#define PTC_NET_CSP "([^"]+)"$', header, re.M)[1]
@@ -759,6 +801,7 @@ def test_preview(html: bytes, compressed: bytes) -> None:
             client.action(view, "scenario", kind, {field: value(view["state"])})
             assert client.receipt("scenario", kind)["status"] == "ok"
             assert not client.get(DASH)["state"]["restriction_reasons"][scenario]
+    test_pin_login()
     test_preview_rules()
 
 

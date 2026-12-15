@@ -55,6 +55,39 @@ bool ptc_remote_port_valid(uint32_t port)
     return port >= 1024u && port <= 65535u;
 }
 
+bool ptc_remote_pin_valid(const char *pin)
+{
+    size_t len = 0;
+    if (!pin) return false;
+    while (pin[len]) {
+        if (len == PTC_REMOTE_PIN_MAX_LEN || pin[len] < '0' || pin[len] > '9') return false;
+        ++len;
+    }
+    return len >= PTC_REMOTE_PIN_MIN_LEN;
+}
+
+static void clear_secret_bytes(void *buffer, size_t size)
+{
+    volatile unsigned char *p = buffer;
+    while (size--) *p++ = 0;
+}
+
+bool ptc_remote_compute_pin_hash(const char *pin, const uint8_t salt[16], char out_hex[65])
+{
+    static const uint8_t domain[] = {'P', 'T', 'C', '-', 'P', 'I', 'N', '1'};
+    uint8_t msg[sizeof(domain) + 16u];
+    uint8_t digest[PTC_SHA256_DIGEST_SIZE];
+    bool ok;
+    if (!pin || !*pin || !salt || !out_hex) return false;
+    memcpy(msg, domain, sizeof(domain));
+    memcpy(msg + sizeof(domain), salt, 16u);
+    ptc_hmac_sha256((const uint8_t *)pin, strlen(pin), msg, sizeof(msg), digest);
+    ok = ptc_hex_from_random(digest, sizeof(digest), out_hex, 65u);
+    clear_secret_bytes(msg, sizeof(msg));
+    clear_secret_bytes(digest, sizeof(digest));
+    return ok;
+}
+
 bool ptc_remote_ct_equal(const uint8_t *a, const uint8_t *b, size_t len)
 {
     volatile uint8_t diff = 0;
@@ -185,19 +218,41 @@ void ptc_remote_auth_revoke_all(PtcRemoteAuthState *state)
     memset(state->nonces, 0, sizeof(state->nonces));
 }
 
+void ptc_remote_auth_revoke_pin_sessions(PtcRemoteAuthState *state)
+{
+    size_t i;
+    if (!state) return;
+    for (i = 0; i < PTC_REMOTE_SESSION_SLOTS; ++i) {
+        if (state->sessions[i].from_pin) memset(&state->sessions[i], 0, sizeof(state->sessions[i]));
+    }
+}
+
 static int64_t deadline(int64_t now, int64_t ttl)
 {
     return now > INT64_MAX - ttl ? INT64_MAX : now + ttl;
+}
+
+static int64_t remaining_seconds(int64_t until, int64_t now)
+{
+    uint64_t remaining;
+    if (now >= until) return 0;
+    remaining = (uint64_t)until - (uint64_t)now;
+    return remaining > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)remaining;
 }
 
 bool ptc_remote_auth_is_locked(const PtcRemoteAuthState *state, int64_t now, int64_t *retry_after_out)
 {
     bool locked = state && state->failed_attempts >= PTC_REMOTE_MAX_AUTH_FAILURES &&
         now < state->locked_until;
-    if (retry_after_out) {
-        uint64_t remaining = locked ? (uint64_t)state->locked_until - (uint64_t)now : 0u;
-        *retry_after_out = remaining > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)remaining;
-    }
+    if (retry_after_out) *retry_after_out = locked ? remaining_seconds(state->locked_until, now) : 0;
+    return locked;
+}
+
+bool ptc_remote_auth_pin_is_locked(const PtcRemoteAuthState *state, int64_t now, int64_t *retry_after_out)
+{
+    bool locked = state && state->pin_failed_attempts >= PTC_REMOTE_PIN_LOCK_THRESHOLD &&
+        now < state->pin_locked_until;
+    if (retry_after_out) *retry_after_out = locked ? remaining_seconds(state->pin_locked_until, now) : 0;
     return locked;
 }
 
@@ -299,6 +354,81 @@ PtcErrorCode ptc_remote_auth_exchange_session(PtcRemoteAuthState *state,
     state->failed_attempts = 0;
     memcpy(session_id_out, session.id, sizeof(session.id));
     if (expires_at_out) *expires_at_out = session.expires_at;
+    return PTC_ERR_OK;
+}
+
+static PtcErrorCode record_pin_failure(PtcRemoteAuthState *state, int64_t now, int64_t *retry_after)
+{
+    static const int64_t delays[] = {60, 300, 900, 1800};
+    unsigned int step;
+    int64_t delay;
+    if (state->pin_failed_attempts < 1000u) ++state->pin_failed_attempts;
+    if (state->pin_failed_attempts < PTC_REMOTE_PIN_LOCK_THRESHOLD) return PTC_ERR_REMOTE_AUTH_INVALID;
+    step = state->pin_failed_attempts - PTC_REMOTE_PIN_LOCK_THRESHOLD;
+    if (step >= sizeof(delays) / sizeof(delays[0])) step = (unsigned int)(sizeof(delays) / sizeof(delays[0]) - 1u);
+    delay = delays[step];
+    state->pin_locked_until = deadline(now, delay);
+    if (retry_after) *retry_after = remaining_seconds(state->pin_locked_until, now);
+    return PTC_ERR_REMOTE_AUTH_LOCKED;
+}
+
+PtcErrorCode ptc_remote_auth_create_pin_session(PtcRemoteAuthState *state,
+    const char *expected_pin_hash_hex, const uint8_t pin_salt[16], int64_t device_cooldown_until,
+    const char *pin, int64_t now, const uint8_t rand_bytes[48], char session_id_out[33],
+    char session_key_hex_out[65], int64_t *expires_at_out, int64_t *retry_after_out)
+{
+    PtcRemoteSession session = {0};
+    char actual_hash[65];
+    int64_t mem_rem = 0, dev_rem = 0, rem;
+    size_t i, slot = PTC_REMOTE_SESSION_SLOTS, first_pin = PTC_REMOTE_SESSION_SLOTS, pin_count = 0;
+    if (retry_after_out) *retry_after_out = 0;
+    if (!state || !hex_valid(expected_pin_hash_hex, 64u, 64u) || !pin_salt || !rand_bytes ||
+        !session_id_out || !session_key_hex_out || now > INT64_MAX - PTC_REMOTE_SESSION_TTL)
+        return PTC_ERR_BAD_REQUEST;
+    (void)ptc_remote_auth_pin_is_locked(state, now, &mem_rem);
+    dev_rem = remaining_seconds(device_cooldown_until, now);
+    rem = mem_rem > dev_rem ? mem_rem : dev_rem;
+    if (rem > 0) {
+        if (retry_after_out) *retry_after_out = rem;
+        return PTC_ERR_REMOTE_AUTH_LOCKED;
+    }
+    if (!ptc_remote_pin_valid(pin)) return PTC_ERR_BAD_REQUEST;
+    if (!ptc_remote_compute_pin_hash(pin, pin_salt, actual_hash)) return PTC_ERR_BAD_REQUEST;
+    bool matches = digest_equal(expected_pin_hash_hex, actual_hash);
+    clear_secret_bytes(actual_hash, sizeof(actual_hash));
+    if (!matches) return record_pin_failure(state, now, retry_after_out);
+
+    ptc_hex_from_random(rand_bytes, 16u, session.id, sizeof(session.id));
+    if (find_session(state, session.id, now)) return PTC_ERR_REMOTE_AUTH_INVALID;
+    memcpy(session.key, rand_bytes + 16u, sizeof(session.key));
+    if (!ptc_hex_from_random(session.key, sizeof(session.key), session_key_hex_out, 65u)) {
+        clear_secret_bytes(&session, sizeof(session));
+        return PTC_ERR_REMOTE_AUTH_INVALID;
+    }
+    session.expires_at = now + PTC_REMOTE_SESSION_TTL;
+    session.from_pin = true;
+
+    for (i = 0; i < PTC_REMOTE_SESSION_SLOTS; ++i) {
+        const PtcRemoteSession *entry = &state->sessions[i];
+        bool active = entry->id[0] && now < entry->expires_at;
+        if (!active && slot == PTC_REMOTE_SESSION_SLOTS) slot = i;
+        if (active && entry->from_pin) {
+            if (first_pin == PTC_REMOTE_SESSION_SLOTS) first_pin = i;
+            ++pin_count;
+        }
+    }
+    /* Cap PIN sessions so temporary browser logins cannot evict paired devices. */
+    if (pin_count >= PTC_REMOTE_PIN_SESSION_SLOTS) slot = first_pin;
+    else if (slot == PTC_REMOTE_SESSION_SLOTS)
+        slot = first_pin < PTC_REMOTE_SESSION_SLOTS ? first_pin : 0u;
+    memmove(&state->sessions[slot], &state->sessions[slot + 1u],
+        (PTC_REMOTE_SESSION_SLOTS - slot - 1u) * sizeof(session));
+    state->sessions[PTC_REMOTE_SESSION_SLOTS - 1u] = session;
+    state->pin_failed_attempts = 0;
+    state->pin_locked_until = 0;
+    memcpy(session_id_out, session.id, sizeof(session.id));
+    if (expires_at_out) *expires_at_out = session.expires_at;
+    clear_secret_bytes(&session, sizeof(session));
     return PTC_ERR_OK;
 }
 

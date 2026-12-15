@@ -89,6 +89,52 @@ bool ptc_net_load_identity(PtcStorage *storage, const char *app_root, PtcNetIden
     return ok;
 }
 
+static bool decode_fixed_hex(const char *text, size_t byte_len, uint8_t *out)
+{
+    size_t i;
+    if (!text || strlen(text) != byte_len * 2u) return false;
+    for (i = 0; i < byte_len; ++i) {
+        int hi = json_hex_digit((unsigned char)text[i * 2u]);
+        int lo = json_hex_digit((unsigned char)text[i * 2u + 1u]);
+        if (hi < 0 || lo < 0) return false;
+        if (out) out[i] = (uint8_t)(hi * 16 + lo);
+    }
+    return true;
+}
+
+bool ptc_net_load_pin_auth(PtcStorage *storage, const char *app_root, PtcNetPinAuth *out)
+{
+    static const char *const names[] = {"version", "pin_hash", "pin_salt", "hash", "cooldown_until"};
+    char path[320], text[1024], hash_name[24];
+    JsonSpan fields[5];
+    PtcNetPinAuth auth = {0};
+    uint64_t version;
+    int64_t cooldown = 0;
+    bool ok = false;
+    if (!out) return false;
+    *out = (PtcNetPinAuth){0};
+    if (!storage || !app_root || !net_path(path, app_root, "auth.json")) return false;
+    if (storage->vtable->read_text(storage, path, text, sizeof(text)) &&
+        net_json_fields(text, names, fields, 5, false) &&
+        json_uint64(fields[0], &version) && version == 1 &&
+        net_json_string(fields[3], hash_name, sizeof(hash_name)) &&
+        strcmp(hash_name, "hmac-sha256") == 0 &&
+        net_json_string(fields[1], auth.pin_hash, sizeof(auth.pin_hash)) &&
+        net_json_string(fields[2], auth.pin_salt_hex, sizeof(auth.pin_salt_hex)) &&
+        decode_fixed_hex(auth.pin_hash, 32u, NULL) &&
+        decode_fixed_hex(auth.pin_salt_hex, sizeof(auth.pin_salt), auth.pin_salt) &&
+        (!fields[4].start || (json_int64(fields[4], &cooldown) && cooldown >= 0))) {
+        auth.cooldown_until = cooldown;
+        *out = auth;
+        ok = true;
+    }
+    volatile char *clear_text = text;
+    volatile uint8_t *clear_auth = (volatile uint8_t *)&auth;
+    for (size_t i = 0; i < sizeof(text); ++i) clear_text[i] = 0;
+    for (size_t i = 0; i < sizeof(auth); ++i) clear_auth[i] = 0;
+    return ok;
+}
+
 static void json_quote(PtcNetJson *json, const char *value)
 {
     net_json_put(json, "\"");

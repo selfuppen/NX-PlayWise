@@ -3,6 +3,7 @@
 
   const API = "/api/v1";
   const PAIRING_KEY = "playwise.lan.pairing.v1";
+  const PIN_SESSION_KEY = "playwise.lan.pin-session.v1";
   const PREFS_KEY = "playwise.lan.prefs.v1";
   const STALE_MS = 120000;
   const themes = ["slate", "paper", "teal", "dusk"];
@@ -117,6 +118,71 @@
       typeof value.remote_secret === "string" && /^[a-f\d]{32,64}$/i.test(value.remote_secret);
   }
 
+  function activeDeviceId() {
+    return pairing?.device_id ?? (session?.fromPin ? session.deviceId : null);
+  }
+
+  function hasAuth() {
+    return Boolean(pairing || session?.fromPin);
+  }
+
+  function clearPinSession() {
+    try {
+      sessionStorage.removeItem(PIN_SESSION_KEY);
+    } catch {
+      // Ignore unavailable sessionStorage.
+    }
+  }
+
+  function savePinSession() {
+    if (!session?.fromPin) return;
+    try {
+      sessionStorage.setItem(PIN_SESSION_KEY, JSON.stringify({
+        device_id: session.deviceId,
+        id: session.id,
+        key_hex: toHex(session.key),
+        expiresAt: session.expiresAt,
+        seq: session.seq,
+        clockOffsetSec
+      }));
+    } catch {
+      // Keep the temporary session in memory if sessionStorage is unavailable.
+    }
+  }
+
+  function loadPinSession() {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(PIN_SESSION_KEY));
+      if (!value || typeof value.device_id !== "string" || !/^[a-z\d_-]{1,32}$/i.test(value.device_id) ||
+          typeof value.id !== "string" || !/^[a-f\d]{32}$/i.test(value.id) ||
+          typeof value.key_hex !== "string" || !/^[a-f\d]{64}$/i.test(value.key_hex) ||
+          !Number.isSafeInteger(value.expiresAt) || !Number.isSafeInteger(value.seq) || value.seq < 0 ||
+          typeof value.clockOffsetSec !== "number" || !Number.isFinite(value.clockOffsetSec)) {
+        clearPinSession();
+        return null;
+      }
+      if (wallTime() + value.clockOffsetSec >= value.expiresAt - 2) {
+        clearPinSession();
+        return null;
+      }
+      clockOffsetSec = value.clockOffsetSec;
+      return {id: value.id, expiresAt: value.expiresAt, seq: value.seq,
+        key: fromHex(value.key_hex), fromPin: true, deviceId: value.device_id};
+    } catch {
+      return null;
+    }
+  }
+
+  function expirePinSession(notify = true) {
+    clearPinSession();
+    session = snapshot = pending = receipt = null;
+    policyActions = {};
+    ruleEntries = {};
+    maintenance = false;
+    connection = "unpaired";
+    if (notify) notice = {key: "pinSessionExpired", tone: "warning"};
+  }
+
   function readPairing() {
     const params = new URLSearchParams(location.hash.slice(1));
     if (["device_id", "remote_secret", "d", "k"].some(key => params.has(key))) {
@@ -188,13 +254,24 @@
 
   async function signedRequest(method, path, action) {
     // An explicit auth rejection precedes enqueue. A missing response does not.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        if (!session || wallTime() + clockOffsetSec >= session.expiresAt - 2) await handshake();
-      } catch (error) {
-        if (attempt === 0 && error.status === 401 && error.code === 602) continue;
-        error.beforeSubmit = true;
-        throw error;
+    const maxAttempts = pairing ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      if (!pairing) {
+        if (!session?.fromPin || wallTime() + clockOffsetSec >= session.expiresAt - 2) {
+          expirePinSession();
+          const expired = new ApiError(401, {error_code: 600, reason: "remote_auth_required"});
+          expired.beforeSubmit = true;
+          expired.pinExpired = true;
+          throw expired;
+        }
+      } else {
+        try {
+          if (!session || wallTime() + clockOffsetSec >= session.expiresAt - 2) await handshake();
+        } catch (error) {
+          if (attempt === 0 && error.status === 401 && error.code === 602) continue;
+          error.beforeSubmit = true;
+          throw error;
+        }
       }
       const timestamp = Math.floor(wallTime() + clockOffsetSec);
       const httpNonce = randomHex(8);
@@ -202,8 +279,10 @@
       if (action) {
         let actionNonce;
         do { actionNonce = randomHex(8); } while (actionNonce === httpNonce);
-        body = buildSignedActionBody(session.key, {device_id: pairing.device_id,
-          request_id: action.payload.request_id, timestamp, nonce: actionNonce, seq: ++session.seq,
+        const seq = ++session.seq;
+        if (session.fromPin) savePinSession();
+        body = buildSignedActionBody(session.key, {device_id: activeDeviceId(),
+          request_id: action.payload.request_id, timestamp, nonce: actionNonce, seq,
           expected_day_index: action.day, expected_rules_sha256: action.hash}, action.payload);
       }
       try {
@@ -215,6 +294,11 @@
         });
       } catch (error) {
         if (sessionRejected(error)) {
+          if (!pairing) {
+            expirePinSession();
+            error.pinExpired = true;
+            throw error;
+          }
           session = null;
           if (attempt === 0) continue;
         }
@@ -224,6 +308,10 @@
   }
 
   function reportError(error) {
+    if (error.pinExpired) {
+      notice = {key: "pinSessionExpired", tone: "warning"};
+      return "pinSessionExpired";
+    }
     if (error.code === 604) {
       const seconds = Number.isFinite(error.retryAfter) ? error.retryAfter : 60;
       lockUntil = performance.now() + Math.max(1, seconds) * 1000;
@@ -237,7 +325,7 @@
 
   async function readDashboard() {
     const {data} = await signedRequest("GET", API + "/dashboard");
-    if (!data.ok || !data.state || data.remote?.device_id !== pairing.device_id) {
+    if (!data.ok || !data.state || data.remote?.device_id !== activeDeviceId()) {
       throw new ApiError(503);
     }
     updateClock(data.remote);
@@ -258,7 +346,7 @@
     try {
       await readDashboard();
     } catch (error) {
-      connection = "disconnected";
+      connection = error.pinExpired ? "unpaired" : "disconnected";
       reportError(error);
     } finally {
       busy = false;
@@ -267,7 +355,7 @@
   }
 
   function canConnect() {
-    return Boolean(cryptoReady && pairing && performance.now() >= lockUntil);
+    return Boolean(cryptoReady && hasAuth() && performance.now() >= lockUntil);
   }
 
   function canAct() {
@@ -566,7 +654,8 @@
     if (seconds) setText("lock", t("error604", {seconds}));
     $("refresh").disabled = !canConnect() || busy;
     $("pair-submit").disabled = !cryptoReady || busy || seconds > 0;
-    $("forget").disabled = !pairing || busy;
+    $("pin-submit").disabled = !cryptoReady || busy || seconds > 0;
+    $("forget").disabled = !hasAuth() || busy;
     $("check-receipt").disabled = !canConnect() || busy;
     const locked = !canAct();
     $("action-fields").disabled = $("limit-fields").disabled = locked;
@@ -593,10 +682,13 @@
     $("self-test").hidden = cryptoReady;
     $("random").hidden = !randomStatus.fallback;
     $("storage").hidden = !storageUnavailable;
-    $("welcome").hidden = Boolean(pairing);
+    $("welcome").hidden = hasAuth();
     $("dashboard").hidden = !snapshot;
     $("disabled").hidden = !snapshot?.disable_flag_present;
-    setText("connected-device", pairing?.device_id ?? "");
+    setText("connected-device", activeDeviceId() ?? "");
+    const forgetKey = !pairing && session?.fromPin ? "logoutTemp" : "forget";
+    $("forget").dataset.i18n = forgetKey;
+    setText("forget", t(forgetKey));
     setText("connection-label", t(connection));
     $("connection").dataset.tone = {connected: "success", connecting: "accent", disconnected: "warning"}[connection] ?? "";
     setText("refresh-label", t(busy && !pending ? "refreshing" : "refresh"));
@@ -669,7 +761,7 @@
     try {
       await readDashboard();
     } catch (error) {
-      connection = "disconnected";
+      if (!error.pinExpired) connection = "disconnected";
       reportError(error);
     }
   }
@@ -697,8 +789,8 @@
           pending = null;
           const key = error.code === 101 && type === "set_today_limit" && payload.minutes === 0
             ? "zeroLimit" : reportError(error);
-          receipt = {type, key};
-          if (sessionRejected(error)) connection = "disconnected";
+          receipt = error.pinExpired ? null : {type, key};
+          if (sessionRejected(error) && !error.pinExpired) connection = "disconnected";
           if (error.code === 606 || error.code === 103) {
             if (error.code === 606) flagRuleConflict(action);
             connection = "disconnected";
@@ -719,7 +811,7 @@
       await finishAction(action, result ?? await pollReceipt(action));
     } catch (error) {
       reportError(error);
-      receipt = {type, key: "receiptUnknown"};
+      receipt = error.pinExpired ? null : {type, key: "receiptUnknown"};
     } finally {
       busy = false;
       render();
@@ -737,7 +829,7 @@
       await finishAction(action, await pollReceipt(action, true));
     } catch (error) {
       reportError(error);
-      receipt = {type: action.payload.type, key: "receiptUnknown"};
+      receipt = error.pinExpired ? null : {type: action.payload.type, key: "receiptUnknown"};
     } finally {
       busy = false;
       render();
@@ -747,7 +839,10 @@
   function resetPairing(value) {
     $("custom-minutes").value = "15";
     $("limit-minutes").value = "";
+    $("pin-input").value = "";
+    $("pin-error").hidden = true;
     expandedDays.clear();
+    clearPinSession();
     pairing = value;
     session = snapshot = receipt = pending = notice = null;
     policyActions = {};
@@ -759,6 +854,63 @@
     connection = value ? "connecting" : "unpaired";
     save(PAIRING_KEY, pairing);
     render();
+  }
+
+  async function submitPinLogin(event) {
+    event.preventDefault();
+    if ($("pin-submit").disabled || busy) return;
+    const field = $("pin-input");
+    const pin = field.value.trim();
+    if (!/^\d{4,64}$/.test(pin)) {
+      $("pin-error").hidden = false;
+      setText("pin-error", t("invalidPin"));
+      field.focus();
+      return;
+    }
+    field.value = "";
+    busy = true;
+    notice = null;
+    $("pin-error").hidden = true;
+    render();
+    try {
+      const started = wallTime();
+      const {data} = await request("POST", API + "/pin-session", JSON.stringify({pin}));
+      if (typeof data.device_id !== "string" || !/^[a-z\d_-]{1,32}$/i.test(data.device_id) ||
+          !/^[a-f\d]{32}$/i.test(data.session_id) || !/^[a-f\d]{64}$/i.test(data.session_key) ||
+          !Number.isSafeInteger(data.expires_at)) {
+        throw new ApiError(503);
+      }
+      updateClock(data, started);
+      session = {id: data.session_id, expiresAt: data.expires_at, seq: 0,
+        key: fromHex(data.session_key), fromPin: true, deviceId: data.device_id};
+      savePinSession();
+      connection = "connecting";
+      await readDashboard();
+    } catch (error) {
+      clearPinSession();
+      session = snapshot = null;
+      connection = "unpaired";
+      if (error.code === 601) {
+        $("pin-error").hidden = false;
+        setText("pin-error", t("pinWrong"));
+      } else if (error.code === 101) {
+        $("pin-error").hidden = false;
+        setText("pin-error", t("invalidPin"));
+      } else if (error.status === 503 && error.message === "pin_login_unavailable") {
+        $("pin-error").hidden = false;
+        setText("pin-error", t("pinUnavailable"));
+      } else if (error.code === 604) {
+        reportError(error);
+        const seconds = Math.max(1, Math.ceil((lockUntil - performance.now()) / 1000));
+        $("pin-error").hidden = false;
+        setText("pin-error", t("error604", {seconds}));
+      } else {
+        reportError(error);
+      }
+    } finally {
+      busy = false;
+      render();
+    }
   }
 
   function showDialog(dialog) {
@@ -1455,6 +1607,13 @@
     save(PREFS_KEY, prefs);
     applyPrefs();
   });
+  $("toggle-pin").addEventListener("click", () => {
+    const field = $("pin-input");
+    field.type = field.type === "password" ? "text" : "password";
+    $("toggle-pin").dataset.i18n = field.type === "text" ? "pinHide" : "pinShow";
+    setText("toggle-pin", t($("toggle-pin").dataset.i18n));
+  });
+  $("pin-form").addEventListener("submit", submitPinLogin);
   $("pair-open").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => closeDialog($("settings-drawer")));
   $("settings-drawer").addEventListener("close", () => { $("remote-secret").value = ""; });
@@ -1545,7 +1704,13 @@
   }
   pairing = readPairing();
   try { cryptoReady = selfTestCrypto(); } catch { cryptoReady = false; }
-  if (pairing) connection = cryptoReady ? "connecting" : "disconnected";
+  if (pairing) {
+    clearPinSession();
+    connection = cryptoReady ? "connecting" : "disconnected";
+  } else {
+    session = loadPinSession();
+    if (session) connection = cryptoReady ? "connecting" : "disconnected";
+  }
   applyPrefs();
   setInterval(() => {
     renderStatus();

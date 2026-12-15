@@ -41,6 +41,7 @@ enum {
     PTC_NET_CONFIG_REBIND = 1u,
     PTC_NET_CONFIG_REVOKED = 2u,
     PTC_NET_CONFIG_UNAVAILABLE = 4u,
+    PTC_NET_CONFIG_PIN_REVOKED = 8u,
 };
 
 typedef struct {
@@ -50,8 +51,10 @@ typedef struct {
     void *backend;
     PtcNetConfig config;
     PtcNetIdentity identity;
+    PtcNetPinAuth pin_auth;
     PtcRemoteAuthState auth;
     bool identity_ready;
+    bool pin_auth_ready;
     bool backend_ready;
     bool quiescing;
     PtcNetSnapshotScratch snapshot;

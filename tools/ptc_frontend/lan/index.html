@@ -52,13 +52,24 @@
         <svg viewBox="0 0 44 36"><rect x="2" y="10" width="40" height="24" rx="9" fill="currentColor"/><path d="M14 11a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/><path d="M9 22h8m-4-4v8" stroke="var(--on-accent)" stroke-width="2.8" stroke-linecap="round"/><circle cx="29" cy="24" r="2.5" fill="#78ffcf"/><circle cx="34" cy="19" r="2.5" fill="#ffd268"/></svg>
       </div>
       <h1 data-i18n="welcome">连接你的 Switch</h1>
-      <p data-i18n="welcomeHelp">打开 Switch 上显示的局域网配对链接，或手动输入设备 ID 和远程密钥。</p>
+      <p data-i18n="welcomeHelp">输入家长 PIN 临时管理，或打开 Switch 上的局域网配对链接。</p>
       <div class="welcome-badges" aria-hidden="true">
         <span class="badge" data-tone="accent" data-i18n="welcomeFeatureLocal">局域网直连</span>
         <span class="badge" data-tone="success" data-i18n="welcomeFeatureSigned">会话双向验签</span>
         <span class="badge" data-tone="night" data-i18n="welcomeFeatureOffline">零外部请求</span>
       </div>
-      <button type="button" id="pair-open" class="primary" data-i18n="settings">配对与设置</button>
+      <form id="pin-form" class="pin-form" novalidate>
+        <label for="pin-input" data-i18n="pinLabel">家长 PIN</label>
+        <div class="input-row">
+          <input id="pin-input" type="password" inputmode="numeric" minlength="4" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="button" id="toggle-pin" data-i18n="pinShow">显示</button>
+        </div>
+        <p id="pin-error" class="form-error" role="alert" hidden></p>
+        <button type="submit" id="pin-submit" class="primary" data-i18n="pinSubmit">验证 PIN 登录</button>
+        <p class="quiet pin-hint" data-i18n="pinHint">临时会话仅在当前标签页有效（最长 15 分钟），需至少 4 位数字 PIN。</p>
+      </form>
+      <p class="quiet welcome-divider" data-i18n="welcomeOrPair">或者使用二维码 / 远程密钥长期配对</p>
+      <button type="button" id="pair-open" data-i18n="settings">配对与设置</button>
     </section>
     <div class="dashboard" id="dashboard" hidden>
       <nav class="view-switch" data-label="dashboardViews">

@@ -512,6 +512,93 @@ static void test_action_validation(const uint8_t lan[32])
     assert(verify_action(&state, &s, envelope, &out) == PTC_ERR_REMOTE_AUTH_REQUIRED);
 }
 
+static void decode_hex32(const char *hex, uint8_t out[32])
+{
+    unsigned int i;
+    for (i = 0; i < 32u; ++i) {
+        unsigned int byte = 0;
+        assert(sscanf(hex + i * 2u, "%2x", &byte) == 1);
+        out[i] = (uint8_t)byte;
+    }
+}
+
+static void test_pin_session(const uint8_t lan[32])
+{
+    static const uint8_t salt[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    static const char max_pin[65] = "0123456789012345678901234567890123456789012345678901234567890123";
+    static const char over_pin[66] = "01234567890123456789012345678901234567890123456789012345678901234";
+    static const int64_t lock_steps[] = {60, 300, 900, 1800, 1800};
+    PtcRemoteAuthState state;
+    char pin_hash[65], key_hex[65], sig[65];
+    uint8_t rand_bytes[48];
+    Session paired[2], pin_s[3];
+    int64_t now = NOW, expires = 0, retry = 0;
+    unsigned int i;
+
+    assert(!ptc_remote_pin_valid(NULL) && !ptc_remote_pin_valid("") && !ptc_remote_pin_valid("110") &&
+        !ptc_remote_pin_valid("123") && !ptc_remote_pin_valid("12a4") && !ptc_remote_pin_valid(over_pin));
+    assert(ptc_remote_pin_valid("1234") && ptc_remote_pin_valid(max_pin));
+    assert(!ptc_remote_compute_pin_hash("", salt, pin_hash));
+    assert(ptc_remote_compute_pin_hash("1234", salt, pin_hash));
+    assert(strlen(pin_hash) == 64u);
+
+    ptc_remote_auth_init(&state);
+    for (i = 0; i < sizeof(rand_bytes); ++i) rand_bytes[i] = (uint8_t)(0x20u + i);
+    assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "110", now, rand_bytes,
+        pin_s[0].id, key_hex, &expires, &retry) == PTC_ERR_BAD_REQUEST);
+    assert(state.pin_failed_attempts == 0 && retry == 0);
+
+    for (i = 0; i < 2u; ++i) {
+        assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "9999", now, rand_bytes,
+            pin_s[0].id, key_hex, &expires, &retry) == PTC_ERR_REMOTE_AUTH_INVALID && retry == 0);
+    }
+    for (i = 0; i < sizeof(lock_steps) / sizeof(lock_steps[0]); ++i) {
+        assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "9999", now, rand_bytes,
+            pin_s[0].id, key_hex, &expires, &retry) == PTC_ERR_REMOTE_AUTH_LOCKED);
+        assert(retry == lock_steps[i]);
+        assert(ptc_remote_auth_pin_is_locked(&state, now + lock_steps[i] - 1, &retry) && retry == 1);
+        assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "1234",
+            now + lock_steps[i] - 1, rand_bytes, pin_s[0].id, key_hex, &expires, &retry) ==
+            PTC_ERR_REMOTE_AUTH_LOCKED && retry == 1);
+        /* Independent PIN lockout must not lock out paired remote_secret handshakes. */
+        paired[0] = open_session(&state, lan, (unsigned char)(10u + i), now + lock_steps[i] - 1);
+        assert(paired[0].id[0] != '\0');
+        now += lock_steps[i];
+    }
+
+    assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, now + 120, "1234", now, rand_bytes,
+        pin_s[0].id, key_hex, &expires, &retry) == PTC_ERR_REMOTE_AUTH_LOCKED && retry == 120);
+    now += 120;
+    assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "1234", now, rand_bytes,
+        pin_s[0].id, key_hex, &expires, &retry) == PTC_ERR_OK);
+    assert(state.pin_failed_attempts == 0 && state.pin_locked_until == 0 && expires == now + PTC_REMOTE_SESSION_TTL);
+    decode_hex32(key_hex, pin_s[0].key);
+    assert(ptc_remote_compute_http_signature(pin_s[0].key, "GET", PATH, now, NONCE, NULL, 0, sig));
+    assert(ptc_remote_auth_verify_http(&state, pin_s[0].id, "GET", PATH, now, NONCE, NULL, 0, sig, now, NULL) ==
+        PTC_ERR_OK);
+
+    ptc_remote_auth_init(&state);
+    paired[0] = open_session(&state, lan, 1, now);
+    paired[1] = open_session(&state, lan, 2, now);
+    for (i = 0; i < 3u; ++i) {
+        rand_bytes[0] = (uint8_t)(0x40u + i);
+        assert(ptc_remote_auth_create_pin_session(&state, pin_hash, salt, 0, "1234", now, rand_bytes,
+            pin_s[i].id, key_hex, &expires, &retry) == PTC_ERR_OK);
+        decode_hex32(key_hex, pin_s[i].key);
+    }
+    assert(verify_empty_http(&state, &pin_s[0], now, "0000000000000010", now) == PTC_ERR_REMOTE_AUTH_REQUIRED);
+    assert(verify_empty_http(&state, &pin_s[1], now, "0000000000000011", now) == PTC_ERR_OK);
+    assert(verify_empty_http(&state, &pin_s[2], now, "0000000000000012", now) == PTC_ERR_OK);
+    assert(verify_empty_http(&state, &paired[0], now, "0000000000000013", now) == PTC_ERR_OK);
+    assert(verify_empty_http(&state, &paired[1], now, "0000000000000014", now) == PTC_ERR_OK);
+
+    ptc_remote_auth_revoke_pin_sessions(&state);
+    assert(verify_empty_http(&state, &pin_s[1], now, "0000000000000015", now) == PTC_ERR_REMOTE_AUTH_REQUIRED);
+    assert(verify_empty_http(&state, &pin_s[2], now, "0000000000000016", now) == PTC_ERR_REMOTE_AUTH_REQUIRED);
+    assert(verify_empty_http(&state, &paired[0], now, "0000000000000017", now) == PTC_ERR_OK);
+    assert(verify_empty_http(&state, &paired[1], now, "0000000000000018", now) == PTC_ERR_OK);
+}
+
 int main(void)
 {
     uint8_t lan[32];
@@ -522,6 +609,7 @@ int main(void)
     test_raw_member();
     test_action_allowlist(lan);
     test_action_validation(lan);
+    test_pin_session(lan);
     puts("PASS: remote auth");
     return 0;
 }

@@ -179,4 +179,61 @@ export async function runSmoke(browser, links, errors) {
   assert.ok(await page.locator("#save-rule").isDisabled());
   await page.close();
   console.log("PASS disabled controls and rule save");
+
+  await checkPinLogin(browser, links, errors);
+}
+
+async function checkPinLogin(browser, links, errors) {
+  const origin = new URL(links.normal).origin;
+  const page = await browser.newPage({viewport: {width: 390, height: 844}, serviceWorkers: "block"});
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    errors.push("unexpected origin");
+    return route.abort();
+  });
+  await page.goto(origin + "/");
+  await page.locator("#welcome").waitFor();
+  assert.ok(await page.locator("#dashboard").isHidden());
+
+  await page.locator("#pin-input").fill("110");
+  await page.locator("#pin-submit").click();
+  await page.locator("#pin-error").filter({hasText: "4–64"}).waitFor();
+
+  await page.locator("#pin-input").fill("9999");
+  const [wrong] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/pin-session"),
+    page.locator("#pin-submit").click(),
+  ]);
+  assert.equal(wrong.status(), 401);
+  await page.locator("#pin-error").filter({hasText: "PIN 不正确"}).waitFor();
+
+  await page.locator("#pin-input").fill("123456");
+  const [ok, dash] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/pin-session"),
+    page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/dashboard"),
+    page.locator("#pin-submit").click(),
+  ]);
+  assert.equal(ok.status(), 200);
+  assert.equal(dash.status(), 200);
+  await page.locator("#dashboard").waitFor();
+  assert.ok(await page.locator("#welcome").isHidden());
+  assert.equal(await page.locator("#connected-device").innerText(), "preview-switch");
+  assert.ok(await page.evaluate(() => localStorage.getItem("playwise.lan.pairing.v1") === null));
+  assert.ok(await page.evaluate(() => sessionStorage.getItem("playwise.lan.pin-session.v1") !== null));
+
+  const balance = Number(await page.locator("#balance").innerText());
+  await page.reload();
+  await page.locator("#dashboard").waitFor();
+  await submit(page, add, "add_today_minutes");
+  assert.equal(await page.locator("#balance").innerText(), String(balance + 15));
+
+  await page.locator("#settings").click();
+  assert.equal(await page.locator("#forget").innerText(), "退出临时登录");
+  await page.locator("#forget").click();
+  await page.locator("#welcome").waitFor();
+  assert.ok(await page.evaluate(() => sessionStorage.getItem("playwise.lan.pin-session.v1") === null));
+  await page.close();
+  console.log("PASS welcome PIN login, sessionStorage reload, signed action and sign out");
 }

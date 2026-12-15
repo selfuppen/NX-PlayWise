@@ -345,6 +345,7 @@ class Session:
     key: bytes
     expires: int
     seq: int = 0
+    from_pin: bool = False
 
 
 @dataclass
@@ -366,6 +367,9 @@ class Preview:
         self.results: dict[str, Result] = {}
         self.guard = Lock()
         self.failed = self.locked_until = 0
+        self.pin_salt = secrets.token_bytes(16)
+        self.pin_hash = hmac.digest(b"123456", b"PTC-PIN1" + self.pin_salt, "sha256").hex()
+        self.pin_failed = self.pin_locked_until = self.device_cooldown_until = 0
         self.day = (int(time.time()) - EPOCH) // 86400
         self.minute = {"bedtime": 1270, "school": 790}.get(scenario, 720)
         self.port = 0
@@ -444,6 +448,38 @@ class Preview:
         key = bytes.fromhex(sign(self.lan_key, f"skey:{session_id}:{challenge}:{nonce}"))
         self.sessions[session_id] = Session(key, now + 900)
         return {"ok": True, "session_id": session_id, "expires_at": now + 900, "server_time": now}
+
+    def check_pin_lock(self, now: int) -> None:
+        until = max(self.pin_locked_until, self.device_cooldown_until)
+        if now < until:
+            raise ProtocolError(604, until - now)
+
+    def pin_login(self, raw: bytes, now: int) -> Json:
+        self.check_pin_lock(now)
+        body, _ = decode_object(raw)
+        pin = body.get("pin")
+        if set(body) != {"pin"} or not isinstance(pin, str) or not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 64:
+            raise ProtocolError(101)
+        actual = hmac.digest(pin.encode("ascii"), b"PTC-PIN1" + self.pin_salt, "sha256").hex()
+        if not hmac.compare_digest(actual, self.pin_hash):
+            self.pin_failed = min(1000, self.pin_failed + 1)
+            if self.pin_failed >= 3:
+                delays = (60, 300, 900, 1800)
+                self.pin_locked_until = now + delays[min(self.pin_failed - 3, len(delays) - 1)]
+                self.check_pin_lock(now)
+            raise ProtocolError(601)
+        self.pin_failed = self.pin_locked_until = 0
+        self.sessions = {key: entry for key, entry in self.sessions.items() if now < entry.expires}
+        pin_sessions = [key for key, entry in self.sessions.items() if entry.from_pin]
+        if len(pin_sessions) >= 2:
+            del self.sessions[pin_sessions[0]]
+        elif len(self.sessions) >= 4:
+            del self.sessions[pin_sessions[0] if pin_sessions else next(iter(self.sessions))]
+        session_id = secrets.token_hex(16)
+        key = secrets.token_bytes(32)
+        self.sessions[session_id] = Session(key, now + 900, from_pin=True)
+        return {"ok": True, "device_id": DEVICE, "session_id": session_id,
+                "session_key": key.hex(), "expires_at": now + 900, "server_time": now}
 
     def nonce_available(self, nonce: str, now: int) -> None:
         self.nonces = {value: until for value, until in self.nonces.items() if now <= until}
@@ -883,7 +919,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path
         app = self.server.preview
         page = path in {"/", "/index.html"}
-        post = path in {API + "/actions", API + "/session"}
+        post = path in {API + "/actions", API + "/session", API + "/pin-session"}
         known_get = path in {API + "/health", API + "/challenge", API + "/dashboard"} or path.startswith(RESULTS)
         if not (page or post or known_get):
             self.reply(404, encode({"ok": False, "reason": "not_found"}))
@@ -936,6 +972,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, app.challenge(now)
         if path == API + "/session":
             return 200, app.exchange(body, now)
+        if path == API + "/pin-session":
+            return 200, app.pin_login(body, now)
         session = app.authenticate(self.command, path, self.headers, body, now)
         if path == API + "/dashboard":
             return 200, app.dashboard(now)
@@ -967,6 +1005,10 @@ def run_c_server(executable: Path, scenario: str, page: bytes, open_browser: boo
         secret = secrets.token_hex(32)
         (root / "config.json").write_bytes(encode({"version": 1, "device_id": DEVICE, "max_add_minutes": 240}))
         (root / "credentials.json").write_bytes(encode(fixture["credentials"](secret)))
+        pin_salt = secrets.token_bytes(16)
+        pin_hash = hmac.digest(b"123456", b"PTC-PIN1" + pin_salt, "sha256").hex()
+        (root / "auth.json").write_bytes(encode({"version": 1, "pin_hash": pin_hash,
+                                                 "pin_salt": pin_salt.hex(), "hash": "hmac-sha256"}))
         (root / "web" / "index.html.gz").write_bytes(page)
         clock = fixture["NOW"] + {"school": 3660, "bedtime": 32460}.get(scenario, 0)
         if scenario == "eye_care":
