@@ -85,7 +85,7 @@ def test_bundle() -> tuple[bytes, bytes]:
         assert html.read_bytes() == first_page
         assert gzip.decompress(first_gzip) == first_page
         assert first_gzip[:3] == b"\x1f\x8b\x08" and first_gzip[4:8] == b"\0" * 4
-        assert len(first_gzip) <= 51200
+        assert len(first_gzip) <= 512 * 1024
         command(args + ["--check"], cwd)
         html.write_bytes(b"stale")
         stale = subprocess.run(args + ["--check"], cwd=cwd, capture_output=True, timeout=15)

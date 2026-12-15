@@ -360,7 +360,7 @@ fieldset { display: grid; gap: .9rem; padding: 0; border: 0; margin: .75rem 0 0;
 #dashboard > .receipt { margin-top: 0; }
 .view-switch {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .35rem;
   padding: .3rem;
   border: 1px solid var(--border);
@@ -473,6 +473,54 @@ fieldset { display: grid; gap: .9rem; padding: 0; border: 0; margin: .75rem 0 0;
 .activity time { font-size: .84rem; margin-left: auto; }
 .activity > p { margin-top: .55rem; }
 .trends { grid-column: 1 / -1; }
+#console-date { margin-top: .5rem; font-size: .82rem; color: #fff; }
+.view-switch button { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.view-switch button[aria-pressed="true"] { background: var(--bg-surface); border-color: var(--border); box-shadow: 0 2px 6px #141b3912; }
+.series { display: grid; gap: .85rem; min-width: 0; }
+.series + .series { border-top: 1px solid var(--border); padding-top: 1rem; }
+.usage-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.usage-stats div { border-radius: 14px; padding: .85rem; background: var(--bg-page); }
+.usage-stats div:first-child { background: var(--accent-soft); color: var(--accent); }
+.usage-stats dt, .usage-note, .legend { font-size: .82rem; }
+.usage-stats dd { font-size: clamp(1rem, 2vw, 1.4rem); font-weight: 750; margin-top: .2rem; }
+.usage-note { text-align: center; }
+#planner-view { display: grid; gap: .9rem; grid-template-columns: minmax(0, 1fr); }
+.month-nav, .legend { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.month-nav button { min-width: 44px; border-color: var(--border); padding: .4rem; }
+.month-nav button:not(#go-today) { font-size: 1.35rem; }
+#month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; margin-top: 1rem; text-align: center; }
+#month-grid button { display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .4rem 0; border-color: var(--border); }
+#month-grid button small { color: var(--text-secondary); font-size: .78rem; }
+#month-grid button.past { border-color: transparent; }
+#month-grid button.forecast { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+#month-grid [aria-current="date"] { box-shadow: inset 0 0 0 2px var(--accent); }
+#month-grid button[aria-pressed="true"], #month-grid button[aria-pressed="true"] small { background: var(--accent); color: var(--on-accent); }
+#month-grid button:hover { border-color: var(--accent); }
+.day-panel { display: flex; flex-direction: column; gap: 1rem; }
+#day-detail { display: grid; gap: .85rem; }
+.day-fact { display: grid; gap: .2rem; padding-bottom: .7rem; border-bottom: 1px solid var(--border); }
+.day-fact strong { font-size: 1.05rem; }
+#plan-date { margin-top: auto; }
+.timetable { grid-column: 1 / -1; }
+.legend { margin-top: .8rem; gap: 1rem; }
+.school-key::before, .bed-key::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: .2rem; margin-right: .35rem; }
+.school-key::before, .lesson { background: var(--accent); }
+.bed-key::before, .night { background: var(--success); }
+#week-timetable { margin-top: 1rem; --day-width: 3.4rem; }
+.axis { display: flex; justify-content: space-between; margin-left: var(--day-width); color: var(--text-secondary); padding-right: .45rem; }
+.schedule-row { display: grid; grid-template-columns: var(--day-width) minmax(0, 1fr); align-items: center; row-gap: .25rem; padding: .65rem .45rem .65rem 0; border-radius: 12px; }
+.schedule-row strong { text-align: center; font-size: .85rem; }
+.schedule-row.selected { background: var(--accent-soft); color: var(--accent); }
+.schedule-row small { grid-column: 2; font-size: .78rem; }
+.schedule-track { position: relative; height: 24px; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 25%), var(--bg-raised); }
+.schedule-track span { position: absolute; border-radius: 4px; height: 10px; top: 1px; }
+.schedule-track .night { top: 13px; }
+.copy-schedule { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; background: var(--bg-page); padding: .8rem; border-radius: 14px; }
+.copy-schedule > * { flex: 1 1 8rem; font-size: .86rem; }
+#palettes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+#palettes button { padding: 3px; border: 2px solid transparent; }
+#palettes button[aria-pressed="true"] { border-color: var(--accent); }
+#palettes canvas { display: block; width: 100%; border-radius: 7px; image-rendering: pixelated; }
 #trends { display: grid; gap: .75rem; margin-top: 1rem; }
 .usage-week, .usage-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; }
 .usage-week button, .usage-month button { padding: .5rem 0; border-color: transparent; display: grid; gap: .4rem; place-items: center; color: var(--accent); font-size: .88rem; }
@@ -524,12 +572,28 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
   .rule-form { grid-column: 1; grid-row: 1; }
   .rule-preview { grid-column: 2; grid-row: 1; position: sticky; top: .75rem; }
 }
+@media (min-width: 820px) {
+  #planner-view { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+  #month-grid button { min-height: 62px; }
+  .series { grid-template-columns: minmax(0, 1fr) minmax(0, 2.7fr); align-items: center; }
+  .series .card-heading { grid-column: 1 / -1; }
+  .usage-stats { grid-template-columns: 1fr; grid-row: 2 / 4; }
+  .usage-stats div { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+  .usage-stats dd { font-size: 1.08rem; margin: 0; }
+  .usage-detail { grid-column: 2; }
+}
 @media (max-width: 360px) {
   .policies, .action-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 679px) {
   .topbar-inner, .header-tools { gap: .4rem; }
+  .view-switch button { padding-inline: .2rem; font-size: .84rem; }
+  #month-grid { gap: .18rem; }
+  #month-grid button { border-radius: 9px; font-size: .87rem; }
+  #month-grid button small { font-size: .68rem; }
+  .usage-stats div { padding: .55rem; }
+  .usage-stats dt { font-size: .74rem; }
   .header-tools { display: contents; }
   .topbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .brand { grid-column: 1 / 3; }
@@ -542,6 +606,11 @@ dialog::backdrop { background: rgb(12 17 27 / 55%); }
   .drawer { margin: auto 0 0; width: 100%; max-width: none; height: auto; max-height: 92%; border-radius: 22px 22px 0 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  #today-view, #planner-view, #rules-view, #day-detail, .series, .day-row > .rule-stack { animation: reveal .24s ease-out; }
+  .usage-week .usage-bar, .schedule-track span { animation: grow .38s ease-out; transform-origin: bottom; }
+  .policy { transition: box-shadow .2s ease, border-color .2s ease; }
+  .policy:hover { box-shadow: 0 6px 20px #15153812; border-color: var(--accent); }
+  @keyframes grow { from { transform: scaleY(.1); opacity: .3; } }
   button { transition: background-color .16s, transform .16s; }
   button:enabled:active { transform: scale(.97); }
   .meter span { transition: width .45s ease; }

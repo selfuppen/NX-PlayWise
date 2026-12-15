@@ -49,7 +49,8 @@
   let policyActions = {};
   let ruleEntries = {};
   let selectedRule = "weekly";
-  let showRules = false;
+  let activeView = "today";
+  let selectedDate = null;
   let renderedRule;
   let ruleViewState;
   let usagePeriod = 7;
@@ -95,6 +96,11 @@
       element.setAttribute("aria-label", t(element.dataset.label));
     }
     for (const key of Object.keys(prefs)) $(key).value = prefs[key];
+    for (const button of $("palettes").children) {
+      button.setAttribute("aria-pressed", String(button.dataset.palette === prefs.appearance));
+      button.setAttribute("aria-label", t(button.dataset.palette));
+      drawLandscape(button.firstChild, button.dataset.palette, root.dataset.colorMode === "dark", false, false);
+    }
     render();
   }
 
@@ -227,6 +233,7 @@
       throw new ApiError(503);
     }
     updateClock(data.remote);
+    if (selectedDate === snapshot?.state.day_index) selectedDate = null;
     snapshot = data;
     snapshotAt = performance.now();
     syncRuleDrafts();
@@ -381,12 +388,11 @@
   function renderUsage() {
     const root = $("trends");
     const today = snapshot.state.day_index;
-    const data = snapshot.usage_days;
+    const data = usageSeries(snapshot);
     root.replaceChildren();
     $("week-range").setAttribute("aria-pressed", String(usagePeriod === 7));
     $("month-range").setAttribute("aria-pressed", String(usagePeriod === 30));
-    if (!dayIndexToDateStr(today) || ![data?.direct, data?.estimate].every(series => Array.isArray(series) &&
-        series.length === 30 && series.every(n => n === null || (Number.isInteger(n) && n >= 0 && n <= 1440)))) {
+    if (!dayIndexToDateStr(today) || !data) {
       root.append(element("p", "quiet", t("usageUnavailable")));
       return;
     }
@@ -398,6 +404,10 @@
         element("small", "quiet", t("knownDays", {count: known.length, days: usagePeriod}))]);
       const chart = element("div", usagePeriod === 7 ? "usage-week" : "usage-month");
       const max = Math.max(1, ...known);
+      const total = known.reduce((sum, value) => sum + value, 0);
+      const stats = element("dl", "usage-stats", [
+        ["usageTotal", total], ["usageMean", Math.round(total / known.length)], ["usagePeak", Math.max(...known)]
+      ].map(([label, value]) => element("div", "", [element("dt", "", t(label)), element("dd", "", minutes(value))])));
       const detail = element("p", "usage-detail");
       detail.setAttribute("aria-live", "polite");
       for (const [index, value] of values.entries()) {
@@ -420,9 +430,10 @@
         chart.append(button);
         if (day === today) show();
       }
-      root.append(heading, chart, detail);
+      root.append(element("section", "series", [heading, stats, chart, detail]));
     }
     if (!root.childElementCount) root.append(element("p", "quiet", t("noUsage")));
+    else root.append(element("p", "quiet usage-note", t("usageNote")));
   }
 
   function renderDashboard() {
@@ -461,6 +472,9 @@
     drawLandscape($("scene"), prefs.appearance, document.documentElement.dataset.colorMode === "dark" || flags.bedtime,
       flags.eye_care || flags.bedtime, flags.school);
     renderAddPreview();
+    const date = dayIndexToDateStr(state.day_index);
+    setText("console-date", date ? date + " · " + t("weekday" + weekdayFromDayIndex(state.day_index)) : "");
+    setText("today-quota", unlimited ? t("unlimited") : minutes(today?.minutes));
     setText("used", state.played_minutes_available ? minutes(state.played_minutes) : t("unknown"));
     setText("source", t(today?.rule_source ?? state.rule_source ?? "unknown"));
     setText("updated", formatDate(snapshot.remote.server_time, {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
@@ -506,7 +520,7 @@
     if (viewState.some((value, i) => value !== ruleViewState?.[i])) {
       ruleViewState = viewState;
       if (snapshot) renderAddPreview();
-      if (showRules && snapshot) renderRuleStatus();
+      if (activeView === "rules" && snapshot) renderRuleStatus();
     }
   }
 
@@ -673,7 +687,8 @@
     policyActions = {};
     ruleEntries = {};
     selectedRule = "weekly";
-    showRules = false;
+    activeView = "today";
+    selectedDate = null;
     maintenance = false;
     connection = value ? "connecting" : "unpaired";
     save(PAIRING_KEY, pairing);
@@ -773,12 +788,25 @@
     return dock?.dock_supported_available ? dock.dock_supported : undefined;
   }
 
+  function selectDate(day, focus = false) {
+    selectedDate = day;
+    const entry = ruleEntries.scheduled;
+    const existing = entry.draft.enabled || ruleDirty(entry);
+    setText("plan-date", t(existing ? "existingPlan" : "planDate"));
+    renderPlanner(snapshot, day, selectDate, {t, element, ruleButton, minutes, windowText, $, weekdays, language: prefs.language});
+    if (focus) $("month-grid").querySelector('[aria-pressed="true"]').focus({preventScroll: true});
+  }
+
   function renderRuleView() {
-    $("today-view").hidden = showRules;
-    $("rules-view").hidden = !showRules;
-    $("today-tab").setAttribute("aria-pressed", String(!showRules));
-    $("rules-tab").setAttribute("aria-pressed", String(showRules));
-    if (showRules && snapshot) {
+    const plannerAvailable = Boolean(dayIndexToDateStr(snapshot?.state.day_index));
+    if (activeView === "planner" && !plannerAvailable) activeView = "today";
+    for (const view of ["today", "planner", "rules"]) {
+      $(view + "-view").hidden = activeView !== view;
+      $(view + "-tab").setAttribute("aria-pressed", String(activeView === view));
+    }
+    $("planner-tab").disabled = !plannerAvailable;
+    if (activeView === "planner") selectDate(selectedDate ?? snapshot.state.day_index);
+    if (activeView === "rules" && snapshot) {
       const entry = ruleEntries[selectedRule];
       const signature = [entry, prefs.language, dockSupported()];
       if (signature.some((value, i) => value !== renderedRule?.[i])) renderRuleEditor();
@@ -832,6 +860,8 @@
     const outcome = validation.ok ? previewRuleImpact(snapshot, selectedRule, entry.draft, snapshotFresh()) : null;
     renderRulePicker();
     $("rule-draft").hidden = !dirty;
+    $("discard-draft").hidden = !dirty || entry.conflict;
+    $("discard-draft").disabled = busy || pending?.kind === selectedRule;
     $("rule-conflict").hidden = !entry.conflict;
     $("load-latest").disabled = busy || Boolean(pending?.kind === selectedRule) || !snapshotFresh();
     $("rule-fields").disabled = busy || pending?.kind === selectedRule;
@@ -1242,6 +1272,22 @@
     dock: dockEditor
   };
 
+  function copySchedule(draft) {
+    const source = element("select");
+    for (const day of weekdays) source.add(new Option(t("weekday" + day), day));
+    source.value = weekdayFromDayIndex(snapshot.state.day_index);
+    const apply = days => updateRule(() => {
+      const template = draft.days[source.value];
+      for (const day of days) {
+        draft.days[day] = Array.isArray(template) ? template.map(span => [...span]) : {...template};
+      }
+    }, true);
+    const copy = element("div", "copy-schedule", [ruleField("copyDay", source),
+      ruleButton(t("toWeekdays"), () => apply(weekdays.slice(0, 5))),
+      ruleButton(t("toWeekend"), () => apply([6, 0]))]);
+    return copy;
+  }
+
   function renderRuleEditor() {
     const entry = ruleEntries[selectedRule];
     const fields = $("rule-fields");
@@ -1250,7 +1296,9 @@
     const focusedIndex = controls().indexOf(previous);
     const sameEditor = renderedRule?.[0] === entry;
     setText("rule-title", t(ruleLabels[selectedRule]));
-    fields.replaceChildren(...ruleEditors[selectedRule](entry.draft));
+    const parts = ruleEditors[selectedRule](entry.draft);
+    if (entry.draft.days) parts.push(copySchedule(entry.draft));
+    fields.replaceChildren(...parts);
     renderedRule = [entry, prefs.language, dockSupported()];
     if (sameEditor && focusedIndex >= 0) {
       const next = controls()[focusedIndex];
@@ -1258,18 +1306,44 @@
     }
   }
 
-  for (const [id, rules] of [["today-tab", false], ["rules-tab", true]]) {
-    $(id).addEventListener("click", () => {
-      showRules = rules;
+  for (const view of ["today", "planner", "rules"]) {
+    $(view + "-tab").addEventListener("click", () => {
+      activeView = view;
       renderRuleView();
     });
   }
-  $("load-latest").addEventListener("click", () => {
-    if ($("load-latest").disabled) return;
+  $("go-today").addEventListener("click", () => selectDate(snapshot.state.day_index));
+  $("prev-month").addEventListener("click", () => selectDate(monthBounds(selectedDate).first - 1));
+  $("next-month").addEventListener("click", () => selectDate(monthBounds(selectedDate).last + 1));
+  $("month-grid").addEventListener("keydown", event => {
+    const day = dateStrToDayIndex(event.target.dataset.date);
+    const offset = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[event.key];
+    if (day === null || !Number.isInteger(offset) || event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = day + offset;
+    if (!dayIndexToDateStr(next)) return;
+    event.preventDefault();
+    selectDate(next, true);
+  });
+  for (const [id, kind] of [["edit-school", "school"], ["edit-bedtime", "bedtime"], ["plan-date", "scheduled"]]) {
+    $(id).addEventListener("click", () => {
+      const entry = ruleEntries[kind];
+      if (kind === "scheduled" && !entry.draft.enabled && !ruleDirty(entry) && !busy && pending?.kind !== kind) {
+        Object.assign(entry.draft, {enabled: true, start_day_index: selectedDate, end_day_index: selectedDate});
+        renderedRule = null;
+      }
+      selectedRule = kind;
+      activeView = "rules";
+      renderRuleView();
+      $("rule-picker").querySelector('[aria-pressed="true"]').focus();
+    });
+  }
+  function discardDraft() {
     ruleEntries[selectedRule] = ruleEntry(JSON.parse(ruleEntries[selectedRule].baseline));
     renderRuleView();
     $("rule-picker").querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
-  });
+  }
+  $("load-latest").addEventListener("click", discardDraft);
+  $("discard-draft").addEventListener("click", discardDraft);
   $("rule-form").addEventListener("submit", event => {
     event.preventDefault();
     if ($("save-rule").disabled || !canAct()) return;
@@ -1354,6 +1428,18 @@
     });
   }
 
+  for (const theme of themes) {
+    const button = ruleButton("", () => {
+      $("appearance").value = theme;
+      $("appearance").dispatchEvent(new Event("change"));
+    });
+    button.dataset.palette = theme;
+    const canvas = element("canvas");
+    canvas.width = 208;
+    canvas.height = 106;
+    button.append(canvas);
+    $("palettes").append(button);
+  }
   pairing = readPairing();
   try { cryptoReady = selfTestCrypto(); } catch { cryptoReady = false; }
   if (pairing) connection = cryptoReady ? "connecting" : "disconnected";

@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 import tools.package_remote as package_remote  # noqa: E402
 import tools.build.sync_doc_previews as sync_doc_previews  # noqa: E402
-from tools.build.build_lan_web import build_bundle  # noqa: E402
+from tools.build.build_lan_web import MAX_GZIP_BYTES, build_bundle  # noqa: E402
 from tools.build.convert_ui_previews import chunk  # noqa: E402
 
 
@@ -587,8 +587,9 @@ def check_net_addon(root: Path, manifest: dict, nsp: Path, standard_zip: Path) -
     web = root / "build/lan-web/index.html.gz"
     web.parent.mkdir()
     _, gzip_bytes = build_bundle()
-    require(len(gzip_bytes) <= 51200, "real LAN page must fit the gzip budget")
-    web.write_bytes(gzip_bytes.ljust(51200, b"\0"))
+    require(MAX_GZIP_BYTES == 512 * 1024, "LAN gzip limit must be 512 KiB")
+    require(len(gzip_bytes) <= MAX_GZIP_BYTES, "real LAN page must fit the gzip budget")
+    web.write_bytes(gzip_bytes.ljust(MAX_GZIP_BYTES, b"\0"))
     manifest_path = root / "release-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
@@ -671,7 +672,7 @@ def check_net_addon(root: Path, manifest: dict, nsp: Path, standard_zip: Path) -
 
     addon.write_bytes(first_zip)
     for data, message in (
-        (b"", "must be 1..51200 bytes"), (gzip_bytes.ljust(51201, b"\0"), "must be 1..51200 bytes"),
+        (b"", "must be 1..524288 bytes"), (gzip_bytes.ljust(MAX_GZIP_BYTES + 1, b"\0"), "must be 1..524288 bytes"),
         (b"not gzip", "invalid LAN web gzip"), (gzip_bytes[:-1], "invalid LAN web gzip"),
         (gzip.compress(b"", mtime=0), "decompresses to an empty page"),
     ):

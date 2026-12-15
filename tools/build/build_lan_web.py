@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tools" / "ptc_frontend" / "lan"
 DEFAULT_OUTPUT = ROOT / "build" / "generated" / "web" / "index.html.gz"
-MAX_GZIP_BYTES = 51200
+MAX_GZIP_BYTES = 512 * 1024
 IMPORTS = re.compile(r'^import\s+\{[^{}]*\}\s+from\s+["\'][^"\']+["\'];[ \t]*\n', re.M)
 
 
@@ -31,7 +31,7 @@ def render_page() -> bytes:
     page = (SOURCE / "index.html").read_text(encoding="utf-8")
     css = (SOURCE / "styles.css").read_text(encoding="utf-8").rstrip()
     scripts = []
-    for filename in ("crypto.js", "i18n.js", "rules_preview.js", "landscape.js", "app.js"):
+    for filename in ("crypto.js", "i18n.js", "rules_preview.js", "landscape.js", "planner.js", "app.js"):
         source = (SOURCE / filename).read_text(encoding="utf-8")
         source = re.sub(r"^export\s+", "", IMPORTS.sub("", source), flags=re.M)
         if re.search(r"^\s*(?:import|export)\b|\bimport\s*\(", source, re.M) or "</script" in source.lower():

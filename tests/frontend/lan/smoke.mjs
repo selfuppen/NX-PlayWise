@@ -1,6 +1,56 @@
 import assert from "node:assert/strict";
 import {actions, add, pairedPage, results, submit} from "./browser.mjs";
 
+async function checkPlanner(page) {
+  await page.setViewportSize({width: 768, height: 1024});
+  await page.locator("#planner-tab").click();
+  const current = page.locator('#month-grid [aria-current="date"]');
+  const today = await current.getAttribute("data-date");
+  await page.locator("#next-month").click();
+  const selected = page.locator('#month-grid [aria-pressed="true"]');
+  const first = await selected.getAttribute("data-date");
+  assert.equal(first.slice(-2), "01");
+  await page.locator("#prev-month").click();
+  assert.equal((await selected.getAttribute("data-date")).slice(0, 7), today.slice(0, 7));
+  await page.locator("#go-today").click();
+  assert.equal(await selected.getAttribute("data-date"), today);
+  await selected.press("ArrowRight");
+  assert.notEqual(await selected.getAttribute("data-date"), today);
+  await selected.press("ArrowLeft");
+  assert.equal(await selected.getAttribute("data-date"), today);
+  assert.match(await page.locator("#day-detail").innerText(), /35 分钟/);
+  assert.equal(await page.locator(".schedule-row.selected").count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator("#next-month").click();
+  await page.locator("#month-grid button").nth(2).click();
+  assert.match(await page.locator("#day-detail").innerText(), /规则预览额度/);
+  const requested = await selected.getAttribute("data-date");
+  await page.locator("#plan-date").click();
+  const dates = page.locator('#rule-fields input[type="date"]');
+  assert.deepEqual(await dates.evaluateAll(nodes => nodes.map(n => n.value)), [requested, requested]);
+  await page.locator("#planner-tab").click();
+  await page.locator("#go-today").click();
+  await page.locator("#plan-date").click();
+  assert.equal(await dates.first().inputValue(), requested, "opening a second date must preserve a draft");
+  await page.locator("#discard-draft").click();
+  assert.ok(await page.locator("#save-rule").isDisabled());
+  await page.locator("#rule-picker button").first().click();
+  const values = page.locator('.rule-row input[type="number"]');
+  await values.first().fill("77");
+  await page.locator(".copy-schedule select").selectOption("1");
+  await page.getByRole("button", {name: "应用到周末"}).click();
+  assert.deepEqual(await values.evaluateAll(nodes => nodes.map(n => n.value)), ["77", "90", "90", "90", "90", "77", "77"]);
+  await page.locator("#discard-draft").click();
+  await page.locator("#settings").click();
+  for (const palette of ["teal", "paper", "dusk", "slate"]) {
+    await page.locator('[data-palette="' + palette + '"]').click();
+    assert.equal(await page.locator("html").getAttribute("data-appearance"), palette);
+  }
+  await page.locator("#close-settings").click();
+  await page.locator("#today-tab").click();
+  await page.setViewportSize({width: 390, height: 844});
+}
+
 async function checkRecovery(page) {
   const balance = Number(await page.locator("#balance").innerText());
   const history = await page.locator("#activity-list li").count();
@@ -12,6 +62,8 @@ async function checkRecovery(page) {
   });
   await page.locator("#unlimited").click();
   await page.locator("#cancel-unlimited").click();
+  await checkPlanner(page);
+  assert.deepEqual(await page.locator(".usage-stats dd").allTextContents(), ["269 分钟", "45 分钟", "85 分钟"]);
   assert.equal(await page.locator(".usage-week button").count(), 7);
   await page.locator(".usage-week .missing").click();
   assert.match(await page.locator(".usage-detail").innerText(), /无记录/);
@@ -19,6 +71,7 @@ async function checkRecovery(page) {
   assert.match(await page.locator(".usage-detail").innerText(), /0 分钟/);
   await page.locator("#month-range").click();
   assert.equal(await page.locator(".usage-month").count(), 2);
+  assert.deepEqual(await page.locator(".usage-stats").last().locator("dd").allTextContents(), ["136 分钟", "45 分钟", "60 分钟"]);
   assert.equal(await page.locator(".usage-month button").count(), 60);
   await page.locator("#week-range").click();
   await page.locator('[data-add="30"]').click();

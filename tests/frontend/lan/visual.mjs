@@ -38,6 +38,7 @@ async function checkPreferences(page, language, mode, labels) {
 const layoutGroups = [
   ".topbar-inner", ".header-tools", ".view-switch", "#today-view", ".hero", ".facts > div",
   ".policies", ".card-heading", ".quick", ".action-grid", ".input-row", ".activity li",
+  "#planner-view", "#month-grid", ".month-nav", ".schedule-row", ".usage-stats", ".copy-schedule",
   "#rule-picker", "#rule-picker button", ".rule-workspace", ".quota-comparison", ".rule-row",
   ".rule-slot", ".rule-pair", ".rule-check", ".rule-field", ".rule-footer",
 ].join(", ");
@@ -77,7 +78,7 @@ async function checkLayout(page, width, view) {
     if (view === "rules") {
       const preview = document.querySelector(".rule-preview").getBoundingClientRect();
       const form = document.querySelector("#rule-form").getBoundingClientRect();
-      if (width === 390 ? form.top < preview.bottom - tolerance :
+      if (width < 680 ? form.top < preview.bottom - tolerance :
         preview.left < form.right - tolerance || Math.abs(preview.top - form.top) > tolerance) {
         problems.push("rule preview and form do not follow the responsive layout");
       }
@@ -151,9 +152,15 @@ async function capture(page, width, view) {
 async function renderViews(page, width, labels) {
   await showToday(page, labels);
   const today = await capture(page, width, "today");
+  await page.locator("#planner-tab").click();
+  assert.equal(await page.locator("#month-grid .forecast").count(), 7);
+  assert.equal(await page.locator("#month-grid [aria-current=date]").getAttribute("data-date"), "2026-10-20");
+  assert.equal(await page.locator(".schedule-row .lesson").count(), 7);
+  assert.equal(await page.locator(".schedule-row .night").count(), 14);
+  const planner = await capture(page, width, "planner");
   await showRules(page, labels);
   const rules = await capture(page, width, "rules");
-  return {today, rules};
+  return {today, planner, rules};
 }
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");

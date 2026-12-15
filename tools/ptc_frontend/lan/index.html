@@ -36,6 +36,7 @@
     <div class="dashboard" id="dashboard" hidden>
       <nav class="view-switch" data-label="dashboardViews">
         <button type="button" id="today-tab" aria-controls="today-view" aria-pressed="true" data-i18n="todayTab"></button>
+        <button type="button" id="planner-tab" aria-controls="planner-view" aria-pressed="false" data-i18n="plannerTab"></button>
         <button type="button" id="rules-tab" aria-controls="rules-view" aria-pressed="false" data-i18n="rulesTab"></button>
       </nav>
       <div class="dashboard" id="today-view">
@@ -44,6 +45,7 @@
         <div class="hero-main">
           <h1 id="today-title" data-i18n="today">今日总览</h1>
           <p class="badge" id="availability"></p>
+          <p id="console-date"></p>
           <ul id="reasons" class="reasons" aria-label="限制原因" data-label="reasons"></ul>
           <div class="balance"><strong id="balance"></strong><span id="balance-unit"></span></div>
           <p class="quiet" data-i18n="remaining">今日额度剩余</p>
@@ -51,12 +53,16 @@
         <div class="meter" id="quota-meter" aria-hidden="true" hidden><span></span></div>
         <dl class="facts">
           <div><dt data-i18n="used">今日已用</dt><dd id="used"></dd></div>
+          <div><dt data-i18n="daily_allowance"></dt><dd id="today-quota"></dd></div>
           <div><dt data-i18n="ruleSource">规则来源</dt><dd id="source"></dd></div>
           <div><dt data-i18n="updated">刷新时间</dt><dd id="updated"></dd></div>
         </dl>
       </section>
       <section class="card controls">
-        <h2 data-i18n="add_today_minutes">快速加时</h2>
+        <div class="card-heading">
+          <h2 data-i18n="add_today_minutes">快速加时</h2>
+          <span class="quiet" data-i18n="minuteUnit"></span>
+        </div>
         <fieldset id="action-fields">
           <div class="quick">
             <button type="button" data-add="15">+15</button>
@@ -96,6 +102,16 @@
           <button type="button" id="dock-action" disabled data-i18n="waive_dock_policy_today"></button>
         </section>
       </div>
+      <section class="card trends" aria-labelledby="trend-title">
+        <div class="card-heading">
+          <h2 id="trend-title" data-i18n="trendTitle"></h2>
+          <div class="rule-options rule-capsules">
+            <button type="button" id="week-range" data-i18n="weekRange" aria-pressed="true"></button>
+            <button type="button" id="month-range" data-i18n="monthRange" aria-pressed="false"></button>
+          </div>
+        </div>
+        <div id="trends"></div>
+      </section>
       <section class="card adjustments">
         <h2 data-i18n="set_today_limit">设置今日额度</h2>
         <fieldset id="limit-fields">
@@ -114,16 +130,37 @@
         <p class="quiet" id="no-activity" data-i18n="noActivity">暂无活动记录</p>
         <ul id="activity-list"></ul>
       </section>
-      <section class="card trends" aria-labelledby="trend-title">
-        <div class="card-heading">
-          <h2 id="trend-title" data-i18n="trendTitle"></h2>
-          <div class="rule-options rule-capsules">
-            <button type="button" id="week-range" data-i18n="weekRange" aria-pressed="true"></button>
-            <button type="button" id="month-range" data-i18n="monthRange" aria-pressed="false"></button>
+      </div>
+      <div id="planner-view" hidden>
+        <section class="card month-panel" aria-labelledby="month-title">
+          <div class="card-heading">
+            <h2 id="month-title" aria-live="polite"></h2>
+            <div class="month-nav">
+              <button type="button" id="prev-month" data-label="prevMonth">‹</button>
+              <button type="button" id="go-today" data-i18n="goToday"></button>
+              <button type="button" id="next-month" data-label="nextMonth">›</button>
+            </div>
           </div>
-        </div>
-        <div id="trends"></div>
-      </section>
+          <div id="month-grid"></div>
+          <p class="quiet legend" data-i18n="monthLegend"></p>
+        </section>
+        <section class="card day-panel" aria-labelledby="day-title">
+          <h2 id="day-title"></h2>
+          <div id="day-detail" aria-live="polite"></div>
+          <button type="button" class="primary" id="plan-date"></button>
+        </section>
+        <section class="card timetable" aria-labelledby="timetable-title">
+          <div class="card-heading">
+            <h2 id="timetable-title" data-i18n="weekTimetable"></h2>
+            <div class="rule-options">
+              <button type="button" id="edit-school" data-i18n="editSchool"></button>
+              <button type="button" id="edit-bedtime" data-i18n="editBedtime"></button>
+            </div>
+          </div>
+          <div class="legend"><span class="school-key" data-i18n="school"></span><span class="bed-key" data-i18n="bedtime"></span></div>
+          <div id="week-timetable"></div>
+          <p class="quiet legend" data-i18n="planNote"></p>
+        </section>
       </div>
       <div class="rules-view" id="rules-view" hidden>
         <section class="card rule-priority" aria-label="规则优先级" data-label="rulesPriority">
@@ -149,6 +186,7 @@
             <fieldset id="rule-fields" aria-labelledby="rule-title"></fieldset>
             <div class="rule-footer">
               <p class="form-error" id="rule-error" role="status" hidden></p>
+              <button type="button" id="discard-draft" data-i18n="discardDraft" hidden></button>
               <button type="submit" id="save-rule" class="primary" data-i18n="saveRule"></button>
             </div>
           </form>
@@ -182,6 +220,7 @@
     </form>
     <div class="preferences">
       <label for="appearance" data-i18n="appearance">配色</label>
+      <div id="palettes" role="group" data-label="themePreview"></div>
       <select id="appearance">
         <option value="slate" data-i18n="slate"></option>
         <option value="paper" data-i18n="paper"></option>
