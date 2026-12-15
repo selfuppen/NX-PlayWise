@@ -28,6 +28,11 @@
   const $ = id => document.getElementById(id);
   const setText = (id, text) => { $(id).textContent = text; };
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const activityKind = action => action === "today_add" ? "add" :
+    ["today_limit", "today_unlimited", "today_restore"].includes(action) ? "limit" :
+    ["bedtime_skip", "bedtime_skip_cleared", "school_skip", "school_skip_cleared", "eye_care_skip",
+      "daily_buffer", "offline_grant", "protection"].includes(action) ? "policy" : "rule";
   const wallTime = () => Date.now() / 1000;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let storageUnavailable = false;
@@ -99,7 +104,10 @@
     for (const button of $("palettes").children) {
       button.setAttribute("aria-pressed", String(button.dataset.palette === prefs.appearance));
       button.setAttribute("aria-label", t(button.dataset.palette));
-      drawLandscape(button.firstChild, button.dataset.palette, root.dataset.colorMode === "dark", false, false);
+      const previewCanvas = button.querySelector("canvas");
+      if (previewCanvas) drawLandscape(previewCanvas, button.dataset.palette, root.dataset.colorMode === "dark", false, false, false);
+      const label = button.querySelector(".palette-label");
+      if (label) label.textContent = t(button.dataset.palette);
     }
     render();
   }
@@ -326,6 +334,15 @@
       t("handheldRemaining", {value: !dock.undocked_limit_enabled ? t("unlimited") :
         dock.usage_available ? minutes(dock.remaining_minutes) : t("unknown")})
     ].join(" · ") : t("unknown"));
+    const dockMeter = $("dock-meter");
+    const dockTrack = dock.available && !dock.force_docked && dock.undocked_limit_enabled &&
+      dock.usage_available && positiveId(dock.undocked_daily_minutes);
+    dockMeter.hidden = !dockTrack;
+    if (dockTrack) {
+      const pct = Math.min(100, Math.max(0, Math.round(100 * (dock.remaining_minutes ?? 0) / dock.undocked_daily_minutes)));
+      dockMeter.firstElementChild.style.width = `${pct}%`;
+      dockMeter.classList.toggle("low", pct <= 20);
+    }
 
     policyActions = {
       "bedtime-action": skippedBed && !bedActive
@@ -351,11 +368,26 @@
 
   function renderEyeCountdown() {
     const eye = snapshot?.state.eye_care;
-    if (!eye) return setText("eye-detail", t("unknown"));
+    const meter = $("eye-meter");
+    if (!eye) {
+      meter.hidden = true;
+      return setText("eye-detail", t("unknown"));
+    }
     const seconds = snapshotFresh() ? eyeSeconds() : null;
     if (eye.phase === "resting") {
       const value = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : t("unknown");
+      const totalSeconds = positiveId(eye.rest_minutes) ? eye.rest_minutes * 60 : 0;
+      meter.hidden = !(seconds !== null && totalSeconds > 0);
+      if (!meter.hidden) {
+        meter.firstElementChild.style.width = `${Math.min(100, Math.max(0, Math.round(100 * seconds / totalSeconds)))}%`;
+        meter.classList.add("resting");
+      }
       return setText("eye-detail", t("restRemaining", {value}));
+    }
+    meter.classList.remove("resting");
+    meter.hidden = !(eye.enabled && positiveId(eye.play_minutes) && Number.isFinite(eye.used_minutes));
+    if (!meter.hidden) {
+      meter.firstElementChild.style.width = `${Math.min(100, Math.max(0, Math.round(100 * eye.used_minutes / eye.play_minutes)))}%`;
     }
     setText("eye-detail", eye.enabled ? t("cycle", {used: minutes(eye.used_minutes), total: minutes(eye.play_minutes)}) : t("off"));
   }
@@ -371,6 +403,8 @@
     const used = state.played_minutes;
     const unlimited = [2, "unlimited"].includes(today?.mode);
     let message = "";
+    const sim = $("add-sim");
+    sim.hidden = true;
     if (!snapshotFresh() || !input.validity.valid) {
       message = "";
     } else if (Object.keys(reasonTones).some(key => key !== "daily_allowance" && state.restriction_reasons?.[key])) {
@@ -380,9 +414,26 @@
     } else if (state.played_minutes_available && Number.isInteger(used) && used >= 0 &&
         Number.isInteger(today?.minutes) && today.minutes >= 0 && today.minutes <= 1440) {
       const limit = Math.min(1440, Math.max(today.minutes, used) + amount);
-      message = t("addEstimate", {before: minutes(Math.max(0, today.minutes - used)), after: minutes(Math.max(0, limit - used))});
+      const beforeRem = Math.max(0, today.minutes - used);
+      const afterRem = Math.max(0, limit - used);
+      message = t("addEstimate", {before: minutes(beforeRem), after: minutes(afterRem)});
+      const total = Math.max(1, limit);
+      const usedPct = Math.min(100, (used / total) * 100);
+      const remPct = Math.min(100 - usedPct, (beforeRem / total) * 100);
+      const deltaPct = Math.max(0, 100 - usedPct - remPct);
+      sim.children[0].style.width = `${usedPct.toFixed(1)}%`;
+      sim.children[1].style.width = `${remPct.toFixed(1)}%`;
+      sim.children[2].style.width = `${deltaPct.toFixed(1)}%`;
+      sim.hidden = false;
     }
     setText("add-preview", message);
+  }
+
+  function syncLimitPresets() {
+    const val = $("limit-minutes").valueAsNumber;
+    for (const button of document.querySelectorAll("[data-limit]")) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.limit) === val));
+    }
   }
 
   function renderUsage() {
@@ -405,8 +456,10 @@
       const chart = element("div", usagePeriod === 7 ? "usage-week" : "usage-month");
       const max = Math.max(1, ...known);
       const total = known.reduce((sum, value) => sum + value, 0);
+      const mean = total / known.length;
+      if (usagePeriod === 7) chart.style.setProperty("--mean", `${Math.min(100, 100 * mean / max).toFixed(1)}%`);
       const stats = element("dl", "usage-stats", [
-        ["usageTotal", total], ["usageMean", Math.round(total / known.length)], ["usagePeak", Math.max(...known)]
+        ["usageTotal", total], ["usageMean", Math.round(mean)], ["usagePeak", Math.max(...known)]
       ].map(([label, value]) => element("div", "", [element("dt", "", t(label)), element("dd", "", minutes(value))])));
       const detail = element("p", "usage-detail");
       detail.setAttribute("aria-live", "polite");
@@ -423,6 +476,10 @@
         button.setAttribute("aria-label", description);
         button.title = description;
         button.classList.toggle("missing", value === null);
+        if (usagePeriod === 30 && value !== null) {
+          const ratio = value / max;
+          button.dataset.level = value === 0 ? "0" : ratio < 0.28 ? "1" : ratio < 0.56 ? "2" : ratio < 0.82 ? "3" : "4";
+        }
         const bar = element("span", "usage-bar");
         bar.style.setProperty("--amount", `${100 * (value ?? 0) / max}%`);
         const label = usagePeriod === 7 ? date.slice(5).replace("-", "/") : date.slice(-2);
@@ -469,9 +526,16 @@
       meter.firstElementChild.style.width = `${fraction * 100}%`;
       meter.classList.toggle("low", fraction <= .2);
     }
-    drawLandscape($("scene"), prefs.appearance, document.documentElement.dataset.colorMode === "dark" || flags.bedtime,
-      flags.eye_care || flags.bedtime, flags.school);
+    const nightScene = document.documentElement.dataset.colorMode === "dark" || flags.bedtime;
+    drawLandscape($("scene"), prefs.appearance, {
+      night: nightScene,
+      resting: flags.eye_care || flags.bedtime,
+      school: flags.school,
+      dock: flags.dock
+    });
+    setLandscapeAnimation($("scene"), !reducedMotion.matches && activeView === "today");
     renderAddPreview();
+    syncLimitPresets();
     const date = dayIndexToDateStr(state.day_index);
     setText("console-date", date ? date + " · " + t("weekday" + weekdayFromDayIndex(state.day_index)) : "");
     setText("today-quota", unlimited ? t("unlimited") : minutes(today?.minutes));
@@ -484,6 +548,7 @@
     $("no-activity").hidden = activity.length > 0;
     $("activity-list").replaceChildren(...activity.slice().reverse().map(record => {
       const row = document.createElement("li");
+      row.dataset.kind = activityKind(record.action);
       const name = document.createElement("strong");
       const time = document.createElement("time");
       const key = activityNames[record.action] || record.action;
@@ -534,7 +599,8 @@
     setText("connected-device", pairing?.device_id ?? "");
     setText("connection-label", t(connection));
     $("connection").dataset.tone = {connected: "success", connecting: "accent", disconnected: "warning"}[connection] ?? "";
-    setText("refresh", t(busy && !pending ? "refreshing" : "refresh"));
+    setText("refresh-label", t(busy && !pending ? "refreshing" : "refresh"));
+    $("refresh").toggleAttribute("data-busy", busy && !pending);
     $("receipt").hidden = !receipt;
     $("receipt").dataset.tone = receipt?.key === "success" ? "success" : pending ? "warning" : "danger";
     $("apply-add").textContent = t(busy && pending?.payload.type === "add_today_minutes" ? "pending" : "confirmAdd");
@@ -806,6 +872,7 @@
     }
     $("planner-tab").disabled = !plannerAvailable;
     if (activeView === "planner") selectDate(selectedDate ?? snapshot.state.day_index);
+    setLandscapeAnimation($("scene"), Boolean(snapshot) && !reducedMotion.matches && activeView === "today");
     if (activeView === "rules" && snapshot) {
       const entry = ruleEntries[selectedRule];
       const signature = [entry, prefs.language, dockSupported()];
@@ -829,6 +896,7 @@
     }
     Object.entries(ruleLabels).forEach(([kind, key], index) => {
       const button = picker.children[index];
+      button.dataset.rule = kind;
       const entry = ruleEntries[kind];
       const saved = JSON.parse(entry.baseline);
       const enabled = kind === "dock" ? saved.force_docked || saved.undocked_limit_enabled :
@@ -964,12 +1032,22 @@
   function slider(label, min, max, input) {
     const range = element("input", "slider");
     Object.assign(range, {type: "range", min, max, value: input.value});
+    const syncPct = () => {
+      const val = Number(range.value);
+      const pct = Number.isFinite(val) ? Math.min(100, Math.max(0, 100 * (val - min) / Math.max(1, max - min))) : 0;
+      range.style.setProperty("--pct", `${pct.toFixed(1)}%`);
+    };
+    syncPct();
     range.setAttribute("aria-label", label + " · " + t("minuteUnit"));
     range.addEventListener("input", () => {
       input.value = range.value;
+      syncPct();
       input.dispatchEvent(new Event("input"));
     });
-    input.addEventListener("input", () => { range.value = input.value; });
+    input.addEventListener("input", () => {
+      range.value = input.value;
+      syncPct();
+    });
     return range;
   }
 
@@ -1069,6 +1147,8 @@
   function timeEditor(start, end, overnight) {
     const track = element("div", "time-track");
     const fill = element("div", "time-span");
+    const duration = element("span", "time-duration badge");
+    duration.dataset.tone = overnight ? "night" : "accent";
     const inputs = [start, end].map(field => field.querySelector("input"));
     const handles = inputs.map((input, index) => {
       if (!input) return null;
@@ -1082,11 +1162,22 @@
       input.addEventListener("input", sync);
       return handle;
     });
+    function formatSpan(spanMinutes) {
+      if (!Number.isInteger(spanMinutes) || spanMinutes <= 0) return "";
+      if (spanMinutes < 60) return minutes(spanMinutes);
+      const hours = Math.floor(spanMinutes / 60);
+      const rem = spanMinutes % 60;
+      return rem ? t("durationHoursMinutes", {hours, minutes: rem}) : t("durationHours", {hours});
+    }
     function sync() {
       const values = inputs.map(input => input ? hhmmToMinutes(input.value) : 1440);
       const [from, to] = values;
       track.classList.toggle("close-handles", Boolean(inputs[1]) && Math.abs(from - to) < 180);
-      fill.hidden = from === null || to === null || (overnight ? from <= to : from >= to);
+      const invalid = from === null || to === null || (overnight ? from <= to : from >= to);
+      fill.hidden = invalid;
+      const span = invalid ? 0 : overnight ? 1440 - from + to : to - from;
+      duration.hidden = span <= 0;
+      duration.textContent = formatSpan(span);
       handles.forEach((handle, index) => {
         if (!handle) return;
         handle.value = values[index] ?? 0;
@@ -1102,7 +1193,8 @@
     track.append(fill, ...handles.filter(Boolean));
     sync();
     const scale = element("div", "time-scale", ["00", "06", "12", "18", "24"].map(hour => element("span", "", hour)));
-    return element("div", "time-editor", [pairFields(start, end), track, scale]);
+    const meta = element("div", "time-meta", [duration]);
+    return element("div", "time-editor", [pairFields(start, end), track, scale, meta]);
   }
 
   function bedtimeTimes(model) {
@@ -1400,6 +1492,9 @@
   }
   if (typeof systemDark.addEventListener === "function") systemDark.addEventListener("change", applyPrefs);
   else systemDark.addListener(applyPrefs);
+  if (typeof reducedMotion.addEventListener === "function") {
+    reducedMotion.addEventListener("change", () => setLandscapeAnimation($("scene"), Boolean(snapshot) && !reducedMotion.matches && activeView === "today"));
+  }
   $("refresh").addEventListener("click", refresh);
   $("check-receipt").addEventListener("click", checkReceipt);
   for (const button of document.querySelectorAll("[data-add]")) {
@@ -1408,6 +1503,13 @@
       renderAddPreview();
     });
   }
+  for (const button of document.querySelectorAll("[data-limit]")) {
+    button.addEventListener("click", () => {
+      $("limit-minutes").value = button.dataset.limit;
+      syncLimitPresets();
+    });
+  }
+  $("limit-minutes").addEventListener("input", syncLimitPresets);
   $("custom-minutes").addEventListener("input", renderAddPreview);
   numberAction("add-form", "custom-minutes", "add_today_minutes");
   numberAction("limit-form", "limit-minutes", "set_today_limit");
@@ -1435,9 +1537,10 @@
     });
     button.dataset.palette = theme;
     const canvas = element("canvas");
-    canvas.width = 208;
-    canvas.height = 106;
-    button.append(canvas);
+    canvas.width = 320;
+    canvas.height = 160;
+    const label = element("span", "palette-label", t(theme));
+    button.append(canvas, label);
     $("palettes").append(button);
   }
   pairing = readPairing();

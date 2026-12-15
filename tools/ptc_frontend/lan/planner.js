@@ -34,6 +34,8 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
   const today = snapshot.state.day_index;
   const rules = draftFromSnapshot(snapshot);
   const data = usageSeries(snapshot);
+  const knownPast = data?.direct.filter(v => Number.isFinite(v) && v > 0) ?? [];
+  const maxPast = Math.max(1, ...knownPast);
   const {first, last} = monthBounds(selected);
   const format = (day, options) => new Date(dayIndexToDateStr(day)).toLocaleDateString(language, {timeZone: "UTC", ...options});
   const shortName = day => t("weekday" + day).slice(0, 3);
@@ -57,12 +59,16 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
       value = String(recorded ?? "—");
       label = recorded == null ? t("missingDay") : t("directUsage") + " · " + minutes(recorded);
       button.className = "past";
+      if (Number.isFinite(recorded) && recorded > 0) {
+        button.style.setProperty("--usage-pct", `${Math.min(100, Math.round(100 * recorded / maxPast))}%`);
+      }
     } else {
       const plan = calendarPlan(snapshot, rules, day);
       value = amount(plan.quota);
       label = t(plan.forecast ? "consoleForecast" : "ruleEstimate") + " · " +
         (value === "∞" ? t("unlimited") : minutes(plan.quota?.minutes));
       button.classList.toggle("forecast", plan.forecast);
+      button.classList.toggle("projected", !plan.forecast);
     }
     button.setAttribute("aria-label", date + " · " + label);
     button.append(element("strong", "", String(day - first + 1)), element("small", "", value));
@@ -93,6 +99,7 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
   const table = $("week-timetable");
   const ticks = [0, 6, 12, 18, 24].map(hour => element("small", "", String(hour).padStart(2, "0")));
   table.replaceChildren(element("div", "axis", ticks));
+  const selectedWeekday = weekdayFromDayIndex(selected);
   for (const day of weekdays) {
     const track = element("div", "schedule-track");
     track.setAttribute("aria-hidden", "true");
@@ -126,7 +133,21 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
     const name = element("strong", "", shortName(day));
     const description = element("small", "quiet", labels.join(" · ") || t("noWindow"));
     const row = element("div", "schedule-row", [name, track, description]);
-    row.classList.toggle("selected", day === weekdayFromDayIndex(selected));
+    row.classList.toggle("selected", day === selectedWeekday);
+    row.addEventListener("click", () => {
+      const offset = (weekdays.indexOf(day) - weekdays.indexOf(selectedWeekday));
+      const candidate = selected + offset;
+      if (candidate >= first && candidate <= last && dayIndexToDateStr(candidate)) {
+        selectDay(candidate, false);
+      } else {
+        for (let d = first; d <= last; d++) {
+          if (weekdayFromDayIndex(d) === day) {
+            selectDay(d, false);
+            break;
+          }
+        }
+      }
+    });
     table.append(row);
   }
 }

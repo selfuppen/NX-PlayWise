@@ -51,6 +51,7 @@ Directory: `设计/`
 | [Automatic Reason Notifications (Chinese, experimental)](设计/自动原因通知.md) | Opt-in preferences, reliable events, Ultrahand adaptation, expiry and display receipt boundaries | [自动原因通知](设计/自动原因通知.md) |
 | [PCTL Integration Architecture](设计/PCTL_ARCHITECTURE.md) | Handover, write transactions, private-command evidence and Device Lab boundaries | [PCTL集成架构](设计/PCTL集成架构.md) |
 | [Visual Style Guide](设计/VISUAL_STYLE_GUIDE.md) | Palette, semantic colors, edge-to-edge layout and software rendering rules | [视觉风格与设计指南](设计/视觉风格与设计指南.md) |
+| [LAN Web Design Language (Chinese)](设计/局域网Web设计语言.md) | PlayWise Prism 24-bit color, glassmorphism, vector canvas and web interaction spec | [局域网 Web 设计语言](设计/局域网Web设计语言.md) |
 | [UI Layout Optimization Archive (Chinese)](设计/页面优化/README.md) | Archive of batches 1–11 UI review notes, interactive HTML mockups and early explorations | [页面优化设计过程存档](设计/页面优化/README.md) |
 | [Holiday Calendar Data (Chinese)](设计/节假日日历.md) | Built-in data versions, dates, official sources and fallback behavior | [节假日日历数据](设计/节假日日历.md) |
 

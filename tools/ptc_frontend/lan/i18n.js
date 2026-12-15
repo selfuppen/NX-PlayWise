@@ -274,7 +274,13 @@ const LAN_MESSAGES = {
   "invalidBedtime": ["启用的就寝时段必须跨夜，结束时间须早于开始时间。", "啟用的就寢時段必須跨夜，結束時間須早於開始時間。", "Enabled bedtime windows must cross midnight. The end time must be earlier than the start time."],
   "overlappingBedtime": ["相邻的就寝时段有重叠，请核对每周和自定义安排。", "相鄰的就寢時段有重疊，請核對每週和自訂安排。", "Adjacent bedtime windows overlap. Check the weekly and custom windows."],
   "invalidSchool": ["每天最多 3 段，请按时间顺序填写，时段不得重叠。", "每天最多 3 段，請依時間順序填寫，時段不得重疊。", "Enter up to three windows per day in chronological order without overlaps."],
-  "emptySchoolOverride": ["自定义日期至少需要一个上课时段。", "自訂日期至少需要一個上課時段。", "Add at least one window for the custom date override."]
+  "emptySchoolOverride": ["自定义日期至少需要一个上课时段。", "自訂日期至少需要一個上課時段。", "Add at least one window for the custom date override."],
+  "welcomeFeatureLocal": ["局域网直连", "區域網路直連", "Direct LAN"],
+  "welcomeFeatureSigned": ["会话双向验签", "工作階段雙向驗簽", "Signed session"],
+  "welcomeFeatureOffline": ["零外部请求", "零外部請求", "Zero external calls"],
+  "limitPresets": ["常用额度快选", "常用額度快選", "Quick presets"],
+  "durationHours": ["{hours} 小时", "{hours} 小時", "{hours}h"],
+  "durationHoursMinutes": ["{hours} 小时 {minutes} 分", "{hours} 小時 {minutes} 分", "{hours}h {minutes}m"]
 };
 
 const LAN_DICTIONARIES = Object.fromEntries(LAN_LANGUAGES.map((language, index) => [
