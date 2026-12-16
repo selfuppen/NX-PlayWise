@@ -118,6 +118,7 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "{\"view\":%d,\"parent_page\":%d,\"overlay\":%d,"
         "\"setup_step\":%d,\"setup_active\":%s,\"waiting\":%s,"
         "\"status_loaded\":%s,\"error_code\":%d,\"selected_index\":%d,"
+        "\"today_quick_add_option\":%d,\"quick_add_refresh_pending\":%s,\"header_language_focused\":%s,"
         "\"pin_length\":%u,\"numpad_length\":%u,\"numpad_purpose\":%d,"
         "\"code_result_failed\":%s,\"code_result_pending\":%s,\"overlay_animating\":%s,"
         "\"plan_page\":%d,\"overlay_selection\":%d,\"editor_index\":%d,"
@@ -133,7 +134,9 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         (int)m->view, (int)m->parent_page, (int)m->overlay, m->setup_step,
         strcmp(m->setup_phase, "active") == 0 ? "true" : "false",
         m->waiting ? "true" : "false", m->status_loaded ? "true" : "false",
-        m->error_code, m->selected_index, (unsigned)strlen(m->pin_text),
+        m->error_code, m->selected_index, m->today_quick_add_option,
+        m->quick_add_refresh_pending ? "true" : "false", m->header_language_focused ? "true" : "false",
+        (unsigned)strlen(m->pin_text),
         (unsigned)strlen(m->numpad_text), (int)m->numpad_purpose,
         m->code_result_failed ? "true" : "false", m->code_result_pending ? "true" : "false",
         ((m->overlay != PTC_UI_OVERLAY_NONE && m->overlay_open_frames < PTC_UI_OVERLAY_OPEN_FRAMES) ||
@@ -313,6 +316,13 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
     }
     for (int i = 0; i < 8; ++i) {
         char key[24];
+        if (m->parent_page == PTC_UI_PARENT_TODAY && i == 1) {
+            for (int option = 0; option < 4; ++option) {
+                snprintf(key, sizeof(key), "quick_add_%d", option);
+                if (!ptc_eden_target(out, size, &used, key, ptc_ui_today_quick_add_rect(option))) goto fail;
+            }
+            continue;
+        }
         PtcUiRect rect = m->parent_page == PTC_UI_PARENT_TODAY ? ptc_ui_today_card_rect(i) :
             (m->parent_page == PTC_UI_PARENT_PLAN ? ptc_ui_plan_card_rect(i) :
              (m->parent_page == PTC_UI_PARENT_SUPPORT ? ptc_ui_support_card_rect(i) : ptc_ui_settings_card_rect(i)));

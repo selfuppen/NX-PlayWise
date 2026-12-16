@@ -8,6 +8,13 @@
 #include "../../platform/reason_detail.h"
 #include "../../platform/ultrahand_config.h"
 
+/* Exercise the actual page actions and quota prechecks with in-memory receipts. */
+#include "../../companion/nro/nro_touch_input.c"
+#include "../../companion/nro/nro_page_input.c"
+#include "../../companion/nro/nro_action_dispatch.c"
+enum { HidNpadButton_StickR = 16384 };
+#include "../../companion/nro/nro_input.c"
+
 static int failures;
 static int sound_count;
 static PtcSoundEffect last_sound;
@@ -50,22 +57,65 @@ void randomGet(void *out, size_t size) { memset(out, 0x35, size); }
 void ptc_ui_graphics_language_changed(void) { ++glyph_refreshes; }
 static int64_t monotonic_offset_ms;
 int64_t ptc_ui_anim_now_ms(void) { return fixed_time * 1000 + monotonic_offset_ms; }
-void finish_quota_recheck(UiState *ui, bool success) { (void)ui; (void)success; }
-void finish_today_limit_refresh(UiState *ui, bool success) { (void)ui; (void)success; }
 void show_pending_redemption(UiState *ui) { (void)ui; }
 void calendar_manager_refresh(UiState *ui) { (void)ui; }
 void calendar_manager_update_schedule(UiState *ui) { (void)ui; }
 void open_redemption_history(UiState *ui) { (void)ui; }
 void open_activity_history(UiState *ui) { (void)ui; }
-void open_offline_code_input(UiState *ui) { (void)ui; }
+static int code_opens;
+void open_offline_code_input(UiState *ui) { (void)ui; ++code_opens; }
 bool load_redemption_history(UiState *ui) { (void)ui; return false; }
-void handle_today_action_ready(UiState *ui, int index) { (void)ui; (void)index; }
 void submit_eye_care_policy(UiState *ui) { (void)ui; }
 void save_dock_from_page(UiState *ui) { (void)ui; }
 void request_dock_waiver(UiState *ui) { (void)ui; }
 void submit_bedtime_confirmation(UiState *ui) { (void)ui; }
 void submit_bedtime_policy(UiState *ui) { (void)ui; }
 void submit_school_policy(UiState *ui) { (void)ui; }
+/* Unrelated handlers referenced by the shared parent and confirmation dispatch. */
+void handle_config_backup_input(UiState *ui, u64 down) { (void)ui; (void)down; }
+
+bool handle_account_overlay_input(UiState *ui, u64 down) { (void)ui; (void)down; return false; }
+void retry_error(UiState *ui) { (void)ui; }
+void submit_autonomy_policy(UiState *ui) { (void)ui; }
+void holiday_calendar_view_step(UiState *ui, int direction) { (void)ui; (void)direction; }
+void holiday_calendar_view_year_step(UiState *ui, int direction) { (void)ui; (void)direction; }
+void calendar_manager_select_index(UiState *ui, int index) { (void)ui; (void)index; }
+void open_calendar_manager(UiState *ui) { (void)ui; }
+void calendar_manager_select_tab(UiState *ui, int tab) { (void)ui; (void)tab; }
+void calendar_manager_select_row(UiState *ui, int row) { (void)ui; (void)row; }
+void calendar_manager_nav(UiState *ui, PtcUiCalendarAction action) { (void)ui; (void)action; }
+bool edit_date_range_start(UiState *ui, uint16_t *start, uint16_t *end)
+{ (void)ui; (void)start; (void)end; return false; }
+bool edit_date_range_span(UiState *ui, uint16_t start, uint16_t *end)
+{ (void)ui; (void)start; (void)end; return false; }
+void submit_eye_care_skip(UiState *ui) { (void)ui; }
+#include "../../companion/nro/nro_overlay_plan_input.c"
+void edit_overlay_minutes(UiState *ui) { (void)ui; }
+void edit_weekly_minutes(UiState *ui) { (void)ui; }
+void submit_calendar_operation(UiState *ui, PtcUiOperation operation) { (void)ui; (void)operation; }
+void submit_scheduled_override(UiState *ui) { (void)ui; }
+void submit_bedtime_skip(UiState *ui) { (void)ui; }
+void submit_school_skip(UiState *ui, bool clear) { (void)ui; (void)clear; }
+void submit_dock_policy(UiState *ui) { (void)ui; }
+void submit_dock_waiver(UiState *ui) { (void)ui; }
+void submit_clear_bedtime_skip(UiState *ui) { (void)ui; }
+void submit_preview_offline_code(UiState *ui, const char *code)
+{
+    /* The host target stubs the redemption input unit. Use the real transport
+       so confirmation and the result poller see the same request boundary. */
+    make_next_request_id(ui->active_request_id, sizeof(ui->active_request_id));
+    PtcCompanionStatus status = ptc_companion_transport_submit_preview_offline_code(
+        &ui->transport, ui->active_request_id, fixed_time, code);
+    if (status == PTC_COMPANION_OK) begin_wait(ui, "preview_offline_code", "");
+}
+bool keyboard_input(const char *header, const char *guide, char *out, size_t size, bool password,
+                    bool numeric, bool download_code)
+{
+    (void)header; (void)guide; (void)out; (void)size; (void)password; (void)numeric; (void)download_code;
+    return false;
+}
+void request_clear_redemption_history(UiState *ui) { (void)ui; }
+void request_clear_activity_history(UiState *ui) { (void)ui; }
 void dock_page_action(UiState *ui, int action, int delta) { (void)ui; (void)action; (void)delta; }
 bool pin_input(UiState *ui, const char *title, const char *guide, char *out, size_t size)
 {
@@ -115,6 +165,7 @@ static void init(UiState *ui, PtcMemStorage *mem)
 {
     ptc_mem_storage_init(mem);
     memset(ui, 0, sizeof(*ui));
+    clear_pending_today_action(ui);
     ui->pending_parent_page = ui->pending_bedtime_section = -1;
     ptc_companion_file_client_init(&ui->client, APP_ROOT, &mem->storage);
     ptc_companion_transport_init(&ui->transport, APP_ROOT, &mem->storage, NULL, NULL);
@@ -880,6 +931,554 @@ static void navigation_fixture(UiState *ui, PtcMemStorage *mem)
     strcpy(ui->model.result_status, "ok");
 }
 
+static void tap_rect(UiState *ui, PtcUiRect rect)
+{
+    handle_touch(ui, rect.x + rect.w / 2, rect.y + rect.h / 2);
+}
+
+static int pending_requests(const PtcMemStorage *mem, const char *kind)
+{
+    int count = 0;
+    for (int i = 0; i < PTC_MEM_STORAGE_MAX_FILES; ++i) {
+        const PtcMemStorageFile *file = &mem->files[i];
+        if (file->present && strstr(file->path, "/inbox/pending/") && strstr(file->text, kind)) ++count;
+    }
+    return count;
+}
+
+static void today_receipt(UiState *ui, const char *id, const char *type, int quota, int played, bool ok)
+{
+    PtcResultState state;
+    char result[32768], path[320];
+    ptc_result_state_default(&state, ui->model.day_index);
+    state.forecast[0] = (PtcResultForecastDay){.day_index=state.day_index, .mode=PTC_RULE_MODE_LIMIT,
+        .minutes=quota, .rule_source="weekly"};
+    state.played_minutes_available = state.remaining_available = true;
+    state.played_minutes = played;
+    state.remaining_minutes = quota - played;
+    state.usage_available = state.usage_supported = true;
+    state.usage_ns = played * UINT64_C(60000000000);
+    state.usage_captured_at = fixed_time;
+    int rc = ok ? ptc_result_ok_json(result, sizeof(result), id, type, NULL, false, &state, fixed_time) :
+        ptc_result_error_json(result, sizeof(result), id, type, NULL, false, PTC_ERR_BAD_REQUEST, &state, fixed_time);
+    snprintf(path, sizeof(path), APP_ROOT "/results/%s.json", id);
+    PtcStorage *storage = ui->client.storage;
+    check(!rc && storage->vtable->write_text_atomic(storage, path, result), "publish today receipt");
+    poll_eden_ready_result(ui);
+}
+
+static void publish_week(UiState *ui, int tuesday, int wednesday)
+{
+    char json[512];
+    snprintf(json, sizeof(json), "{\"version\":2,\"week\":["
+        "{\"mode\":\"limit\",\"minutes\":120},{\"mode\":\"limit\",\"minutes\":120},"
+        "{\"mode\":\"limit\",\"minutes\":%d},{\"mode\":\"limit\",\"minutes\":%d},"
+        "{\"mode\":\"limit\",\"minutes\":120},{\"mode\":\"limit\",\"minutes\":120},"
+        "{\"mode\":\"limit\",\"minutes\":120}]}", tuesday, wednesday);
+    PtcStorage *storage = ui->client.storage;
+    check(storage->vtable->write_text_atomic(storage, RULES_PATH, json), "P01 publish weekly readback");
+}
+
+static bool same_week(const PtcDayRule *a, const PtcDayRule *b)
+{
+    for (int i = 0; i < 7; ++i)
+        if (a[i].mode != b[i].mode || a[i].minutes != b[i].minutes) return false;
+    return true;
+}
+
+static void accept_stage5_dialog(UiState *ui, bool touch, bool accept)
+{
+    if (touch) {
+        PtcUiRect rect = accept ? ptc_ui_confirm_rect(ui->model.overlay) : ptc_ui_cancel_rect(ui->model.overlay);
+        tap_rect(ui, rect);
+    } else {
+        handle_overlay_input(ui, accept ? HidNpadButton_A : HidNpadButton_B);
+    }
+}
+
+static void stage5_code_receipt(UiState *ui, const char *type, const PtcOfflineCodePreview *preview, PtcErrorCode error)
+{
+    PtcResultState state;
+    char result[32768], path[320];
+    ptc_result_state_default(&state, ui->model.day_index);
+    state.limited_today = 1;
+    state.unrestricted_today = 0;
+    state.remaining_available = state.played_minutes_available = true;
+    state.remaining_minutes = !preview && !error ? 25 : 20;
+    state.played_minutes = 1415;
+    int rc;
+    if (error)
+        rc = ptc_result_error_json(result, sizeof(result), ui->active_request_id, type,
+                                  NULL, false, error, &state, fixed_time);
+    else if (preview)
+        rc = ptc_result_preview_ok_json(result, sizeof(result), ui->active_request_id, type,
+                                       &state, preview, fixed_time);
+    else
+        rc = ptc_result_ok_json(result, sizeof(result), ui->active_request_id, type, NULL, false, &state, fixed_time);
+    snprintf(path, sizeof(path), APP_ROOT "/results/%s.json", ui->active_request_id);
+    PtcStorage *storage = ui->client.storage;
+    check(!rc && storage->vtable->write_text_atomic(storage, path, result), "S02 publish redemption fixture");
+    poll_eden_ready_result(ui);
+}
+
+static void stage5_type_code(UiState *ui, bool touch)
+{
+    ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_OFFLINE_CODE, PTC_UI_OVERLAY_NONE, "", "", 8, 0, 0, 0);
+    for (int i = 0; i < 8; ++i) {
+        if (touch) {
+            tap_rect(ui, ptc_ui_numpad_key_rect(i));
+        } else {
+            if (i && i % 3 == 0) handle_overlay_input(ui, HidNpadButton_Down);
+            if (i) handle_overlay_input(ui, HidNpadButton_Right);
+            handle_overlay_input(ui, HidNpadButton_A);
+        }
+    }
+    check(strcmp(ui->model.numpad_text, "12345678") == 0, "S02 pad and touch enter the same eight digits");
+    if (touch) tap_rect(ui, ptc_ui_confirm_rect(PTC_UI_OVERLAY_NUMPAD));
+    else handle_overlay_input(ui, HidNpadButton_Plus);
+}
+
+static void test_stage5_redemption_requests(void)
+{
+    static PtcMemStorage mem;
+    UiState ui;
+    const PtcOfflineCodePreview capped = {.grant_minutes = 30, .remaining_after_available = true,
+        .remaining_after_minutes = 25, .effective_add_minutes = 5, .capped = true};
+
+    for (int scenario = 0; scenario < 4; ++scenario) {
+        bool touch = scenario % 2 != 0;
+        bool fail_write = scenario >= 2;
+        navigation_fixture(&ui, &mem);
+        ui.model.view = PTC_UI_CHILD;
+        stage5_type_code(&ui, touch);
+        check(ui.waiting && pending_requests(&mem, "\"type\":\"offline_code\"") == 0, "S02 typing submits preview only");
+        stage5_code_receipt(&ui, "preview_offline_code", &capped, PTC_ERR_OK);
+        check(ui.model.overlay == PTC_UI_OVERLAY_CONFIRM && ui.model.code_preview_capped &&
+              ui.model.code_effective_add_minutes == 5, "S02 preview distinguishes face value from capped increase");
+        accept_stage5_dialog(&ui, touch, false);
+        check(!ui.waiting && !ui.pending_redemption.request_id[0] &&
+              pending_requests(&mem, "\"type\":\"offline_code\"") == 0, "S02 cancellation leaves no consumption request");
+
+        stage5_type_code(&ui, touch);
+        stage5_code_receipt(&ui, "preview_offline_code", &capped, PTC_ERR_OK);
+        accept_stage5_dialog(&ui, touch, true);
+        check(ui.waiting && ui.code_preview_recheck && pending_requests(&mem, "\"type\":\"offline_code\"") == 0,
+              "S02 confirm waits for the second preview");
+        stage5_code_receipt(&ui, "preview_offline_code", &capped, PTC_ERR_OK);
+        char original[sizeof(ui.active_request_id)];
+        snprintf(original, sizeof(original), "%s", ui.active_request_id);
+        check(ui.waiting && strcmp(ui.active_request_id, ui.pending_redemption.request_id) == 0 &&
+              pending_requests(&mem, "\"type\":\"offline_code\"") == 1, "S02 submits the redemption once");
+        poll_eden_ready_result(&ui);
+        check(ui.waiting && strcmp(ui.active_request_id, original) == 0 &&
+              ui.model.overlay != PTC_UI_OVERLAY_CODE_RESULT, "S02 missing receipt keeps the original request pending");
+
+        if (fail_write) {
+            stage5_code_receipt(&ui, "offline_code", NULL, PTC_ERR_STORAGE_WRITE_FAILED);
+            check(ui.model.view == PTC_UI_ERROR && !ui.model.code_actual_add_available && !ui.waiting &&
+                  pending_requests(&mem, "\"type\":\"offline_code\"") == 1, "S02 write failure does not credit time or retry");
+        } else {
+            ui.model.redemption_history_available = true;
+            ui.model.redemption_history_count = 1;
+            ui.model.redemption_history[0] = (PtcRedemptionHistoryRecord){
+                .redeemed_at = fixed_time, .day_index = ui.model.day_index, .grant_minutes = 30,
+                .effective_add_minutes = 5, .remaining_after_available = true, .remaining_after_minutes = 25};
+            stage5_code_receipt(&ui, "offline_code", NULL, PTC_ERR_OK);
+            check(ui.model.overlay == PTC_UI_OVERLAY_CODE_RESULT && !ui.model.code_result_failed &&
+                  ui.model.code_actual_add_available && ui.model.code_actual_add_minutes == 5 &&
+                  ui.model.remaining_minutes == 25, "S02 credited minutes use the matching ledger and final balance uses receipt");
+            accept_stage5_dialog(&ui, touch, true);
+            stage5_type_code(&ui, touch);
+            stage5_code_receipt(&ui, "preview_offline_code", NULL, PTC_ERR_USED_TOKEN);
+            check(!ui.waiting && ui.model.error_code == PTC_ERR_USED_TOKEN &&
+                  pending_requests(&mem, "\"type\":\"offline_code\"") == 1, "S02 repeated code cannot submit another redemption");
+        }
+    }
+}
+
+static void check_stage5_pairing_cleared(const UiState *ui, const char *label)
+{
+    static const uint8_t empty_qr[sizeof(ui->model.qr_code)];
+    static const char empty_url[sizeof(ui->model.pairing_url)];
+    check(!ptc_ui_pairing_qr_visible(&ui->model) &&
+          memcmp(ui->model.qr_code, empty_qr, sizeof(empty_qr)) == 0 &&
+          memcmp(ui->model.pairing_url, empty_url, sizeof(empty_url)) == 0, label);
+}
+
+static void test_stage5_pairing_navigation(void)
+{
+    static PtcMemStorage mem;
+    UiState ui;
+    navigation_fixture(&ui, &mem);
+    check(mem.storage.vtable->write_text_atomic(&mem.storage, CONFIG_PATH, "{\"device_id\":\"fixture-device\"}") &&
+          mem.storage.vtable->write_text_atomic(&mem.storage, CREDENTIALS_PATH,
+              "{\"grant_secret\":\"fixture-secret-for-pairing-tests-012345\"}"), "S03 paired device fixture");
+    ui.model.parent_page = PTC_UI_PARENT_GRANT;
+    ui.model.selected_index = 5;
+    handle_parent_page_input(&ui, HidNpadButton_A);
+    check(ptc_ui_pairing_qr_visible(&ui.model), "S03 pad reveals QR");
+    tap_rect(&ui, ptc_ui_grant_hub_mode_rect(1));
+    check_stage5_pairing_cleared(&ui, "S03 file tab scrubs all QR and pairing URL bytes");
+    mem.fail_write_path_contains_once = "parent-import.json";
+    tap_rect(&ui, ptc_ui_qr_export_rect());
+    check(ui.model.overlay == PTC_UI_OVERLAY_PARENT_EXPORT_RESULT && !ui.model.parent_export_succeeded &&
+          !ui.model.parent_export_html_written &&
+          strcmp(ui.model.message, ptc_ui_text(PTC_UI_T_FAILED_TO_WRITE_TO_THE_SD_CARD)) == 0,
+          "S03 export failure identifies SD write and reports no success");
+    accept_stage5_dialog(&ui, true, false);
+    check(ui.model.selected_index == 5 && ui.model.grant_hub_mode == 1, "I01 export closes to the file action");
+
+    tap_rect(&ui, ptc_ui_grant_hub_mode_rect(0));
+    check_stage5_pairing_cleared(&ui, "S03 returning to scan requires deliberate reveal");
+    tap_rect(&ui, ptc_ui_qr_code_rect());
+    check(ptc_ui_pairing_qr_visible(&ui.model), "S03 touch reveals QR");
+    handle_parent_page_input(&ui, HidNpadButton_L);
+    check_stage5_pairing_cleared(&ui, "S03 page-tab switch clears sensitive QR and URL");
+    tap_rect(&ui, ptc_ui_parent_tab_rect(PTC_UI_PARENT_GRANT));
+    check(ui.model.parent_page == PTC_UI_PARENT_GRANT, "S03 returned to pairing page");
+    if (ui.waiting) today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
+    ui.model.setup_options_loaded = false;
+    check_stage5_pairing_cleared(&ui, "S03 re-entry via page tab is masked");
+    tap_rect(&ui, ptc_ui_qr_reveal_rect());
+    check(ptc_ui_pairing_qr_visible(&ui.model), "S03 QR revealed before leaving parent area");
+    handle_parent_page_input(&ui, HidNpadButton_B);
+    check(ui.model.view == PTC_UI_CHILD, "S03 B returns to child");
+    check_stage5_pairing_cleared(&ui, "S03 leaving parent discards all QR and URL bytes");
+}
+
+static void test_weekly_page_contract(void)
+{
+    static PtcMemStorage mem;
+    UiState ui;
+    PtcUiModel *m = &ui.model;
+    navigation_fixture(&ui, &mem);
+    publish_week(&ui, 120, 90);
+    load_rule_drafts(&ui);
+    m->parent_page = PTC_UI_PARENT_PLAN;
+    m->plan_page = PTC_UI_PLAN_PAGE_WEEKLY;
+    PtcDayRule original[7];
+    memcpy(original, m->current_week, sizeof(original));
+    tap_rect(&ui, ptc_ui_weekly_day_rect(1));
+    check(m->editor_index == 2 && !m->weekly_dirty && m->overlay == PTC_UI_OVERLAY_NONE,
+          "P01 tap selects Tuesday without editing");
+    tap_rect(&ui, ptc_ui_weekly_step_rect(1));
+    tap_rect(&ui, ptc_ui_weekly_day_rect(2));
+    tap_rect(&ui, ptc_ui_weekly_preset_rect(1));
+    tap_rect(&ui, ptc_ui_weekly_day_rect(1));
+    handle_weekly_page_input(&ui, HidNpadButton_Down);
+    handle_weekly_page_input(&ui, HidNpadButton_Y);
+    check(ui.waiting, "P01 refresh submitted");
+    today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
+    handle_weekly_page_input(&ui, HidNpadButton_B);
+    check(m->overlay == PTC_UI_OVERLAY_WEEKLY_LEAVE, "P01 back asks about entire draft");
+    handle_overlay_input(&ui, HidNpadButton_B);
+    check(m->weekly_dirty && m->editor_index == 2 && m->selected_index == 1 &&
+          m->draft_week[2].minutes == 135 && m->draft_week[3].minutes == 60 &&
+          ptc_ui_day_rule_effectively_changed(m->current_week[2], m->draft_week[2]) &&
+          ptc_ui_day_rule_effectively_changed(m->current_week[3], m->draft_week[3]) &&
+          m->overlay == PTC_UI_OVERLAY_NONE,
+          "P01 refresh and cancelled leave preserve both markers and cancel navigation");
+    check(!ui.pending_leave_parent && ui.pending_parent_page < 0, "P01 B cancels pending navigation");
+    handle_weekly_page_input(&ui, HidNpadButton_ZL);
+    check(!m->weekly_dirty && same_week(original, m->draft_week), "P01 discard both days");
+    tap_rect(&ui, ptc_ui_weekly_step_rect(1));
+    handle_weekly_page_input(&ui, HidNpadButton_X);
+    check(m->draft_week[2].mode == PTC_RULE_MODE_UNLIMITED && m->draft_week[2].minutes == 135,
+          "P02 unlimited keeps minutes");
+    handle_weekly_page_input(&ui, HidNpadButton_X);
+    check(m->draft_week[2].mode == PTC_RULE_MODE_LIMIT && m->draft_week[2].minutes == 135,
+          "P02 limit restores minutes");
+    handle_weekly_page_input(&ui, HidNpadButton_B);
+    tap_rect(&ui, ptc_ui_cancel_rect(m->overlay));
+    check(m->overlay == PTC_UI_OVERLAY_NONE && m->weekly_dirty, "I01 touch cancels weekly leave");
+    handle_weekly_page_input(&ui, HidNpadButton_Plus);
+    check(!ui.pending_leave_parent && ui.pending_parent_page < 0, "P01 page save cannot reuse touch-cancelled leave");
+    check(ui.waiting && m->weekly_dirty && pending_requests(&mem, "set_weekly_template") == 1,
+          "P01 normal save retains draft until readback");
+    today_receipt(&ui, ui.active_request_id, "set_weekly_template", 120, 69, false);
+    check(!ui.waiting && m->weekly_dirty && m->draft_week[2].minutes == 135 &&
+          m->current_week[2].minutes == 120 && m->editor_index == 2 && m->selected_index == 4 &&
+          m->plan_page == PTC_UI_PLAN_PAGE_WEEKLY && m->view == PTC_UI_PARENT,
+          "P04 failed save preserves Tuesday and save focus");
+    handle_weekly_page_input(&ui, HidNpadButton_Plus);
+    check(ui.waiting && pending_requests(&mem, "set_weekly_template") == 2, "P01 explicit retry");
+    publish_week(&ui, 135, 90);
+    today_receipt(&ui, ui.active_request_id, "set_weekly_template", 120, 69, true);
+    original[2].minutes = 135;
+    check(!m->weekly_dirty && same_week(original, m->draft_week) &&
+          same_week(original, m->current_week) && m->plan_page == PTC_UI_PLAN_PAGE_WEEKLY,
+          "P01 readback changes Tuesday alone and stays in editor");
+
+    int today = ptc_weekday_from_day_index(m->day_index);
+    tap_rect(&ui, ptc_ui_weekly_day_rect((today + 6) % 7));
+    tap_rect(&ui, ptc_ui_weekly_preset_rect(1));
+    handle_weekly_page_input(&ui, HidNpadButton_Plus);
+    check(m->overlay == PTC_UI_OVERLAY_CONFIRM && m->operation == PTC_UI_OPERATION_SAVE_WEEKLY &&
+          m->confirm_hold_required && !ui.waiting, "P04 exhausted quota requires hold");
+    handle_overlay_input(&ui, HidNpadButton_B);
+    tap_rect(&ui, ptc_ui_weekly_preset_rect(2));
+    m->played_minutes_available = false;
+    handle_weekly_page_input(&ui, HidNpadButton_Plus);
+    check(m->overlay == PTC_UI_OVERLAY_CONFIRM && m->confirm_hold_required && !ui.waiting,
+          "P04 unknown usage requires hold");
+    handle_overlay_input(&ui, HidNpadButton_B);
+    tap_rect(&ui, ptc_ui_weekly_day_rect(1));
+    tap_rect(&ui, ptc_ui_weekly_bulk_rect());
+    tap_rect(&ui, ptc_ui_weekly_bulk_target_rect(1));
+    PtcUiRect save = ptc_ui_weekly_save_rect();
+    handle_touch(&ui, save.x + save.w - 1, save.y + save.h / 2);
+    check(m->overlay == PTC_UI_OVERLAY_WEEKLY_BULK && m->overlay_selection == 1 && !ui.waiting,
+          "I01 bulk modal blocks the underlying save button");
+    handle_overlay_input(&ui, HidNpadButton_A);
+    check(m->draft_week[6].minutes == 135 && m->draft_week[0].minutes == 135 &&
+          m->editor_index == 2 && m->weekly_dirty, "P04 copy Tuesday to weekend draft");
+    tap_rect(&ui, ptc_ui_weekly_bulk_rect());
+    check(m->overlay == PTC_UI_OVERLAY_WEEKLY_BULK && m->overlay_selection == 0, "P04 weekday bulk armed");
+    PtcStorage *storage = ui.client.storage;
+    check(storage->vtable->write_text_atomic(storage, APP_ROOT "/flags/disable.flag", "test"),
+          "P04 disable while bulk is open");
+    handle_overlay_input(&ui, HidNpadButton_A);
+    check(m->disable_flag_present && m->draft_week[3].minutes == 90 && m->weekly_dirty,
+          "P04 disable before bulk confirm blocks copying to weekdays");
+    if (m->overlay != PTC_UI_OVERLAY_NONE) handle_overlay_input(&ui, HidNpadButton_B);
+    tap_rect(&ui, ptc_ui_weekly_day_rect(2));
+    tap_rect(&ui, ptc_ui_weekly_preset_rect(4));
+    handle_weekly_page_input(&ui, HidNpadButton_X);
+    handle_weekly_page_input(&ui, HidNpadButton_Plus);
+    check(m->editor_index == 3 && m->draft_week[3].minutes == 90 && m->draft_week[3].mode == PTC_RULE_MODE_LIMIT &&
+          !ui.waiting && pending_requests(&mem, "set_weekly_template") == 2, "P04 inspect only while disabled");
+    handle_weekly_page_input(&ui, HidNpadButton_ZL);
+    check(!m->weekly_dirty && same_week(original, m->draft_week), "P04 read-only discard");
+}
+
+static void select_quick_add(UiState *ui, PtcMemStorage *mem, int option)
+{
+    navigation_fixture(ui, mem);
+    for (int i = 0; i < PTC_UI_SETUP_OPTION_COUNT; ++i)
+        ui->model.setup_option_versions[i] = ptc_ui_setup_option_revision(i);
+    ui->model.selected_index = 1;
+    if (option == 1) {
+        handle_parent_page_input(ui, HidNpadButton_Right);
+        handle_parent_page_input(ui, HidNpadButton_A);
+    } else tap_rect(ui, ptc_ui_today_quick_add_rect(option));
+    check(ui->waiting && ui->model.quick_add_refresh_pending && ui->pending_quick_add_option == option &&
+        !strcmp(ui->active_request_id, ui->quick_add_status_id) && ui->model.overlay == PTC_UI_OVERLAY_NONE &&
+        pending_requests(mem, "status") == 1, "A01 selection refreshes before opening a dialog");
+    handle_parent_page_input(ui, HidNpadButton_A);
+    tap_rect(ui, ptc_ui_today_quick_add_rect((option + 1) % 4));
+    check(ui->pending_quick_add_option == option && pending_requests(mem, "") == 1,
+        "A03 overlapping input cannot replace the selection or enqueue again");
+}
+
+static void test_today_add_inputs(void)
+{
+    static UiState ui;
+    static PtcMemStorage mem;
+    PtcUiModel *m = &ui.model;
+    const int balances[] = {66, 81, 111};
+    for (int i = 0; i < 3; ++i) {
+        select_quick_add(&ui, &mem, i);
+        today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
+        check(!ui.waiting && !m->quick_add_refresh_pending && m->overlay == PTC_UI_OVERLAY_CONFIRM &&
+            m->operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES && m->draft_minutes == ptc_ui_quick_add_option_minutes(i) &&
+            ptc_ui_preview_remaining_minutes(m) == balances[i], "A01 fresh preset opens the C01 confirmation");
+        tap_rect(&ui, ptc_ui_today_quick_add_rect((i + 1) % 4));
+        check(m->overlay == PTC_UI_OVERLAY_CONFIRM && m->today_quick_add_option == i && !ui.waiting,
+            "I01 confirmation shields the quick row");
+        handle_overlay_input(&ui, HidNpadButton_B);
+        check(m->overlay == PTC_UI_OVERLAY_NONE && m->selected_index == 1 && m->today_quick_add_option == i &&
+            pending_requests(&mem, "") == 1, "I01 cancel restores the preset without a control request");
+    }
+    const int values[] = {0, 1, 120, 121};
+    for (int i = 0; i < 4; ++i) {
+        select_quick_add(&ui, &mem, 3);
+        today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
+        check(m->overlay == PTC_UI_OVERLAY_MINUTE_EDITOR && m->numpad_minimum == 1 &&
+            m->numpad_maximum == 120, "A01 custom duration bounds");
+        /* Raw fields avoid the preset setter's range clamp. */
+        strcpy(m->duration_hours_text, values[i] >= 120 ? "2" : "0");
+        strcpy(m->duration_minutes_text, values[i] % 60 ? "1" : "0");
+        handle_overlay_input(&ui, HidNpadButton_Plus);
+        if (i == 1 || i == 2) {
+            check(m->overlay == PTC_UI_OVERLAY_CONFIRM && m->draft_minutes == values[i], "A01 valid custom");
+            handle_overlay_input(&ui, HidNpadButton_B);
+        }
+        check(!ui.waiting && m->overlay == PTC_UI_OVERLAY_NONE && m->today_quick_add_option == 3 &&
+            pending_requests(&mem, "") == 1, "A01 invalid or cancelled custom never writes");
+    }
+    select_quick_add(&ui, &mem, 0);
+    today_receipt(&ui, ui.active_request_id, "status", 1435, 60, true);
+    char expected[192];
+    snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_TODAY_ADD_RESULT), 5, 1440u, 1380);
+    check(m->overlay == PTC_UI_OVERLAY_CONFIRM && !strcmp(m->overlay_body, expected),
+        "A02 capped confirmation shows +5, 1440 total and 1380 left");
+    handle_overlay_input(&ui, HidNpadButton_A);
+    handle_overlay_input(&ui, HidNpadButton_A);
+    check(ui.quota_recheck_pending && pending_requests(&mem, "status") == 2, "A03 one recheck");
+    today_receipt(&ui, ui.active_request_id, "status", 1435, 61, true);
+    check(!ui.waiting && m->overlay == PTC_UI_OVERLAY_CONFIRM && pending_requests(&mem, "") == 2,
+        "A03 changed balance requires reconfirmation");
+    handle_overlay_input(&ui, HidNpadButton_A);
+    today_receipt(&ui, ui.active_request_id, "status", 1435, 61, true);
+    char id[80];
+    snprintf(id, sizeof(id), "%s", ui.active_request_id);
+    handle_parent_page_input(&ui, HidNpadButton_A);
+    tap_rect(&ui, ptc_ui_today_quick_add_rect(0));
+    check(ui.waiting && ui.quick_add_submitted && !strcmp(ui.active_request_id, id) &&
+        pending_requests(&mem, "add_today_minutes") == 1, "A03 only one write, original ID retained");
+    monotonic_offset_ms += REQUEST_TIMEOUT_MS + 1;
+    poll_result(&ui, false);
+    check(ui.waiting && ui.quick_add_submitted && !strcmp(ui.active_request_id, id) &&
+        !strcmp(m->message, ptc_ui_text(PTC_UI_T_TODAY_ADD_UNKNOWN)) &&
+        pending_requests(&mem, "add_today_minutes") == 1, "A03 unknown outcome keeps polling only the original ID");
+    today_receipt(&ui, id, "add_today_minutes", 1440, 61, true);
+    monotonic_offset_ms -= REQUEST_TIMEOUT_MS + 1;
+    check(!ui.waiting && !ui.quick_add_submitted && m->forecast[0].minutes == 1440,
+        "A03 original write receipt completes the action");
+    for (int i = 0; i < 3; ++i) {
+        navigation_fixture(&ui, &mem);
+        m->daily_buffer_minutes = i ? 10 : 0;
+        m->daily_buffer_claimed = i == 2;
+        m->daily_buffer_available = i == 1;
+        m->selected_index = 5;
+        handle_parent_page_input(&ui, HidNpadButton_A);
+        tap_rect(&ui, ptc_ui_today_card_rect(5));
+        check(!ui.waiting && !pending_requests(&mem, "") && m->message[0] && m->daily_buffer_claimed == (i == 2),
+            "A04 disabled, available and claimed parent buffer are read-only");
+    }
+}
+
+static void test_quick_add_invalidation(void)
+{
+    static UiState ui;
+    static PtcMemStorage mem;
+    enum { FAILED, LEAVE, TAB, DAY_CHANGE, WRONG_TYPE };
+    for (int scenario = FAILED; scenario <= WRONG_TYPE; ++scenario) {
+        select_quick_add(&ui, &mem, 1);
+        char id[80];
+        snprintf(id, sizeof(id), "%s", ui.active_request_id);
+        if (scenario == LEAVE) {
+            handle_parent_page_input(&ui, HidNpadButton_B);
+            check(ui.model.view == PTC_UI_CHILD && !ui.model.quick_add_refresh_pending, "A03 leave detaches");
+        } else if (scenario == TAB) {
+            tap_rect(&ui, ptc_ui_parent_tab_rect(1));
+            check(ui.model.parent_page == PTC_UI_PARENT_PLAN && !ui.model.quick_add_refresh_pending, "A03 tab detaches");
+        } else if (scenario == DAY_CHANGE) fixed_time += 86400;
+        today_receipt(&ui, id, scenario == WRONG_TYPE ? "set_today_limit" : "status", 120, 69, scenario != FAILED);
+        if (scenario == DAY_CHANGE) fixed_time -= 86400;
+        check(!ui.model.quick_add_refresh_pending && ui.pending_today_action == -1 &&
+            ui.pending_quick_add_option == -1 && !ui.quick_add_status_id[0] &&
+            ui.model.overlay == PTC_UI_OVERLAY_NONE, "A03 failure, late, mismatched or cross-day receipt clears intent");
+        ui.model.view = PTC_UI_PARENT;
+        ui.model.parent_page = PTC_UI_PARENT_TODAY;
+        submit_status(&ui);
+        check(ui.waiting && strcmp(id, ui.active_request_id), "A03 independent status has a new ID");
+        today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
+        check(!ui.waiting && !ui.model.quick_add_refresh_pending && ui.model.overlay == PTC_UI_OVERLAY_NONE &&
+            !pending_requests(&mem, "add_today_minutes"), "A03 later refresh cannot revive discarded selection");
+    }
+}
+
+static void test_child_action_inputs(void)
+{
+    static UiState ui;
+    static PtcMemStorage mem;
+    PtcUiRect buffer = ptc_ui_child_buffer_rect();
+    for (int route = 0; route < 3; ++route) {
+        for (int scenario = 0; scenario < 15; ++scenario) {
+            navigation_fixture(&ui, &mem);
+            PtcUiModel *m = &ui.model;
+            m->view = PTC_UI_CHILD;
+            m->status_updated_at = fixed_time - 120;
+            m->forecast_available = true;
+            m->forecast[0] = (PtcResultForecastDay){.day_index=m->day_index, .mode=PTC_RULE_MODE_LIMIT, .minutes=120};
+            m->daily_buffer_available = true;
+            m->daily_buffer_minutes = 10;
+            m->child_actions_focused = true;
+            m->child_action_focus = 1;
+            switch (scenario) {
+            case 1: --m->status_updated_at; break;
+            case 2: --m->day_index; --m->forecast[0].day_index; break;
+            case 3: m->home_details_refresh_failed = true; break;
+            case 4: m->waiting = true; break;
+            case 5: m->status_loaded = false; break;
+            case 6: m->recovery_active = true; break;
+            case 7: m->apply_pending_confirmation = true; break;
+            case 8: m->disable_flag_present = true; break;
+            case 9: m->daily_buffer_available = false; break;
+            case 10: m->daily_buffer_claimed = true; break;
+            case 11: m->temporary_unlocked = true; break;
+            case 12: m->dock_restriction_active = true; break;
+            case 13: m->quota_refresh_failed = true; break;
+            case 14: m->daily_buffer_minutes = 0; break;
+            }
+            if (route == 2) {
+                PtcUiHit hit = ptc_ui_hit_test(m, buffer.x + buffer.w / 2, buffer.y + buffer.h / 2);
+                handle_child_hit(&ui, hit);
+            } else handle_child_page_input(&ui, route ? HidNpadButton_A : HidNpadButton_X, false, false);
+            if (scenario) {
+                check(!ui.waiting && !ui.active_request_id[0], "C06 invalid X / focused A / touch never submits");
+                continue;
+            }
+            char path[320], json[1024], id[80];
+            snprintf(id, sizeof(id), "%s", ui.active_request_id);
+            snprintf(path, sizeof(path), APP_ROOT "/inbox/pending/%s.json", id);
+            check(ui.waiting && id[0] && mem.storage.vtable->read_text(&mem.storage, path, json, sizeof(json)) &&
+                strstr(json, "claim_daily_buffer"), "C06 inclusive 120 seconds enqueues a buffer request");
+            handle_child_page_input(&ui, HidNpadButton_X, false, false);
+            check(!strcmp(ui.active_request_id, id), "C06 transport waiting blocks a second claim before model sync");
+        }
+    }
+    navigation_fixture(&ui, &mem);
+    ui.model.view = PTC_UI_CHILD;
+    code_opens = 0;
+    check(handle_child_page_input(&ui, HidNpadButton_A | HidNpadButton_B, true, true) &&
+        !code_opens && !pin_opens && !ui.waiting, "I01 custom chord wins over A, B and minus");
+    handle_child_page_input(&ui, HidNpadButton_A, false, false);
+    check(code_opens == 1, "I01 default A opens code input");
+    ui.model.forecast_available = true;
+    ui.model.forecast[1].day_index = ui.model.day_index + 1;
+    ui.model.child_forecast_focus = 2;
+    handle_child_page_input(&ui, HidNpadButton_A, false, false);
+    check(code_opens == 1 && ui.model.child_forecast_focus == 2, "I01 focused date A stays on date");
+    handle_child_page_input(&ui, HidNpadButton_Plus, false, false);
+    check(ui.model.overlay == PTC_UI_OVERLAY_HOME_DETAILS && ui.model.view == PTC_UI_CHILD, "I01 + is read only");
+    handle_child_page_input(&ui, HidNpadButton_A, false, false);
+    check(code_opens == 1 && !ui.waiting, "I01 details suppress background activation");
+    ptc_ui_home_details_back(&ui.model);
+    for (int i = 0; i < 2; ++i) {
+        handle_child_page_input(&ui, i ? HidNpadButton_ZR : HidNpadButton_ZL, false, false);
+        check(ui.model.overlay == PTC_UI_OVERLAY_LANGUAGE, "I01 both shoulders open language");
+        ui.model.overlay = PTC_UI_OVERLAY_NONE;
+    }
+    check(!handle_child_page_input(&ui, HidNpadButton_B, false, false), "I01 B exits");
+    handle_child_page_input(&ui, HidNpadButton_Y, false, false);
+    check(ui.waiting && ui.active_request_id[0], "I01 Y refreshes");
+    PtcResultState state;
+    ptc_result_state_default(&state, ui.model.day_index);
+    state.forecast[0] = (PtcResultForecastDay){.day_index=state.day_index, .mode=PTC_RULE_MODE_LIMIT,
+        .minutes=120, .rule_source="weekly"};
+    state.daily_buffer_available = true;
+    state.daily_buffer_minutes = 10;
+    state.daily_buffer_reason = "available";
+    char result[32768], path[320];
+    check(ptc_result_ok_json(result, sizeof(result), ui.active_request_id, "status", NULL, false, &state, fixed_time) == 0,
+        "C06 generate fresh eligibility");
+    snprintf(path, sizeof(path), APP_ROOT "/results/%s.json", ui.active_request_id);
+    check(mem.storage.vtable->write_text_atomic(&mem.storage, path, result), "C06 publish status receipt");
+    poll_eden_ready_result(&ui);
+    check(!ui.waiting && ui.model.daily_buffer_available, "C06 refresh does not auto-claim");
+    handle_child_page_input(&ui, HidNpadButton_X, false, false);
+    check(ui.waiting, "C06 explicit new X can claim after a successful refresh");
+    navigation_fixture(&ui, &mem);
+    ui.model.view = PTC_UI_CHILD;
+    check(ptc_companion_auth_set_pin(&ui.auth, "1234", fixed_time, switch_random, NULL) == PTC_AUTH_OK,
+        "I01 parent PIN fixture");
+    pin_values[0] = "1234";
+    handle_child_page_input(&ui, 0, false, true);
+    check(pin_opens == 1 && ui.model.view == PTC_UI_PARENT, "I01 minus release verifies parent PIN");
+}
+
 static void test_navigation_status_reuse(void)
 {
     static PtcMemStorage mem;
@@ -1106,7 +1705,9 @@ static void test_theme_draft_commit(void)
           "reopen restores the committed theme pair");
 
     open_theme_overlay(&ui);
-    theme_draft_select_mode(&ui, PTC_UI_THEME_DARK);
+    tap_rect(&ui, ptc_ui_theme_option_rect(PTC_UI_THEME_DARK));
+    check(ui.model.theme_draft_preference == PTC_UI_THEME_DARK && ui.theme_preference == PTC_UI_THEME_LIGHT,
+          "S04 touch previews dark without persisting it");
     mem.fail_writes = true;
     check(!commit_theme_draft(&ui), "failed config write reports an unsaved draft");
     mem.fail_writes = false;
@@ -1123,6 +1724,38 @@ static void test_theme_draft_commit(void)
     discard_theme_draft(&ui);
     check(!ui.model.theme_draft_valid && ui.theme_style == PTC_UI_THEME_STYLE_TEAL,
           "discard drops the draft and restores the saved appearance");
+}
+
+static void test_stage5_language_return(void)
+{
+    static PtcMemStorage mem;
+    UiState ui;
+    navigation_fixture(&ui, &mem);
+    ui.model.parent_page = PTC_UI_PARENT_SETTINGS;
+    ui.model.selected_index = 6;
+    handle_parent_page_input(&ui, HidNpadButton_A);
+    check(ui.model.overlay == PTC_UI_OVERLAY_LANGUAGE, "S04 pad opens language from Settings");
+    PtcUiLanguagePreference original = ui.language_preference;
+    mem.fail_writes = true;
+    check(!apply_language_preference(&ui, PTC_UI_LANGUAGE_TRADITIONAL) &&
+          ui.language_preference == original, "S04 language save failure restores the prior preference");
+    mem.fail_writes = false;
+    check(apply_language_preference(&ui, PTC_UI_LANGUAGE_TRADITIONAL) && ptc_ui_cancel_overlay(&ui.model) &&
+          ui.model.selected_index == 6 && ui.model.parent_page == PTC_UI_PARENT_SETTINGS,
+          "I01 saved language returns to the Settings language bar");
+
+    ui.model.header_language_focused = true;
+    tap_rect(&ui, ptc_ui_header_language_rect());
+    check(ui.model.overlay == PTC_UI_OVERLAY_LANGUAGE && ui.model.header_language_focused,
+          "S04 header touch preserves the existing controller focus");
+    tap_rect(&ui, ptc_ui_advanced_back_rect());
+    check(ui.model.overlay == PTC_UI_OVERLAY_NONE && ui.model.header_language_focused &&
+          ui.language_preference == PTC_UI_LANGUAGE_TRADITIONAL, "I01 cancel returns to header without changing language");
+
+    load_ui_preferences(&ui);
+    check(ui.language_preference == PTC_UI_LANGUAGE_TRADITIONAL &&
+          ptc_ui_language_get_resolved() == PTC_UI_LANGUAGE_TRADITIONAL, "S04 reopening keeps explicitly saved language");
+    ptc_ui_language_set_resolved(PTC_UI_LANGUAGE_SIMPLIFIED);
 }
 
 static void test_lan_remote_preferences(void)
@@ -1200,12 +1833,15 @@ int main(void)
     test_incremental_setup_options();
     test_notification_environment_and_preview();
     test_block_section_navigation();
+    test_weekly_page_contract();
     static PtcMemStorage mem;
     UiState ui, reopened;
     char text[8192];
     test_eden_request_release_boundary();
     test_update_badge_entry();
     test_grant_hub_pairing_authentication();
+    test_stage5_pairing_navigation();
+    test_stage5_redemption_requests();
     test_lan_remote_preferences();
     init(&ui, &mem);
     ui.model.view = PTC_UI_PARENT;
@@ -1422,9 +2058,13 @@ int main(void)
     test_config_backup_ui();
     test_bedtime_legacy_optional_windows();
     test_today_detail_refresh();
+    test_child_action_inputs();
+    test_today_add_inputs();
+    test_quick_add_invalidation();
     test_navigation_status_reuse();
     test_parent_pin_error();
     test_theme_draft_commit();
+    test_stage5_language_return();
     {
         PtcUiModel model = {0};
         char text[8192], small[8];
@@ -1478,6 +2118,18 @@ int main(void)
         check(cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(json, "setup_review_active")) &&
               cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(json, "notification_preview")),
               "setup review and notification observations use typed projections");
+        check(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "quick_add_refresh_pending")) &&
+              cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "header_language_focused")) &&
+              cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(json, "today_quick_add_option")),
+              "Eden exposes typed today focus and pending status");
+        for (int i = 0; i < 4; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "quick_add_%d", i);
+            cJSON *target = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(json, "targets"), key);
+            PtcUiRect r = ptc_ui_today_quick_add_rect(i);
+            check(cJSON_GetArraySize(target) == 2 && cJSON_GetArrayItem(target, 0)->valueint == r.x + r.w / 2 &&
+                cJSON_GetArrayItem(target, 1)->valueint == r.y + r.h / 2, "Eden quick-add target uses production geometry");
+        }
         check(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(json, "plan_page")) &&
               cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(json, "daily_buffer_claimed")),
               "journey observation exposes typed navigation and business projections");

@@ -5,10 +5,38 @@ from pathlib import Path
 import time
 
 from tools.automation.eden_main_flow import MainFlow
-from tools.automation.eden_runner import decode, digest, read, require, save
+from tools.automation.eden_runner import decode, digest, quick_add_wait, read, require, save
 
 REFRESH_SCENARIOS = ("setup", "navigation_refresh", "refresh_reopen")
 STAGES = ("baseline", "cached", "manual", "idle_begin", "idle_end", "expired")
+QUICK_EXITS = {"leave": ("B", 0, 0), "tab": ("R", 1, 1), "failure": (None, 1, 0)}
+
+
+def validate_quick_add(rows: dict, receipts: dict) -> None:
+    previous = rows["expired"]
+    for name, (button, view, page) in QUICK_EXITS.items():
+        if button:
+            pending = rows[name + "-pending"]
+            require(quick_add_wait(pending["ui"]) and pending["instance"] == previous["instance"] and
+                    pending["sequence"] > previous["sequence"], "navigation missed the pending +30 refresh")
+            previous = pending
+        detached = rows[name + "-cleared"]
+        returned = rows[name + "-refreshed"]
+        for row, target, tab in ((detached, view, page), (returned, 1, 0)):
+            ui = row["ui"]
+            require(row["instance"] == previous["instance"] and row["sequence"] > previous["sequence"] and
+                    ui["view"] == target and ui["parent_page"] == tab and ui["overlay"] == 0 and
+                    ui["quick_add_refresh_pending"] is False and ui["waiting"] is False and ui["today_minutes"] == 1,
+                    "cancelled quick-add selection survived navigation, failure or a later status")
+            previous = row
+        ids = [detached["late_id"], returned["refresh_id"]] if button else [returned["refresh_id"]]
+        for key in ids:
+            require(key in receipts and receipts[key]["request_id"] == key and
+                    receipts[key]["type"] == "status" and receipts[key]["status"] == "ok",
+                    "missing late or follow-up status")
+    ids = [row[key] for row in rows.values() for key in ("late_id", "refresh_id") if key in row]
+    require(len(set(ids)) == len(ids) and not set(ids).intersection(rows["expired"]["result_ids"]),
+            "quick-add evidence reuses an old status")
 
 
 def validate_stages(stages: dict[str, dict], receipts: dict[str, dict]) -> None:
@@ -66,6 +94,16 @@ def verify_refresh(output: Path) -> None:
             path = output / f"refresh-evidence/{name}-{field}.raw"
             require((digest(path) if path.exists() else None) == row[f"{field}_sha256"],
                     "navigation business snapshot differs")
+    if "quick_add_refresh_pending" in stages["expired"]["ui"]:
+        rows = {"expired": stages["expired"]}
+        for name, (button, _, _) in QUICK_EXITS.items():
+            for suffix in (("pending", "cleared", "refreshed") if button else ("cleared", "refreshed")):
+                key = f"{name}-{suffix}"
+                row = read(output / f"refresh-evidence/{key}.json")
+                rows[key] = row
+                originals[(row["instance"], row["sequence"])] = {
+                    k: v for k, v in row.items() if k not in ("late_id", "refresh_id")}
+        validate_quick_add(rows, {p.stem: read(p) for p in (output / "receipts").glob("*.json")})
     found = set()
     streams = list((output / "ui-streams").glob("*.jsonl")) + [output / "app-final/support/automation-ui.jsonl"]
     for path in streams:
@@ -134,6 +172,44 @@ class RefreshFlow(MainFlow):
         save(self.output / f"refresh-evidence/{name}.json", row)
         return row
 
+    def quick_add_invalidation(self, expired: dict) -> None:
+        # The one-minute restriction keeps automatic status polling idle. The
+        # isolated Eden fixture consumes one read, never a control operation.
+        fixture = self.app / "support/automation-quota-status.txt"
+        rows = {"expired": expired}
+        before = self.ids()
+        for name, (button, view, page) in QUICK_EXITS.items():
+            self.wait_ui(view=1, parent_page=0, waiting=False, overlay=0, quick_add_refresh_pending=False)
+            ids = self.ids()
+            with fixture.open("x", encoding="ascii") as stream:
+                stream.write("after_cancel" if button else "fail")
+            self.action(target="quick_add_1")
+            if button:
+                rows[name + "-pending"] = self.wait_ui(quick_add_refresh_pending=True, waiting=True, overlay=0)
+                require(self.ids() == ids, "deferred status completed before navigation")
+                self.action(button=button, cancel_quick_add=True)
+            cleared = self.wait_ui(view=view, parent_page=page, overlay=0, waiting=False,
+                                   quick_add_refresh_pending=False)
+            require(not fixture.exists(), "quick-add status did not consume the isolated fixture")
+            if button:
+                late = self.wait_receipt("status", ids)
+                require(self.ids() - ids == {late["request_id"]}, "ambiguous delayed status")
+                cleared = {**cleared, "late_id": late["request_id"]}
+                self.page(0)
+            else:
+                require(self.ids() == ids, "failed status unexpectedly produced a receipt")
+            rows[name + "-cleared"] = cleared
+            follow = self.refresh(today_minutes=1, quick_add_refresh_pending=False)
+            returned = self.wait_ui(view=1, parent_page=0, overlay=0, waiting=False, quick_add_refresh_pending=False)
+            rows[name + "-refreshed"] = {**returned, "refresh_id": follow["request_id"]}
+        require(digest(self.app / "rules.json") == expired["rules_sha256"] and
+                all(read(self.app / f"results/{key}.json")["type"] == "status" for key in self.ids() - before),
+                "invalidated quick add submitted a control write")
+        validate_quick_add(rows, {p.stem: read(p) for p in (self.output / "receipts").glob("*.json")})
+        for name, row in rows.items():
+            if name != "expired":
+                save(self.output / f"refresh-evidence/{name}.json", row)
+
     def navigation_refresh(self) -> None:
         # A normal one-minute rule below the fixture's existing usage stops auto-refresh;
         # it makes navigation requests independently observable without test hooks.
@@ -167,10 +243,12 @@ class RefreshFlow(MainFlow):
         stages = {name: read(self.output / f"refresh-evidence/{name}.json") for name in STAGES}
         receipts = {path.stem: read(path) for path in (self.output / "refresh-evidence/results").glob("*.json")}
         validate_stages(stages, receipts)
+        self.quick_add_invalidation(stages["expired"])
         self.today(120)
         self.refresh(today_minutes=120, restricted_now=0)
         self.checked("navigation_refresh", ["three page round trips issue no requests or business writes",
                      "Y refresh obtains a new successful status", "expired navigation refreshes after 122 seconds",
+                     "leaving, tab switching and failed +30 refresh discard the selection across later receipts",
                      "normal confirmation restores a usable limit without duplicate writes"])
 
     def refresh_reopen(self) -> None:

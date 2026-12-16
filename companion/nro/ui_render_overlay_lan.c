@@ -17,14 +17,17 @@ static void draw_lan_row(uint32_t *pixels, uint32_t stride, UiRect area, const c
 {
     char fitted[128];
     const int padding = 16;
-    int right = area.x + area.width - padding;
+    int width = area.width - 2 * padding;
+    int value_width = 0;
     if (value) {
-        fit_text(fitted, sizeof(fitted), value, size, (area.width - 2 * padding) / 2);
-        right -= measure_text(fitted, size);
-        draw_text(pixels, stride, right, area.y + area.height / 2 + size / 3, fitted, size, ink);
-        right -= 14;
+        int label_width = measure_text(label, size);
+        if (label_width > width / 2) label_width = width / 2;
+        fit_text(fitted, sizeof(fitted), value, size, ui_leading_width(width, label_width, 14));
+        value_width = measure_text(fitted, size);
+        draw_text(pixels, stride, area.x + area.width - padding - value_width,
+                  area.y + area.height / 2 + size / 3, fitted, size, ink);
     }
-    fit_text(fitted, sizeof(fitted), label, size, right - area.x - padding);
+    fit_text(fitted, sizeof(fitted), label, size, ui_leading_width(width, value_width, 14));
     draw_text_bold(pixels, stride, area.x + padding, area.y + area.height / 2 + size / 3, fitted, size, UI_INK);
 }
 
@@ -88,8 +91,7 @@ static void draw_lan_pairing(uint32_t *pixels, uint32_t stride, const PtcUiModel
         else if (state == PTC_UI_T_LAN_INSTALL_MISSING) mask = PTC_UI_T_LAN_INSTALL_REQUIRED;
         else if (state == PTC_UI_T_LAN_OFF) mask = PTC_UI_T_LAN_PAIRING_OFF;
         else if (state == PTC_UI_T_LAN_LISTENING) mask = PTC_UI_T_LAN_PAIRING_MASKED;
-        fill_round_rect(pixels, stride, qr, 12, UI_RAISED);
-        draw_rect_outline(pixels, stride, qr, 12, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, qr, 12, UI_RAISED, UI_BORDER, false, false);
         draw_card_action_icon(pixels, stride, qr.x + qr.width / 2, qr.y + 82, UI_ACTION_ICON_KEY, UI_ACCENT);
         draw_wrapped_text_centered(pixels, stride, qr.x + qr.width / 2, qr.y + 135, ptc_ui_text(mask), 17,
                                    qr.width - 36, 24, 4, UI_INK);
@@ -108,8 +110,7 @@ static void draw_lan_pairing(uint32_t *pixels, uint32_t stride, const PtcUiModel
         draw_text(pixels, stride, panel.x + padding, qr.y + qr.height + 25, fitted, 15, UI_ACCENT);
     }
     UiRect warning = {panel.x + padding, panel.y + panel.height - 64, panel.width - 2 * padding, 48};
-    fill_round_rect(pixels, stride, warning, 10, UI_WARNING_SOFT);
-    draw_rect_outline(pixels, stride, warning, 10, 1, UI_WARNING_BORDER);
+    draw_control_surface(pixels, stride, warning, 10, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
     draw_wrapped_text(pixels, stride, warning.x + 14, warning.y + 20, ptc_ui_text(PTC_UI_T_LAN_QR_WARNING), 14,
                       warning.width - 28, 18, 2, UI_WARNING_TEXT);
 }

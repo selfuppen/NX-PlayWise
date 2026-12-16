@@ -96,6 +96,43 @@ void poll_eden_ready_result(UiState *ui)
 }
 #endif
 
+void clear_pending_today_action(UiState *ui)
+{
+    ui->pending_today_action = -1;
+    ui->pending_quick_add_option = -1;
+    ui->quick_add_status_id[0] = 0;
+    ui->model.quick_add_refresh_pending = false;
+}
+
+void cancel_today_precheck(UiState *ui)
+{
+    if (!ui->model.quick_add_refresh_pending) return;
+    /* Only detach the read-only status that belongs to this selection. */
+    if (ui->waiting && !strcmp(ui->quick_add_status_id, ui->active_request_id)) {
+        ptc_companion_transport_cancel(&ui->transport);
+        ui->waiting = ui->model.waiting = false;
+    }
+    clear_pending_today_action(ui);
+}
+
+static bool quick_add_receipt_matches(const UiState *ui)
+{
+    cJSON *root = cJSON_Parse(ui->last_result);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "request_id"));
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "type"));
+    const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "status"));
+    const cJSON *completed = cJSON_GetObjectItemCaseSensitive(root, "completed_at");
+    int64_t now = time(NULL);
+    bool matches = id && !strcmp(id, ui->active_request_id) && type &&
+        !strcmp(type, ui->quick_add_submitted ? "add_today_minutes" : "status") && status &&
+        (!strcmp(status, "error") || (!strcmp(status, "ok") &&
+         cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(root, "state")) &&
+         (ui->quick_add_submitted || (cJSON_IsNumber(completed) && completed->valuedouble <= now &&
+                                      completed->valuedouble >= now - 120))));
+    cJSON_Delete(root);
+    return matches;
+}
+
 void poll_result(UiState *ui, bool force)
 {
     if (!ui || ui->transport.suspended) return;
@@ -112,6 +149,9 @@ void poll_result(UiState *ui, bool force)
     bool preserve_bedtime_draft;
     PtcAutonomyPolicy saved_autonomy_draft;
     bool preserve_autonomy_draft;
+    if (ui->model.quick_add_refresh_pending &&
+        (!ui->waiting || ui->model.overlay != PTC_UI_OVERLAY_NONE || !quick_add_context_valid(ui) ||
+         strcmp(ui->active_request_id, ui->quick_add_status_id) != 0)) clear_pending_today_action(ui);
     if (!ui->waiting) {
         if (force) {
             submit_status(ui);
@@ -129,10 +169,19 @@ void poll_result(UiState *ui, bool force)
     status = ptc_companion_transport_poll(
         &ui->transport,
         elapsed_ms,
-        ui->model.setup_activation_pending ? -1 : REQUEST_TIMEOUT_MS,
+        ui->model.setup_activation_pending || ui->quick_add_submitted ? -1 : REQUEST_TIMEOUT_MS,
         ui->last_result,
         sizeof(ui->last_result));
     sync_transport_label(ui);
+    bool checking_add = ui->model.quick_add_refresh_pending ||
+        (ui->quota_recheck_pending && ui->quota_before.operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES);
+    if ((checking_add || ui->quick_add_submitted) && status == PTC_COMPANION_OK && !quick_add_receipt_matches(ui))
+        status = PTC_COMPANION_RESULT_MISMATCH;
+    if (ui->quick_add_submitted && status != PTC_COMPANION_OK &&
+        (status != PTC_COMPANION_PENDING || ui->elapsed_ms >= REQUEST_TIMEOUT_MS)) {
+        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_TODAY_ADD_UNKNOWN));
+        return;
+    }
     if (status == PTC_COMPANION_PENDING) {
         if (ui->model.setup_activation_pending && ui->elapsed_ms >= REQUEST_TIMEOUT_MS) {
             if (!(ui->model.setup_issue_mask & (1U << PTC_UI_SETUP_ISSUE_ACTIVATION)))
@@ -143,7 +192,8 @@ void poll_result(UiState *ui, bool force)
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_BACKGROUND_IS_BEING_PROCESSED_PLEASE_WAIT));
         return;
     }
-    ui->waiting = false;
+    ui->waiting = ui->model.waiting = false;
+    if (status != PTC_COMPANION_OK) clear_pending_today_action(ui);
     if (status == PTC_COMPANION_OK) {
         if (ui->model.setup_activation_pending) {
             cJSON *result = cJSON_Parse(ui->last_result);
@@ -179,6 +229,12 @@ void poll_result(UiState *ui, bool force)
         char previous_calendar[sizeof(ui->model.calendar_option_id)];
         memcpy(previous_calendar, ui->model.calendar_option_id, sizeof(previous_calendar));
         if (!ptc_ui_apply_result_json(&ui->model, ui->last_result)) {
+            clear_pending_today_action(ui);
+            if (ui->quick_add_submitted) {
+                ui->waiting = ui->model.waiting = true;
+                snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_TODAY_ADD_UNKNOWN));
+                return;
+            }
             if (ui->model.setup_activation_pending) {
                 ui->waiting = true;
                 ptc_ui_setup_record_issue(&ui->model, PTC_UI_SETUP_ISSUE_ACTIVATION, PTC_ERR_BAD_REQUEST);
@@ -202,6 +258,7 @@ void poll_result(UiState *ui, bool force)
                 ui->model.view = PTC_UI_ERROR;
             return;
         }
+        ui->quick_add_submitted = false;
         if (strcmp(ui->model.result_type, "status") == 0 &&
             ui->model.overlay == PTC_UI_OVERLAY_GRANT_LOCAL) {
             ui->model.grant_status_refresh_failed = strcmp(ui->model.result_status, "ok") != 0;
@@ -445,10 +502,23 @@ void poll_result(UiState *ui, bool force)
                 (void)ptc_companion_pending_redemption_clear(&ui->client);
             }
         }
-        if (ui->pending_today_action >= 0 && strcmp(ui->model.result_type, "status") == 0) {
+        if (ui->pending_today_action >= 0) {
             int action = ui->pending_today_action;
-            ui->pending_today_action = -1;
-            if (strcmp(ui->model.result_status, "ok") == 0) {
+            int option = ui->pending_quick_add_option;
+            bool ready = !strcmp(ui->model.result_type, "status") && !strcmp(ui->model.result_status, "ok");
+            if (action == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
+                ready = ready && ui->model.quick_add_refresh_pending && quick_add_context_valid(ui) &&
+                    ui->model.overlay == PTC_UI_OVERLAY_NONE && ptc_ui_today_quick_add_rect(option).w &&
+                    !strcmp(ui->active_request_id, ui->quick_add_status_id) &&
+                    ptc_ui_today_quick_add_preview(&ui->model, 1, time(NULL)) >= 0;
+                if (ready) {
+                    ui->model.selected_index = 1;
+                    ui->model.today_quick_add_option = option;
+                    ui->model.parent_footer_focused = ui->model.header_language_focused = false;
+                }
+            }
+            clear_pending_today_action(ui);
+            if (ready) {
                 handle_today_action_ready(ui, action);
             } else {
                 snprintf(ui->model.message, sizeof(ui->model.message),

@@ -192,7 +192,7 @@ Parent Zone consists of five top-level tabs: **Today's Schedule, Time Plans, Off
 
 #### Child Zone Home and Usage Details
 
-The Child Zone home screen presents the current state at a glance: the left panel shows today's remaining playtime alongside used and remaining minutes under the progress gauge; the rule strip displays Eye Care, Bedtime, School Hours, and TV Mode chips; the bottom row holds the seven-day forecast (showing bedtime start times and school period counts) and quick entries for grant codes, Self Buffer, and usage details.
+The Child Zone home screen separates the continuous-play estimate and today's balance in its two-color gradient card. The estimate reflects the current screen mode and rules. The balance shows remaining time, the daily allowance, time used, and the rule source. A horizontal bar appears for a confirmed positive time limit. The right panel projects continuous use. The seven-day forecast below distinguishes confirmed days, the weekly plan baseline, and unknown days. The bottom row offers Enter Code, the buffer claim, Usage details, and Parent area in that order. The buffer button reflects current eligibility, and the Parent area requires a PIN.
 
 Press `+` or tap **Usage details** to open the read-only breakdown showing today's total, used, and remaining time along with each independent rule's status. Readings older than 120 seconds or after a failed refresh show as unconfirmed until you press `Y` to refresh.
 
@@ -234,7 +234,7 @@ PlayWise employs a robust **two-stage adjudication** pipeline paired with **four
 
 Daily playtime limits and blocked play hours (bedtime/school) operate independently: setting "Unlimited Play Today" or adding minutes does not bypass bedtime or school restrictions; clearing today's adjustment reinstates underlying plans, which may decrease remaining time. Review the rule origin and projected outcome on the confirmation dialog before submitting.
 
-The Today's Schedule tab features eight quick-action cards and a full-screen details view. The first four cards pertain to "Today's Limit Adjustments (Today Only)" and reset the next day; the other four cover bedtime/school skip, eye care skip, autonomy buffer, and today's TV rule waiver. Bedtime, school hours, eye care and TV rules restrict independently, while autonomy buffer adds playtime today only when eligible.
+The first row on the right of Today's Schedule shows `+15 / +30 / +60 / Custom`. Set Today's Limit, Unlimited Play Today, and Clear Today's Adjustments share the next row. These adjustments apply only today. The other actions cover bedtime or school skip, eye care skip, buffer status, and today's TV rule waiver. Bedtime, school hours, eye care, and TV rules apply independently. The buffer adds to today's allowance when eligible. Press `+` to open the full-screen details.
 
 1. **Set Today's Limit (Total Playtime for Today)**:
    - **Status Badge**: The top-right badge indicates current limit status: "Active", "Unlimited", "Unset" (determined by long-term schedule), "Cleared" (temporary adjustment just removed), "Pending", "Awaiting Confirmation", "Bedtime", "School", or "Disabled".
@@ -245,9 +245,9 @@ The Today's Schedule tab features eight quick-action cards and a full-screen det
    ![Set today's total limit confirmation preview](../images/usage-en/parent/quota-positive-confirm-light.png)
 
 2. **Quick Grant**:
-   - Designed for temporary rewards or granting bonus playtime. Provides `+15 min`, `+30 min`, `+60 min` quick options, plus a `Custom` minute stepper (1–120 minutes).
-   - Selecting an option opens a secondary confirmation panel comparing current remaining time against projected time after grant; if truncated by the daily maximum ceiling (1440 min), actual added minutes and an amber notice are shown before confirming.
-   - When today is already unlimited, the card is grayed out and displays "Unlimited today, grant not needed"; use "Set Today's Limit" to restore limits. In this state, neither controller confirmation nor touch will initiate a grant request.
+   - Choose `+15`, `+30`, `+60`, or `Custom` directly in the first row. With current readings, each preset shows the estimated time left after the grant. The Custom option shows the `1–120 min` input range.
+   - Tap an option, or focus it with the D-pad and press `A`, to refresh backend status automatically. If the safety checks pass, a preset goes straight to confirmation and Custom opens the numeric keypad. Enter 1–120 minutes to review the custom grant. The former option picker was removed. The confirmation dialog compares the current and estimated remaining time. If the grant would hit the 1,440-minute daily cap, an amber notice shows the estimated minutes that can be added. A failed refresh blocks submission.
+   - When today is already unlimited, all four options are grayed out and displays "Unlimited today, grant not needed"; use "Set Today's Limit" to restore limits. In this state, neither controller confirmation nor touch will initiate a grant request.
 
    ![Quick grant confirmation preview](../images/usage-en/parent/quick-add-confirm-dark.png)
 
@@ -628,7 +628,7 @@ Refer to the buttons and prompts shown in your installed version. If both the ov
 "Security & Preferences" safeguards management authority on the console, customizes interaction preferences, and provides audit tracking:
 
 - **Change PlayWise PIN**: Modify the dedicated PIN used to enter Parent Zone and authorize sensitive operations;
-- **Theme**: Switch between Follow System, Light, and Dark modes;
+- **Theme** lets you choose Follow System, Light, or Dark and select Graphite, Paper & Ink, Mist Teal, or Dusk. In Light mode, the default Graphite pairs cool white with clear blue. Paper & Ink pairs warm paper with ink blue, Mist Teal pairs mist green with teal, and Dusk pairs soft lavender with iris purple. Moving the selection previews it. Press `A` or Confirm Save to keep both choices, or `B` to return to your saved appearance.
 - **Interface Language**: Switch between Follow System, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), and English;
 - **Play restriction reminders**: Optionally show restriction reasons automatically, check reminder setup, and send a test brief notice (off by default). A loaded, hidden PlayWise overlay shows detailed explanations first, falling back to a compatible Ultrahand brief notice; see [setup steps and previews](#hint-previews-and-setup);
 - **Parent Zone Entry**: Customize the shortcut held in Child Zone to enter Parent Zone directly (default `-` Minus button);

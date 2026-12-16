@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 #include "../../companion/nro/ui_model.h"
 #include "../../companion/nro/ui_state.h"
@@ -674,7 +675,6 @@ static void test_shortcut_hold_and_setup_migration(void)
                ptc_ui_overlay_primary_uses_plus(PTC_UI_OVERLAY_BEDTIME_SPECIAL),
                "touch primary actions share the visible Plus save shortcut");
     check_true(!ptc_ui_overlay_primary_uses_plus(PTC_UI_OVERLAY_CONFIRM) &&
-               !ptc_ui_overlay_primary_uses_plus(PTC_UI_OVERLAY_QUICK_ADD) &&
                !ptc_ui_overlay_primary_uses_plus(PTC_UI_OVERLAY_BEDTIME_BULK),
                "A-labelled primary actions keep their matching touch dispatch");
 
@@ -1590,6 +1590,131 @@ static void test_candidate_navigation(void)
     check_int(model.overlay, PTC_UI_OVERLAY_NONE, "cancelled overlay resets to NONE");
     check_true(model.overlay_title[0] == '\0' && model.overlay_body[0] == '\0',
                "cancelling overlay clears overlay title and body");
+}
+
+/* A local noon keeps the civil date stable in every host time zone. */
+static int64_t child_noon(void)
+{
+    uint16_t year;
+    uint8_t month, day;
+    ptc_date_from_day_index(2380, &year, &month, &day);
+    struct tm local = {.tm_year = year - 1900, .tm_mon = month - 1, .tm_mday = day, .tm_hour = 12, .tm_isdst = -1};
+    return (int64_t)mktime(&local);
+}
+
+static void child_claim_fixture(PtcUiModel *model)
+{
+    model->view = PTC_UI_CHILD;
+    model->status_loaded = model->forecast_available = true;
+    model->day_index = model->forecast[0].day_index = 2380;
+    model->forecast[0].mode = PTC_RULE_MODE_LIMIT;
+    model->forecast[0].minutes = 120;
+    model->daily_buffer_available = true;
+    model->daily_buffer_minutes = 10;
+    strcpy(model->setup_phase, "active");
+    ptc_ui_mark_status_updated(model, child_noon());
+}
+
+static PtcUiHit child_hit(const PtcUiModel *model, PtcUiRect rect)
+{
+    return ptc_ui_hit_test_at(model, rect.x + rect.w / 2, rect.y + rect.h / 2, child_noon());
+}
+
+static void check_control_edges(const PtcUiModel *model, PtcUiRect rect, PtcUiHitKind kind, int index)
+{
+    int cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    int right = rect.x + rect.w, bottom = rect.y + rect.h;
+    int64_t now = model->view == PTC_UI_CHILD ? child_noon() : 1000;
+    const int inside[][2] = {{cx, cy}, {rect.x, cy}, {right - 1, cy}, {cx, rect.y}, {cx, bottom - 1}};
+    const int outside[][2] = {{rect.x - 1, cy}, {right, cy}, {cx, rect.y - 1}, {cx, bottom}};
+    for (size_t i = 0; i < sizeof(inside) / sizeof(inside[0]); ++i)
+        check_hit(ptc_ui_hit_test_at(model, inside[i][0], inside[i][1], now), kind, index, "control center and inner edges");
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); ++i)
+        check_hit(ptc_ui_hit_test_at(model, outside[i][0], outside[i][1], now), PTC_UI_HIT_NONE, 0,
+                  "control outline does not extend touch target");
+}
+
+static void check_control_gap(const PtcUiModel *model, PtcUiRect left, PtcUiRect right)
+{
+    int end = left.x + left.w;
+    check_true(end < right.x, "adjacent controls have a gap");
+    check_hit(ptc_ui_hit_test_at(model, (end + right.x) / 2, left.y + left.h / 2, 1000),
+              PTC_UI_HIT_NONE, 0, "gap between controls is inert");
+}
+
+static void test_common_control_geometry(void)
+{
+    PtcUiModel model = {0};
+    child_claim_fixture(&model);
+    model.child_actions_focused = true;
+    for (int i = 0; i < 4; ++i) {
+        PtcUiRect action = ptc_ui_child_action_rect(i);
+        check_control_edges(&model, action, ptc_ui_child_action_kind(i), 0);
+        if (i > 0) check_control_gap(&model, ptc_ui_child_action_rect(i - 1), action);
+    }
+    PtcUiModel expected;
+    memcpy(&expected, &model, sizeof(model));
+    expected.child_action_focus = 1;
+    check_true(ptc_ui_move_child_focus(&model, 1, 0, 1000) && !memcmp(&model, &expected, sizeof(model)),
+               "moving focus changes only the child action cursor");
+
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_TODAY;
+    PtcUiRect previous = ptc_ui_parent_shoulder_hit_rect(0);
+    check_control_edges(&model, previous, PTC_UI_HIT_PARENT_PREV_PAGE, 0);
+    for (int i = 0; i < PTC_UI_PARENT_PAGE_COUNT; ++i) {
+        PtcUiRect tab = ptc_ui_parent_tab_rect(i);
+        check_control_edges(&model, tab, PTC_UI_HIT_PARENT_TAB, i);
+        check_control_gap(&model, previous, tab);
+        previous = tab;
+    }
+    check_control_gap(&model, previous, ptc_ui_parent_shoulder_hit_rect(1));
+    check_control_edges(&model, ptc_ui_parent_shoulder_hit_rect(1), PTC_UI_HIT_PARENT_NEXT_PAGE, 0);
+    model.overlay = PTC_UI_OVERLAY_CONFIRM;
+    check_control_edges(&model, ptc_ui_confirm_rect(model.overlay), PTC_UI_HIT_OVERLAY_CONFIRM, 0);
+    check_control_edges(&model, ptc_ui_cancel_rect(model.overlay), PTC_UI_HIT_OVERLAY_CANCEL, 0);
+    check_control_gap(&model, ptc_ui_cancel_rect(model.overlay), ptc_ui_confirm_rect(model.overlay));
+    check_hit(hit_center(&model, previous), PTC_UI_HIT_NONE, 0, "dialog owns touches above tabs");
+    check_true(ptc_ui_cancel_overlay(&model), "close common dialog");
+    check_hit(hit_center(&model, previous), PTC_UI_HIT_PARENT_TAB, PTC_UI_PARENT_PAGE_COUNT - 1,
+              "tab receives touches again after closing");
+}
+
+static void test_plan_control_geometry(void)
+{
+    PtcUiModel model = {0};
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_PLAN;
+    model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
+    model.forecast_available = true;
+    for (int i = 0; i < 7; ++i) {
+        check_control_edges(&model, ptc_ui_plan_card_rect(i), PTC_UI_HIT_PARENT_CARD, i);
+        check_control_edges(&model, ptc_ui_forecast_day_row_rect(i), PTC_UI_HIT_FORECAST_DAY, i);
+    }
+    check_control_gap(&model, ptc_ui_plan_card_rect(0), ptc_ui_plan_card_rect(3));
+    model.plan_page = PTC_UI_PLAN_PAGE_WEEKLY;
+    for (int i = 0; i < 7; ++i) {
+        check_control_edges(&model, ptc_ui_weekly_day_rect(i), PTC_UI_HIT_WEEKLY_DAY, (i + 1) % 7);
+        if (i) check_control_gap(&model, ptc_ui_weekly_day_rect(i - 1), ptc_ui_weekly_day_rect(i));
+    }
+    for (int i = 0; i < 5; ++i) {
+        check_control_edges(&model, ptc_ui_weekly_preset_rect(i), PTC_UI_HIT_WEEKLY_PRESET, i);
+        if (i) check_control_gap(&model, ptc_ui_weekly_preset_rect(i - 1), ptc_ui_weekly_preset_rect(i));
+    }
+    for (int i = 0; i < 2; ++i)
+        check_control_edges(&model, ptc_ui_weekly_step_rect(i), PTC_UI_HIT_WEEKLY_STEP, i);
+    check_control_edges(&model, ptc_ui_weekly_page_minutes_rect(), PTC_UI_HIT_WEEKLY_MIN_INPUT, 0);
+    check_control_gap(&model, ptc_ui_weekly_step_rect(0), ptc_ui_weekly_page_minutes_rect());
+    check_control_gap(&model, ptc_ui_weekly_page_minutes_rect(), ptc_ui_weekly_step_rect(1));
+    check_control_edges(&model, ptc_ui_weekly_save_rect(), PTC_UI_HIT_WEEKLY_SAVE, 0);
+    check_control_edges(&model, ptc_ui_weekly_discard_rect(), PTC_UI_HIT_WEEKLY_DISCARD, 0);
+    check_control_edges(&model, ptc_ui_weekly_bulk_rect(), PTC_UI_HIT_WEEKLY_BULK, 0);
+    model.overlay = PTC_UI_OVERLAY_WEEKLY_BULK;
+    for (int i = 0; i < 2; ++i)
+        check_control_edges(&model, ptc_ui_weekly_bulk_target_rect(i), PTC_UI_HIT_WEEKLY_BULK_TARGET, i);
+    PtcUiRect save = ptc_ui_weekly_save_rect();
+    check_hit(ptc_ui_hit_test_at(&model, save.x + save.w - 1, save.y + save.h / 2, 1000),
+              PTC_UI_HIT_NONE, 0, "I01 modal owns input outside the dialog");
 }
 
 static void test_release_hit_targets(void)
@@ -2607,11 +2732,14 @@ static void test_balanced_feature_state(void)
         "UI preserves reliable-day counts for 7/30-day quota estimates");
 
     model.view = PTC_UI_CHILD;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_CHILD_BUFFER, 0,
+    strcpy(model.setup_phase, "active");
+    ptc_ui_mark_status_updated(&model, child_noon());
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_CHILD_BUFFER, 0,
         "available child buffer is touchable");
     model.daily_buffer_available = false;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0,
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0,
         "unavailable child buffer cannot be claimed by touch");
+    ptc_ui_mark_status_updated(&model, 1000);
 
     model.view = PTC_UI_PARENT;
     model.parent_page = PTC_UI_PARENT_PLAN;
@@ -2745,6 +2873,43 @@ static void test_home_redesign(void)
                "today section backgrounds do not overlap each other or the summary");
     check_int(ptc_ui_parent_action_count(PTC_UI_PARENT_TODAY), 8, "today has eight actions");
     PtcUiRect quick = ptc_ui_today_card_rect(1);
+    check_true(quick.x == 492 && quick.y == 204 && quick.w == 740 && quick.h == 90,
+               "I01 quick row keeps the today action bounds");
+    check_true(!ptc_ui_today_quick_add_rect(-1).w && !ptc_ui_today_quick_add_rect(4).w,
+               "I01 invalid option has no target");
+    for (int option = 0; option < 4; ++option) {
+        PtcUiRect r = ptc_ui_today_quick_add_rect(option);
+        check_true(r.x == quick.x + option * 187 && r.y == quick.y && r.w == 179 && r.h == 90,
+                   "I01 options fill the row with eight-pixel gaps");
+        int x = r.x + r.w / 2, y = r.y + r.h / 2;
+        int points[][2] = {{x,y}, {r.x,y}, {r.x+r.w-1,y}, {x,r.y}, {x,r.y+r.h-1}};
+        for (int p = 0; p < 5; ++p)
+            check_hit(ptc_ui_hit_test(&model, points[p][0], points[p][1]), PTC_UI_HIT_QUICK_ADD_OPTION,
+                      option, "I01 center and all inside edges select the visible option");
+        for (int gap = 0; gap < 8 && option < 3; ++gap)
+            check_hit(ptc_ui_hit_test(&model, r.x + r.w + gap, y), PTC_UI_HIT_NONE, 0, "I01 gap is inert");
+        model.selected_index = 1;
+        model.today_quick_add_option = option;
+        ptc_ui_move_parent_selection(&model, 0, -1);
+        check_true(model.header_language_focused, "I01 quick row reaches language");
+        ptc_ui_move_parent_selection(&model, 0, 1);
+        check_true(!model.header_language_focused && model.selected_index == 1 && model.today_quick_add_option == option,
+                   "I01 language returns to the same option");
+        ptc_ui_move_parent_selection(&model, 0, 1);
+        int below = option < 2 ? 0 : option;
+        check_int(model.selected_index, below, "I01 down follows the quota column");
+        ptc_ui_move_parent_selection(&model, 0, -1);
+        check_true(model.selected_index == 1 && model.today_quick_add_option == below,
+                   "I01 up returns to the corresponding preset");
+    }
+    ptc_ui_move_parent_selection(&model, 1, 0);
+    check_int(model.today_quick_add_option, 3, "I01 right stops at custom");
+    for (int i = 2; i >= 0; --i) {
+        ptc_ui_move_parent_selection(&model, -1, 0);
+        check_int(model.today_quick_add_option, i, "I01 left changes exactly one option");
+    }
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    check_int(model.selected_index, 8, "I01 left exits to the first guardian");
     check_true(quick.w > ptc_ui_today_card_rect(0).w * 2 && quick.y < ptc_ui_today_card_rect(0).y,
                "quick add occupies the full first row above the three quota lifecycle actions");
     for (int i = 0; i < 11; ++i) {
@@ -2756,6 +2921,7 @@ static void test_home_redesign(void)
         }
     }
     model.selected_index = 1; model.parent_footer_focused = false;
+    model.today_quick_add_option = 0;
     ptc_ui_move_parent_selection(&model, 0, 1);
     check_int(model.selected_index, 0, "quick-add down reaches the quota lifecycle row");
     ptc_ui_move_parent_selection(&model, 1, 0);
@@ -2786,7 +2952,8 @@ static void test_home_redesign(void)
         check_int(ptc_ui_today_operation(i), expected[i], "today card maps to its named operation");
         check_hit(i >= 6 ? ptc_ui_hit_test_at(&model, rect.x + rect.w / 2,
                       rect.y + rect.h / 2, 1000) : hit_center(&model, rect),
-                  PTC_UI_HIT_PARENT_CARD, i, "today card hit matches render position");
+                  i == 1 ? PTC_UI_HIT_NONE : PTC_UI_HIT_PARENT_CARD, i == 1 ? 0 : i,
+                  "today hit matches render position including the center gap");
         check_true(rect.h == (i < 4 ? 90 : 82) &&
                    rect.x >= group.x && rect.x + rect.w <= group.x + group.w &&
                    rect.y >= group.y + 24 && rect.y + rect.h <= group.y + group.h &&
@@ -3112,19 +3279,20 @@ static void test_home_redesign(void)
     model.disable_flag_present = true;
     check_hit(hit_center(&model, ptc_ui_child_footer_rect(0)), PTC_UI_HIT_NONE, 0, "footer cannot bypass disabled redemption");
     check_hit(hit_center(&model, ptc_ui_child_refresh_rect()), PTC_UI_HIT_CHILD_REFRESH, 0, "disabled control can still refresh");
-    model.daily_buffer_available = true;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "disabled control cannot claim cached buffer");
+    child_claim_fixture(&model);
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "disabled control cannot claim cached buffer");
     model.disable_flag_present = false;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_CHILD_BUFFER, 0, "available buffer stays one step away");
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_CHILD_BUFFER, 0, "available buffer stays one step away");
     model.waiting = true;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "pending buffer cannot be resubmitted");
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "pending buffer cannot be resubmitted");
     model.waiting = false;
     model.daily_buffer_available = false;
     model.daily_buffer_claimed = true;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "claimed buffer is read only");
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "claimed buffer is read only");
     model.daily_buffer_claimed = false;
     model.daily_buffer_minutes = 0;
-    check_hit(hit_center(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "closed buffer is read only");
+    check_hit(child_hit(&model, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "closed buffer is read only");
+    ptc_ui_mark_status_updated(&model, 1000);
 }
 
 static void test_redemption_failure_next_steps(void)
@@ -3260,7 +3428,9 @@ static void test_visual_action_boundaries(void)
         PtcUiRect action = ptc_ui_today_card_rect(i);
         check_true(action.x >= 0 && action.y >= 0 && action.x + action.w <= 1280 && action.y + action.h < 520,
                    "today actions remain above the feedback area and within the screen");
-        check_hit(hit_center(&model, action), PTC_UI_HIT_PARENT_CARD, i, "each visual today action is reachable");
+        if (i == 1) check_hit(hit_center(&model, ptc_ui_today_quick_add_rect(0)),
+                              PTC_UI_HIT_QUICK_ADD_OPTION, 0, "quick action is reachable");
+        else check_hit(hit_center(&model, action), PTC_UI_HIT_PARENT_CARD, i, "each visual today action is reachable");
         for (int j = i + 1; j < 4; ++j)
             check_true(!rects_overlap(action, ptc_ui_today_card_rect(j)), "today action targets remain separated");
     }
@@ -3656,6 +3826,49 @@ static void test_today_decision_and_plan_review(void)
     check_int(decision.holiday.state, PTC_UI_DECISION_SELECTED,
               "statutory holiday is represented as the selected layer");
 
+    /* P03: keep the same weekday, quota and usage while removing each higher priority rule. */
+    {
+        PtcUiModel review = model;
+        PtcUiPlanImpactProjection impact;
+        int today = ptc_weekday_from_day_index(holiday_day);
+        const PtcRuleSource sources[] = {PTC_RULE_SOURCE_TODAY_OVERRIDE, PTC_RULE_SOURCE_SCHEDULED_OVERRIDE,
+                                         PTC_RULE_SOURCE_STATUTORY_HOLIDAY, PTC_RULE_SOURCE_WEEKLY};
+        review.current_week[today] = (PtcDayRule){PTC_RULE_MODE_LIMIT, 120};
+        review.draft_week[today] = (PtcDayRule){PTC_RULE_MODE_LIMIT, 90};
+        review.played_minutes = 69;
+        review.scheduled_override = (PtcScheduledOverride){true, holiday_day, holiday_day, {PTC_RULE_MODE_LIMIT, 75}};
+        for (int i = 0; i < 4; ++i) {
+            review.today_override_present = i == 0;
+            review.scheduled_override.enabled = i <= 1;
+            review.holiday_enabled = i <= 2;
+            ptc_ui_project_plan_impact(&review, PTC_UI_PLAN_WEEKLY, true, 1000, &impact);
+            check_true(impact.before.source == sources[i] && impact.after.source == sources[i],
+                       "P03 both projections use the actual winner");
+            check_true(!ptc_ui_plan_save_requires_hold(&review, PTC_UI_PLAN_WEEKLY, 1000),
+                       "P03 no new restriction");
+            if (i < 3) {
+                ptc_ui_format_plan_impact(&review, PTC_UI_PLAN_WEEKLY, 1000, detail, sizeof(detail));
+                check_true(impact.state == PTC_UI_PLAN_IMPACT_NO_TODAY_CHANGE && !impact.quota_changes_today &&
+                    !impact.remaining_available && strstr(detail, ptc_ui_effective_rule_label(sources[i])),
+                    "P03 override names actual source without a simulated balance");
+            } else {
+                check_true(impact.state == PTC_UI_PLAN_IMPACT_CHANGES_TODAY && impact.before.rule.minutes == 120 &&
+                    impact.after.rule.minutes == 90 && impact.remaining_available && impact.remaining_minutes == 21,
+                    "P03 90 minus 69 projects 21 minutes");
+            }
+        }
+        review.draft_week[today] = review.current_week[today];
+        review.draft_week[(today + 1) % 7] = (PtcDayRule){PTC_RULE_MODE_LIMIT, 135};
+        ptc_ui_project_plan_impact(&review, PTC_UI_PLAN_WEEKLY, true, 1000, &impact);
+        check_true(impact.state == PTC_UI_PLAN_IMPACT_NO_TODAY_CHANGE && !impact.remaining_available,
+                   "P03 other weekdays have no projected balance");
+        review.draft_scheduled_override = (PtcScheduledOverride){true, holiday_day, holiday_day, review.current_week[today]};
+        ptc_ui_project_plan_impact(&review, PTC_UI_PLAN_SCHEDULED, true, 1000, &impact);
+        check_true(impact.source_changes_today && !impact.quota_changes_today && !impact.remaining_available &&
+                   !ptc_ui_plan_save_requires_hold(&review, PTC_UI_PLAN_SCHEDULED, 1000),
+                   "P03 switching only source does not forecast a balance or request a hold");
+    }
+
     {
         uint16_t first_day = 0;
         uint16_t makeup_day = 0;
@@ -3967,17 +4180,18 @@ static void test_time_menu_modal_touch_guards(void)
     }
 
     model.parent_page = PTC_UI_PARENT_TODAY;
-    model.overlay = PTC_UI_OVERLAY_QUICK_ADD;
+    model.selected_index = 1;
     for (int option = 0; option < 4; ++option) {
-        check_hit(hit_center(&model, ptc_ui_quick_add_option_rect(option)),
-            PTC_UI_HIT_QUICK_ADD_OPTION, option, "quick-add option is touchable");
+        model.today_quick_add_option = option;
+        model.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
+        model.overlay = option == 3 ? PTC_UI_OVERLAY_MINUTE_EDITOR : PTC_UI_OVERLAY_CONFIRM;
+        for (int target = 0; target < 4; ++target)
+            check_true(hit_center(&model, ptc_ui_today_quick_add_rect(target)).kind != PTC_UI_HIT_QUICK_ADD_OPTION,
+                       "I01 editor and confirmation mask every underlying option");
+        ptc_ui_cancel_overlay(&model);
+        check_true(model.overlay == PTC_UI_OVERLAY_NONE && model.selected_index == 1 &&
+                   model.today_quick_add_option == option, "I01 cancellation restores the original option");
     }
-    check_hit(hit_center(&model, ptc_ui_cancel_rect(model.overlay)),
-        PTC_UI_HIT_OVERLAY_CANCEL, 0, "quick-add cancel is touchable");
-    check_hit(hit_center(&model, ptc_ui_confirm_rect(model.overlay)),
-        PTC_UI_HIT_OVERLAY_CONFIRM, 0, "quick-add continue is touchable");
-    check_hit(ptc_ui_hit_test(&model, 10, 10), PTC_UI_HIT_NONE, 0,
-        "quick-add empty space cannot reach the page below");
 
     for (size_t index = 0; index < sizeof(plus_primary_modals) / sizeof(plus_primary_modals[0]); ++index) {
         PtcUiRect primary;
@@ -4352,6 +4566,48 @@ static void test_forecast_day_decision_and_navigation(void)
     check_true(next_btn.w > 0 && next_btn.h > 0, "day decision next button has non-zero size");
     check_hit(hit_center(&model, next_btn), PTC_UI_HIT_DAY_DECISION_NEXT, 0,
               "day decision next button hit test");
+}
+
+static void test_today_quick_add_preview(void)
+{
+    PtcUiModel model = {0};
+    model.status_loaded = model.played_minutes_available = model.forecast_available = model.usage_present = true;
+    model.status_updated_at = model.usage_captured_at = 1000;
+    model.day_index = model.forecast[0].day_index = 2380;
+    model.forecast[0].mode = PTC_RULE_MODE_LIMIT;
+    model.forecast[0].minutes = 120;
+    model.played_minutes = 69;
+    model.usage_ns = UINT64_C(69) * 60000000000;
+    model.eye_care_policy = (PtcEyeCarePolicy){true, 20, 5};
+    const int expected[] = {66, 81, 111};
+    check_true(ptc_ui_today_quick_add_preview(&model, 0, 1000) == -1 &&
+               ptc_ui_today_quick_add_preview(&model, 1, 1000) == 52 &&
+               ptc_ui_today_quick_add_preview(&model, 120, 1000) == 171 &&
+               ptc_ui_today_quick_add_preview(&model, 121, 1000) == -1, "A01 custom boundaries");
+    for (int option = 0; option < 3; ++option)
+        check_int(ptc_ui_today_quick_add_preview(&model, ptc_ui_quick_add_option_minutes(option), 1000),
+                  expected[option], "A01 each preset uses the original C01 snapshot");
+    model.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
+    model.draft_minutes = 15;
+    model.forecast[0].minutes = 1435;
+    model.played_minutes = 60;
+    model.usage_ns = UINT64_C(3600000000000);
+    check_int(ptc_ui_preview_effective_add_minutes(&model), 5, "A02 effective minutes capped at 1440");
+    check_int(ptc_ui_today_quick_add_preview(&model, 15, 1000), 1380, "A02 capped balance");
+    check_int(ptc_ui_today_quick_add_preview(&model, 15, 1121), -1, "A02 stale estimate needs refresh");
+    model.played_minutes_available = false;
+    check_int(ptc_ui_today_quick_add_preview(&model, 15, 1000), -1, "A02 missing usage needs refresh");
+    model.played_minutes_available = true;
+    model.unrestricted_today = 1;
+    check_true(ptc_ui_today_action_unavailable_reason(&model, 1, 1000) != NULL, "A02 unlimited unavailable");
+    model.unrestricted_today = 0;
+    model.school_status.current.active = true;
+    check_true(!strcmp(ptc_ui_today_action_unavailable_reason(&model, 1, 1000), ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE)),
+               "A02 school reason");
+    model.school_status.current.active = false;
+    model.dock_restriction_active = true;
+    check_true(!strcmp(ptc_ui_today_action_unavailable_reason(&model, 1, 1000), ptc_ui_text(PTC_UI_T_DOCK_CONNECT)),
+               "A02 TV reason");
 }
 
 static void test_quota_recheck_decisions(void)
@@ -5402,17 +5658,37 @@ static void test_overview_layout_and_state(void)
     m.view = PTC_UI_CHILD; m.waiting = false;
     m.dock_restriction_active = false;
     m.daily_restriction_active = m.bedtime_active = false;
-    m.daily_buffer_available = true;
+    child_claim_fixture(&m);
     static const PtcUiHitKind actions[] = {
         PTC_UI_HIT_CHILD_SUBMIT_CODE, PTC_UI_HIT_CHILD_BUFFER, PTC_UI_HIT_HOME_DETAILS, PTC_UI_HIT_CHILD_PARENT
     };
     for (int restricted = 0; restricted <= 1; ++restricted) {
         m.daily_restriction_active = m.bedtime_active = restricted != 0;
         for (int i = 0; i < 4; ++i) {
-            check_hit(hit_center(&m, ptc_ui_child_action_rect(i)), actions[i], 0,
+            check_hit(child_hit(&m, ptc_ui_child_action_rect(i)), actions[i], 0,
                       "child action stays in the same slot before and during a restriction");
         }
     }
+    m.bedtime_active = m.daily_restriction_active = false;
+    strcpy(m.eye_care_phase, "playing");
+    m.school_status.current.active = true;
+    ptc_ui_project_overview(&m, child_noon(), m.day_index, 7 * 3600, &overview);
+    check_int(overview.reasons, PTC_UI_STOP_SCHOOL, "C05 school only");
+    m.bedtime_active = true;
+    m.bedtime_start_day_index = m.day_index - 1;
+    ptc_ui_project_overview(&m, child_noon(), m.day_index, 7 * 3600, &overview);
+    check_int(overview.reasons, PTC_UI_STOP_BEDTIME | PTC_UI_STOP_SCHOOL, "C05 overnight overlaps school");
+    m.school_status.current.active = false;
+    ptc_ui_project_overview(&m, child_noon(), m.day_index, 7 * 3600, &overview);
+    check_int(overview.reasons, PTC_UI_STOP_BEDTIME, "C05 school ending keeps bedtime");
+    m.bedtime_active = false;
+    m.played_minutes = 120;
+    strcpy(m.eye_care_phase, "resting");
+    ptc_ui_project_overview(&m, child_noon(), m.day_index, 7 * 3600, &overview);
+    check_int(overview.reasons, PTC_UI_STOP_EYE | PTC_UI_STOP_DAILY, "C05 eye and daily");
+    strcpy(m.eye_care_phase, "playing");
+    ptc_ui_project_overview(&m, child_noon(), m.day_index, 7 * 3600, &overview);
+    check_int(overview.reasons, PTC_UI_STOP_DAILY, "C05 eye ending keeps daily");
     m.waiting = true;
     check_hit(hit_center(&m, ptc_ui_child_action_rect(3)), PTC_UI_HIT_NONE, 0, "pending request blocks parent activation");
 }
@@ -5514,6 +5790,91 @@ static void test_home_details_status(void)
     check_true(s.eye_state == PTC_POLICY_UNKNOWN, "rest deadline does not imply an automatic release");
 }
 
+static void test_child_projection_boundaries(void)
+{
+    PtcUiModel m = today_projection_model();
+    child_claim_fixture(&m);
+    const int start = (8 * 60 + 16) * 60;
+    int64_t now = child_noon();
+    PtcUiTodayProjection p;
+    PtcUiOverview overview;
+    PtcUiHomeDetailsStatus status;
+    m.dock_policy.undocked_limit_enabled = false;
+    m.eye_care_policy = (PtcEyeCarePolicy){true, 20, 5};
+    m.eye_care_used_minutes = 0;
+    ptc_ui_project_today(&m, now, m.day_index, start, &p);
+    check_true(p.total_remaining == 51 && p.continuous_seconds == 1200 && p.segment_count == 5,
+        "C01 08:16 separates continuous time from daily balance");
+    const int ends[] = {516, 521, 541, 546, 557};
+    for (int i = 0; i < 5; ++i) {
+        check_true(p.segments[i].end_second == ends[i] * 60 && p.segments[i].resting == (i % 2 != 0),
+            "C01 alternating 08:36, 08:41, 09:01, 09:06, 09:17 boundaries");
+    }
+    m.eye_care_policy.enabled = false;
+    ptc_ui_project_today(&m, now, m.day_index, start, &p);
+    check_true(p.continuous_seconds == 51 * 60 && p.stop_second == 547 * 60 && p.segment_count == 1,
+        "C02 no eye care ends at 09:07");
+    m.eye_care_policy.enabled = true;
+    m.eye_care_used_minutes = 17;
+    ptc_ui_project_today(&m, now, m.day_index, start, &p);
+    check_true(p.continuous_seconds == 180 && p.total_remaining == 51, "C02 17 minutes used in this cycle");
+    m.eye_care_used_minutes = 0;
+    m.eye_care_break_id = 7;
+    strcpy(m.eye_care_phase, "resting");
+    m.eye_care_rest_remaining_seconds = 252;
+    ptc_ui_project_today(&m, now, m.day_index, start, &p);
+    ptc_ui_project_overview(&m, now, m.day_index, start, &overview);
+    check_true(p.segments[0].resting && p.segments[0].end_second == start + 252 &&
+        !strcmp(overview.value, "04:12") && overview.total_remaining == 51, "C03 start with remaining break");
+    ptc_ui_project_home_details_status(&m, now + 121, m.day_index, start + 121, &status);
+    check_true(!status.fresh && strstr(status.eye, "2:11"), "C03 known countdown survives stale balance");
+    m.eye_care_rest_remaining_seconds = 1;
+    ptc_ui_mark_status_updated(&m, now + 251);
+    ptc_ui_project_today(&m, now + 252, m.day_index, start + 252, &p);
+    ptc_ui_project_overview(&m, now + 252, m.day_index, start + 252, &overview);
+    check_true(!p.simulation_available && overview.blocked && !strcmp(overview.value, ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED)),
+        "C03 zero waits for a new status");
+    strcpy(m.eye_care_phase, "playing");
+    ptc_ui_mark_status_updated(&m, now + 253);
+    ptc_ui_project_overview(&m, now + 253, m.day_index, start + 253, &overview);
+    check_true(overview.available && !overview.blocked, "C03 confirmed playing resumes");
+
+    PtcResultState state;
+    char json[32768];
+    ptc_result_state_default(&state, m.day_index);
+    state.played_minutes_available = true;
+    state.played_minutes = 69;
+    state.limited_today = 1;
+    state.rule_source = "today_override";
+    state.forecast[0] = (PtcResultForecastDay){.day_index=m.day_index, .mode=PTC_RULE_MODE_LIMIT,
+        .minutes=180, .rule_source="today_override"};
+    state.eye_care_enabled = state.dock_available = true;
+    state.eye_care_play_minutes = 20;
+    state.eye_care_rest_minutes = 5;
+    state.eye_care_phase = "playing";
+    state.operation_mode = "undocked";
+    check_int(ptc_result_ok_json(json, sizeof(json), "child-plus60", "add_today_minutes", "release", false,
+        &state, now + 254), 0, "C07 build +60 receipt");
+    check_true(ptc_ui_apply_result_json(&m, json), "C07 apply +60 receipt");
+    ptc_ui_mark_status_updated(&m, now + 254);
+    ptc_ui_project_today(&m, now + 254, m.day_index, start, &p);
+    ptc_ui_project_overview(&m, now + 254, m.day_index, start, &overview);
+    check_true(m.forecast[0].minutes == 180 && overview.total_remaining == 111 && p.continuous_seconds == 1200 &&
+        ptc_ui_child_forecast_source(&m, 0, now + 254) == PTC_UI_CHILD_FORECAST_CONFIRMED,
+        "C07 confirmed forecast and continuous use follow the same receipt");
+    m.eye_care_policy = (PtcEyeCarePolicy){true, 1, 1};
+    m.forecast[0].minutes = 1440;
+    m.played_minutes = 0;
+    ptc_ui_project_today(&m, now + 254, m.day_index, 0, &p);
+    check_true(p.segment_count == 1440 && p.stop_second == 86400 && p.total_at_stop == 720 &&
+        p.stop_reasons == PTC_UI_STOP_DAY_END, "C07 full dense day reaches 24:00");
+    m.forecast[0].minutes = 0;
+    ptc_ui_project_home_details_status(&m, now + 254, m.day_index, start, &status);
+    ptc_ui_project_today(&m, now + 254, m.day_index, start, &p);
+    check_true(p.total_known && !p.total_unlimited && p.active_reasons == PTC_UI_STOP_DAILY &&
+        strstr(status.quota, "0") && !status.usage_progress_percent, "C07 explicit zero is finite");
+}
+
 static void test_today_projection(void)
 {
     PtcUiModel m = today_projection_model();
@@ -5530,6 +5891,11 @@ static void test_today_projection(void)
     check_int(p.stop_second, start + 28 * 60, "example stops at 16:28");
     check_int(p.stop_reasons, PTC_UI_STOP_DOCK, "example stops only for non-TV");
     check_int(p.total_at_stop, 33, "rest does not consume either balance");
+    m.bedtime_policy.enabled = true;
+    m.bedtime_policy.week[ptc_weekday_from_day_index(m.day_index)] = (PtcBedtimeWindow){true, 988, 420};
+    ptc_ui_project_today(&m, 1000, m.day_index, start, &p);
+    check_int(p.stop_reasons, PTC_UI_STOP_BEDTIME | PTC_UI_STOP_DOCK, "C04 docking cannot lift bedtime");
+    m.bedtime_policy.enabled = false;
     m.eye_care_dirty = m.bedtime_dirty = m.dock_dirty = true;
     m.draft_eye_care_policy = (PtcEyeCarePolicy){true, 1, 1};
     m.draft_dock_policy.force_docked = true;
@@ -5698,14 +6064,28 @@ static void test_today_details_navigation(void)
     ptc_ui_home_details_back(&m);
     check_int(m.selected_index, 9, "closing details preserves parent origin");
     m.view = PTC_UI_CHILD;
+    m.child_actions_focused = true;
+    m.child_action_focus = 2;
     check_true(ptc_ui_open_home_details(&m), "child opens same read-only detail");
+    for (int i = 0; i < 3; ++i) {
+        check_control_edges(&m, ptc_ui_home_details_action_rect(&m, i), PTC_UI_HIT_HOME_DETAILS_ACTION, i);
+        check_int(m.home_details_focus, i, "I01 one details action owns focus");
+        ptc_ui_home_details_move(&m, 1);
+    }
+    check_control_gap(&m, ptc_ui_home_details_action_rect(&m, 2), ptc_ui_home_details_action_rect(&m, 1));
+    check_hit(hit_center(&m, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "I01 details shield the buffer");
     ptc_ui_home_details_activate(&m, 0);
     check_int(m.home_details_page, 1, "child enters decision page");
+    ptc_ui_home_details_activate(&m, 0);
+    check_hit(hit_center(&m, ptc_ui_child_buffer_rect()), PTC_UI_HIT_NONE, 0, "I01 rules dialog shields the buffer");
+    ptc_ui_home_details_back(&m);
     m.waiting = true;
     check_hit(hit_center(&m, ptc_ui_home_details_action_rect(&m, 1)), PTC_UI_HIT_NONE, 0, "waiting disables touch refresh");
     m.waiting = false;
     ptc_ui_home_details_back(&m); ptc_ui_home_details_back(&m);
     check_int(m.view, PTC_UI_CHILD, "child back preserves child home");
+    check_true(m.child_actions_focused && m.child_action_focus == 2 && !m.header_language_focused &&
+        !m.child_forecast_focus, "I01 closing details restores only its originating action");
 
     /* Direct entry into rules page returns directly to parent page */
     m.view = PTC_UI_PARENT;
@@ -5873,49 +6253,60 @@ static void test_child_forecast_focus(void)
     PtcUiModel model = {0};
     model.view = PTC_UI_CHILD;
     model.status_loaded = model.forecast_available = true;
-    model.status_updated_at = 1000;
+    int64_t now = child_noon();
+    model.status_updated_at = now;
     model.day_index = 2380;
     model.forecast[0].day_index = 2380;
     model.forecast[3].day_index = 2383;
     PtcUiRect card = ptc_ui_child_forecast_day_rect(3, 1);
-    check_hit(ptc_ui_hit_test_at(&model, card.x + 10, card.y + 10, 1000),
+    check_hit(ptc_ui_hit_test_at(&model, card.x + 10, card.y + 10, now),
         PTC_UI_HIT_CHILD_FORECAST, 3, "child forecast shares display and touch geometry");
-    ptc_ui_move_child_forecast_focus(&model, 1, 1000);
+    check_control_edges(&model, card, PTC_UI_HIT_CHILD_FORECAST, 3);
+    check_control_gap(&model, ptc_ui_child_forecast_day_rect(2, 1), card);
+    ptc_ui_move_child_forecast_focus(&model, 1, now);
     check_int(model.child_forecast_focus, 1, "down enters on the first available date");
-    ptc_ui_move_child_forecast_focus(&model, 1, 1000);
+    ptc_ui_move_child_forecast_focus(&model, 1, now);
     check_int(model.child_forecast_focus, 4, "directional focus skips missing dates");
     model.weekly_baseline_available = true;
-    ptc_ui_move_child_forecast_focus(&model, -1, 1000);
+    ptc_ui_move_child_forecast_focus(&model, -1, now);
     check_int(model.child_forecast_focus, 3, "directional focus includes a saved weekly baseline");
-    check_int(ptc_ui_child_forecast_source(&model, 2, 1000), PTC_UI_CHILD_FORECAST_WEEKLY,
+    check_int(ptc_ui_child_forecast_source(&model, 2, now), PTC_UI_CHILD_FORECAST_WEEKLY,
         "missing future dates keep the weekly-source label");
-    check_hit(ptc_ui_hit_test_at(&model, card.x + 10, card.y + 10, 1121),
+    check_hit(ptc_ui_hit_test_at(&model, card.x + 10, card.y + 10, now + 121),
         PTC_UI_HIT_NONE, 0, "stale forecasts have no touch target");
-    ptc_ui_move_child_forecast_focus(&model, 1, 1121);
+    ptc_ui_move_child_forecast_focus(&model, 1, now + 121);
     check_int(model.child_forecast_focus, 0, "stale forecasts release navigation focus");
-    check_true(ptc_ui_move_child_focus(&model, 0, -1, 1000) && model.header_language_focused,
+    check_true(ptc_ui_move_child_focus(&model, 0, -1, now) && model.header_language_focused,
                "up on child home focuses header language switcher");
-    check_true(!ptc_ui_move_child_focus(&model, 1, 0, 1000) && model.header_language_focused,
+    check_true(!ptc_ui_move_child_focus(&model, 1, 0, now) && model.header_language_focused,
                "horizontal input keeps focus on header language switcher");
-    check_true(ptc_ui_move_child_focus(&model, 0, 1, 1000) && !model.header_language_focused,
+    check_true(ptc_ui_move_child_focus(&model, 0, 1, now) && !model.header_language_focused,
                "down from header language switcher returns to default child home state");
-    check_true(ptc_ui_move_child_focus(&model, 0, 1, 1000) && model.child_forecast_focus == 1,
+    check_true(ptc_ui_move_child_focus(&model, 0, 1, now) && model.child_forecast_focus == 1,
                "down from default child home enters forecast row");
-    check_true(ptc_ui_move_child_focus(&model, 0, -1, 1000) && model.child_forecast_focus == 0,
+    check_true(ptc_ui_move_child_focus(&model, 0, -1, now) && model.child_forecast_focus == 0,
                "up from forecast row returns to default child home state");
-    check_true(ptc_ui_move_child_focus(&model, 0, -1, 1000) && model.header_language_focused,
+    check_true(ptc_ui_move_child_focus(&model, 0, -1, now) && model.header_language_focused,
                "second up reaches header language switcher from forecast");
-    check_true(ptc_ui_move_child_focus(&model, -1, 1, 1000) && !model.header_language_focused,
+    check_true(ptc_ui_move_child_focus(&model, -1, 1, now) && !model.header_language_focused,
                "diagonal down-left leaves header language switcher");
-    check_true(ptc_ui_move_child_focus(&model, 1, 1, 1000) && model.child_forecast_focus == 1 &&
+    check_true(ptc_ui_move_child_focus(&model, 1, 1, now) && model.child_forecast_focus == 1 &&
                !model.child_actions_focused,
                "diagonal down-right from default enters forecast before jumping to actions");
-    check_true(ptc_ui_move_child_focus(&model, 0, 1, 1000) && model.child_actions_focused &&
+    check_true(ptc_ui_move_child_focus(&model, 0, 1, now) && model.child_actions_focused &&
                model.child_action_focus == 0,
                "down from forecast enters child action bar");
-    check_true(ptc_ui_move_child_focus(&model, -1, -1, 1000) && !model.child_actions_focused &&
+    check_true(ptc_ui_move_child_focus(&model, -1, -1, now) && !model.child_actions_focused &&
                model.child_forecast_focus == 1,
                "diagonal up-left at leftmost action pill still moves back up to forecast");
+    ptc_ui_move_child_focus(&model, 0, 1, now);
+    for (int i = 0; i < 4; ++i) {
+        check_true(model.child_actions_focused && model.child_action_focus == i &&
+            !model.child_forecast_focus && !model.header_language_focused, "I01 one child action owns focus");
+        ptc_ui_move_child_focus(&model, 1, 0, now);
+    }
+    check_true(ptc_ui_move_child_focus(&model, -1, -1, now) && model.child_forecast_focus == 1 &&
+        !model.child_actions_focused, "I01 diagonal up from parent returns to forecast");
 }
 
 static void test_online_update_layout(void)
@@ -6217,12 +6608,103 @@ static void test_upgrade_flow_and_grace_state(void)
     ptc_ui_upgrade_flow_close(&model);
 }
 
+static void check_stage5_target(const PtcUiModel *model, PtcUiRect rect,
+                                PtcUiHitKind kind, int index, const char *label)
+{
+    check_hit(hit_center(model, rect), kind, index, label);
+    check_hit(ptc_ui_hit_test(model, rect.x, rect.y), kind, index, label);
+    check_hit(ptc_ui_hit_test(model, rect.x + rect.w - 1, rect.y + rect.h - 1), kind, index, label);
+}
+
+static void test_stage5_modal_geometry(void)
+{
+    PtcUiModel model = {.view = PTC_UI_CHILD};
+    PtcUiRect header_language = ptc_ui_header_language_rect();
+    ptc_ui_pin_open(&model, NULL, NULL);
+    for (int i = 0; i < 10; ++i) {
+        PtcUiRect key = ptc_ui_pin_key_rect(i);
+        check_stage5_target(&model, key, PTC_UI_HIT_PIN_KEY, i, "S01 PIN key center and edges");
+        check_hit(ptc_ui_hit_test(&model, key.x + key.w + 2, key.y + key.h / 2),
+                  PTC_UI_HIT_NONE, 0, "I01 PIN key gap");
+    }
+    PtcUiRect pin_confirm = ptc_ui_pin_confirm_rect();
+    /* The PIN loop checks this exact rectangle before generic dialog hit-testing. */
+    check_true(ptc_ui_rect_contains(pin_confirm, pin_confirm.x + pin_confirm.w / 2, pin_confirm.y + pin_confirm.h / 2) &&
+               ptc_ui_rect_contains(pin_confirm, pin_confirm.x, pin_confirm.y) &&
+               ptc_ui_rect_contains(pin_confirm, pin_confirm.x + pin_confirm.w - 1, pin_confirm.y + pin_confirm.h - 1) &&
+               !ptc_ui_rect_contains(pin_confirm, pin_confirm.x + pin_confirm.w, pin_confirm.y),
+               "S01 confirm rectangle includes the visible edges");
+    check_stage5_target(&model, ptc_ui_pin_cancel_rect(), PTC_UI_HIT_PIN_CANCEL, 0, "S01 PIN cancel");
+    check_stage5_target(&model, ptc_ui_pin_keyboard_rect(), PTC_UI_HIT_PIN_KEYBOARD, 0, "S01 system keyboard");
+    check_hit(hit_center(&model, header_language), PTC_UI_HIT_NONE, 0, "I01 PIN intercepts background");
+    ptc_ui_pin_finish(&model);
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_OFFLINE_CODE, PTC_UI_OVERLAY_NONE, "", "", 8, 0, 0, 0);
+    for (int i = 0; i < 12; ++i) {
+        PtcUiRect key = ptc_ui_numpad_key_rect(i);
+        check_stage5_target(&model, key, PTC_UI_HIT_NUMPAD_KEY, i, "S02 redeem key center and edges");
+        check_hit(ptc_ui_hit_test(&model, key.x + key.w + 2, key.y + key.h / 2),
+                  PTC_UI_HIT_NONE, 0, "I01 redeem key gap");
+    }
+    PtcUiRect fourth = ptc_ui_code_slot_rect(3), fifth = ptc_ui_code_slot_rect(4);
+    PtcUiRect third = ptc_ui_code_slot_rect(2);
+    check_true(fifth.x - fourth.x - fourth.w > fourth.x - third.x - third.w,
+               "S02 the two four-digit groups have a wider gap");
+    check_hit(hit_center(&model, header_language), PTC_UI_HIT_NONE, 0, "I01 redeem intercepts background");
+    check_true(ptc_ui_cancel_overlay(&model) && model.view == PTC_UI_CHILD, "S02 input cancellation stays in child view");
+
+    for (int i = -1; i < PTC_UI_PARENT_PAGE_COUNT; ++i) {
+        model.view = i < 0 ? PTC_UI_CHILD : PTC_UI_PARENT;
+        if (i >= 0) model.parent_page = (PtcUiParentPage)i;
+        model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
+        check_stage5_target(&model, header_language, PTC_UI_HIT_LANGUAGE_SWITCH, 0,
+                            "S04 language switch on all six top-level pages");
+        model.overlay = PTC_UI_OVERLAY_LANGUAGE;
+        check_hit(hit_center(&model, header_language), PTC_UI_HIT_NONE, 0, "I01 language dialog intercepts its origin");
+        for (int option = 0; option < 4; ++option)
+            check_stage5_target(&model, ptc_ui_language_option_rect(option), PTC_UI_HIT_LANGUAGE_OPTION, option,
+                                "S04 language option center and edges");
+        check_true(ptc_ui_cancel_overlay(&model), "S04 language dialog closes");
+        if (i >= 0) check_int(model.parent_page, i, "I01 language returns to its page");
+    }
+
+    model.parent_page = PTC_UI_PARENT_SETTINGS;
+    model.selected_index = 7;
+    model.overlay = PTC_UI_OVERLAY_LAN_REMOTE;
+    for (int i = 0; i < PTC_UI_LAN_REMOTE_ACTION_COUNT; ++i)
+        check_stage5_target(&model, ptc_ui_lan_remote_action_rect(i), PTC_UI_HIT_LAN_REMOTE_ACTION, i,
+                            "S04 LAN action center and edges");
+    check_hit(hit_center(&model, ptc_ui_settings_language_rect()), PTC_UI_HIT_NONE, 0, "I01 LAN intercepts settings");
+    check_true(ptc_ui_cancel_overlay(&model) && model.selected_index == 7, "I01 LAN restores shortcut focus");
+
+    model.parent_page = PTC_UI_PARENT_SUPPORT;
+    model.overlay = PTC_UI_OVERLAY_CONFIRM;
+    model.operation = PTC_UI_OPERATION_RESTORE_INSTALL_SNAPSHOT;
+    model.confirm_hold_required = true;
+    check_stage5_target(&model, ptc_ui_confirm_rect(model.overlay), PTC_UI_HIT_OVERLAY_CONFIRM, 0,
+                        "S05 recovery hold target center and edges");
+    check_hit(hit_center(&model, header_language), PTC_UI_HIT_NONE, 0, "I01 recovery intercepts header");
+    PtcUiConfirmHoldState hold = {0};
+    check_true(!ptc_ui_confirm_hold_update(&hold, true, 100, 1000) &&
+               !ptc_ui_confirm_hold_update(&hold, true, 850, 1000) &&
+               ptc_ui_confirm_hold_progress(&hold, 850, 1000) == 750,
+               "S05 partial hold records progress without confirmation");
+    check_true(!ptc_ui_confirm_hold_update(&hold, false, 851, 1000) &&
+               ptc_ui_confirm_hold_progress(&hold, 851, 1000) == 0 &&
+               !ptc_ui_confirm_hold_update(&hold, true, 852, 1000) &&
+               ptc_ui_confirm_hold_update(&hold, true, 1852, 1000) &&
+               !ptc_ui_confirm_hold_update(&hold, true, 2000, 1000),
+               "S05 release resets charge and the next full hold confirms once");
+}
+
 int main(void)
 {
+    test_stage5_modal_geometry();
     test_direct_usage_freshness();
     test_policy_status();
     test_home_details_status();
     test_today_projection();
+    test_child_projection_boundaries();
     test_overview_layout_and_state();
     test_today_details_navigation();
     test_today_settings_links();
@@ -6239,6 +6721,7 @@ int main(void)
     test_calendar_rule_editor_entries();
     test_language_and_short_weekly_limits();
     test_quota_recheck_decisions();
+    test_today_quick_add_preview();
     test_global_time_projection_and_direct_inputs();
     test_time_menu_modal_touch_guards();
     test_reworked_settings_and_block_targets();
@@ -6262,6 +6745,8 @@ int main(void)
     test_pin_input();
     test_time_previews();
     test_candidate_navigation();
+    test_common_control_geometry();
+    test_plan_control_geometry();
     test_release_hit_targets();
     test_user_state_mapping();
     test_redemption_history_state();

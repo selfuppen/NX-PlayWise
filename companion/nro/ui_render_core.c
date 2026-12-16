@@ -220,8 +220,8 @@ void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         badge.bg_color = UI_PAGE;
     }
 
-    fill_round_rect(pixels, stride, box, 14, UI_SURFACE);
-    draw_rect_outline(pixels, stride, box, 14, needs_refresh ? 2 : 1,
+    fill_round_rect(pixels, stride, box, 12, UI_SURFACE);
+    draw_rect_outline(pixels, stride, box, 12, needs_refresh ? 2 : 1,
         needs_refresh ? (refresh_failed ? UI_DANGER_BORDER : UI_WARNING_BORDER) : UI_BORDER);
 
     /* Reserve the measured data age independently of the software update entry. */
@@ -316,16 +316,19 @@ void draw_time_status_bar(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
     const char *pfx_en = "Available today: ";
     bool is_pfx_zh = strncmp(status.remaining_text, pfx_zh, strlen(pfx_zh)) == 0;
     bool is_pfx_en = strncmp(status.remaining_text, pfx_en, strlen(pfx_en)) == 0;
-    int rem_max_w = box.width - 28 - (model->demo_secret_enabled ?
-        measure_text(ptc_ui_text(PTC_UI_T_DEMO), 11) + 22 : 0);
+    int demo_width = model->demo_secret_enabled ? measure_text(ptc_ui_text(PTC_UI_T_DEMO), 11) + 14 : 0;
+    int rem_max_w = ui_leading_width(box.width - 28, demo_width, 8);
     if (is_pfx_zh || is_pfx_en) {
         const char *pfx = is_pfx_zh ? pfx_zh : pfx_en;
         size_t pfx_len = strlen(pfx);
         char fitted_rem[64];
         const char *val = status.remaining_text + pfx_len;
-        int pfx_w = measure_text(pfx, 15);
-        draw_text(pixels, stride, box.x + 14, box.y + 43, pfx, 15, UI_MUTED);
-        fit_text(fitted_rem, sizeof(fitted_rem), val, 15, rem_max_w - pfx_w);
+        char fitted_prefix[96];
+        fit_text(fitted_rem, sizeof(fitted_rem), val, 15, rem_max_w - 1);
+        int prefix_width = ui_leading_width(rem_max_w - 1, measure_text(fitted_rem, 15), 0);
+        fit_text(fitted_prefix, sizeof(fitted_prefix), pfx, 15, prefix_width);
+        int pfx_w = measure_text(fitted_prefix, 15);
+        draw_text(pixels, stride, box.x + 14, box.y + 43, fitted_prefix, 15, UI_MUTED);
         draw_text_bold(pixels, stride, box.x + 14 + pfx_w, box.y + 43, fitted_rem, 15, color);
     } else {
         char fitted_rem[64];
@@ -687,18 +690,21 @@ void draw_refresh_footer_button(
     bool needs_refresh, bool failed, bool focused, bool disabled)
 {
     UiRect box = to_uirect(rect);
+    bool pressed = !disabled && (ui_key_held('Y') || (focused && ui_key_held('A')));
     if (!needs_refresh || disabled) {
+        uint32_t fill = disabled ? UI_RAISED : ui_control_fill(box, UI_RAISED, pressed);
+        if (fill != UI_RAISED) fill_round_rect(pixels, stride, box, 12, fill);
         draw_button_label(pixels, stride, box, label, 18, disabled ? UI_DISABLED : UI_MUTED);
         if (focused && !disabled) {
-            draw_rect_outline(pixels, stride, box, 12, 3, UI_ACCENT);
+            draw_focus_ring(pixels, stride, box, 12);
         }
         return;
     }
     uint32_t soft = failed ? UI_DANGER_SOFT : UI_WARNING_SOFT;
     uint32_t accent = failed ? UI_DANGER : UI_WARNING;
     uint32_t fg = failed ? UI_DANGER : UI_WARNING_TEXT;
-    draw_semantic_pulse_glow(pixels, stride, box, 12, accent);
-    fill_round_rect(pixels, stride, box, 12, soft);
+    if (!focused) draw_semantic_pulse_glow(pixels, stride, box, 12, accent);
+    fill_round_rect(pixels, stride, box, 12, ui_control_fill(box, soft, pressed));
     if (focused) {
         draw_focus_ring(pixels, stride, box, 12);
     } else {
@@ -719,8 +725,9 @@ void draw_refresh_action_button(
     uint32_t soft = failed ? UI_DANGER_SOFT : UI_WARNING_SOFT;
     uint32_t accent = failed ? UI_DANGER : UI_WARNING;
     uint32_t fg = failed ? UI_DANGER : UI_WARNING_TEXT;
-    draw_semantic_pulse_glow(pixels, stride, box, 12, accent);
-    fill_round_rect(pixels, stride, box, 12, soft);
+    if (!selected) draw_semantic_pulse_glow(pixels, stride, box, 12, accent);
+    bool pressed = ui_key_held('Y') || (selected && ui_key_held('A'));
+    fill_round_rect(pixels, stride, box, 12, ui_control_fill(box, soft, pressed));
     if (selected) {
         draw_focus_ring(pixels, stride, box, 12);
     } else {
@@ -753,15 +760,10 @@ void draw_parent_status_footer(uint32_t *pixels, uint32_t stride, const PtcUiMod
         snprintf(summary, sizeof(summary), "%s", ptc_ui_text(PTC_UI_T_SYSTEM_ALERT_PRESS_A_FOR_SUPPORT));
     }
 
-    fill_round_rect(pixels, stride, box, 12,
-        color == UI_WARNING ? UI_WARNING_SOFT : UI_DANGER_SOFT);
-    draw_rect_outline(pixels, stride, box, 12, 1,
-        color == UI_WARNING ? UI_WARNING_BORDER : UI_DANGER_BORDER);
-    if (model->parent_footer_focused && model->parent_footer_selection == PTC_UI_PARENT_FOOTER_STATUS) {
-        fill_round_rect(pixels, stride, box, 12, UI_RGB(UI_BLENDED(focus)));
-        fill_round_rect(pixels, stride, (UiRect){box.x + 3, box.y + 3, box.width - 6, box.height - 6},
-            9, UI_RGB(UI_BLENDED(surface_raised)));
-    }
+    bool focused = model->parent_footer_focused && model->parent_footer_selection == PTC_UI_PARENT_FOOTER_STATUS;
+    draw_control_surface(pixels, stride, box, 12,
+        color == UI_WARNING ? UI_WARNING_SOFT : UI_DANGER_SOFT,
+        color == UI_WARNING ? UI_WARNING_BORDER : UI_DANGER_BORDER, focused, false);
     draw_button_label(pixels, stride, box, summary, 17, color == UI_WARNING ? UI_WARNING_TEXT : color);
 }
 
@@ -781,9 +783,12 @@ void draw_dialog_button(
     bool outline)
 {
     UiRect box = to_uirect(rect);
-    fill_round_rect(pixels, stride, box, 12, outline ? UI_RGB(UI_BLENDED(surface_raised)) : background);
+    uint32_t fill = outline ? UI_RAISED : background;
+    bool pressed = label && label[0] && label[1] == ' ' && ui_key_held(label[0]);
+    if (foreground != UI_DISABLED) fill = ui_control_fill(box, fill, pressed);
+    fill_round_rect(pixels, stride, box, 12, fill);
     if (outline) {
-        draw_rect_outline(pixels, stride, box, 12, 1, UI_RGB(UI_BLENDED(border_control)));
+        draw_rect_outline(pixels, stride, box, 12, 1, UI_CONTROL);
     }
     draw_button_label(pixels, stride, box, label, 21, foreground);
 }
@@ -794,18 +799,10 @@ void draw_candidate_button(uint32_t *pixels, uint32_t stride, PtcUiRect rect,
     UiRect box = to_uirect(rect);
     bool primary = foreground == UI_ON_ACCENT;
     uint32_t base_bg = (background == UI_PAGE) ? UI_SURFACE : background;
-    uint32_t fill = disabled ? UI_RAISED : (selected && !primary ? UI_ACCENT_SOFT : base_bg);
-    if (!disabled && !selected) {
-        draw_card_shadow(pixels, stride, box, 12);
-    }
-    fill_round_rect(pixels, stride, box, 12, fill);
-    if (selected && !disabled) {
-        draw_focus_ring(pixels, stride, box, 12);
-    } else {
-        uint32_t border = disabled ? UI_BORDER :
-            (primary ? base_bg : (background == UI_ACCENT_SOFT && foreground == UI_ACCENT ? UI_ACCENT : UI_BORDER));
-        draw_rect_outline(pixels, stride, box, 12, 1, border);
-    }
+    uint32_t fill = selected && !primary ? UI_ACCENT_SOFT : base_bg;
+    uint32_t border = primary ? base_bg :
+        (background == UI_ACCENT_SOFT && foreground == UI_ACCENT ? UI_ACCENT : UI_CONTROL);
+    draw_control_surface(pixels, stride, box, 12, fill, border, selected && !disabled, disabled);
 
     int text_size = 20;
     int tw = measure_text(label, text_size);
@@ -858,7 +855,7 @@ void draw_overlay_actions(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
          model->operation == PTC_UI_OPERATION_FORCE_RESTORE_ALBUM_ENTRY)) {
         PtcUiRect selected = model->overlay_selection == 0
             ? ptc_ui_cancel_rect(model->overlay) : ptc_ui_confirm_rect(model->overlay);
-        draw_rect_outline(pixels, stride, to_uirect(selected), 12, 3, UI_ACCENT);
+        draw_focus_ring(pixels, stride, to_uirect(selected), 12);
     }
 }
 
@@ -992,17 +989,9 @@ void home_button(uint32_t *pixels, uint32_t stride, PtcUiRect target,
     const char *label, bool primary, bool selected, bool disabled)
 {
     UiRect box = to_uirect(target);
-    uint32_t fill = disabled ? UI_RAISED : (primary ? UI_ACCENT : (selected ? UI_ACCENT_SOFT : UI_SURFACE));
-    if (!disabled && !selected) {
-        draw_card_shadow(pixels, stride, box, 12);
-    }
-    fill_round_rect(pixels, stride, box, 12, fill);
-    if (selected && !disabled) {
-        draw_focus_ring(pixels, stride, box, 12);
-    } else {
-        draw_rect_outline(pixels, stride, box, 12, 1,
-            disabled ? UI_BORDER : (primary ? UI_ACCENT : UI_BORDER));
-    }
+    uint32_t fill = primary ? UI_ACCENT : (selected ? UI_ACCENT_SOFT : UI_SURFACE);
+    draw_control_surface(pixels, stride, box, 12, fill, primary ? UI_ACCENT : UI_CONTROL,
+                         selected && !disabled, disabled);
     draw_button_label(pixels, stride, box, label, target.h <= 48 ? 18 : 22,
         disabled ? UI_DISABLED : (primary ? UI_ON_ACCENT : UI_ACCENT));
 }

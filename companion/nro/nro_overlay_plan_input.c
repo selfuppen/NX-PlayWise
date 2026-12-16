@@ -51,31 +51,6 @@ static int next_bedtime_preset(const PtcBedtimeWindow *window)
     return 0;
 }
 
-static void handle_quick_add_overlay_input(UiState *ui, u64 down)
-{
-    if (down & HidNpadButton_B) {
-        ptc_ui_cancel_overlay(&ui->model);
-    } else if (down & HidNpadButton_Left) {
-        ui->model.overlay_selection = ui->model.overlay_selection <= 0 ? 3 : ui->model.overlay_selection - 1;
-    } else if (down & HidNpadButton_Right) {
-        ui->model.overlay_selection = (ui->model.overlay_selection + 1) % 4;
-    } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
-        if (ui->model.overlay_selection == 3) {
-            ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_MINUTES, PTC_UI_OVERLAY_QUICK_ADD,
-                ptc_ui_text(PTC_UI_T_CUSTOMIZED_QUICK_GRANT), ptc_ui_text(PTC_UI_T_ENTER_1_TO_120_MINUTES_CONFIRMATION_WILL),
-                3, 1, 120, ui->model.draft_minutes);
-            ui->model.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
-        } else {
-            char body[192];
-            ui->model.draft_minutes = ptc_ui_quick_add_option_minutes(ui->model.overlay_selection);
-            snprintf(body, sizeof(body), ptc_ui_text(PTC_UI_T_ADD_U_MIN_TO_TODAY_S_CURRENT),
-                (unsigned int)ui->model.draft_minutes);
-            open_confirm_overlay(ui, PTC_UI_OPERATION_ADD_TODAY_MINUTES, ptc_ui_text(PTC_UI_T_CONFIRM_RAPID_GRANT), body);
-        }
-    }
-    return;
-}
-
 static void handle_bedtime_window_overlay_input(UiState *ui, u64 down)
 {
     PtcBedtimeWindow *window = &ui->model.draft_bedtime_policy.week[ui->model.bedtime_editor_day];
@@ -357,6 +332,11 @@ static void handle_weekly_bulk_overlay_input(UiState *ui, u64 down)
     } else if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
         ui->model.overlay_selection = 1 - ui->model.overlay_selection;
     } else if (down & (HidNpadButton_A | HidNpadButton_Plus)) {
+        /* The stop flag can appear while the bulk dialog is open. */
+        if (weekly_editing_blocked(ui)) {
+            ui->model.overlay = PTC_UI_OVERLAY_NONE;
+            return;
+        }
         bool changed = ptc_ui_apply_weekly_bulk(&ui->model, ui->model.overlay_selection == 1);
         bool weekend = ui->model.overlay_selection == 1;
         ui->model.overlay = PTC_UI_OVERLAY_NONE;
@@ -476,6 +456,8 @@ static void handle_weekly_leave_overlay_input(UiState *ui, u64 down)
         ptc_ui_weekly_leave_move(&ui->model, 1);
     } else if (down & HidNpadButton_B) {
         ptc_ui_cancel_overlay(&ui->model);
+        ui->pending_parent_page = -1;
+        ui->pending_leave_parent = false;
     } else if (down & HidNpadButton_X) {
         ptc_audio_play(PTC_SE_CANCEL);
         memcpy(ui->model.draft_week, ui->model.current_week, sizeof(ui->model.draft_week));
@@ -483,8 +465,8 @@ static void handle_weekly_leave_overlay_input(UiState *ui, u64 down)
         ui->model.overlay = PTC_UI_OVERLAY_NONE;
         apply_pending_navigation(ui);
     } else if (down & HidNpadButton_Plus) {
-        ui->model.overlay = PTC_UI_OVERLAY_NONE;
         if (ui->model.disable_flag_present) {
+            ui->model.overlay = PTC_UI_OVERLAY_NONE;
             apply_pending_navigation(ui);
         } else {
             save_weekly_from_page(ui);
@@ -508,9 +490,6 @@ static void handle_weekly_leave_overlay_input(UiState *ui, u64 down)
 bool handle_plan_overlay_input(UiState *ui, u64 down)
 {
     switch (ui->model.overlay) {
-    case PTC_UI_OVERLAY_QUICK_ADD:
-        handle_quick_add_overlay_input(ui, down);
-        return true;
     case PTC_UI_OVERLAY_BEDTIME_WINDOW:
         handle_bedtime_window_overlay_input(ui, down);
         return true;

@@ -10,8 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.automation.eden_refresh_flow import REFRESH_SCENARIOS, STAGES, validate_stages, verify_refresh
-from tools.automation.eden_runner import GateError, digest, save, scenario_names
+from tools.automation.eden_refresh_flow import REFRESH_SCENARIOS, STAGES, validate_quick_add, validate_stages, verify_refresh
+from tools.automation.eden_runner import GateError, digest, save, scenario_names, verify_input_readiness
 
 
 def fixture() -> tuple[dict, dict]:
@@ -127,9 +127,61 @@ def test_evidence_gates() -> None:
     print("PASS: navigation refresh inventories, clocks, business preservation and failure evidence")
 
 
+def test_quick_add_gates() -> None:
+    stages, receipts = fixture()
+    rows = {"expired": stages["expired"]}
+    for key, view, page in (("leave-pending", 1, 0), ("leave-cleared", 0, 0), ("leave-refreshed", 1, 0),
+                            ("tab-pending", 1, 0), ("tab-cleared", 1, 1), ("tab-refreshed", 1, 0),
+                            ("failure-cleared", 1, 0), ("failure-refreshed", 1, 0)):
+        pending = key.endswith("pending")
+        row = {"instance": "abcd", "sequence": 10 + len(rows),
+               "ui": {"view": view, "parent_page": page, "overlay": 0, "waiting": pending,
+                      "selected_index": 1, "today_quick_add_option": 1, "today_minutes": 1,
+                      "quick_add_refresh_pending": pending, "overlay_animating": False}}
+        if not pending and key != "failure-cleared":
+            row["refresh_id" if key.endswith("refreshed") else "late_id"] = key
+            receipts[key] = {"type": "status", "status": "ok", "request_id": key}
+        rows[key] = row
+    validate_quick_add(rows, receipts)
+    bad_receipts = deepcopy(receipts)
+    bad_receipts["tab-cleared"]["type"] = "add_today_minutes"
+    try:
+        validate_quick_add(rows, bad_receipts)
+    except GateError:
+        pass
+    else:
+        raise AssertionError("non-status receipt accepted as delayed refresh")
+    for name, field, value in (("leave-pending", "waiting", False), ("tab-pending", "today_quick_add_option", 2),
+                               ("leave-cleared", "quick_add_refresh_pending", True), ("tab-refreshed", "overlay", 3),
+                               ("failure-refreshed", "quick_add_refresh_pending", True)):
+        bad = deepcopy(rows)
+        bad[name]["ui"][field] = value
+        try:
+            validate_quick_add(bad, receipts)
+        except GateError:
+            continue
+        raise AssertionError("missing refresh or revived quick-add selection accepted")
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory)
+        for i in range(3):
+            save(output / f"input-readiness/001-{i}.json", {**rows["leave-pending"], "input_active": False,
+                 "presentation_version": 1, "input_sampling_version": 2, "sequence": i + 1, "input_sequence": i + 1})
+        for button, refresh, allowed in (("B", True, True), ("R", True, True), ("A", True, False), ("B", False, False)):
+            call = {"params": {"name": "eden_press_button", "arguments": {"action": "down", "button": button}}}
+            (output / "calls").mkdir(exist_ok=True)
+            (output / "calls/001.json").write_text(json.dumps(call), encoding="utf-8")
+            try:
+                verify_input_readiness(output, 1, refresh=refresh)
+            except GateError:
+                assert not allowed
+            else:
+                assert allowed
+
+
 def main() -> None:
     assert scenario_names("refresh") == REFRESH_SCENARIOS
     test_evidence_gates()
+    test_quick_add_gates()
 
 
 if __name__ == "__main__":

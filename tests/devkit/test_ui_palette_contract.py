@@ -66,8 +66,33 @@ def parse_overlay_palette(hpp_code: str, name: str) -> tuple[dict[str, int], dic
     return overlay_colors, overlay_alphas
 
 
+def check_light_preview(preview: str, style: str, palette: dict[str, int]) -> None:
+    block = re.search(rf"\b{style}:\s*\{{[^{{]+light:\s*\{{([^}}]+)\}}", preview)
+    assert block, f"Missing preview for {style}"
+    colors = {key: int(value, 16) for key, value in re.findall(r'(\w+):\s*"#(\w{6})"', block[1])}
+    expected = {k: v for k, v in palette.items() if k != "shadow_strength"}
+    assert colors == expected, f"Stale light preview for {style}"
+    if style != "slate":
+        return
+    aliases = {"success_vivid": "success", "danger_vivid": "danger", "warning_deep": "warning_text"}
+    css_keys = set()
+    for token, value in re.findall(r"--pw-light-([\w-]+):\s*#(\w{6});", preview):
+        key = token.replace("-", "_")
+        key = aliases.get(key, key)
+        css_keys.add(key)
+        assert int(value, 16) == expected[key], f"Stale CSS default {key}"
+    assert css_keys == expected.keys(), "Incomplete light CSS variables"
+    defaults = preview.split("light: [", 1)[1].split("],", 1)[0]
+    swatches = re.findall(r'key: "(\w+)", [^\n]+?hex: "#(\w{6})"', defaults)
+    assert {key: int(value, 16) for key, value in swatches} == expected, "Stale default light swatches"
+    for name, value in re.findall(r'id="hex(\w+)">#(\w{6})<', preview):
+        key = re.sub(r"(?<!^)([A-Z])", r"_\1", name.removesuffix("Solid")).lower()
+        assert int(value, 16) == expected[key], f"Stale semantic swatch {name}"
+
+
 def main() -> None:
     theme_c = (ROOT / "companion" / "nro" / "ui_theme.c").read_text(encoding="utf-8")
+    preview = (ROOT / "docs" / "设计" / "theme_preview.html").read_text(encoding="utf-8")
     overlay_hpp = (ROOT / "companion" / "overlay" / "source" / "render_types.hpp").read_text(encoding="utf-8")
     overlay_main = (ROOT / "companion" / "overlay" / "source" / "main.cpp").read_text(encoding="utf-8")
 
@@ -155,6 +180,20 @@ def main() -> None:
         assert contrast_ratio(light["warning_text"], light["warning_soft"]) >= 4.5
         assert contrast_ratio(light["danger"], light["danger_soft"]) >= 4.5
         assert contrast_ratio(light["night"], light["night_soft"]) >= 4.5
+
+        check_light_preview(preview, style_name, light)
+        surfaces = ("page_bg", "surface", "surface_raised")
+        assert lum(light["surface_raised"]) < lum(light["page_bg"]) < lum(light["surface"])
+        for background in surfaces + ("accent_soft", "success_soft", "warning_soft", "danger_soft", "night_soft"):
+            assert contrast_ratio(light["text_primary"], light[background]) >= 7.0, (style_name, background)
+            assert contrast_ratio(light["text_secondary"], light[background]) >= 4.5, (style_name, background)
+            for palette in (light, dark):
+                assert contrast_ratio(palette["focus"], palette[background]) >= 3.0, (style_name, background)
+        for background in surfaces + ("accent_soft",):
+            assert contrast_ratio(light["border_control"], light[background]) >= 3.0, (style_name, background)
+        for background in surfaces + ("accent_soft", "success_soft"):
+            assert contrast_ratio(light["coral"], light[background]) >= 4.5, (style_name, background)
+        assert contrast_ratio(light["hero_secondary"], light["hero"]) >= 4.5
 
         # 4. 断言 Overlay 与 NRO 深色 100% 精确同值 (Delta = 0)
         for ov_k, nro_k in field_map.items():

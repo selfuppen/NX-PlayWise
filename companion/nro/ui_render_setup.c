@@ -5,12 +5,8 @@ static void setup_button(uint32_t *pixels, uint32_t stride, PtcUiRect rect,
 {
     UiRect r = to_uirect(rect);
     uint32_t fill = primary ? UI_ACCENT : (selected ? UI_ACCENT_SOFT : UI_SURFACE);
-    uint32_t border = selected ? UI_ACCENT : (primary ? UI_ACCENT : UI_BORDER);
     uint32_t text_color = primary ? UI_ON_ACCENT : (selected ? UI_ACCENT : UI_INK);
-    if (!selected) draw_card_shadow(pixels, stride, r, 10);
-    fill_round_rect(pixels, stride, r, 10, fill);
-    draw_rect_outline(pixels, stride, r, 10, selected ? 2 : 1, border);
-    if (selected) draw_focus_ring(pixels, stride, r, 10);
+    draw_control_surface(pixels, stride, r, 10, fill, primary ? UI_ACCENT : UI_CONTROL, selected, false);
     draw_button_label(pixels, stride, r, label, 16, text_color);
 }
 
@@ -124,13 +120,7 @@ static void setup_draw_footer_cta(uint32_t *pixels, uint32_t stride, PtcUiRect r
     UiRect r = to_uirect(rect);
     uint32_t fill = primary ? UI_ACCENT : (selected ? UI_ACCENT_SOFT : UI_SURFACE);
     uint32_t fg = primary ? UI_ON_ACCENT : (selected ? UI_ACCENT : UI_INK);
-    if (!selected) draw_card_shadow(pixels, stride, r, 12);
-    fill_round_rect(pixels, stride, r, 12, fill);
-    if (selected) {
-        draw_focus_ring(pixels, stride, r, 12);
-    } else {
-        draw_rect_outline(pixels, stride, r, 12, 1, primary ? UI_ACCENT : UI_BORDER);
-    }
+    draw_control_surface(pixels, stride, r, 12, fill, primary ? UI_ACCENT : UI_CONTROL, selected, false);
     int size = 16;
     while (size > 13 && measure_text(label, size) > r.width - 28) --size;
     draw_button_label(pixels, stride, r, label, size, fg);
@@ -377,13 +367,7 @@ static void draw_setup_review(uint32_t *pixels, uint32_t stride, const PtcUiMode
         uint32_t fill = is_primary ? UI_ACCENT : (sel ? UI_ACCENT_SOFT : UI_SURFACE);
         uint32_t title_col = is_primary ? UI_ON_ACCENT : (sel ? UI_ACCENT : UI_INK);
         uint32_t desc_col = is_primary ? UI_ON_ACCENT : UI_MUTED;
-        if (!sel) draw_card_shadow(pixels, stride, r, 14);
-        fill_round_rect(pixels, stride, r, 14, fill);
-        if (sel) {
-            draw_focus_ring(pixels, stride, r, 14);
-        } else {
-            draw_rect_outline(pixels, stride, r, 14, 1, is_primary ? UI_ACCENT : UI_BORDER);
-        }
+        draw_control_surface(pixels, stride, r, 14, fill, is_primary ? UI_ACCENT : UI_CONTROL, sel, false);
         char fitted_t[128], fitted_d[160];
         int text_w = r.width - 48;
         fit_text(fitted_t, sizeof(fitted_t), ptc_ui_text(primary_titles[i]), 18, text_w);
@@ -444,10 +428,8 @@ static void draw_setup_step1(uint32_t *pixels, uint32_t stride, const PtcUiModel
         bool chosen = model->language_preference == (PtcUiLanguagePreference)i;
         bool focused = (model->setup_focus == 1) && chosen;
         UiRect ur = to_uirect(r);
-        fill_round_rect(pixels, stride, ur, 10, chosen ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, ur, 10, (focused || chosen) ? 2 : 1,
-            chosen ? UI_ACCENT : UI_BORDER);
-        if (focused) draw_focus_ring(pixels, stride, ur, 10);
+        draw_control_surface(pixels, stride, ur, 10, chosen ? UI_ACCENT_SOFT : UI_RAISED,
+                             chosen ? UI_ACCENT : UI_CONTROL, focused, false);
         const char *lbl = i == 0 ? ptc_ui_text(PTC_UI_T_SETUP_LANGUAGE_SYSTEM) :
             i == 1 ? ptc_ui_text(PTC_UI_T_SETUP_LANGUAGE_HANS) :
             i == 2 ? ptc_ui_text(PTC_UI_T_SETUP_LANGUAGE_HANT) : "English";
@@ -478,21 +460,20 @@ static void draw_setup_step1(uint32_t *pixels, uint32_t stride, const PtcUiModel
     const char *pctl_str = ptc_ui_text(!model->restriction_enabled_available
         ? PTC_UI_T_SETUP_PCTL_UNKNOWN : model->restriction_enabled
         ? PTC_UI_T_SETUP_PCTL_ON : PTC_UI_T_SETUP_PCTL_OFF);
-    int pctl_text_w = 482 - 96 - 14;
+    PtcUiRect help = ptc_ui_setup_pctl_help_rect();
+    int pctl_text_w = ui_leading_width(pctl_box.x + pctl_box.width - 96, help.w, 36);
     int pctl_lines = count_wrapped_lines(pctl_str, 15, pctl_text_w, 2);
     draw_wrapped_text(pixels, stride, 96, 412, pctl_str, 15, pctl_text_w, 21, 2,
         pctl_ok ? UI_SUCCESS : UI_WARNING_TEXT);
     draw_wrapped_text(pixels, stride, 96, 412 + pctl_lines * 21 + 4,
         ptc_ui_text(PTC_UI_T_SETUP_PAUSE_OVERLAY), 13, pctl_text_w, 18, 2, UI_MUTED);
-    setup_button(pixels, stride, ptc_ui_setup_pctl_help_rect(),
-        ptc_ui_text(PTC_UI_T_SETUP_PCTL_HELP_BUTTON), model->setup_focus == 2, false);
+    setup_button(pixels, stride, help, ptc_ui_text(PTC_UI_T_SETUP_PCTL_HELP_BUTTON),
+                 model->setup_focus == 2, false);
 
     /* Sub-card 2: Console Clock & Time Sync (Y=508..612, H=104) */
     UiRect time_box = to_uirect(ptc_ui_setup_time_help_rect());
-    fill_round_rect(pixels, stride, time_box, 12, model->setup_focus == 3 ? UI_ACCENT_SOFT : UI_RAISED);
-    draw_rect_outline(pixels, stride, time_box, 12, model->setup_focus == 3 ? 2 : 1,
-        model->setup_focus == 3 ? UI_ACCENT : UI_BORDER);
-    if (model->setup_focus == 3) draw_focus_ring(pixels, stride, time_box, 12);
+    draw_control_surface(pixels, stride, time_box, 12, model->setup_focus == 3 ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_CONTROL, model->setup_focus == 3, false);
     fill_round_rect(pixels, stride, (UiRect){time_box.x + 1, time_box.y + 10, 5, time_box.height - 20}, 2, UI_ACCENT);
 
 #ifdef PTC_UI_PREVIEW_WALL_TIME
@@ -1075,17 +1056,15 @@ void draw_error(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 
     fit_text(fitted, sizeof(fitted), execution, 18, 756);
     draw_text(pixels, stride, 254, 286, fitted, 18, UI_MUTED);
-    fit_text(fitted, sizeof(fitted), model->message, 23, 756);
-    draw_text(pixels, stride, 254, 342, fitted, 23, UI_MUTED);
+    draw_wrapped_text(pixels, stride, 254, 328, model->message, 19, 756, 24, 3, UI_INK);
     if (model->feedback_detail[0]) {
-        fit_text(fitted, sizeof(fitted), model->feedback_detail, 17, 756);
-        draw_text(pixels, stride, 254, 390, fitted, 17, UI_DANGER);
+        draw_wrapped_text(pixels, stride, 254, 408, model->feedback_detail, 17, 756, 21, 3, UI_DANGER);
     }
 
-    fill_round_rect(pixels, stride, to_uirect(ptc_ui_error_retry_rect()), 12, UI_ACCENT);
-    draw_text_center(pixels, stride, to_uirect(ptc_ui_error_retry_rect()),
-                    (model->error_code == 306 || !is_grant_error) ? ptc_ui_text(PTC_UI_T_A_RETEST) : ptc_ui_text(PTC_UI_T_A_RE_ENTER), 25, UI_ON_ACCENT);
-    fill_round_rect(pixels, stride, to_uirect(ptc_ui_error_back_rect()), 12, UI_RAISED);
-    draw_rect_outline(pixels, stride, to_uirect(ptc_ui_error_back_rect()), 12, 1, UI_CONTROL);
-    draw_text_center(pixels, stride, to_uirect(ptc_ui_error_back_rect()), ptc_ui_text(PTC_UI_T_B_RETURN_TO_HOMEPAGE), 25, UI_INK);
+    draw_candidate_button(pixels, stride, ptc_ui_error_retry_rect(),
+                          ptc_ui_text(model->error_code == 306 || !is_grant_error
+                              ? PTC_UI_T_A_RETEST : PTC_UI_T_A_RE_ENTER),
+                          UI_ACCENT, UI_ON_ACCENT, true, false);
+    draw_dialog_button(pixels, stride, ptc_ui_error_back_rect(), ptc_ui_text(PTC_UI_T_B_RETURN_TO_HOMEPAGE),
+                       UI_RAISED, UI_INK, true);
 }

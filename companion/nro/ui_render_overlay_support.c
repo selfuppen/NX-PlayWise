@@ -180,8 +180,7 @@ static void draw_update_busy_modal(uint32_t *pixels, uint32_t stride, const PtcU
     }
 
     UiRect lock_pill = {dialog.x + (dialog.width - 380) / 2, dialog.y + dialog.height - 82, 380, 52};
-    fill_round_rect(pixels, stride, lock_pill, 12, UI_RAISED);
-    draw_rect_outline(pixels, stride, lock_pill, 12, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, lock_pill, 12, UI_RAISED, UI_BORDER, false, false);
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_UPDATE_MODAL_LOCK_PILL), 16, lock_pill.width - 28);
     draw_text_center(pixels, stride, lock_pill, fitted, 16, UI_MUTED);
 }
@@ -1420,13 +1419,8 @@ static void draw_theme_overlay(uint32_t *pixels, uint32_t stride, const PtcUiMod
         bool focused = (index == model->overlay_selection);
         bool selected = (index == draft_mode);
 
-        if (focused) {
-            fill_round_rect(pixels, stride, option, 12, UI_ACCENT_SOFT);
-            draw_focus_ring(pixels, stride, option, 12);
-        } else {
-            draw_plan_card(pixels, stride, option, false);
-            if (selected) draw_rect_outline(pixels, stride, option, 12, 2, UI_ACCENT);
-        }
+        draw_control_surface(pixels, stride, option, 12, focused ? UI_ACCENT_SOFT : UI_SURFACE,
+                             selected ? UI_ACCENT : UI_CONTROL, focused, false);
 
         draw_radio_marker(pixels, stride, option.x + 22, option.y + 26, selected, UI_ACCENT);
         fit_text(fitted, sizeof(fitted), LABELS[index], 16, option.width - 50);
@@ -1444,18 +1438,11 @@ static void draw_theme_overlay(uint32_t *pixels, uint32_t stride, const PtcUiMod
         bool focused = (model->overlay_selection == 3 + i);
         bool selected = (i == (int)draft_style);
         const PtcUiPalette *spal = ptc_ui_theme_style_palette(preview_resolved, (PtcUiThemeStyle)i);
-        const uint32_t card_accent = UI_RGB(spal->accent);
 
-        if (focused) {
-            fill_round_rect(pixels, stride, s_rect, 14, UI_RGB(spal->accent_soft));
-            draw_focus_ring(pixels, stride, s_rect, 14);
-            draw_rect_outline(pixels, stride, s_rect, 14, 2, card_accent);
-        } else {
-            draw_plan_card(pixels, stride, s_rect, false);
-            if (selected) draw_rect_outline(pixels, stride, s_rect, 14, 2, card_accent);
-        }
+        draw_control_surface(pixels, stride, s_rect, 14, focused ? UI_ACCENT_SOFT : UI_SURFACE,
+                             selected ? UI_ACCENT : UI_CONTROL, focused, false);
 
-        draw_radio_marker(pixels, stride, s_rect.x + 22, s_rect.y + 26, selected, card_accent);
+        draw_radio_marker(pixels, stride, s_rect.x + 22, s_rect.y + 26, selected, UI_ACCENT);
 
         /* Right-aligned semantic swatch trio: accent + success + night */
         int sw_x = s_rect.x + s_rect.width - 70;
@@ -1468,7 +1455,7 @@ static void draw_theme_overlay(uint32_t *pixels, uint32_t stride, const PtcUiMod
         draw_text_bold(pixels, stride, s_rect.x + 40, s_rect.y + 32, fitted, 18, UI_INK);
 
         fit_text(fitted, sizeof(fitted), ptc_ui_theme_style_keyword((PtcUiThemeStyle)i), 13, s_rect.width - 32);
-        draw_text_bold(pixels, stride, s_rect.x + 16, s_rect.y + 66, fitted, 13, card_accent);
+        draw_text_bold(pixels, stride, s_rect.x + 16, s_rect.y + 66, fitted, 13, UI_ACCENT);
         draw_wrapped_text(pixels, stride, s_rect.x + 16, s_rect.y + 92, ptc_ui_theme_style_desc((PtcUiThemeStyle)i),
                           12, s_rect.width - 32, 18, 2, UI_MUTED);
     }
@@ -1619,13 +1606,8 @@ static void draw_language_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         bool is_current = (index == (int)model->language_preference);
         PtcUiLanguagePreference sample_lang = (index == 0) ? resolved_now : (PtcUiLanguagePreference)index;
 
-        if (focused) {
-            UiRect halo = {option.x - 3, option.y - 3, option.width + 6, option.height + 6};
-            draw_rect_outline(pixels, stride, halo, 17, 1, UI_FOCUS);
-        }
-        fill_round_rect(pixels, stride, option, 14, focused ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, option, 14, focused ? 3 : 1,
-                          focused ? UI_ACCENT : (is_current ? UI_SUCCESS_BORDER : UI_BORDER));
+        draw_control_surface(pixels, stride, option, 14, focused ? UI_ACCENT_SOFT : UI_RAISED,
+                             is_current ? UI_SUCCESS_BORDER : UI_CONTROL, focused, false);
 
         /* Top row: language code chip + active badge if currently saved */
         UiRect code_pill = {option.x + 16, option.y + 16, 68, 24};
@@ -1911,7 +1893,7 @@ static void draw_setup_pctl_help(uint32_t *pixels, uint32_t stride, const PtcUiM
         fit_text(fitted, sizeof(fitted), badge, 12, pill.width - 12);
         draw_text_center(pixels, stride, pill, fitted, 12, UI_ACCENT);
 
-        int title_max = pill.x - (dialog.x + 32) - 16;
+        int title_max = ui_leading_width(dialog.width - 64, bw, 16);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SETUP_PCTL_HELP_TITLE), 23, title_max);
         draw_text_bold(pixels, stride, dialog.x + 32, dialog.y + 50, fitted, 23, UI_INK);
 
@@ -1925,9 +1907,8 @@ static void draw_setup_pctl_help(uint32_t *pixels, uint32_t stride, const PtcUiM
         sr.y += anim_dy;
         bool is_sel = (i == active);
 
-        fill_round_rect(pixels, stride, sr, 10, is_sel ? UI_ACCENT_SOFT : UI_PAGE);
-        draw_rect_outline(pixels, stride, sr, 10, is_sel ? 2 : 1, is_sel ? UI_ACCENT : UI_BORDER);
-        if (is_sel) draw_focus_ring(pixels, stride, sr, 10);
+        draw_control_surface(pixels, stride, sr, 10, is_sel ? UI_ACCENT_SOFT : UI_PAGE,
+                             UI_CONTROL, is_sel, false);
 
         UiRect num_box = {sr.x + 12, sr.y + 15, 32, 32};
         fill_round_rect(pixels, stride, num_box, 8, is_sel ? UI_ACCENT : UI_RAISED);
@@ -2259,9 +2240,8 @@ static void draw_notification_verification(uint32_t *pixels, uint32_t stride, co
     for (int i = PTC_UI_NOTIFICATION_PROBE; i < PTC_UI_NOTIFICATION_OPTION_COUNT; ++i) {
         UiRect button = to_uirect(ptc_ui_notification_option_rect(i));
         bool selected = (m->overlay_selection == i);
-        fill_round_rect(pixels, stride, button, 10, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, button, 10, selected ? 2 : 1, selected ? UI_ACCENT : UI_BORDER);
-        if (selected) draw_focus_ring(pixels, stride, button, 10);
+        draw_control_surface(pixels, stride, button, 10, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_CONTROL, selected, false);
         draw_notification_step(pixels, stride, button.x + 12, button.y + 11, i, selected);
         PtcUiTextId label = i == PTC_UI_NOTIFICATION_TEST ? PTC_UI_T_NOTICE_TEST :
             (m->notification_checked ? PTC_UI_T_NOTICE_RECHECK : PTC_UI_T_NOTICE_PROBE);
@@ -2393,9 +2373,8 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
     UiRect row = to_uirect(ptc_ui_notification_option_rect(PTC_UI_NOTIFICATION_TOGGLE));
     bool enabled = m->reason_notifications_enabled;
     bool selected = (m->overlay_selection == PTC_UI_NOTIFICATION_TOGGLE);
-    fill_round_rect(pixels, stride, row, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
-    draw_rect_outline(pixels, stride, row, 12, selected ? 2 : 1, selected ? UI_ACCENT : UI_BORDER);
-    if (selected) draw_focus_ring(pixels, stride, row, 12);
+    draw_control_surface(pixels, stride, row, 12, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_CONTROL, selected, false);
 
     UiRect toggle = {row.x + row.width - 68, row.y + 25, 46, 24};
     const char *status = ptc_ui_text(enabled ? PTC_UI_T_ENABLED : PTC_UI_T_DISABLED_2);

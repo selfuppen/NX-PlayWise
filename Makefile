@@ -511,7 +511,7 @@ test-overlay-resources: $(HOST_BUILD_DIR)/test_overlay_resources
 # Host-only probes. Production binaries have neither counters nor reference paths.
 RESOURCE_FLAGS := -DPTC_RESOURCE_TEST -O2 -ffunction-sections -fdata-sections
 RESOURCE_FONT := third_party/fonts/noto-sans-sc/NotoSansSC-Regular.ttf
-RESOURCE_NRO_SRCS := companion/nro/ui_render_primitives.c companion/nro/ui_render_text.c companion/nro/ui_theme.c companion/ui_language.c tests/ui_preview/preview_font.c tests/runtime_resources/nro.c
+RESOURCE_NRO_SRCS := companion/nro/ui_render_primitives.c companion/nro/ui_render_text.c companion/nro/ui_render_components.c companion/nro/ui_render_action_card.c companion/nro/ui_layout.c companion/nro/ui_theme.c companion/ui_language.c tests/ui_preview/preview_font.c tests/runtime_resources/nro.c
 $(HOST_BUILD_DIR)/resource_backend: $(COMMON_SRCS) $(THIRD_PARTY_SRCS) $(PLATFORM_HOST_SRCS) $(ORCH_SRCS) tests/runtime_resources/backend.c $(HOST_CONFIG) $(HOST_HEADERS) | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) $(filter-out -O2,$(RESOURCE_FLAGS)) -Wl,--gc-sections -o $@ $(filter %.c,$^)
 

@@ -2,8 +2,15 @@
 
 void update_weekly_dirty(UiState *ui)
 {
-    ui->model.weekly_dirty = memcmp(
-        ui->model.draft_week, ui->model.current_week, sizeof(ui->model.draft_week)) != 0;
+    /* A rules reload can change padding bytes without changing any day. */
+    ui->model.weekly_dirty = false;
+    for (int i = 0; i < 7; ++i) {
+        PtcDayRule saved = ui->model.current_week[i], draft = ui->model.draft_week[i];
+        if (saved.mode != draft.mode || saved.minutes != draft.minutes) {
+            ui->model.weekly_dirty = true;
+            break;
+        }
+    }
 }
 
 void update_holiday_dirty(UiState *ui)
@@ -20,6 +27,14 @@ void save_weekly_from_page(UiState *ui)
     PtcEffectiveRule after;
     char body[192];
     bool hold;
+    /* Only an explicit save from the leave dialog may navigate after readback.
+     * Touch cancel can close the dialog through the shared overlay handler. */
+    if (ui->model.overlay == PTC_UI_OVERLAY_WEEKLY_LEAVE) {
+        ui->model.overlay = PTC_UI_OVERLAY_NONE;
+    } else {
+        ui->pending_parent_page = -1;
+        ui->pending_leave_parent = false;
+    }
     if (weekly_editing_blocked(ui)) {
         return;
     }

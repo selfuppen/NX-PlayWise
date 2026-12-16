@@ -93,25 +93,9 @@ static bool detail_runtime_available(const PtcUiModel *model)
         strcmp(model->setup_phase, "active") == 0 && model->restricted_now != 1 && model->blocked_today != 1;
 }
 
-static bool detail_available(const PtcUiModel *model, const PtcUiTodayProjection *p)
-{
-    if (!p->fresh || p->active_reasons || !detail_runtime_available(model)) return false;
-    for (int i = 0; i < 4; ++i) if (p->conditions[i] == PTC_UI_CONDITION_UNKNOWN) return false;
-    return true;
-}
-
-static void detail_current(const PtcUiModel *model, const PtcUiTodayProjection *p, char *out, size_t size)
-{
-    if (p->active_reasons) detail_reasons(p->active_reasons, out, size);
-    else if (detail_available(model, p)) snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_DETAIL_AVAILABLE));
-    else if (ptc_ui_runtime_fingerprint_reconfirmation_needed(model)) snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_RECONFIRM_BADGE));
-    else if (model->disable_flag_present) snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_CONTROL_IS_DISABLED));
-    else if (model->recovery_active) snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_RECOVERING));
-    else if (model->apply_pending_confirmation) snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_WAITING_FOR_EFFECT));
-    else if (strcmp(model->setup_phase, "active") == 0 && model->temporary_unlocked)
-        snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_OVERVIEW_TEMP_UNLOCK_TITLE));
-    else snprintf(out, size, "%s", ptc_ui_text(PTC_UI_T_DETAIL_PENDING));
-}
+/* Shared with the child hero. Detail rails use the same sampling without inline labels. */
+int draw_usage_track(uint32_t *pixels, uint32_t stride, UiRect rail, const PtcUiTodayProjection *p, bool labels);
+bool ui_tv_can_resume(const PtcUiModel *model, const PtcUiTodayProjection *p);
 
 static bool detail_school_span_skipped(const PtcUiModel *model, PtcSchoolWindow span)
 {
@@ -332,11 +316,11 @@ static void detail_event(uint32_t *pixels, uint32_t stride, UiRect r, int second
 }
 
 static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                            const PtcUiTodayProjection *p, const PtcUiTodayDecision *decision,
+                            const PtcUiTodayProjection *p, const PtcUiOverview *overview,
                             const PtcUiHomeDetailsStatus *status)
 {
     char text[384], value[128], fitted[256];
-    bool available = detail_available(model, p);
+    bool available = overview->available;
     if (model->view == PTC_UI_CHILD) {
         UiRect guide = to_uirect(ptc_ui_home_details_guide_rect());
         fill_round_rect(pixels, stride, guide, 6, UI_ACCENT_SOFT);
@@ -351,7 +335,9 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
                     available ? UI_SUCCESS_SOFT : p->active_reasons ? UI_DANGER_SOFT : UI_WARNING_SOFT);
     draw_status_symbol(pixels, stride, current.x + 28, current.y + current.height / 2,
                        current_color, available ? 1 : 2);
-    detail_current(model, p, text, sizeof(text));
+    if (overview->reasons) detail_reasons(overview->reasons, text, sizeof(text));
+    else if (available) snprintf(text, sizeof(text), "%s  %s", ptc_ui_text(PTC_UI_T_CHILD_HERO_PLAYABLE), overview->value);
+    else snprintf(text, sizeof(text), "%s", overview->title);
     detail_text(pixels, stride, (UiRect){current.x + 52, current.y + 28, current.width - 72, 44},
                 text, 18, current_color, 2);
 
@@ -364,16 +350,22 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     if (p->total_known && !p->total_unlimited)
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_LEFT_LABEL), value);
     else snprintf(text, sizeof(text), "%s", value);
-    fit_text(text, sizeof(text), text, 26, balance.width - 40);
-    draw_text_bold(pixels, stride, balance.x + 20, balance.y + 62, text, 26, UI_ACCENT);
-    if (status->fresh) snprintf(text, sizeof(text), "%s / %s", ptc_ui_effective_rule_label(decision->effective.source), status->quota);
+    fit_text(fitted, sizeof(fitted), text, 26, balance.width - 40);
+    draw_text_bold(pixels, stride, balance.x + 20, balance.y + 62, fitted, 26, UI_ACCENT);
+    const char *source = model->forecast_available && model->forecast[0].day_index == model->day_index ?
+        model->forecast[0].rule_source : NULL;
+    if (status->fresh) snprintf(text, sizeof(text), "%s / %s",
+        ui_rule_source_label(source && *source ? source : model->rule_source), status->quota);
     else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM));
     fit_text(fitted, sizeof(fitted), text, 13, balance.width - 40);
     draw_text(pixels, stride, balance.x + 20, balance.y + 86, fitted, 13, UI_MUTED);
     UiRect progress = {balance.x + 20, balance.y + 98, balance.width - 40, 8};
-    fill_round_rect(pixels, stride, progress, 4, UI_RAISED);
-    int fill = status->usage_progress_percent * progress.width / 100;
-    if (fill > 0) fill_round_rect(pixels, stride, (UiRect){progress.x, progress.y, fill, progress.height}, 4, UI_ACCENT);
+    if (p->total_known && !p->total_unlimited && model->forecast[0].minutes > 0) {
+        fill_round_rect(pixels, stride, progress, 4, UI_RAISED);
+        int total = model->forecast[0].minutes;
+        int fill = (p->total_remaining * progress.width + total - 1) / total;
+        if (fill > 0) fill_round_rect(pixels, stride, (UiRect){progress.x, progress.y, fill, progress.height}, 4, UI_ACCENT);
+    }
     fit_text(fitted, sizeof(fitted), status->usage, 12, balance.width - 40);
     draw_text(pixels, stride, balance.x + 20, balance.y + 126, fitted, 12, UI_MUTED);
 
@@ -504,8 +496,7 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     support_draw_play(pixels, stride, prediction.x + 24, prediction.y + 25, 9, UI_ACCENT, UI_ON_ACCENT);
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DETAIL_PREDICTION), 17, prediction.width - 64);
     draw_text_bold(pixels, stride, prediction.x + 42, prediction.y + 30, fitted, 17, UI_INK);
-    const char *mode = !status->fresh ? ptc_ui_text(PTC_UI_T_STATUS_TO_CONFIRM) :
-        ptc_ui_text(strcmp(model->operation_mode, "docked") == 0 ? PTC_UI_T_DOCK_TV_BADGE : PTC_UI_T_DOCK_HANDHELD_BADGE);
+    const char *mode = ptc_ui_text(status->policies.mode);
     unsigned primary = 0;
     for (unsigned i = 0; i < sizeof(DETAIL_REASON_PRIORITY) / sizeof(DETAIL_REASON_PRIORITY[0]); ++i) {
         if (p->active_reasons & DETAIL_REASON_PRIORITY[i]) {
@@ -530,16 +521,7 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     } else {
         UiRect rail = {prediction.x + 20, prediction.y + 72, prediction.width - 40, 18};
         fill_round_rect(pixels, stride, rail, 4, UI_RAISED);
-        int range = p->stop_second - p->now_second;
-        if (range <= 0) range = 1;
-        int first_rest = -1;
-        for (int i = 0; i < p->segment_count; ++i) {
-            const PtcUiUsageSegment *seg = &p->segments[i];
-            int x = rail.x + (seg->start_second - p->now_second) * rail.width / range;
-            int end = rail.x + (seg->end_second - p->now_second) * rail.width / range;
-            if (end > x) fill_rect(pixels, stride, (UiRect){x, rail.y, end - x, rail.height}, seg->resting ? UI_WARNING : UI_ACCENT);
-            if (seg->resting && first_rest < 0) first_rest = i;
-        }
+        int first_rest = draw_usage_track(pixels, stride, rail, p, false);
         detail_time(p->now_second, text, sizeof(text));
         draw_text(pixels, stride, rail.x, rail.y + 36, text, 12, UI_MUTED);
         detail_time(p->stop_second, text, sizeof(text));
@@ -548,7 +530,8 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
            even when a short eye-care cycle has many near-adjacent boundaries. */
         if (first_rest >= 0) {
             const PtcUiUsageSegment *rest = &p->segments[first_rest];
-            snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_SIM_REST_FMT), (unsigned)((rest->end_second - rest->start_second) / 60));
+            if (first_rest == 0) snprintf(text, sizeof(text), "%s  %s", ptc_ui_text(PTC_UI_T_DETAIL_REST), overview->value);
+            else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_DETAIL_REST));
             detail_event(pixels, stride, to_uirect(ptc_ui_today_details_event_rect(model, 0)), rest->start_second, text, UI_WARNING_TEXT, UI_WARNING_SOFT);
             if (rest->end_second < p->stop_second)
                 detail_event(pixels, stride, to_uirect(ptc_ui_today_details_event_rect(model, 1)), rest->end_second,
@@ -562,8 +545,7 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
     }
     UiRect note = {prediction.x + 20, prediction.y + prediction.height - 48, prediction.width - 40, 36};
     unsigned tv_other_reasons = p->stop_reasons & ~PTC_UI_STOP_DOCK;
-    bool tv_can_resume = p->simulation_available && p->stop_reasons == PTC_UI_STOP_DOCK &&
-        p->conditions[2] != PTC_UI_CONDITION_UNKNOWN && (p->total_unlimited || p->total_at_stop > 0);
+    bool tv_can_resume = ui_tv_can_resume(model, p);
     if (p->simulation_available && (p->stop_reasons & PTC_UI_STOP_DOCK) && tv_other_reasons) {
         detail_reasons(tv_other_reasons, value, sizeof(value));
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_DETAIL_SIM_TV_OTHER_FMT), value);
@@ -600,8 +582,7 @@ static void draw_today_plan(uint32_t *pixels, uint32_t stride, const PtcUiModel 
 
     UiRect button = to_uirect(ptc_ui_home_details_action_rect(model, 0));
     bool focused = model->home_details_focus == 0;
-    fill_round_rect(pixels, stride, button, 10, UI_ACCENT);
-    if (focused) draw_focus_ring(pixels, stride, button, 10);
+    draw_control_surface(pixels, stride, button, 10, UI_ACCENT, UI_ACCENT, focused, false);
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DETAIL_VIEW_RULES_BTN), 18, button.width - 88);
     draw_text_bold(pixels, stride, button.x + 48, button.y + 30, fitted, 18, UI_ON_ACCENT);
     draw_text(pixels, stride, button.x + 18, button.y + 30, "X", 17, UI_ON_ACCENT);
@@ -1044,7 +1025,7 @@ static void draw_rules_priority_pipeline(uint32_t *pixels, uint32_t stride,
     }
 }
 
-static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel *model, const PtcUiOverview *overview,
                              const PtcUiTodayProjection *p, const PtcUiTodayDecision *decision)
 {
     PtcUiRect body = ptc_ui_home_details_body_rect();
@@ -1052,8 +1033,8 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
     int target_minutes = (int)model->forecast[0].minutes;
     int played_minutes = (int)model->played_minutes;
-    bool available = detail_available(model, p);
-    bool blocked = p->fresh && p->active_reasons != 0;
+    bool available = overview->available;
+    bool blocked = overview->blocked;
 
     /* 1. Top Conclusion-First Hero Banner (y = 72, h = 70) */
     {
@@ -1093,7 +1074,7 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
             detail_reasons(p->active_reasons, reasons, sizeof(reasons));
             snprintf(headline, sizeof(headline), ptc_ui_text(PTC_UI_T_RULES_HERO_BLOCKED_FMT), reasons);
         } else {
-            detail_current(model, p, headline, sizeof(headline));
+            snprintf(headline, sizeof(headline), "%s", overview->title);
         }
         fit_text(fitted, sizeof(fitted), headline, 19, text_max_w);
         draw_text_bold(pixels, stride, text_x, banner.y + 32, fitted, 19, fg);
@@ -1220,8 +1201,11 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
                              left_p, (unsigned)model->eye_care_policy.rest_minutes);
                 }
             } else {
-                const char *dmode = ptc_ui_text(strcmp(model->operation_mode, "docked") == 0
-                    ? PTC_UI_T_DETAIL_TAG_DOCKED : PTC_UI_T_DETAIL_TAG_HANDHELD);
+                const char *dmode = ptc_ui_text(!model->dock_available ? PTC_UI_T_STATUS_TO_CONFIRM :
+                    strcmp(model->operation_mode, "docked") == 0 ? PTC_UI_T_DETAIL_TAG_DOCKED :
+                    strcmp(model->operation_mode, "undocked") == 0 ? PTC_UI_T_DETAIL_TAG_HANDHELD : PTC_UI_T_STATUS_TO_CONFIRM);
+                const char *dock_hint = ptc_ui_text(ui_tv_can_resume(model, p) ?
+                    PTC_UI_T_RULES_GUARD_DOCK_TV_OK_DESC : PTC_UI_T_OVERVIEW_INDEPENDENT);
                 if (is_off) {
                     snprintf(big, sizeof(big), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_OFF_VALUE));
                     snprintf(desc, sizeof(desc), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_DOCK_OFF_DESC));
@@ -1230,10 +1214,10 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
                     snprintf(desc, sizeof(desc), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_STALE_DESC));
                 } else if (model->dock_policy.force_docked) {
                     snprintf(big, sizeof(big), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_DOCK_TV_ONLY));
-                    snprintf(desc, sizeof(desc), "%s / %s", dmode, ptc_ui_text(PTC_UI_T_RULES_GUARD_DOCK_TV_OK_DESC));
+                    snprintf(desc, sizeof(desc), "%s / %s", dmode, dock_hint);
                 } else if (model->undocked_remaining_minutes <= 0 && model->dock_policy.undocked_limit_enabled) {
                     snprintf(big, sizeof(big), "%s", ptc_ui_text(PTC_UI_T_RULES_GUARD_DOCK_EMPTY));
-                    snprintf(desc, sizeof(desc), "%s / %s", dmode, ptc_ui_text(PTC_UI_T_RULES_GUARD_DOCK_TV_OK_DESC));
+                    snprintf(desc, sizeof(desc), "%s / %s", dmode, dock_hint);
                 } else {
                     snprintf(big, sizeof(big), ptc_ui_text(PTC_UI_T_DETAIL_RULE_DOCK_REMAIN),
                              (unsigned)(model->undocked_remaining_minutes > 0 ? model->undocked_remaining_minutes : 0));
@@ -1336,19 +1320,12 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
                 /* Progress bar showing remaining vs total */
                 UiRect bar_track = {r.x + 14, r.y + 48, r.width - 28, 10};
-                fill_round_rect(pixels, stride, bar_track, 5, UI_SURFACE);
-                draw_rect_outline(pixels, stride, bar_track, 5, 1, UI_SUCCESS_BORDER);
-                int fill_pct = 100;
                 if (p->total_known && !p->total_unlimited && target_minutes > 0) {
-                    int rem_clamped = p->total_remaining > 0 ? p->total_remaining : 0;
-                    fill_pct = rem_clamped * 100 / target_minutes;
-                    if (fill_pct > 100) fill_pct = 100;
-                    if (fill_pct < 0) fill_pct = 0;
-                }
-                int fill_w = bar_track.width * fill_pct / 100;
-                if (fill_w >= 6) {
-                    fill_round_rect(pixels, stride, (UiRect){bar_track.x, bar_track.y, fill_w, bar_track.height},
-                                    5, UI_SUCCESS);
+                    fill_round_rect(pixels, stride, bar_track, 5, UI_SURFACE);
+                    draw_rect_outline(pixels, stride, bar_track, 5, 1, UI_SUCCESS_BORDER);
+                    int fill_w = (bar_track.width * p->total_remaining + target_minutes - 1) / target_minutes;
+                    if (fill_w > 0) fill_round_rect(pixels, stride,
+                        (UiRect){bar_track.x, bar_track.y, fill_w, bar_track.height}, 5, UI_SUCCESS);
                 }
 
                 /* Used / Remaining summary row */
@@ -1503,7 +1480,9 @@ static void draw_home_details(uint32_t *pixels, uint32_t stride, const PtcUiMode
         if (!ptc_day_index_from_date(local->tm_year + 1900, local->tm_mon + 1, local->tm_mday, &day)) day = UINT16_MAX;
     } else day = UINT16_MAX;
 #endif
+    PtcUiOverview overview;
     ptc_ui_project_today(model, now, day, second, &projection);
+    ptc_ui_project_overview(model, now, day, second, &overview);
     ptc_ui_project_home_details_status(model, now, day, second, &status);
     ptc_ui_build_today_decision(model, PTC_UI_PLAN_SAVED, now, &decision);
     if (!projection.fresh) {
@@ -1558,8 +1537,8 @@ static void draw_home_details(uint32_t *pixels, uint32_t stride, const PtcUiMode
             projection.fresh ? UI_MUTED : UI_WARNING);
     }
 
-    if (model->home_details_page == 0) draw_today_plan(pixels, stride, model, &projection, &decision, &status);
-    else draw_today_rules(pixels, stride, model, &projection, &decision);
+    if (model->home_details_page == 0) draw_today_plan(pixels, stride, model, &projection, &overview, &status);
+    else draw_today_rules(pixels, stride, model, &overview, &projection, &decision);
 
     /* 底部按钮 */
     const char *back_label = ptc_ui_text(

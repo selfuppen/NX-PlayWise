@@ -9,7 +9,8 @@
 #include "../file_protocol.h"
 
 typedef struct {
-    enum { PTC_EDEN_REQUEST_IDLE, PTC_EDEN_REQUEST_QUEUED, PTC_EDEN_REQUEST_RUNNING } state;
+    enum { PTC_EDEN_REQUEST_IDLE, PTC_EDEN_REQUEST_QUEUED, PTC_EDEN_REQUEST_RUNNING,
+           PTC_EDEN_STATUS_WAIT_FOR_CANCEL } state;
     char id[PTC_COMPANION_REQUEST_ID_SIZE];
     char json[PTC_IPC_MAX_REQUEST_SIZE + 1];
 } PtcEdenRequest;

@@ -602,6 +602,11 @@ static void handle_eye_care_page_input(UiState *ui, u64 down)
 
 static void handle_parent_page_input(UiState *ui, u64 down)
 {
+    if (ui->model.quick_add_refresh_pending && down) {
+        if (!(down & (HidNpadButton_B | HidNpadButton_L | HidNpadButton_R | HidNpadButton_ZL |
+                      HidNpadButton_ZR | HidNpadButton_Plus | HidNpadButton_Minus | HidNpadButton_X))) return;
+        cancel_today_precheck(ui);
+    }
     if ((down & HidNpadButton_X) && ptc_ui_open_notice_details(&ui->model)) {
     } else if ((down & HidNpadButton_Plus) &&
                ptc_ui_parent_footer_shortcuts(&ui->model) &&
@@ -774,63 +779,50 @@ static void handle_parent_page_input(UiState *ui, u64 down)
     }
 }
 
+void activate_child_control(UiState *ui, PtcUiRect rect);
+
+static bool handle_child_page_input(UiState *ui, u64 down, bool custom_combo_candidate, bool parent_minus_released)
+{
+    if (custom_combo_candidate || ui->model.overlay != PTC_UI_OVERLAY_NONE) return true;
+    if (down & HidNpadButton_B) {
+        ptc_audio_play(PTC_SE_CANCEL);
+        return false;
+    }
+    if (parent_minus_released) {
+        activate_child_control(ui, ptc_ui_child_action_rect(3));
+    } else if (down & (HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_Up | HidNpadButton_Down)) {
+        int dx = (down & HidNpadButton_Right) ? 1 : ((down & HidNpadButton_Left) ? -1 : 0);
+        int dy = (down & HidNpadButton_Down) ? 1 : ((down & HidNpadButton_Up) ? -1 : 0);
+        if (ptc_ui_move_child_focus(&ui->model, dx, dy, time(NULL))) ptc_audio_play(PTC_SE_FOCUS);
+    } else if (down & HidNpadButton_A) {
+        if (ui->model.header_language_focused) {
+            ptc_audio_play(PTC_SE_POPUP);
+            open_language_overlay(ui);
+        } else if (!ui->model.child_actions_focused && ui->model.child_forecast_focus > 0) {
+            activate_child_control(ui, ptc_ui_child_forecast_day_rect(ui->model.child_forecast_focus - 1, 1));
+        } else {
+            activate_child_control(ui, ptc_ui_child_action_rect(ui->model.child_actions_focused ? ui->model.child_action_focus : 0));
+        }
+    } else if (down & HidNpadButton_Y) {
+        ptc_audio_play(PTC_SE_CONFIRM);
+        submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+    } else if (down & HidNpadButton_Plus) {
+        activate_child_control(ui, ptc_ui_child_action_rect(2));
+    } else if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) {
+        ptc_audio_play(PTC_SE_POPUP);
+        open_language_overlay(ui);
+    } else if (down & HidNpadButton_X) {
+        activate_child_control(ui, ptc_ui_child_action_rect(1));
+    }
+    return true;
+}
+
 bool handle_page_input(UiState *ui, u64 down, u64 held,
                        bool custom_combo_candidate, bool parent_minus_released)
 {
     bool running = true;
     if (ui->model.view == PTC_UI_CHILD) {
-        if (custom_combo_candidate) {
-            /* Do not let buttons from an in-progress custom chord reach
-             * ordinary child-area actions before its hold decision. */
-        } else if (down & HidNpadButton_B) {
-            ptc_audio_play(PTC_SE_CANCEL);
-            running = false;
-        } else if (parent_minus_released) {
-            ptc_audio_play(PTC_SE_CONFIRM);
-            enter_parent_area(ui);
-        } else if (down & (HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_Up | HidNpadButton_Down)) {
-            int dx = (down & HidNpadButton_Right) ? 1 : ((down & HidNpadButton_Left) ? -1 : 0);
-            int dy = (down & HidNpadButton_Down) ? 1 : ((down & HidNpadButton_Up) ? -1 : 0);
-            if (ptc_ui_move_child_focus(&ui->model, dx, dy, time(NULL))) {
-                ptc_audio_play(PTC_SE_FOCUS);
-            }
-        } else if (down & HidNpadButton_A) {
-            if (ui->model.header_language_focused) {
-                ptc_audio_play(PTC_SE_POPUP);
-                open_language_overlay(ui);
-            } else if (ui->model.child_actions_focused) {
-                PtcUiRect rect = ptc_ui_child_action_rect(ui->model.child_action_focus);
-                handle_touch(ui, rect.x + rect.w / 2, rect.y + rect.h / 2);
-            } else if (ui->waiting) {
-                ptc_audio_play(PTC_SE_ERROR);
-            } else { ptc_audio_play(PTC_SE_CONFIRM); open_offline_code_input(ui); }
-        } else if (down & HidNpadButton_Y) {
-            ptc_audio_play(PTC_SE_CONFIRM);
-            submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
-        } else if (down & HidNpadButton_Plus) {
-            ptc_audio_play(PTC_SE_POPUP);
-            ptc_ui_open_home_details(&ui->model);
-        } else if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) {
-            ptc_audio_play(PTC_SE_POPUP);
-            open_language_overlay(ui);
-        } else if (down & HidNpadButton_X) {
-            if (ui->model.disable_flag_present) {
-                ptc_audio_play(PTC_SE_ERROR);
-                snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_CONTROL_HAS_BEEN_DEACTIVATED_AND_AUTONOMOUS_BUFFERING));
-            } else if (ui->model.daily_buffer_available && !ui->waiting) {
-                ptc_audio_play(PTC_SE_CLAIM_BUFFER);
-                submit_transport_empty(ui, "claim_daily_buffer",
-                    ptc_ui_text(PTC_UI_T_IS_RECEIVING_TODAY_S_INDEPENDENT_BUFFER), ptc_ui_text(PTC_UI_T_FAILED_TO_RECEIVE_TODAY_S_INDEPENDENT_BUFFERING));
-            } else if (ui->model.daily_buffer_claimed) {
-                ptc_audio_play(PTC_SE_ERROR);
-                snprintf(ui->model.message, sizeof(ui->model.message),
-                    "%s", ptc_ui_text(PTC_UI_T_THE_BUFFER_HAS_BEEN_USED_TODAY_AND));
-            } else {
-                ptc_audio_play(PTC_SE_ERROR);
-                snprintf(ui->model.message, sizeof(ui->model.message),
-                    "%s", ptc_ui_text(PTC_UI_T_THERE_ARE_NO_AUTONOMOUS_BUFFERS_TO_CLAIM));
-            }
-        }
+        return handle_child_page_input(ui, down, custom_combo_candidate, parent_minus_released);
     } else if (ui->model.view == PTC_UI_SETUP) {
         if (down & HidNpadButton_Y) {
             ptc_audio_play(PTC_SE_CONFIRM);

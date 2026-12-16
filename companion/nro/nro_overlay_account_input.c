@@ -270,6 +270,7 @@ static void handle_album_manager_overlay_input(UiState *ui, u64 down)
 
 static void handle_auth_error_overlay_input(UiState *ui, u64 down)
 {
+    refresh_auth_error_cooldown(ui);
     if (down & HidNpadButton_B) {
         close_auth_error(ui, true);
     } else if ((down & (HidNpadButton_A | HidNpadButton_Plus)) &&

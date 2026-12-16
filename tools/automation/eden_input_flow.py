@@ -42,6 +42,19 @@ def verify_input(output: Path, include_matrix: bool = True) -> None:
     if include_matrix:
         rows = load_matrix(output / "input-evidence/matrix.json")
         verify_matrix(rows, language, tuple(read(output / "identity.json").get("input_styles", STYLES)))
+        # Sealed pre-inline matrices lack the quick-add observation fields.
+        first = rows[0]
+        page = read(output / f"checkpoints/{first['style']}-{first['theme']}-returned.json")["ui"]
+        if "quick_add_refresh_pending" in page:
+            quick = read(output / "input-evidence/quick-add.json")
+            require(quick["rules_before"] == quick["rules_after"] and quick["writes_before"] == quick["writes_after"],
+                    "quick-add cancellation changed rules or submitted a control request")
+            for option in range(4):
+                shown = read(output / f"checkpoints/quick-add-{option}.json")["ui"]
+                require(shown["view"] == 1 and shown["parent_page"] == 0 and shown["selected_index"] == 1 and
+                        shown["today_quick_add_option"] == option and shown["quick_add_refresh_pending"] is False and
+                        shown["waiting"] is False and shown["overlay"] == (20 if option == 3 else 3),
+                        "quick-add touch opened the wrong dialog")
         for row in rows:
             for editor, overlay in (("weekly", 31), ("special", 32)):
                 value = read(output / f"checkpoints/{row['style']}-{row['theme']}-{editor}.json")["ui"]
@@ -144,7 +157,59 @@ class InputFlow(PlanFlow):
         self.action(button="X")
         self.wait_ui(overlay=0, plan_page=0, bedtime_dirty=False, selected_index=3)
 
+    def quick_add_inputs(self) -> None:
+        self.page(0)
+        before, writes = read(self.app / "rules.json"), self.write_ids()
+
+        def focus(option: int, *, card: int = 1, header: bool = False, overlay: int = 0) -> None:
+            self.wait_ui(view=1, parent_page=0, selected_index=card, today_quick_add_option=option,
+                         header_language_focused=header, overlay=overlay, waiting=False, quick_add_refresh_pending=False)
+
+        self.wait_ui(selected_index=0)
+        self.action(button="Up")
+        focus(0)
+        for button, options in (("Right", (1, 2, 3)), ("Left", (2, 1, 0))):
+            for option in options:
+                self.action(button=button)
+                focus(option)
+        for option, below in enumerate((0, 0, 2, 3)):
+            ids = self.ids()
+            self.action(target=f"quick_add_{option}")
+            self.wait_receipt("status", ids)
+            focus(option, overlay=20 if option == 3 else 3)
+            self.capture(f"quick-add-{option}")
+            if option == 1:
+                self.action(target="quick_add_0")
+                focus(option, overlay=3)
+            self.action(button="B")
+            focus(option)
+            self.action(button="Up")
+            focus(option, header=True)
+            self.action(button="Down")
+            focus(option)
+            self.action(button="Down")
+            focus(option, card=below)
+            self.action(button="Up")
+            focus(below)
+        for minutes in (1, 120):
+            ids = self.ids()
+            self.action(button="A")
+            self.wait_receipt("status", ids)
+            focus(3, overlay=20)
+            self.duration(minutes)
+            focus(3, overlay=3)
+            self.action(button="B")
+            focus(3)
+        self.action(target="card_5")
+        self.wait_ui(view=1, parent_page=0, overlay=0, waiting=False, quick_add_refresh_pending=False)
+        row = {"rules_before": before, "rules_after": read(self.app / "rules.json"),
+               "writes_before": writes, "writes_after": self.write_ids()}
+        require(row["rules_before"] == row["rules_after"] and row["writes_before"] == row["writes_after"],
+                "quick-add navigation, cancellation or parent buffer wrote business data")
+        save(self.output / "input-evidence/quick-add.json", row)
+
     def input_matrix(self) -> None:
+        self.quick_add_inputs()
         rows = []
         styles = tuple(self.identity.get("input_styles", STYLES))
         for style in styles:
@@ -161,7 +226,9 @@ class InputFlow(PlanFlow):
                 rows.append(row)
         verify_matrix(rows, self.identity["input_language"], styles)
         save(self.output / "input-evidence/matrix.json", {"schema_version": 1, "rows": rows})
-        self.checked("input_matrix", [f"{len(styles) * 2} declared theme pairs through normal preferences",
+        self.checked("input_matrix", ["four quick-add targets, header and row navigation, editor and confirmation "
+                                      "cancellation at 1 and 120 minutes, read-only buffer and zero control writes",
+                                      f"{len(styles) * 2} declared theme pairs through normal preferences",
                                       "touch selects a weekly day and opens the special editor; controller opens the weekly time field",
                                       "touch completes and returns; discard retains exact rules and source focus"])
 

@@ -50,18 +50,20 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
     /* Field 0: Master toggle row inside Step 1 */
     UiRect row0 = to_uirect(ptc_ui_scheduled_field_rect(0));
     bool f0 = model->overlay_selection == 0;
-    fill_round_rect(pixels, stride, row0, 10, f0 ? UI_ACCENT_SOFT : UI_RAISED);
-    if (f0) draw_focus_ring(pixels, stride, row0, 10);
-    else draw_rect_outline(pixels, stride, row0, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, row0, 10, f0 ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_BORDER, f0, disabled);
 
     char status_badge[48];
     uint32_t badge_bg = UI_RAISED, badge_fg = UI_MUTED;
     if (!draft->enabled) {
         snprintf(status_badge, sizeof(status_badge), "%s", ptc_ui_text(PTC_UI_T_OFF_2));
-    } else if (s_ok && e_ok && model->status_loaded) {
+    } else if (s_ok && e_ok && ptc_ui_status_is_fresh(model, ptc_ui_render_now())) {
         if (model->day_index >= draft->start_day_index && model->day_index <= draft->end_day_index) {
-            snprintf(status_badge, sizeof(status_badge), "%s", ptc_ui_text(PTC_UI_T_SCHEDULED_ACTIVE_TODAY));
-            badge_bg = UI_SUCCESS_SOFT; badge_fg = UI_SUCCESS;
+            bool covered = ptc_ui_plan_rule(model, PTC_UI_PLAN_SCHEDULED).source == PTC_RULE_SOURCE_TODAY_OVERRIDE;
+            snprintf(status_badge, sizeof(status_badge), "%s", ptc_ui_text(covered
+                ? PTC_UI_T_DETAIL_RULES_OVERRIDDEN_BADGE : PTC_UI_T_SCHEDULED_ACTIVE_TODAY));
+            badge_bg = covered ? UI_WARNING_SOFT : UI_SUCCESS_SOFT;
+            badge_fg = covered ? UI_WARNING_TEXT : UI_SUCCESS;
         } else if (model->day_index < draft->start_day_index) {
             snprintf(status_badge, sizeof(status_badge), ptc_ui_text(PTC_UI_T_SCHEDULED_IN_DAYS),
                      (unsigned)(draft->start_day_index - model->day_index));
@@ -71,8 +73,8 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
             badge_bg = UI_WARNING_SOFT; badge_fg = UI_WARNING_TEXT;
         }
     } else {
-        snprintf(status_badge, sizeof(status_badge), "%s", ptc_ui_text(PTC_UI_T_ON));
-        badge_bg = UI_SUCCESS_SOFT; badge_fg = UI_SUCCESS;
+        snprintf(status_badge, sizeof(status_badge), "%s", ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED));
+        badge_bg = UI_WARNING_SOFT; badge_fg = UI_WARNING_TEXT;
     }
 
     UiRect toggle_rect = {row0.x + row0.width - 74, row0.y + (row0.height - 28) / 2, 58, 28};
@@ -80,7 +82,7 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
     if (badge_w > 180) badge_w = 180;
     UiRect badge_rect = {toggle_rect.x - badge_w - 14, row0.y + (row0.height - 24) / 2, badge_w, 24};
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SCHEDULED_STEP1_TITLE), 18,
-             badge_rect.x - (row0.x + 16) - 12);
+             ui_leading_width(toggle_rect.x - row0.x - 30, badge_w, 12));
     draw_text_bold(pixels, stride, row0.x + 16, row0.y + 32, fitted, 18, UI_INK);
     fill_round_rect(pixels, stride, badge_rect, 12, badge_bg);
     fit_text(fitted, sizeof(fitted), status_badge, 12, badge_rect.width - 10);
@@ -128,13 +130,12 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
     /* Field 1: Start Date sub-box */
     UiRect row1 = to_uirect(ptc_ui_scheduled_field_rect(1));
     bool f1 = model->overlay_selection == 1;
-    fill_round_rect(pixels, stride, row1, 10, f1 ? UI_ACCENT_SOFT : UI_RAISED);
-    if (f1) draw_focus_ring(pixels, stride, row1, 10);
-    else draw_rect_outline(pixels, stride, row1, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, row1, 10, f1 ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_BORDER, f1, disabled);
     {
         const char *hint = "ZL/ZR ±7d";
         int hw = measure_text(hint, 11);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_START_DATE), 14, row1.width - hw - 36);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_START_DATE), 14, ui_leading_width(row1.width - 28, hw, 8));
         draw_text(pixels, stride, row1.x + 14, row1.y + 24, fitted, 14, UI_MUTED);
         draw_text(pixels, stride, row1.x + row1.width - 14 - hw, row1.y + 23, hint, 11, UI_MUTED);
         if (s_ok) {
@@ -158,13 +159,12 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
     /* Field 2: Duration sub-box */
     UiRect row2 = to_uirect(ptc_ui_scheduled_field_rect(2));
     bool f2 = model->overlay_selection == 2;
-    fill_round_rect(pixels, stride, row2, 10, f2 ? UI_ACCENT_SOFT : UI_RAISED);
-    if (f2) draw_focus_ring(pixels, stride, row2, 10);
-    else draw_rect_outline(pixels, stride, row2, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, row2, 10, f2 ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_BORDER, f2, disabled);
     {
         const char *hint = "1~366";
         int hw = measure_text(hint, 11);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NUMBER_OF_DAYS_TO_LAST), 14, row2.width - hw - 36);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NUMBER_OF_DAYS_TO_LAST), 14, ui_leading_width(row2.width - 28, hw, 8));
         draw_text(pixels, stride, row2.x + 14, row2.y + 24, fitted, 14, UI_MUTED);
         draw_text(pixels, stride, row2.x + row2.width - 14 - hw, row2.y + 23, hint, 11, UI_MUTED);
         snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_DAYS), (unsigned)duration);
@@ -191,9 +191,8 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
 
     UiRect row3 = to_uirect(ptc_ui_scheduled_field_rect(3));
     bool f3 = model->overlay_selection == 3;
-    fill_round_rect(pixels, stride, row3, 10, f3 ? UI_ACCENT_SOFT : UI_SURFACE);
-    if (f3) draw_focus_ring(pixels, stride, row3, 10);
-    else draw_rect_outline(pixels, stride, row3, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, row3, 10, f3 ? UI_ACCENT_SOFT : UI_SURFACE,
+                         UI_BORDER, f3, disabled);
 
     /* Top row inside Step 2: Title + Mode Segmented Control */
     UiRect lim_btn = to_uirect(ptc_ui_scheduled_quick_rect(7));
@@ -238,8 +237,8 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
                                    draft->rule.minutes != 120 && draft->rule.minutes != 180));
         if (q < 4) snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)QUOTA_PRESETS[q]);
         else snprintf(buf, sizeof(buf), "A %s", ptc_ui_text(PTC_UI_T_CUSTOM));
-        fill_round_rect(pixels, stride, chip, 9, active ? UI_ACCENT : UI_RAISED);
-        draw_rect_outline(pixels, stride, chip, 9, 1, active ? UI_ACCENT : UI_BORDER);
+        draw_control_surface(pixels, stride, chip, 9, active ? UI_ACCENT : UI_RAISED,
+                             active ? UI_ACCENT : UI_BORDER, false, disabled);
         fit_text(fitted, sizeof(fitted), buf, 14, chip.width - 10);
         draw_text_center(pixels, stride, chip, fitted, 14,
                          disabled ? UI_DISABLED : (active ? UI_ON_ACCENT : (limited ? UI_INK : UI_MUTED)));
@@ -339,10 +338,8 @@ static void draw_autonomy_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         uint32_t bg = selected ? (is_off ? UI_ACCENT_SOFT : UI_SUCCESS_SOFT) : UI_RGB(UI_BLENDED(surface));
         uint32_t bd = selected ? (is_off ? UI_ACCENT : UI_SUCCESS) : UI_BORDER;
         uint32_t fg = selected ? (is_off ? UI_ACCENT : UI_SUCCESS) : UI_INK;
-        if (!focused) draw_card_shadow(pixels, stride, option, 14);
-        fill_round_rect(pixels, stride, option, 14, bg);
-        if (focused) draw_focus_ring(pixels, stride, option, 14);
-        else draw_rect_outline(pixels, stride, option, 14, selected ? 2 : 1, bd);
+        draw_control_surface(pixels, stride, option, 14, bg, bd, focused, disabled);
+        if (selected && !focused) draw_rect_outline(pixels, stride, option, 14, 2, bd);
 
         if (OPTIONS[index] > 0u) snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)OPTIONS[index]);
         else snprintf(buf, sizeof(buf), "%s", ptc_ui_text(PTC_UI_T_OFF));
@@ -565,38 +562,6 @@ static void draw_eye_care_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         draw_text(pixels, stride, dialog.x + 48, dialog.y + 397,
             ptc_ui_text(PTC_UI_T_EYE_CARE_ENABLE_CONFIRM), 12, UI_WARNING);
     draw_overlay_actions(pixels, stride, model, ptc_ui_text(PTC_UI_T_EYE_CARE_SAVE));
-}
-
-static void draw_quick_add_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
-{
-    UiRect dialog;
-    const char *LABELS[] = {ptc_ui_text(PTC_UI_T_15_MINUTES), ptc_ui_text(PTC_UI_T_30_MINUTES), ptc_ui_text(PTC_UI_T_60_MINUTES), ptc_ui_text(PTC_UI_T_CUSTOM)};
-    draw_dialog_shell(pixels, stride, model, &dialog, 760, 420);
-    for (int index = 0; index < 4; ++index) {
-        UiRect option = to_uirect(ptc_ui_quick_add_option_rect(index));
-        bool selected = model->overlay_selection == index;
-        fill_round_rect(pixels, stride, option, 12, selected ? UI_SUCCESS_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, option, 12, selected ? 2 : 1,
-            selected ? UI_SUCCESS : UI_BORDER);
-        draw_text_center(pixels, stride, option, LABELS[index], 20,
-            selected ? UI_SUCCESS : UI_INK);
-    }
-    unsigned minutes = ptc_ui_quick_add_option_minutes(model->overlay_selection);
-    int remaining = minutes && !model->waiting && !model->disable_flag_present &&
-        !model->recovery_active && ptc_ui_status_is_fresh(model, ptc_ui_render_now())
-        ? ptc_ui_preview_added_remaining_minutes(model, (uint16_t)minutes) : -1;
-    char preview[160];
-    if (remaining >= 0)
-        snprintf(preview, sizeof(preview), ptc_ui_text(PTC_UI_T_EST_REMAINING_D_MIN), remaining);
-    else
-        snprintf(preview, sizeof(preview), "%s", ptc_ui_text(minutes ?
-            PTC_UI_T_REMAINING_PENDING_REFRESH : PTC_UI_T_ALSO_DISPLAYS_A_CONFIRMATION_PAGE_AFTER_SELECTION));
-    draw_button_label(pixels, stride, (UiRect){dialog.x + 48, dialog.y + 266, dialog.width - 96, 34},
-        preview, 16, remaining >= 0 ? UI_ACCENT : UI_MUTED);
-    draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_CANCEL),
-        UI_RAISED, UI_INK, true);
-    draw_dialog_button(pixels, stride, ptc_ui_confirm_rect(model->overlay), ptc_ui_text(PTC_UI_T_A_CONTINUE),
-        UI_SUCCESS, UI_ON_ACCENT, false);
 }
 
 static void draw_bedtime_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -964,13 +929,9 @@ static void draw_weekly_leave_overlay(uint32_t *pixels, uint32_t stride, const P
                          ? (refreshing ? ptc_ui_text(PTC_UI_T_KEEP_DRAFT_AND_REFRESH) : ptc_ui_text(PTC_UI_T_KEEP_DRAFT_AND_LEAVE))
                          : (refreshing ? ptc_ui_text(PTC_UI_T_SAVE_AND_REFRESH) : ptc_ui_text(PTC_UI_T_SAVE_AND_EXIT)),
                        UI_ACCENT, UI_ON_ACCENT, false);
-    if (model->weekly_leave_selection == 0) {
-        draw_rect_outline(pixels, stride, to_uirect(ptc_ui_discard_rect(model->overlay)), 12, 3, UI_DANGER);
-    } else if (model->weekly_leave_selection == 1) {
-        draw_rect_outline(pixels, stride, to_uirect(ptc_ui_cancel_rect(model->overlay)), 12, 3, UI_ACCENT);
-    } else {
-        draw_rect_outline(pixels, stride, to_uirect(ptc_ui_confirm_rect(model->overlay)), 12, 3, UI_SURFACE);
-    }
+    PtcUiRect focus = model->weekly_leave_selection == 0 ? ptc_ui_discard_rect(model->overlay) :
+        model->weekly_leave_selection == 1 ? ptc_ui_cancel_rect(model->overlay) : ptc_ui_confirm_rect(model->overlay);
+    draw_focus_ring(pixels, stride, to_uirect(focus), 12);
 }
 
 static bool holiday_is_past_or_today(
@@ -1441,8 +1402,8 @@ static void draw_calendar_regions_tab(uint32_t *pixels, uint32_t stride, const P
         const PtcUiCalendarRow *row = &model->calendar_manager_rows[index];
         UiRect rect = to_uirect(ptc_ui_calendar_manager_row_rect(slot));
         bool selected = index == model->calendar_manager_selected;
-        fill_round_rect(pixels, stride, rect, 10, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        if (selected) draw_focus_ring(pixels, stride, rect, 10);
+        draw_control_surface(pixels, stride, rect, 10, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, selected, model->waiting);
         right = draw_calendar_region_status(pixels, stride, rect.x + rect.width - 10, rect.y + 6, row->status);
         draw_calendar_line(pixels, stride, rect.x + 12, rect.y + 23, right - rect.x - 22,
             row->title, 16, UI_INK, true);
@@ -1560,8 +1521,8 @@ static void draw_calendar_sources_tab(uint32_t *pixels, uint32_t stride, const P
     bool startup_focused = focus == PTC_UI_CALENDAR_FOCUS_STARTUP;
     bool startup_enabled = ptc_ui_calendar_action_enabled(model, PTC_UI_CALENDAR_STARTUP, ptc_ui_render_now());
     UiRect toggle = {startup.x + startup.width - 72, startup.y + (startup.height - 28) / 2, 56, 28};
-    fill_round_rect(pixels, stride, startup, 10, startup_focused ? UI_ACCENT_SOFT : UI_RAISED);
-    if (startup_focused) draw_focus_ring(pixels, stride, startup, 10);
+    draw_control_surface(pixels, stride, startup, 10, startup_focused ? UI_ACCENT_SOFT : UI_RAISED,
+                         UI_BORDER, startup_focused, !startup_enabled);
     draw_calendar_line(pixels, stride, startup.x + 16, startup.y + 37, toggle.x - startup.x - 30,
         ptc_ui_text(PTC_UI_T_CALENDAR_STARTUP_SWITCH), 16, startup_enabled ? UI_INK : UI_DISABLED, true);
     draw_toggle_switch(pixels, stride, toggle, model->calendar_check_on_startup,
@@ -1597,8 +1558,8 @@ static void draw_calendar_sources_tab(uint32_t *pixels, uint32_t stride, const P
             if (index < 0) break;
             UiRect row = to_uirect(ptc_ui_calendar_import_row_rect(slot));
             bool selected = index == model->calendar_manager_selected;
-            fill_round_rect(pixels, stride, row, 8, selected ? UI_ACCENT_SOFT : UI_RAISED);
-            if (selected && focus == PTC_UI_CALENDAR_FOCUS_FILE) draw_focus_ring(pixels, stride, row, 8);
+            draw_control_surface(pixels, stride, row, 8, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                                 UI_BORDER, selected && focus == PTC_UI_CALENDAR_FOCUS_FILE, model->waiting);
             draw_calendar_line(pixels, stride, row.x + 12, row.y + 28, row.width - 24,
                 model->calendar_manager_rows[index].title, 16, selected ? UI_ACCENT : UI_INK, selected);
         }
@@ -1846,8 +1807,8 @@ static void draw_weekly_bulk_overlay(uint32_t *pixels, uint32_t stride, const Pt
     for (int index = 0; index < 2; ++index) {
         UiRect card = to_uirect(ptc_ui_weekly_bulk_target_rect(index));
         bool selected = model->overlay_selection == index;
-        fill_round_rect(pixels, stride, card, 16, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, card, 16, selected ? 3 : 1, selected ? UI_ACCENT : UI_BORDER);
+        draw_control_surface(pixels, stride, card, 16, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, selected, model->disable_flag_present || model->waiting);
         draw_text_center(pixels, stride, (UiRect){card.x, card.y + 18, card.width, 34},
                          index == 0 ? ptc_ui_text(PTC_UI_T_WORKING_DAY) : ptc_ui_text(PTC_UI_T_WEEKEND), 22, UI_INK);
         draw_text_center(pixels, stride, (UiRect){card.x, card.y + 54, card.width, 28},
@@ -1903,9 +1864,6 @@ bool draw_plan_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUiMod
         return true;
     case PTC_UI_OVERLAY_EYE_CARE:
         draw_eye_care_overlay(pixels, stride, model);
-        return true;
-    case PTC_UI_OVERLAY_QUICK_ADD:
-        draw_quick_add_overlay(pixels, stride, model);
         return true;
     case PTC_UI_OVERLAY_BEDTIME:
         draw_bedtime_overlay(pixels, stride, model);

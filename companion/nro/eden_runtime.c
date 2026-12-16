@@ -225,6 +225,14 @@ static PtcCompanionStatus eden_ipc_submit(
         storage->vtable->read_text(storage, fixture_path, fixture, sizeof(fixture)) &&
         storage->vtable->remove_path(storage, fixture_path)) {
         if (!strcmp(fixture, "fail")) return PTC_COMPANION_WRITE_FAILED;
+        /* Only a read-only status may outlive its waiter in the refresh fixture.
+           Keep the original ID and dispatch normally after navigation detaches. */
+        if (!strcmp(fixture, "after_cancel")) {
+            if (!ptc_eden_request_submit(&runtime->request, request_id, json)) return PTC_COMPANION_BAD_ARGUMENT;
+            runtime->request.state = PTC_EDEN_STATUS_WAIT_FOR_CANCEL;
+            *wait_token = runtime;
+            return PTC_COMPANION_OK;
+        }
         if (!strcmp(fixture, "advance"))
             (void)ptc_pctl_stub_advance_usage_ns(&runtime->pctl, 60000000000ULL,
                 &runtime->usage_carry_ns);
@@ -268,8 +276,9 @@ static PtcCompanionStatus eden_ipc_get_result(
 
 static void eden_ipc_close_wait(void *ctx, void *wait_token)
 {
-    (void)ctx;
-    (void)wait_token;
+    PtcEdenRuntime *runtime = ctx;
+    if (runtime && wait_token == runtime && runtime->request.state == PTC_EDEN_STATUS_WAIT_FOR_CANCEL)
+        runtime->request.state = PTC_EDEN_REQUEST_QUEUED;
 }
 
 static bool eden_ipc_notify_storage_changed(void *ctx)

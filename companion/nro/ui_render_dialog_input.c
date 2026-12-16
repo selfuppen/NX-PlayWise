@@ -39,20 +39,18 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
 
     if (offline_code) {
         size_t entered = strlen(model->numpad_text);
-        fill_round_rect(pixels, stride, display, 14, UI_RAISED);
-        draw_rect_outline(pixels, stride, display, 14, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, display, 14, UI_RAISED, UI_BORDER, false, false);
         for (int slot = 0; slot < 8; ++slot) {
             UiRect cell = to_uirect(ptc_ui_code_slot_rect(slot));
             bool filled = (size_t)slot < entered;
             bool current_slot = (size_t)slot == entered && entered < 8U;
             char digit[2] = {'\0', '\0'};
             if (filled) digit[0] = model->numpad_text[slot];
-            fill_round_rect(pixels, stride, cell, 10,
-                            current_slot ? UI_ACCENT_SOFT : (filled ? UI_SURFACE : UI_PAGE));
-            draw_rect_outline(pixels, stride, cell, 10, current_slot ? 3 : 1,
-                              current_slot ? UI_ACCENT : (filled ? UI_CONTROL : UI_BORDER));
+            draw_control_surface(pixels, stride, cell, 10,
+                                 current_slot ? UI_ACCENT_SOFT : (filled ? UI_SURFACE : UI_PAGE),
+                                 current_slot ? UI_ACCENT : UI_CONTROL, false, false);
             draw_text_center(pixels, stride, cell, filled ? digit : "_", 28,
-                             filled ? UI_ACCENT : (current_slot ? UI_ACCENT : UI_DISABLED));
+                             filled || current_slot ? UI_ACCENT : UI_MUTED);
         }
         /* Visual dash divider between the two 4-digit groups */
         {
@@ -84,13 +82,23 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
     for (index = 0; index < 12; ++index) {
         UiRect key = to_uirect(ptc_ui_numpad_key_rect(index));
         bool selected = index == model->numpad_cursor;
-        fill_round_rect(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        draw_rect_outline(pixels, stride, key, 12, selected ? 3 : 1, selected ? UI_ACCENT : UI_CONTROL);
+        if (offline_code) {
+            draw_control_surface(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_SURFACE,
+                                 UI_CONTROL, selected, false);
+        } else {
+            fill_round_rect(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
+            draw_rect_outline(pixels, stride, key, 12, selected ? 3 : 1, selected ? UI_ACCENT : UI_CONTROL);
+        }
         draw_text_center(pixels, stride, key, KEY_LABELS[index], index == 9 || index == 11 ? 17 : 28,
                          selected ? UI_ACCENT : UI_INK);
     }
 
-    if (model->numpad_error[0]) {
+    if (model->numpad_error[0] && offline_code) {
+        UiRect error = {display.x, dialog.y + 488, display.width, 42};
+        draw_control_surface(pixels, stride, error, 9, UI_DANGER_SOFT, UI_DANGER_BORDER, false, false);
+        draw_wrapped_text(pixels, stride, error.x + 10, error.y + 17,
+                          model->numpad_error, 14, error.width - 20, 17, 2, UI_DANGER);
+    } else if (model->numpad_error[0]) {
         fit_text(fitted, sizeof(fitted), model->numpad_error, 15, display.width);
         draw_text(pixels, stride, display.x + 2, dialog.y + 506, fitted, 15, UI_DANGER);
     } else {
@@ -117,6 +125,7 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
         uint32_t rem_accent = time_state_accent(
             fresh && (model->unrestricted_today == 1 || model->remaining_available),
             model->unrestricted_today == 1, model->remaining_minutes);
+        if (offline_code && rem_accent == UI_WARNING) rem_accent = UI_WARNING_TEXT;
         fit_text(fitted, sizeof(fitted), remaining, 30, balance_card.width - 32);
         draw_text_bold(pixels, stride, balance_card.x + 16, balance_card.y + 68, fitted, 30, rem_accent);
         if (fresh && model->played_minutes_available && model->played_minutes >= 0) {
@@ -202,14 +211,16 @@ void draw_pin_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
         int cw = measure_text(count, 13) + 24;
         if (cw > 180) cw = 180;
         UiRect count_pill = {display.x + display.width - 16 - cw, display.y + 18, cw, 30};
-        UiRect mask_area = {display.x + 20, display.y, count_pill.x - display.x - 32, display.height};
+        UiRect mask_area = {display.x + 20, display.y,
+                            ui_leading_width(display.width - 36, cw, 12), display.height};
 
-        fill_round_rect(pixels, stride, display, 14, has_error ? UI_DANGER_SOFT : UI_ACCENT_SOFT);
-        draw_rect_outline(pixels, stride, display, 14, 2, has_error ? UI_DANGER : UI_ACCENT);
+        draw_control_surface(pixels, stride, display, 14, has_error ? UI_DANGER_SOFT : UI_ACCENT_SOFT,
+                             has_error ? UI_DANGER_BORDER : UI_ACCENT, false, false);
 
         if (len > 0) {
-            fit_text(fitted, sizeof(fitted), mask, 28, mask_area.width);
-            draw_text_center(pixels, stride, mask_area, fitted, 28, has_error ? UI_DANGER : UI_ACCENT);
+            int size = 28;
+            while (size > 12 && measure_text(mask, size) > mask_area.width) --size;
+            draw_button_label(pixels, stride, mask_area, mask, size, has_error ? UI_DANGER : UI_ACCENT);
         } else {
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_THE_INPUT_CONTENT_IS_ONLY_DISPLAYED_AS), 17, mask_area.width);
             draw_text_center(pixels, stride, mask_area, fitted, 17, UI_MUTED);
@@ -394,23 +405,21 @@ void draw_pin_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
         const char *touch_hint = ptc_ui_text(PTC_UI_T_PIN_TOUCH_HINT);
         int thw = measure_text(touch_hint, 12);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_TOUCH_NUMERIC_KEYPAD), 16,
-                 right_card.width - thw - 44);
+                 ui_leading_width(right_card.width - 36, thw, 8));
         draw_text_bold(pixels, stride, right_card.x + 18, right_card.y + 30, fitted, 16, UI_INK);
         draw_text(pixels, stride, right_card.x + right_card.width - 18 - thw, right_card.y + 29, touch_hint, 12, UI_MUTED);
 
         for (row = 0; row < 10; ++row) {
             UiRect key = to_uirect(ptc_ui_pin_key_rect(row));
-            bool selected = model->pin_focus == row;
             char label[4];
             snprintf(label, sizeof(label), "%d", row);
-            fill_round_rect(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_SURFACE);
-            draw_rect_outline(pixels, stride, key, 12, selected ? 2 : 1, selected ? UI_ACCENT : UI_CONTROL);
-            draw_text_center(pixels, stride, key, label, 24, selected ? UI_ACCENT : UI_INK);
+            draw_control_surface(pixels, stride, key, 12, UI_SURFACE, UI_CONTROL, false, false);
+            draw_text_center(pixels, stride, key, label, 24, UI_INK);
         }
 
-        draw_dialog_button(pixels, stride, ptc_ui_pin_backspace_rect(), ptc_ui_text(PTC_UI_T_ZL_BACKSPACE),
-                           UI_WARNING_SOFT, UI_WARNING_TEXT, false);
-        draw_rect_outline(pixels, stride, to_uirect(ptc_ui_pin_backspace_rect()), 12, 1, UI_WARNING_BORDER);
+        UiRect backspace = to_uirect(ptc_ui_pin_backspace_rect());
+        draw_control_surface(pixels, stride, backspace, 12, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
+        draw_button_label(pixels, stride, backspace, ptc_ui_text(PTC_UI_T_ZL_BACKSPACE), 17, UI_WARNING_TEXT);
 
         draw_dialog_button(pixels, stride, ptc_ui_pin_keyboard_rect(), ptc_ui_text(PTC_UI_T_PIN_SYSTEM_KEYBOARD_SHORT),
                            UI_SURFACE, UI_INK, true);
@@ -426,8 +435,11 @@ void draw_pin_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SHORT_PRESS_CONFIRM_LONG_PRESS_ABOUT_1), 14, mid_hint.width);
         draw_text_center(pixels, stride, mid_hint, fitted, 14, UI_MUTED);
     }
-    draw_dialog_button(pixels, stride, ptc_ui_pin_confirm_rect(), ptc_ui_text(PTC_UI_T_PIN_CONFIRM_SHORT),
-                       UI_ACCENT, UI_ON_ACCENT, false);
+    /* The default action owns the ring. Blind input must not highlight the entered digit. */
+    UiRect confirm = to_uirect(ptc_ui_pin_confirm_rect());
+    draw_control_surface(pixels, stride, confirm, 12, UI_ACCENT, UI_ACCENT, false, false);
+    draw_focus_ring(pixels, stride, confirm, 12);
+    draw_button_label(pixels, stride, confirm, ptc_ui_text(PTC_UI_T_PIN_CONFIRM_SHORT), 21, UI_ON_ACCENT);
 }
 
 

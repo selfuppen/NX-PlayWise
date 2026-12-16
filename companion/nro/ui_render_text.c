@@ -3,6 +3,7 @@
 #ifdef PTC_RESOURCE_TEST
 void *ptc_resource_bitmap_malloc(size_t size);
 void *ptc_resource_bitmap_calloc(size_t count, size_t size);
+void ptc_resource_cache_cleared(int entries);
 #define malloc ptc_resource_bitmap_malloc
 #define calloc ptc_resource_bitmap_calloc
 #endif
@@ -70,6 +71,9 @@ static uint32_t ui_glyph_hash(uint32_t codepoint, uint32_t size)
 void ui_glyph_cache_clear(void)
 {
     int i;
+#ifdef PTC_RESOURCE_TEST
+    ptc_resource_cache_cleared(g_glyph_cache_count);
+#endif
     for (i = 0; i < UI_GLYPH_CACHE_SIZE; ++i) {
         free(g_glyph_cache[i].bitmap);
         g_glyph_cache[i].bitmap = NULL;
@@ -441,6 +445,43 @@ int measure_text(const char *text, int size)
 {
     char localized[4096];
     return text ? measure_text_raw(ptc_ui_localize(text, localized, sizeof(localized)), size) : 0;
+}
+
+/* Measure the same bearings used by draw_text_bold, including right overhang. */
+static int bold_line_width(const char *text, int size, int ascent, int descent)
+{
+    char localized[4096];
+    const char *cursor = ptc_ui_localize(text, localized, sizeof(localized));
+    int pen = 0, right = 0;
+    while (*cursor) {
+        const UiGlyphEntry *glyph = ui_glyph_fetch(ui_decode_utf8(&cursor), size, true);
+        if (!glyph || glyph->bearing_y > ascent || glyph->height - glyph->bearing_y > descent ||
+            pen + glyph->bearing_x < 0) return -1;
+        int edge = pen + glyph->bearing_x + glyph->width;
+        if (edge > right) right = edge;
+        pen += glyph->advance;
+    }
+    return right > pen ? right : pen;
+}
+
+/* The unit baseline sits 2 px higher. Callers reserve the vertical line gaps
+ * in ascent/descent and reflow the unit if no complete line fits. */
+int ui_large_value_size(const char *value, const char *unit, int unit_size, int width,
+                        int ascent, int descent)
+{
+    static const int sizes[] = {64, 60, 56, 48, 38};
+    if (!value || !*value || width <= 1 || ascent <= 0 || descent < 0) return 0;
+    int unit_width = 0;
+    if (unit && *unit) {
+        unit_width = bold_line_width(unit, unit_size, ascent - 2, descent + 2);
+        if (unit_width <= 0) return 0;
+    }
+    int available = ui_leading_width(width - 1, unit_width, 8);
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        int measured = bold_line_width(value, sizes[i], ascent, descent);
+        if (measured > 0 && measured <= available) return sizes[i];
+    }
+    return 0;
 }
 
 static void draw_text_raw(uint32_t *pixels, uint32_t stride, int x, int baseline, const char *cursor, int size, uint32_t color, bool bold)

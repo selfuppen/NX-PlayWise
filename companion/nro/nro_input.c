@@ -258,7 +258,13 @@ void handle_overlay_input(UiState *ui, u64 down)
             PtcUiNumpadPurpose purpose = ui->model.numpad_purpose;
             PtcUiOperation operation = ui->model.operation;
             uint16_t value = 0;
-            if (!ptc_ui_numpad_validate(&ui->model, &value)) return;
+            if (!ptc_ui_numpad_validate(&ui->model, &value)) {
+                if (operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
+                    snprintf(ui->model.message, sizeof(ui->model.message), "%s", ui->model.numpad_error);
+                    ptc_ui_cancel_overlay(&ui->model);
+                }
+                return;
+            }
             if (today_mode) {
                 ui->model.draft_minutes = value;
                 refresh_today_limit_editor(ui, true);
@@ -292,10 +298,7 @@ void handle_overlay_input(UiState *ui, u64 down)
                         submit_minutes(ui, operation, value);
                     }
                 } else if (operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
-                    char body[192];
-                    snprintf(body, sizeof(body), ptc_ui_text(PTC_UI_T_ADD_U_MIN_TO_TODAY_S_CURRENT),
-                        (unsigned int)value);
-                    open_confirm_overlay(ui, operation, ptc_ui_text(PTC_UI_T_CONFIRM_RAPID_GRANT), body);
+                    open_quick_add_confirmation(ui, value);
                 } else {
                     ui->model.operation = PTC_UI_OPERATION_NONE;
                     submit_minutes(ui, operation, value);

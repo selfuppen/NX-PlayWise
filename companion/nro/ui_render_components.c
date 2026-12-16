@@ -1,5 +1,68 @@
 #include "ui_render_internal.h"
 
+static PtcUiRect touch_target;
+static int64_t touch_until_ms;
+
+void ptc_ui_note_touch(PtcUiRect target)
+{
+    touch_target = target;
+    touch_until_ms = target.w > 0 && target.h > 0 ? ptc_ui_anim_now_ms() + 100 : 0;
+}
+
+bool ui_key_held(char key)
+{
+#ifdef __SWITCH__
+    extern PadState *g_active_pad;
+    if (!g_active_pad) return false;
+    uint64_t held = padGetButtons(g_active_pad);
+    if (key == 'A') return (held & HidNpadButton_A) != 0;
+    if (key == 'B') return (held & HidNpadButton_B) != 0;
+    if (key == 'Y') return (held & HidNpadButton_Y) != 0;
+#else
+    (void)key;
+#endif
+    return false;
+}
+
+uint32_t ui_control_fill(UiRect rect, uint32_t fill, bool pressed)
+{
+    if (touch_target.x == rect.x && touch_target.y == rect.y &&
+        touch_target.w == rect.width && touch_target.h == rect.height &&
+        ptc_ui_anim_now_ms() < touch_until_ms) {
+        pressed = true;
+        g_render_animation_active = true;
+    }
+    if (!pressed) return fill;
+    /* Convert the packed pixel back to RGB before applying the small luminance shift. */
+    uint32_t rgb = pack_rgb(resolve_color(fill)) & 0xffffffu;
+    return UI_RGB(ui_mix_rgb(rgb, UI_BLENDED(text_primary), 4));
+}
+
+void draw_control_surface(uint32_t *pixels, uint32_t stride, UiRect rect, int radius,
+                          uint32_t fill, uint32_t border, bool focused, bool disabled)
+{
+    if (disabled) {
+        fill_round_rect(pixels, stride, rect, radius, UI_RAISED);
+    } else {
+        if (!focused && fill == UI_SURFACE) draw_card_shadow(pixels, stride, rect, radius);
+        uint32_t top = ui_control_fill(rect, fill, focused && ui_key_held('A'));
+        if (fill == UI_SURFACE && top == fill) {
+            uint32_t edge = ui_mix_rgb(UI_BLENDED(surface), UI_BLENDED(surface_raised), 22);
+            fill_round_rect_gradient(pixels, stride, rect, radius, top, UI_RGB(edge));
+        } else {
+            fill_round_rect(pixels, stride, rect, radius, top);
+        }
+    }
+    if (focused) draw_focus_ring(pixels, stride, rect, radius);
+    else draw_rect_outline(pixels, stride, rect, radius, 1, disabled ? UI_BORDER : border);
+}
+
+int ui_leading_width(int available, int trailing_width, int gap)
+{
+    int width = available - (trailing_width > 0 ? trailing_width + gap : 0);
+    return width > 0 ? width : 0;
+}
+
 void format_duration(int minutes, char *out, size_t out_size)
 {
     if (minutes < 0) {
@@ -36,7 +99,7 @@ void draw_time_state_card(
     int value_size = 23;
     while (label_size > 16 && measure_text(label, label_size) > rect.width - 16) --label_size;
     while (value_size > 17 && measure_text(value, value_size) > rect.width - 16) --value_size;
-    fill_round_rect(pixels, stride, rect, 16, UI_RGB(UI_BLENDED(surface_raised)));
+    fill_round_rect(pixels, stride, rect, 12, UI_RAISED);
     draw_text_center(pixels, stride, (UiRect){rect.x + 8, rect.y + 10, rect.width - 16, 26}, label, label_size, UI_MUTED);
     draw_text_center(pixels, stride, (UiRect){rect.x + 8, rect.y + 38, rect.width - 16, 38}, value, value_size, accent);
 }
@@ -66,15 +129,8 @@ const char *ui_rule_source_label(const char *source)
 
 void draw_plan_card(uint32_t *pixels, uint32_t stride, UiRect card, bool focused)
 {
-    if (!focused) {
-        draw_card_shadow(pixels, stride, card, 16);
-    }
-    fill_round_rect(pixels, stride, card, 16, focused ? UI_ACCENT_SOFT : UI_RGB(UI_BLENDED(surface)));
-    if (focused) {
-        draw_focus_ring(pixels, stride, card, 16);
-    } else {
-        draw_rect_outline(pixels, stride, card, 16, 1, UI_BORDER);
-    }
+    draw_control_surface(pixels, stride, card, 16, focused ? UI_ACCENT_SOFT : UI_SURFACE,
+                         UI_BORDER, focused, false);
 }
 
 void draw_toggle_switch(
@@ -118,11 +174,9 @@ void draw_toggle_switch(
     knob_x = off_x + (int)((float)(on_x - off_x) * (is_on ? slide_t : 1.0f - slide_t));
     int knob_y = rect.y + 3;
 
-    if (selected && !disabled) {
-        fill_round_rect(pixels, stride, (UiRect){rect.x - 3, rect.y - 3, rect.width + 6, rect.height + 6},
-                        radius + 3, UI_ACCENT);
-    }
+    if (!disabled) bg_color = ui_control_fill(rect, bg_color, selected && ui_key_held('A'));
     fill_round_rect(pixels, stride, rect, radius, bg_color);
+    if (selected && !disabled) draw_focus_ring(pixels, stride, rect, radius);
     fill_round_rect(pixels, stride, (UiRect){knob_x, knob_y, knob_size, knob_size}, knob_size / 2, knob_color);
 
     if (on_label && off_label) {
@@ -146,8 +200,8 @@ void draw_quota_metric_card(
     const char *label, const char *source_badge,
     const char *value, const char *formula, uint32_t accent)
 {
-    fill_round_rect(pixels, stride, rect, 16, UI_RGB(UI_BLENDED(surface_raised)));
-    draw_rect_outline(pixels, stride, rect, 16, 1, UI_RGB(UI_BLENDED(border_control)));
+    fill_round_rect(pixels, stride, rect, 12, UI_RAISED);
+    draw_rect_outline(pixels, stride, rect, 12, 1, UI_BORDER);
 
     int top_y = rect.y + 10;
     if (source_badge && source_badge[0]) {

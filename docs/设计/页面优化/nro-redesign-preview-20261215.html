@@ -1,0 +1,2473 @@
+<!doctype html>
+<html lang="zh-CN" data-mode="light" data-style="aurora">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlayWise NRO · 界面重设计预览（真机模拟）</title>
+<style>
+/* ============================================================
+   Studio chrome (preview page, not part of NRO)
+   ============================================================ */
+:root{
+  --st-bg:#070A12; --st-panel:rgba(255,255,255,.045); --st-border:rgba(255,255,255,.09);
+  --st-text:#E9EDF8; --st-muted:#8D99B4; --st-accent:#8AA4FF; --st-accent-2:#66D9EE;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--st-bg)}
+body{
+  font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  color:var(--st-text); -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  background:
+    radial-gradient(900px 500px at 12% -8%, rgba(63,110,255,.20), transparent 62%),
+    radial-gradient(800px 500px at 92% 4%, rgba(45,212,191,.12), transparent 60%),
+    radial-gradient(700px 500px at 50% 100%, rgba(139,124,255,.10), transparent 65%),
+    #070A12;
+  background-attachment:fixed;
+}
+button{font-family:inherit}
+.studio{max-width:1520px;margin:0 auto;padding:0 22px 60px}
+
+.studio-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;
+  padding:18px 4px 14px;
+}
+.brand{display:flex;align-items:center;gap:13px;min-width:300px}
+.brand-mark{
+  width:44px;height:44px;border-radius:13px;flex-shrink:0;
+  background:linear-gradient(140deg,#4F6BFF,#22B8D9);
+  display:grid;place-items:center;color:#fff;
+  box-shadow:0 10px 24px rgba(63,110,255,.4), inset 0 1px 0 rgba(255,255,255,.4);
+}
+.brand h1{font-size:19px;font-weight:800;letter-spacing:-.3px;line-height:1.2}
+.brand p{font-size:12px;color:var(--st-muted);margin-top:3px}
+.studio-ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ctl-group{display:flex;align-items:center;gap:6px;background:var(--st-panel);border:1px solid var(--st-border);border-radius:12px;padding:4px 5px}
+.ctl-lbl{font-size:11px;color:var(--st-muted);padding:0 4px 0 6px;font-weight:700;letter-spacing:.4px}
+.ctl-btn{
+  border:none;background:transparent;color:var(--st-muted);font-size:12.5px;font-weight:700;
+  padding:6px 11px;border-radius:8px;cursor:pointer;transition:all .15s;white-space:nowrap;
+}
+.ctl-btn:hover{color:#fff}
+.ctl-btn.on{background:linear-gradient(135deg,#4C68F0,#2C86E0);color:#fff;box-shadow:0 4px 12px rgba(63,110,255,.35)}
+.ctl-btn.style-on{background:rgba(255,255,255,.12);color:#fff}
+.ctl-btn .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
+.ctl-sel{
+  appearance:none;background:var(--st-panel);border:1px solid var(--st-border);color:var(--st-text);
+  font-family:inherit;font-size:12.5px;font-weight:700;padding:8px 28px 8px 11px;border-radius:11px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--st-muted) 50%),linear-gradient(135deg,var(--st-muted) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 52%,calc(100% - 9px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+}
+.ctl-sel:focus{outline:2px solid var(--st-accent);outline-offset:1px}
+
+.stage{padding:8px 0 6px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.stage-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;width:min(1400px,96vw);padding:0 4px}
+.kbd-hints{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--st-muted)}
+.kbd-hints b{color:#C9D3EA;font-weight:700}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-bottom-width:2px;color:#DCE4F6;font-size:11px;font-weight:800;margin-right:4px}
+.dev-state{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--st-muted);padding:7px 12px;border-radius:999px;background:var(--st-panel);border:1px solid var(--st-border);transition:all .2s}
+.dev-state i{width:8px;height:8px;border-radius:50%;background:#5B6784;transition:all .2s}
+.dev-state.on{color:#8FE8C4;border-color:rgba(119,217,168,.35);background:rgba(119,217,168,.08)}
+.dev-state.on i{background:#77D9A8;box-shadow:0 0 0 4px rgba(119,217,168,.18)}
+
+/* ============================================================
+   Nintendo Switch device frame
+   ============================================================ */
+.switch-device{
+  width:min(1400px,96vw);
+  display:grid;grid-template-columns:148px 1fr 148px;align-items:stretch;
+  position:relative;
+  filter:drop-shadow(0 46px 60px rgba(0,0,0,.62)) drop-shadow(0 8px 16px rgba(0,0,0,.45));
+  user-select:none;
+}
+.switch-device::after{
+  content:"";position:absolute;left:8%;right:8%;bottom:-26px;height:46px;border-radius:50%;
+  background:radial-gradient(ellipse at center, rgba(63,110,255,.28), transparent 70%);filter:blur(16px);z-index:-1;
+}
+.jc{position:relative;z-index:2;overflow:hidden}
+.jc-left{
+  border-radius:46px 4px 4px 46px;margin-right:-10px;
+  background:linear-gradient(158deg,#4BE3F5 0%,#12B9DE 38%,#0788B6 100%);
+  box-shadow:inset 0 2px 2px rgba(255,255,255,.5), inset 0 -10px 18px rgba(0,40,70,.35), inset -2px 0 3px rgba(0,0,0,.25);
+}
+.jc-right{
+  border-radius:4px 46px 46px 4px;margin-left:-10px;
+  background:linear-gradient(158deg,#FF9A72 0%,#FF4A33 40%,#D4231A 100%);
+  box-shadow:inset 0 2px 2px rgba(255,255,255,.5), inset 0 -10px 18px rgba(80,10,0,.32), inset 2px 0 3px rgba(0,0,0,.25);
+}
+.jc::before{ /* shoulder button */
+  content:"";position:absolute;top:-5px;width:46%;height:12px;background:#11151d;border-radius:8px 8px 0 0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18);
+}
+.jc-left::before{left:12%}
+.jc-right::before{right:12%}
+.jc-rail{position:absolute;top:12px;bottom:12px;width:9px;background:linear-gradient(180deg,#1B2230,#0B0F16);z-index:3}
+.jc-left .jc-rail{right:0;border-radius:5px 0 0 5px;box-shadow:inset 1px 0 0 rgba(255,255,255,.08)}
+.jc-right .jc-rail{left:0;border-radius:0 5px 5px 0;box-shadow:inset -1px 0 0 rgba(255,255,255,.08)}
+.jc-stick{
+  position:absolute;width:46%;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle at 34% 28%,#4A5568,#202734 48%,#0C1017 100%);
+  box-shadow:0 5px 10px rgba(0,0,0,.4), inset 0 0 0 2px rgba(255,255,255,.08), inset 0 -4px 8px rgba(0,0,0,.5);
+}
+.jc-stick::after{content:"";position:absolute;inset:22%;border-radius:50%;border:1.5px solid rgba(255,255,255,.12);background:radial-gradient(circle at 40% 30%,rgba(255,255,255,.12),transparent 60%)}
+.jc-left .jc-stick{left:23%;top:12%}
+.jc-right .jc-stick{left:27%;top:58%}
+.jc-dpad{position:absolute;left:19%;top:36%;width:56%;aspect-ratio:1}
+.jc-btn{
+  position:absolute;width:30%;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#3A4354,#161B24 70%);
+  box-shadow:0 3px 5px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.jc-btn.up{left:35%;top:0}.jc-btn.down{left:35%;bottom:0}.jc-btn.left{left:0;top:35%}.jc-btn.right{right:0;top:35%}
+.jc-btn.minus{width:26%;height:9%;border-radius:5px;left:auto;right:16%;top:66%;aspect-ratio:auto}
+.jc-btn.plus{width:26%;height:9%;border-radius:5px;left:16%;top:50%;aspect-ratio:auto}
+.jc-capture{position:absolute;left:38%;bottom:9%;width:24%;aspect-ratio:1;border-radius:22%;background:radial-gradient(circle at 35% 30%,#3A4354,#151A22 75%);box-shadow:0 3px 5px rgba(0,0,0,.35)}
+.jc-capture::after{content:"";position:absolute;inset:30%;border-radius:50%;background:#0C1017;border:1px solid rgba(255,255,255,.14)}
+.jc-home{position:absolute;left:35%;bottom:8%;width:30%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#3A4354,#151A22 75%);box-shadow:0 3px 5px rgba(0,0,0,.35);display:grid;place-items:center;color:#9FB0CC}
+.jc-abxy{position:absolute;left:15%;top:15%;width:66%;aspect-ratio:1}
+.jc-abxy .jc-btn{width:31%;font-size:9px;font-weight:800;color:rgba(255,255,255,.62);display:grid;place-items:center;font-family:system-ui,sans-serif}
+.jc-abxy .x{left:34.5%;top:0}.jc-abxy .b{left:34.5%;bottom:0}.jc-abxy .y{left:0;top:34.5%}.jc-abxy .a{right:0;top:34.5%}
+
+.tablet{
+  position:relative;z-index:1;border-radius:16px;padding:16px 20px;
+  background:linear-gradient(180deg,#2C3340 0%,#1A1F29 42%,#0E1117 100%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10), inset 0 2px 1px rgba(255,255,255,.14), inset 0 -2px 3px rgba(0,0,0,.5);
+}
+.tablet-cam{position:absolute;top:6px;left:50%;transform:translateX(-50%);width:6px;height:6px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#3B4A66,#0A0D13 70%)}
+.screen{
+  position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#000;
+  box-shadow:0 0 0 3px #05070B, 0 0 0 4px rgba(255,255,255,.06);
+  cursor:default;
+}
+.screen.canvas-active{cursor:default}
+.canvas{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;transform:scale(var(--s,.75))}
+.glass{position:absolute;inset:0;pointer-events:none;z-index:60;background:linear-gradient(118deg,rgba(255,255,255,.055) 0%,rgba(255,255,255,0) 26%,rgba(255,255,255,0) 76%,rgba(255,255,255,.03) 100%)}
+
+@media (max-width:1100px){
+  .switch-device{grid-template-columns:104px 1fr 104px}
+  .tablet{padding:12px 14px;border-radius:22px}
+}
+
+/* ============================================================
+   NRO Theme Tokens — 3 new styles x light/dark
+   ============================================================ */
+html[data-mode="light"][data-style="aurora"]{
+  --bg:#EEF2FB; --surface:#FFFFFF; --surface-2:#E7EEF9; --surface-3:#DAE4F4;
+  --border:#D5E0F1; --border-strong:#B5C5DF;
+  --text:#0F1A2E; --text-2:#495A78; --text-3:#7C8BA7;
+  --accent:#3B58D8; --accent-2:#2A72D4; --accent-soft:#E8EEFF; --accent-border:#B7C6FA;
+  --focus:#1C34A4; --on-accent:#FFFFFF; --on-primary:#FFFFFF;
+  --hero-1:#0E1942; --hero-2:#1D337E; --hero-glow-1:#3FE0D0; --hero-glow-2:#8B7CFF;
+  --on-hero:#F4F7FF; --on-hero-2:#B8C7F0;
+  --success:#0A7A54; --success-soft:#DEF6EB; --success-border:#8FD8BA;
+  --warning:#9C5A08; --warning-soft:#FFF1D8; --warning-border:#EFC98A;
+  --danger:#C62D42; --danger-soft:#FDE7EA; --danger-border:#F1ABB6;
+  --night:#5646BF; --night-soft:#ECE9FF; --night-border:#C0B6F4;
+  --shadow:rgba(23,42,92,.10);
+}
+html[data-mode="dark"][data-style="aurora"]{
+  --bg:#0F1424; --surface:#161E33; --surface-2:#1E2942; --surface-3:#283553;
+  --border:#2A3654; --border-strong:#3F4F75;
+  --text:#EEF2FF; --text-2:#A9B6D6; --text-3:#7181A3;
+  --accent:#8AA4FF; --accent-2:#66D9EE; --accent-soft:#1E2A52; --accent-border:#3A4F92;
+  --focus:#BBD0FF; --on-accent:#0B1230; --on-primary:#0B1230;
+  --hero-1:#0C1434; --hero-2:#1C2B66; --hero-glow-1:#3FE0D0; --hero-glow-2:#8B7CFF;
+  --on-hero:#F2F6FF; --on-hero-2:#B6C4EA;
+  --success:#77D9A8; --success-soft:#123326; --success-border:#2E6B52;
+  --warning:#F0BB66; --warning-soft:#33230F; --warning-border:#755426;
+  --danger:#FF93A3; --danger-soft:#401520; --danger-border:#802A3C;
+  --night:#B7A6FF; --night-soft:#211A48; --night-border:#4D418C;
+  --shadow:rgba(0,0,0,.42);
+}
+html[data-mode="light"][data-style="mint"]{
+  --bg:#ECF5F1; --surface:#FFFFFF; --surface-2:#E3F0EA; --surface-3:#D4E7DF;
+  --border:#CFE3D9; --border-strong:#A8CDBF;
+  --text:#0C211B; --text-2:#42605A; --text-3:#74908A;
+  --accent:#0B7A68; --accent-2:#0F8F70; --accent-soft:#DDF5EE; --accent-border:#A2DFCD;
+  --focus:#065A4B; --on-accent:#FFFFFF; --on-primary:#FFFFFF;
+  --hero-1:#082824; --hero-2:#0F5248; --hero-glow-1:#7BF0C0; --hero-glow-2:#3FC7E0;
+  --on-hero:#F0FCF8; --on-hero-2:#B2D8CE;
+  --success:#0A7A4E; --success-soft:#DEF5E9; --success-border:#8FD8B4;
+  --warning:#9C5A08; --warning-soft:#FFF1D8; --warning-border:#EFC98A;
+  --danger:#C62D42; --danger-soft:#FDE7EA; --danger-border:#F1ABB6;
+  --night:#4F4BB5; --night-soft:#EAE9FF; --night-border:#BCBAF0;
+  --shadow:rgba(10,50,42,.10);
+}
+html[data-mode="dark"][data-style="mint"]{
+  --bg:#0F1917; --surface:#152421; --surface-2:#1D322D; --surface-3:#27403A;
+  --border:#263B36; --border-strong:#3A574F;
+  --text:#EDFBF6; --text-2:#A4C4BB; --text-3:#6E8E85;
+  --accent:#6FE0C2; --accent-2:#9CEB8F; --accent-soft:#173A33; --accent-border:#2F6B5D;
+  --focus:#A8F5E0; --on-accent:#06231E; --on-primary:#06231E;
+  --hero-1:#092420; --hero-2:#114A41; --hero-glow-1:#7BF0C0; --hero-glow-2:#3FC7E0;
+  --on-hero:#F0FCF8; --on-hero-2:#AFD6CC;
+  --success:#78D9A6; --success-soft:#113326; --success-border:#2E6B52;
+  --warning:#F0BB66; --warning-soft:#33230F; --warning-border:#755426;
+  --danger:#FF93A3; --danger-soft:#401520; --danger-border:#802A3C;
+  --night:#B7A6FF; --night-soft:#211A48; --night-border:#4D418C;
+  --shadow:rgba(0,0,0,.42);
+}
+html[data-mode="light"][data-style="dusk"]{
+  --bg:#F5F0FA; --surface:#FFFFFF; --surface-2:#EDE6F6; --surface-3:#E1D7F0;
+  --border:#E0D4EE; --border-strong:#C5B2DF;
+  --text:#1B102C; --text-2:#5A4A72; --text-3:#8A7AA3;
+  --accent:#6D3FD1; --accent-2:#9B3BBE; --accent-soft:#F0E8FF; --accent-border:#D1BCFF;
+  --focus:#4C25A8; --on-accent:#FFFFFF; --on-primary:#FFFFFF;
+  --hero-1:#200F3E; --hero-2:#4A1E76; --hero-glow-1:#F58BD8; --hero-glow-2:#FFB86B;
+  --on-hero:#FBF6FF; --on-hero-2:#D5C2EE;
+  --success:#0A7A54; --success-soft:#DEF6EB; --success-border:#8FD8BA;
+  --warning:#9C5A08; --warning-soft:#FFF1D8; --warning-border:#EFC98A;
+  --danger:#C62D42; --danger-soft:#FDE7EA; --danger-border:#F1ABB6;
+  --night:#4F46B8; --night-soft:#EBE8FF; --night-border:#BDB5F2;
+  --shadow:rgba(50,20,90,.11);
+}
+html[data-mode="dark"][data-style="dusk"]{
+  --bg:#141021; --surface:#1D1730; --surface-2:#2A2244; --surface-3:#372C58;
+  --border:#352B52; --border-strong:#514278;
+  --text:#F5F0FF; --text-2:#BFB2DA; --text-3:#8678A3;
+  --accent:#C0A6FF; --accent-2:#F58BBF; --accent-soft:#2A1F4E; --accent-border:#513D8C;
+  --focus:#DCCBFF; --on-accent:#1B0F33; --on-primary:#1B0F33;
+  --hero-1:#1A0E36; --hero-2:#3A1961; --hero-glow-1:#F58BD8; --hero-glow-2:#FFB86B;
+  --on-hero:#FBF6FF; --on-hero-2:#D0BCEC;
+  --success:#78D9A6; --success-soft:#113326; --success-border:#2E6B52;
+  --warning:#F0BB66; --warning-soft:#33230F; --warning-border:#755426;
+  --danger:#FF93A3; --danger-soft:#401520; --danger-border:#802A3C;
+  --night:#B7A6FF; --night-soft:#211A48; --night-border:#4D418C;
+  --shadow:rgba(0,0,0,.44);
+}
+
+/* ============================================================
+   NRO base shell (1280 x 720 native)
+   ============================================================ */
+.nro{
+  position:relative;width:1280px;height:720px;display:flex;flex-direction:column;
+  background:var(--bg);color:var(--text);overflow:hidden;
+  font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+  font-size:14px;line-height:1.4;
+  transition:background .28s ease,color .28s ease;
+}
+.nro::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(620px 320px at 6% -6%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%),
+    radial-gradient(560px 300px at 100% 0%, color-mix(in srgb, var(--accent-2) 11%, transparent), transparent 70%);
+}
+.nro button{font-family:inherit;color:inherit}
+.ic{flex-shrink:0;display:block}
+
+/* Header */
+.nro-head{
+  position:relative;z-index:6;flex-shrink:0;height:92px;padding:0 44px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  background:color-mix(in srgb, var(--surface) 74%, transparent);
+  border-bottom:1px solid var(--border);
+}
+.nro-head.parent{height:86px}
+.head-l{display:flex;align-items:center;gap:14px;min-width:0}
+.app-icon{
+  width:50px;height:50px;border-radius:15px;flex-shrink:0;display:grid;place-items:center;
+  background:linear-gradient(140deg,var(--accent),var(--accent-2));color:var(--on-primary);
+  box-shadow:0 9px 20px color-mix(in srgb,var(--accent) 36%, transparent), inset 0 1px 0 rgba(255,255,255,.4);
+}
+.h-title{font-size:28px;font-weight:800;letter-spacing:-.6px;line-height:1.15}
+.h-sub{font-size:14px;color:var(--text-2);margin-top:3px;white-space:nowrap}
+.head-r{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.lang-pill{
+  display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-radius:14px;
+  background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;font-weight:800;color:var(--text-2);
+}
+.lang-pill .key{height:22px;min-width:22px;font-size:10.5px;padding:0 5px;background:var(--surface)}
+.status-cap{
+  display:flex;align-items:center;gap:10px;height:54px;padding:0 14px;border-radius:18px;
+  background:var(--surface);border:1px solid var(--border);box-shadow:0 5px 16px var(--shadow);
+  white-space:nowrap;
+}
+.status-cap.stale{border-color:var(--warning-border);box-shadow:0 0 0 3px color-mix(in srgb,var(--warning) 18%, transparent), 0 5px 16px var(--shadow)}
+.cap-time{font-size:20px;font-weight:800;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.cap-date{font-size:13px;color:var(--text-2);font-weight:600}
+.cap-chip{font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:8px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border)}
+.cap-chip.warn{background:var(--warning-soft);color:var(--warning);border-color:var(--warning-border)}
+.cap-chip.night{background:var(--night-soft);color:var(--night);border-color:var(--night-border)}
+.cap-fresh{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot.ok{background:var(--success)}
+.dot.warn{background:var(--warning)}
+.dot.danger{background:var(--danger)}
+.dot.night{background:var(--night)}
+.refresh-btn{
+  width:54px;height:54px;border-radius:18px;display:grid;place-items:center;flex-shrink:0;
+  background:var(--surface);border:1px solid var(--border);box-shadow:0 5px 16px var(--shadow);color:var(--text-2);
+}
+.refresh-btn.pulse{border-color:var(--warning-border);color:var(--warning);background:var(--warning-soft);animation:pulseRing 1.6s ease-in-out infinite}
+.refresh-btn.spin .ic{animation:spin .55s ease}
+@keyframes pulseRing{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--warning) 34%, transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--warning) 0%, transparent)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Tab bar */
+.tabbar{position:relative;z-index:5;flex-shrink:0;height:60px;padding:0 44px;display:flex;align-items:center;gap:10px}
+.tabs{flex:1;height:44px;border-radius:16px;background:var(--surface-2);border:1px solid var(--border);padding:4px;display:flex;gap:4px}
+.tab{
+  flex:1;height:100%;border:none;border-radius:12px;background:transparent;color:var(--text-2);
+  display:flex;align-items:center;justify-content:center;gap:7px;font-size:14.5px;font-weight:700;cursor:pointer;
+  transition:all .18s ease;
+}
+.tab:hover{color:var(--text);background:color-mix(in srgb,var(--surface) 60%, transparent)}
+.tab.on{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-primary);font-weight:800;box-shadow:0 6px 14px color-mix(in srgb,var(--accent) 34%, transparent)}
+.shoulder{
+  width:42px;height:34px;border-radius:10px;background:var(--surface);border:1px solid var(--border-strong);
+  box-shadow:0 2px 0 var(--border-strong);display:grid;place-items:center;font-size:12.5px;font-weight:800;color:var(--text-2);cursor:pointer;
+  transition:all .12s;
+}
+.shoulder:active{transform:translateY(2px);box-shadow:none}
+
+/* Main + Footer */
+.nro-main{position:relative;z-index:1;flex:1;min-height:0;padding:14px 44px 10px;display:flex;flex-direction:column}
+.nro-main.no-pad{padding:12px 44px 10px}
+.nro-foot{
+  position:relative;z-index:6;flex-shrink:0;height:54px;padding:0 44px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  border-top:1px solid var(--border);
+  background:color-mix(in srgb, var(--surface-2) 55%, transparent);
+  font-size:13px;color:var(--text-2);
+}
+.ft-g{display:flex;align-items:center;gap:16px}
+.ft-mid{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--text-2)}
+.hint{display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--text-2);white-space:nowrap}
+.key{
+  display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 7px;
+  border-radius:7px;background:var(--surface);border:1px solid var(--border-strong);color:var(--text);
+  font-size:11.5px;font-weight:800;line-height:1;box-shadow:0 1px 0 var(--border-strong);flex-shrink:0;
+}
+.key.round{border-radius:50%;padding:0;width:24px}
+.key.solid{background:var(--text);color:var(--surface);border-color:var(--text);box-shadow:none}
+.key.soft{background:var(--surface-2);border-color:var(--border)}
+.ft-btn{
+  display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--border);font-size:13px;font-weight:800;color:var(--text);
+  box-shadow:0 3px 10px var(--shadow);cursor:pointer;transition:all .15s;
+}
+.ft-btn:hover{border-color:var(--accent-border);background:var(--accent-soft)}
+
+/* Focus ring */
+.foc{cursor:pointer;transition:transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease}
+.foc:hover{border-color:var(--accent-border)}
+.nro.kb .foc.kb-on{
+  box-shadow:0 0 0 3px var(--focus), 0 0 0 7px color-mix(in srgb,var(--accent) 24%, transparent), 0 12px 24px color-mix(in srgb,var(--accent) 20%, transparent) !important;
+  transform:translateY(-1px);z-index:4;
+}
+
+/* Cards + pills */
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:22px;
+  box-shadow:0 6px 18px var(--shadow);position:relative;
+}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.pill.ok{background:var(--success-soft);color:var(--success);border-color:var(--success-border)}
+.pill.acc{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-border)}
+.pill.warn{background:var(--warning-soft);color:var(--warning);border-color:var(--warning-border)}
+.pill.err{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border)}
+.pill.night{background:var(--night-soft);color:var(--night);border-color:var(--night-border)}
+.pill.off{background:var(--surface-3);color:var(--text-2)}
+.tile{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex-shrink:0}
+.tile.mint{background:var(--success-soft);color:var(--success)}
+.tile.sky{background:var(--accent-soft);color:var(--accent)}
+.tile.violet{background:var(--night-soft);color:var(--night)}
+.tile.amber{background:var(--warning-soft);color:var(--warning)}
+.tile.rose{background:var(--danger-soft);color:var(--danger)}
+.tile.gray{background:var(--surface-2);color:var(--text-2)}
+
+/* ============================================================
+   Child home
+   ============================================================ */
+.child-grid{display:grid;grid-template-columns:1fr 344px;gap:14px;height:100%}
+.child-left{display:flex;flex-direction:column;gap:14px;min-height:0}
+.child-right{display:flex;flex-direction:column;gap:12px;min-height:0}
+
+.hero{
+  position:relative;flex-shrink:0;height:318px;border-radius:24px;padding:20px 26px 18px;
+  display:flex;flex-direction:column;overflow:hidden;color:var(--on-hero);
+  background:linear-gradient(135deg,var(--hero-1),var(--hero-2));
+  box-shadow:0 18px 36px color-mix(in srgb,var(--hero-2) 32%, transparent), inset 0 1px 0 rgba(255,255,255,.18);
+}
+.hero.t-warn{background:linear-gradient(135deg,#3B2305,#7C4A0E);--on-hero:#FFF8EC;--on-hero-2:#F3D6A6}
+.hero.t-danger{background:linear-gradient(135deg,#360B16,#7A1B2F);--on-hero:#FFF2F4;--on-hero-2:#F2B9C2}
+.hero.t-night{background:linear-gradient(135deg,#180F3D,#3A2A8A);--on-hero:#F6F3FF;--on-hero-2:#C6BCEC}
+.hero-glow{position:absolute;border-radius:50%;pointer-events:none;filter:blur(48px)}
+.hero-glow.g1{width:360px;height:360px;right:-50px;top:-170px;background:var(--hero-glow-1);opacity:.5}
+.hero-glow.g2{width:320px;height:320px;left:30%;bottom:-210px;background:var(--hero-glow-2);opacity:.42}
+.hero.t-warn .hero-glow.g1{background:#FFD166;opacity:.4}
+.hero.t-warn .hero-glow.g2{background:#FF8A5B;opacity:.32}
+.hero.t-danger .hero-glow.g1{background:#FF8A9B;opacity:.4}
+.hero.t-danger .hero-glow.g2{background:#FF5C7A;opacity:.32}
+.hero.t-night .hero-glow.g1{background:#B7A6FF;opacity:.42}
+.hero.t-night .hero-glow.g2{background:#F58BD8;opacity:.3}
+.hero > *:not(.hero-glow){position:relative;z-index:1}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hero-status{
+  display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 13px;border-radius:999px;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.22);
+  font-size:14px;font-weight:800;letter-spacing:.1px;
+}
+.hero-status .dot{box-shadow:0 0 0 4px rgba(255,255,255,.12)}
+.hero.t-ok .hero-status .dot{background:#7DF0C8;animation:dotPulse 2s ease-in-out infinite}
+.hero.t-warn .hero-status .dot{background:#FFD166}
+.hero.t-danger .hero-status .dot{background:#FF9AAC}
+.hero.t-night .hero-status .dot{background:#C9BCFF}
+@keyframes dotPulse{0%,100%{box-shadow:0 0 0 0 rgba(125,240,200,.55)}50%{box-shadow:0 0 0 6px rgba(125,240,200,0)}}
+.hero-tag{font-size:12.5px;font-weight:700;color:var(--on-hero-2);letter-spacing:.2px}
+.hero-body{flex:1;min-height:0;display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:6px}
+.hero-over{font-size:14.5px;font-weight:700;color:var(--on-hero-2)}
+.hero-num{display:flex;align-items:baseline;gap:10px;margin-top:1px}
+.hero-num .num{font-size:86px;font-weight:800;letter-spacing:-3px;line-height:1.04;font-variant-numeric:tabular-nums}
+.hero-num .unit{font-size:21px;font-weight:800;color:var(--on-hero-2)}
+.hero-sub{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--on-hero-2);margin-top:1px}
+.hero-stats{display:flex;margin-top:12px}
+.hero-stats > div{display:flex;flex-direction:column;gap:1px;padding:0 18px;border-left:1px solid rgba(255,255,255,.16)}
+.hero-stats > div:first-child{padding-left:0;border-left:none}
+.hero-stats span{font-size:12px;font-weight:600;color:var(--on-hero-2)}
+.hero-stats b{font-size:16px;font-weight:800;letter-spacing:-.1px;font-variant-numeric:tabular-nums}
+.hero-ring{position:relative;width:150px;height:150px;flex-shrink:0}
+.hero-ring svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.2))}
+.ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+.ring-center b{font-size:30px;font-weight:800;letter-spacing:-.8px;line-height:1.05;font-variant-numeric:tabular-nums}
+.ring-center span{font-size:12px;font-weight:700;color:var(--on-hero-2);margin-top:2px}
+.hero-tl{margin-top:6px}
+.tl-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;color:var(--on-hero-2);margin-bottom:5px}
+.tl-leg{display:inline-flex;align-items:center;gap:5px}
+.lg{display:inline-block;width:9px;height:9px;border-radius:3px;margin-left:8px}
+.lg.play{background:rgba(255,255,255,.92)}
+.lg.rest{background:#F5B33C}
+.lg.night{background:#B7A6FF}
+.tl-track{display:flex;gap:3px;height:26px}
+.seg{border-radius:8px;display:grid;place-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;min-width:0}
+.seg.play{background:rgba(255,255,255,.93);color:var(--hero-1)}
+.seg.rest{background:repeating-linear-gradient(135deg,#FFD166 0 5px,#F5B33C 5px 10px);color:#4A2A04}
+.seg.night{background:rgba(183,166,255,.34);color:#EDE9FF;border:1px solid rgba(183,166,255,.4)}
+.tl-labels{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--on-hero-2);margin-top:5px;font-variant-numeric:tabular-nums}
+
+.week-card{flex:1;min-height:0;padding:13px 16px 13px;display:flex;flex-direction:column;gap:9px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-title{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:800;letter-spacing:-.1px}
+.card-title .ic{color:var(--accent)}
+.card-note{font-size:12.5px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.week-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:9px;flex:1;min-height:0}
+.day{
+  border-radius:16px;border:1.5px solid var(--border);background:var(--surface-2);
+  padding:8px 7px 7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  position:relative;cursor:pointer;min-width:0;
+}
+.day .dw{font-size:12px;font-weight:800;color:var(--text-2)}
+.day .dd{font-size:11px;font-weight:600;color:var(--text-3)}
+.day .dv{font-size:26px;font-weight:800;letter-spacing:-.8px;line-height:1.22;margin-top:1px;font-variant-numeric:tabular-nums}
+.day .dv small{font-size:11px;font-weight:700;color:var(--text-2);margin-left:2px;letter-spacing:0}
+.day .dv.un{font-size:20px;letter-spacing:0}
+.day .bar{width:100%;height:6px;border-radius:999px;background:var(--surface-3);overflow:hidden;display:flex;margin-top:2px}
+.day .bar i{display:block;height:100%}
+.day .ds{font-size:11px;font-weight:700;color:var(--text-2);margin-top:3px;white-space:nowrap}
+.day.today{background:var(--accent-soft);border:2px solid var(--accent);padding:7px 6px 6px}
+.day.today .dv{color:var(--accent)}
+.day.wknd{background:var(--success-soft);border-color:var(--success-border)}
+.day.wknd .dv{color:var(--success)}
+.day.sel{box-shadow:0 0 0 3px var(--focus), 0 8px 16px color-mix(in srgb,var(--accent) 20%, transparent);transform:translateY(-1px);z-index:2}
+
+.guard-card{flex:1;min-height:0;padding:13px 14px;display:flex;flex-direction:column;gap:8px}
+.guard-list{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+.g-row{
+  flex:1;min-height:0;max-height:62px;display:flex;align-items:center;gap:11px;padding:0 10px;
+  border-radius:14px;background:var(--surface-2);border:1px solid transparent;cursor:pointer;
+}
+.g-row:hover{border-color:var(--accent-border);background:color-mix(in srgb,var(--accent-soft) 55%, var(--surface-2))}
+.g-info{flex:1;min-width:0}
+.g-title{font-size:14.5px;font-weight:800;line-height:1.2}
+.g-sub{font-size:12px;font-weight:600;color:var(--text-2);margin-top:1px;white-space:nowrap}
+
+.acts{display:flex;flex-direction:column;gap:10px;flex-shrink:0}
+.act{
+  display:flex;align-items:center;gap:12px;width:100%;padding:0 15px;border-radius:18px;text-align:left;
+  border:1.5px solid var(--border);background:var(--surface);box-shadow:0 4px 12px var(--shadow);
+}
+.a-ic{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex-shrink:0}
+.a-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.a-title{font-size:15.5px;font-weight:800;line-height:1.2;letter-spacing:-.1px}
+.a-sub{font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--on-primary);box-shadow:0 10px 22px color-mix(in srgb,var(--accent) 36%, transparent)}
+.act.primary .a-ic{background:color-mix(in srgb,var(--on-primary) 16%, transparent)}
+.act.primary .a-sub{color:color-mix(in srgb,var(--on-primary) 78%, transparent)}
+.act.primary .key{background:color-mix(in srgb,var(--on-primary) 16%, transparent);border-color:color-mix(in srgb,var(--on-primary) 32%, transparent);color:var(--on-primary);box-shadow:none}
+.act.ok{background:var(--success-soft);border-color:var(--success-border)}
+.act.ok .a-ic{background:var(--surface);color:var(--success)}
+.act.ghost{background:transparent;border-color:var(--border);color:var(--text-2);box-shadow:none}
+.act.ghost .a-title{color:var(--text)}
+.act.dis{opacity:.52;box-shadow:none}
+.act.glow{animation:glowPulse 1.8s ease-in-out infinite}
+@keyframes glowPulse{0%,100%{box-shadow:0 10px 22px color-mix(in srgb,var(--accent) 34%, transparent), 0 0 0 0 color-mix(in srgb,var(--accent) 36%, transparent)}50%{box-shadow:0 10px 22px color-mix(in srgb,var(--accent) 40%, transparent), 0 0 0 8px color-mix(in srgb,var(--accent) 0%, transparent)}}
+.act .chev{color:var(--text-3)}
+.act .pill{flex-shrink:0}
+
+/* ============================================================
+   Parent pages — shared
+   ============================================================ */
+.parent-grid{display:grid;gap:14px;height:100%}
+.today-grid{grid-template-columns:352px 1fr}
+.today-left{display:flex;flex-direction:column;gap:10px;min-height:0}
+.today-right{display:flex;flex-direction:column;gap:10px;min-height:0}
+
+.hero-sm{
+  position:relative;flex-shrink:0;height:112px;border-radius:20px;padding:14px 20px;overflow:hidden;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--on-hero);
+  background:linear-gradient(135deg,var(--hero-1),var(--hero-2));
+  box-shadow:0 12px 26px color-mix(in srgb,var(--hero-2) 30%, transparent), inset 0 1px 0 rgba(255,255,255,.18);
+}
+.hero-sm.t-warn{background:linear-gradient(135deg,#3B2305,#7C4A0E);--on-hero:#FFF8EC;--on-hero-2:#F3D6A6}
+.hero-sm.t-danger{background:linear-gradient(135deg,#360B16,#7A1B2F);--on-hero:#FFF2F4;--on-hero-2:#F2B9C2}
+.hero-sm.t-night{background:linear-gradient(135deg,#180F3D,#3A2A8A);--on-hero:#F6F3FF;--on-hero-2:#C6BCEC}
+.hero-sm .hero-glow.g1{width:220px;height:220px;right:-30px;top:-110px}
+.hero-sm .hero-glow.g2{width:200px;height:200px;left:20%;bottom:-150px}
+.hs-l{display:flex;flex-direction:column;gap:2px;position:relative;z-index:1}
+.hs-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800}
+.hs-status .dot{width:8px;height:8px;background:#7DF0C8;box-shadow:0 0 0 4px rgba(255,255,255,.12)}
+.hero-sm.t-warn .hs-status .dot{background:#FFD166}
+.hero-sm.t-danger .hs-status .dot{background:#FF9AAC}
+.hero-sm.t-night .hs-status .dot{background:#C9BCFF}
+.hs-over{font-size:12px;font-weight:700;color:var(--on-hero-2);margin-top:2px}
+.hs-num{display:flex;align-items:baseline;gap:6px;line-height:1.05}
+.hs-num b{font-size:44px;font-weight:800;letter-spacing:-1.5px;font-variant-numeric:tabular-nums}
+.hs-num span{font-size:15px;font-weight:800;color:var(--on-hero-2)}
+.hs-r{display:flex;flex-direction:column;align-items:flex-end;gap:5px;position:relative;z-index:1}
+.hs-note{font-size:12px;font-weight:700;color:var(--on-hero-2);white-space:nowrap}
+.hs-chips{display:flex;gap:6px}
+.hs-chip{font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.bal-card{flex-shrink:0;height:96px;padding:11px 16px 10px;display:flex;flex-direction:column;justify-content:space-between}
+.bal-top{display:flex;align-items:center;justify-content:space-between}
+.bal-title{font-size:13px;font-weight:800;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.bal-val{display:flex;align-items:baseline;gap:8px}
+.bal-val b{font-size:34px;font-weight:800;letter-spacing:-1.2px;line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}
+.bal-val span{font-size:13px;font-weight:700;color:var(--text-2)}
+.bal-val em{font-style:normal;font-size:12.5px;font-weight:700;color:var(--text-2);margin-left:auto;font-variant-numeric:tabular-nums}
+.bal-bar{height:9px;border-radius:999px;background:var(--surface-3);overflow:hidden;display:flex}
+.bal-bar i{display:block;height:100%}
+.bal-foot{display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--text-3);margin-top:4px;font-variant-numeric:tabular-nums}
+
+.today-left .guard-card{flex:1;min-height:0}
+.today-left .g-row{max-height:68px}
+
+.quick-card{flex-shrink:0;height:106px;padding:11px 16px;display:flex;flex-direction:column;justify-content:space-between}
+.q-head{display:flex;align-items:center;gap:10px}
+.q-head .tile{width:34px;height:34px;border-radius:11px}
+.q-tx{flex:1;min-width:0}
+.q-title{font-size:15px;font-weight:800;line-height:1.2}
+.q-sub{font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:1px}
+.qa-row{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.qa-chip{
+  height:42px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface-2);
+  display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:800;color:var(--text);
+  cursor:pointer;transition:all .15s;
+}
+.qa-chip small{font-size:11px;font-weight:700;color:var(--text-2)}
+.qa-chip:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.qa-chip:hover small{color:var(--accent)}
+.qa-chip.acc{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+
+.three-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex-shrink:0;height:104px}
+.mini-act{
+  position:relative;border-radius:18px;border:1.5px solid var(--border);background:var(--surface);
+  padding:11px 13px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;
+  box-shadow:0 4px 12px var(--shadow);cursor:pointer;overflow:hidden;
+}
+.mini-act .ma-top{display:flex;align-items:center;justify-content:space-between;width:100%}
+.mini-act .tile{width:32px;height:32px;border-radius:10px}
+.mini-act .ma-title{font-size:14.5px;font-weight:800;line-height:1.2;margin-top:2px}
+.mini-act .ma-sub{font-size:11.5px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.mini-act.acc{border-color:var(--accent-border);background:linear-gradient(160deg,var(--accent-soft),var(--surface) 70%)}
+.mini-act.acc .tile{background:var(--surface);color:var(--accent)}
+.mini-act.off .tile{background:var(--surface-2);color:var(--text-2)}
+.mini-act .pill{font-size:10.5px;padding:3px 7px}
+
+.other-card{flex:1;min-height:0;padding:11px 16px 12px;display:flex;flex-direction:column;gap:8px}
+.other-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;flex:1;min-height:0}
+.o-act{
+  border-radius:15px;border:1px solid var(--border);background:var(--surface-2);padding:9px 12px;
+  display:flex;align-items:center;gap:10px;cursor:pointer;min-height:0;transition:all .15s;
+}
+.o-act:hover{border-color:var(--accent-border)}
+.o-act .tile{width:34px;height:34px;border-radius:11px;background:var(--surface)}
+.o-act .oa-tx{flex:1;min-width:0}
+.o-act .oa-title{font-size:13.5px;font-weight:800;line-height:1.2;white-space:nowrap}
+.o-act .oa-sub{font-size:11px;font-weight:600;color:var(--text-2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.o-act.ok{border-color:var(--success-border);background:var(--success-soft)}
+.o-act.ok .tile{color:var(--success)}
+.o-act.dis{opacity:.55}
+.o-act.dis .tile{color:var(--text-3)}
+.o-act .pill{flex-shrink:0}
+
+/* Plan hub */
+.plan-grid{grid-template-columns:1fr 322px}
+.rules-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);gap:11px;min-height:0}
+.rule-card{
+  border-radius:20px;border:1.5px solid var(--border);background:var(--surface);padding:13px 15px;
+  display:flex;flex-direction:column;gap:5px;text-align:left;cursor:pointer;position:relative;
+  box-shadow:0 5px 14px var(--shadow);overflow:hidden;
+}
+.rule-card .rc-top{display:flex;align-items:center;justify-content:space-between}
+.rule-card .tile{width:38px;height:38px;border-radius:12px}
+.rule-card .rc-title{font-size:16px;font-weight:800;letter-spacing:-.2px;margin-top:3px}
+.rule-card .rc-sub{font-size:12px;font-weight:600;color:var(--text-2);line-height:1.45}
+.rule-card .rc-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:800;color:var(--text-2);padding-top:5px;border-top:1px dashed var(--border)}
+.rule-card .rc-foot .go{display:inline-flex;align-items:center;gap:2px;color:var(--accent)}
+.rule-card.feature{border-color:var(--accent-border);background:linear-gradient(155deg,var(--accent-soft),var(--surface) 62%)}
+
+.plan-side{display:flex;flex-direction:column;gap:10px;min-height:0}
+.plan-side .card{padding:13px 15px;display:flex;flex-direction:column;gap:8px}
+.mini-kv{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:12px;background:var(--surface-2);font-size:12.5px;font-weight:700}
+.mini-kv span{color:var(--text-2);display:flex;align-items:center;gap:7px}
+.mini-kv b{font-weight:800;font-variant-numeric:tabular-nums}
+.spark{display:flex;align-items:flex-end;gap:7px;height:72px;padding:8px 10px 0;border-radius:14px;background:var(--surface-2)}
+.spark .sb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.spark .sb i{display:block;width:100%;border-radius:5px 5px 3px 3px;background:var(--accent-border);min-height:6px}
+.spark .sb.today i{background:linear-gradient(180deg,var(--accent),var(--accent-2))}
+.spark .sb.un i{background:repeating-linear-gradient(135deg,var(--success-border) 0 4px,var(--success-soft) 4px 8px);border:1px solid var(--success-border)}
+.spark .sb span{font-size:10px;font-weight:800;color:var(--text-2)}
+.plan-tip{display:flex;align-items:flex-start;gap:8px;padding:10px 11px;border-radius:13px;background:var(--accent-soft);border:1px solid var(--accent-border);font-size:11.5px;font-weight:700;color:var(--accent);line-height:1.45}
+
+/* Weekly subpage */
+.weekly-wrap{display:flex;flex-direction:column;gap:10px;height:100%}
+.wk-top{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;height:30px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:var(--text-2)}
+.crumb button{
+  display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);
+  border-radius:10px;padding:4px 10px;font-size:12.5px;font-weight:800;color:var(--text);cursor:pointer;
+}
+.crumb b{color:var(--text)}
+.wk-days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;flex-shrink:0;height:124px}
+.wk-days .day{padding:6px 6px 6px}
+.wk-days .day .dv{font-size:23px}
+.wk-days .day .dv.un{font-size:18px}
+.wk-bottom{display:grid;grid-template-columns:1fr 306px;gap:12px;flex:1;min-height:0}
+.editor{padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.ed-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ed-title{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:800}
+.seg-ctl{display:flex;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:3px;gap:3px}
+.seg-ctl button{border:none;background:transparent;padding:6px 14px;border-radius:9px;font-size:12.5px;font-weight:800;color:var(--text-2);cursor:pointer}
+.seg-ctl button.on{background:var(--surface);color:var(--accent);box-shadow:0 2px 6px var(--shadow)}
+.ed-main{display:flex;align-items:center;gap:14px;flex:1;min-height:0}
+.stepper{display:flex;align-items:center;gap:10px}
+.step-btn{
+  width:46px;height:46px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface-2);
+  display:grid;place-items:center;font-size:20px;font-weight:800;color:var(--text);cursor:pointer;
+}
+.step-btn:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.step-val{
+  min-width:156px;height:58px;border-radius:16px;border:1.5px solid var(--accent-border);background:var(--accent-soft);
+  display:flex;align-items:baseline;justify-content:center;gap:5px;padding-top:7px;
+}
+.step-val b{font-size:32px;font-weight:800;letter-spacing:-1px;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.2}
+.step-val span{font-size:13px;font-weight:800;color:var(--accent)}
+.presets{display:flex;flex-wrap:wrap;gap:7px}
+.ed-right{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;justify-content:center}
+.ed-scale{display:flex;flex-direction:column;gap:5px}
+.scale-track{position:relative;height:8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border)}
+.scale-track i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent-border),var(--accent));transition:width .2s ease}
+.scale-track.un i{background:repeating-linear-gradient(135deg,var(--success-border) 0 5px,var(--success-soft) 5px 10px)}
+.scale-knob{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:var(--surface);border:3px solid var(--accent);transform:translate(-50%,-50%);box-shadow:0 2px 6px var(--shadow);transition:left .2s ease}
+.scale-ticks{position:relative;height:14px;font-size:10.5px;font-weight:800;color:var(--text-3);font-variant-numeric:tabular-nums}
+.scale-ticks span{position:absolute;top:0;transform:translateX(-50%)}
+.preset{
+  height:34px;padding:0 12px;border-radius:11px;border:1px solid var(--border);background:var(--surface-2);
+  font-size:12.5px;font-weight:800;color:var(--text-2);cursor:pointer;
+}
+.preset:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.preset.on{background:var(--accent);border-color:var(--accent);color:var(--on-primary)}
+.ed-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ed-note{font-size:11.5px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.ed-btns{display:flex;gap:8px}
+.btn{
+  height:40px;padding:0 15px;border-radius:13px;border:1.5px solid var(--border);background:var(--surface);
+  display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--text);cursor:pointer;
+}
+.btn:hover{border-color:var(--accent-border);background:var(--accent-soft)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:var(--on-primary);box-shadow:0 6px 14px color-mix(in srgb,var(--accent) 32%, transparent)}
+.btn.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger)}
+.btn.ghost{background:transparent}
+.btn.sm{height:34px;padding:0 11px;font-size:12px;border-radius:11px}
+.impact{padding:14px 15px;display:flex;flex-direction:column;gap:9px}
+.impact h3{font-size:15px;font-weight:800;display:flex;align-items:center;gap:7px}
+.imp-row{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:12px;background:var(--surface-2);font-size:12.5px;font-weight:700}
+.imp-row span{color:var(--text-2)}
+.imp-row b{font-weight:800;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px}
+.imp-row b em{font-style:normal;color:var(--text-3);font-weight:700}
+.imp-row b .arrow{color:var(--accent)}
+.imp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.imp-stat{border-radius:12px;background:var(--surface-2);padding:8px 6px;text-align:center}
+.imp-stat b{display:block;font-size:17px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
+.imp-stat span{font-size:10.5px;font-weight:700;color:var(--text-2)}
+
+/* Grant page */
+.grant-grid{grid-template-columns:356px 1fr}
+.grant-left{display:flex;flex-direction:column;gap:10px;min-height:0}
+.mode-card{
+  display:flex;align-items:center;gap:12px;height:84px;padding:0 14px;border-radius:18px;
+  border:1.5px solid var(--border);background:var(--surface);box-shadow:0 4px 12px var(--shadow);text-align:left;
+  cursor:pointer;flex-shrink:0;position:relative;
+}
+.mode-card.on{border-color:var(--accent);background:linear-gradient(140deg,var(--accent-soft),var(--surface) 72%);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%, transparent), 0 8px 18px var(--shadow)}
+.mode-card .tile{width:40px;height:40px;border-radius:13px}
+.mode-card.on .tile{background:var(--accent);color:var(--on-primary)}
+.mc-tx{flex:1;min-width:0}
+.mc-title{font-size:15.5px;font-weight:800;display:flex;align-items:center;gap:7px}
+.mc-sub{font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:2px}
+.mc-radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--border-strong);flex-shrink:0;display:grid;place-items:center}
+.mode-card.on .mc-radio{border-color:var(--accent)}
+.mode-card.on .mc-radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.grant-bottom{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1;min-height:0}
+.gb-card{padding:13px 14px;display:flex;flex-direction:column;gap:5px;align-items:flex-start;cursor:pointer}
+.gb-card .tile{width:36px;height:36px;border-radius:12px;margin-bottom:2px}
+.gb-card h4{font-size:14.5px;font-weight:800}
+.gb-card p{font-size:11.5px;font-weight:600;color:var(--text-2);line-height:1.45}
+.gb-card .go{margin-top:auto;font-size:12px;font-weight:800;color:var(--accent);display:flex;align-items:center;gap:3px}
+
+.workbench{padding:14px 18px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.wb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0}
+.wb-title{display:flex;align-items:center;gap:10px}
+.wb-title .tile{width:38px;height:38px;border-radius:12px}
+.wb-title h3{font-size:17px;font-weight:800;letter-spacing:-.2px}
+.wb-title p{font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:1px}
+.wb-body{flex:1;min-height:0;display:flex;gap:16px}
+.qr-panel{
+  width:264px;flex-shrink:0;border-radius:18px;background:var(--surface-2);border:1px solid var(--border);
+  padding:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;position:relative;
+}
+.qr-box{position:relative;width:204px;height:204px;border-radius:14px;overflow:hidden;background:#fff;padding:8px;box-shadow:0 6px 16px var(--shadow)}
+.qr-box svg{width:100%;height:100%;display:block}
+.qr-mask{
+  position:absolute;inset:0;background:color-mix(in srgb,var(--hero-1) 82%, transparent);backdrop-filter:blur(9px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#F2F6FF;text-align:center;padding:12px;
+}
+.qr-mask b{font-size:13px;font-weight:800}
+.qr-mask span{font-size:11px;font-weight:600;color:#B8C7F0}
+.qr-box.revealed .qr-mask{display:none}
+.qr-cap{font-size:11.5px;font-weight:700;color:var(--text-2);display:flex;align-items:center;gap:5px;text-align:center}
+.wb-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
+.step-row{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border)}
+.step-num{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-primary);display:grid;place-items:center;font-size:12px;font-weight:800;flex-shrink:0}
+.step-tx b{display:block;font-size:13.5px;font-weight:800}
+.step-tx span{font-size:11.5px;font-weight:600;color:var(--text-2)}
+.addr-box{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:13px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent);font-size:12.5px;font-weight:800}
+.addr-box code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;letter-spacing:.1px;flex:1}
+.warn-box{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:13px;background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning);font-size:11.5px;font-weight:700;line-height:1.45;margin-top:auto}
+
+.file-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;width:100%;min-height:0}
+.file-card{border-radius:18px;border:1px solid var(--border);background:var(--surface-2);padding:14px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.file-card h4{font-size:14.5px;font-weight:800;display:flex;align-items:center;gap:7px}
+.file-path{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;font-weight:700;color:var(--text-2);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:7px 9px;word-break:break-all}
+.file-note{font-size:11.5px;font-weight:600;color:var(--text-2);line-height:1.5}
+.mini-qr{display:flex;gap:12px;align-items:center;border-radius:14px;background:var(--surface);border:1px solid var(--border);padding:10px}
+.mini-qr .qr-box{width:118px;height:118px;padding:6px;border-radius:10px;box-shadow:none;border:1px solid var(--border)}
+.src-toggle{display:flex;gap:4px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:3px}
+.src-toggle button{border:none;background:transparent;padding:5px 10px;border-radius:7px;font-size:11.5px;font-weight:800;color:var(--text-2);cursor:pointer}
+.src-toggle button.on{background:var(--accent);color:var(--on-primary)}
+
+.local-wrap{display:flex;flex-direction:column;gap:11px;width:100%}
+.dur-row{display:flex;gap:8px;flex-wrap:wrap}
+.dur-chip{height:44px;padding:0 17px;border-radius:13px;border:1.5px solid var(--border);background:var(--surface-2);font-size:14px;font-weight:800;color:var(--text);cursor:pointer}
+.dur-chip:hover{border-color:var(--accent-border);background:var(--accent-soft)}
+.dur-chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-primary);box-shadow:0 6px 14px color-mix(in srgb,var(--accent) 30%, transparent)}
+.gen-row{display:flex;align-items:center;gap:10px}
+.gen-row .btn.primary{height:48px;padding:0 22px;font-size:15px;border-radius:15px}
+.code-box{display:flex;align-items:center;justify-content:space-between;gap:14px;border-radius:16px;border:1.5px dashed var(--accent-border);background:var(--accent-soft);padding:12px 16px;margin-top:2px}
+.code-big{font-family:ui-monospace,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:4px;color:var(--accent)}
+.code-note{font-size:11.5px;font-weight:700;color:var(--text-2);text-align:right;line-height:1.5}
+.code-empty{border-radius:16px;border:1.5px dashed var(--border-strong);padding:14px 16px;text-align:center;font-size:12px;font-weight:700;color:var(--text-3)}
+
+/* Settings page */
+.set-page{display:flex;flex-direction:column;gap:12px;height:100%}
+.set-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;flex:1;min-height:0;grid-template-rows:96px 1fr 1fr}
+.set-feature{
+  grid-column:span 6;border-radius:20px;border:1.5px solid var(--accent-border);
+  background:linear-gradient(135deg,var(--accent-soft),var(--surface) 66%);
+  padding:0 20px;display:flex;align-items:center;gap:14px;box-shadow:0 6px 18px var(--shadow);cursor:pointer;
+}
+.set-feature .tile{width:46px;height:46px;border-radius:15px;background:var(--surface);color:var(--accent)}
+.sf-tx{flex:1;min-width:0}
+.sf-title{font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px}
+.sf-sub{font-size:12.5px;font-weight:600;color:var(--text-2);margin-top:2px}
+.switch{width:56px;height:32px;border-radius:999px;background:var(--accent);position:relative;flex-shrink:0;transition:background .2s}
+.switch::after{content:"";position:absolute;top:3px;left:27px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:left .2s}
+.switch.off{background:var(--surface-3)}
+.switch.off::after{left:3px}
+.set-card{
+  grid-column:span 2;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);
+  padding:13px 16px;display:flex;flex-direction:column;gap:5px;text-align:left;cursor:pointer;
+  box-shadow:0 5px 14px var(--shadow);
+}
+.set-card .sc-top{display:flex;align-items:center;justify-content:space-between}
+.set-card .tile{width:38px;height:38px;border-radius:12px}
+.set-card h4{font-size:15.5px;font-weight:800;margin-top:2px}
+.set-card p{font-size:11.5px;font-weight:600;color:var(--text-2);line-height:1.45}
+.set-card .sc-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:800;color:var(--text-2)}
+.set-card .sc-foot .val{color:var(--text);display:flex;align-items:center;gap:6px}
+.dots{display:inline-flex;gap:3px}
+.dots i{width:9px;height:9px;border-radius:50%;display:block}
+.tip-bar{
+  flex-shrink:0;height:46px;border-radius:14px;background:var(--accent-soft);border:1px solid var(--accent-border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;font-size:12px;font-weight:700;color:var(--accent);
+}
+.tip-bar span{display:flex;align-items:center;gap:7px}
+
+/* Support page */
+.support-grid{grid-template-columns:404px 1fr}
+.sup-left{display:flex;flex-direction:column;gap:10px;min-height:0}
+.health-card{
+  flex-shrink:0;height:96px;border-radius:20px;padding:0 16px;display:flex;align-items:center;gap:13px;
+  background:var(--success-soft);border:1.5px solid var(--success-border);box-shadow:0 5px 14px var(--shadow);
+}
+.health-card .tile{width:46px;height:46px;border-radius:15px;background:var(--success);color:#fff}
+.health-card h3{font-size:18px;font-weight:800;color:var(--success);display:flex;align-items:center;gap:8px}
+.health-card p{font-size:12px;font-weight:700;color:var(--text-2);margin-top:2px}
+.env-card{flex-shrink:0;padding:12px 15px;display:flex;flex-direction:column;gap:8px}
+.env-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.env-item{border-radius:12px;background:var(--surface-2);padding:7px 10px}
+.env-item span{display:block;font-size:10.5px;font-weight:700;color:var(--text-3)}
+.env-item b{display:block;font-size:12.5px;font-weight:800;margin-top:1px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.events-card{flex:1;min-height:0;padding:12px 15px;display:flex;flex-direction:column;gap:6px}
+.ev-row{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:11px;background:var(--surface-2);font-size:12px;font-weight:700}
+.ev-row time{margin-left:auto;font-size:11px;font-weight:700;color:var(--text-3);white-space:nowrap}
+.sup-list{display:flex;flex-direction:column;gap:8px;min-height:0}
+.sup-row{
+  flex:1;display:flex;align-items:center;gap:12px;padding:0 15px;border-radius:18px;
+  border:1.5px solid var(--border);background:var(--surface);box-shadow:0 4px 12px var(--shadow);text-align:left;cursor:pointer;
+}
+.sup-row .tile{width:40px;height:40px;border-radius:12px}
+.sup-tx{flex:1;min-width:0}
+.sup-tx b{display:block;font-size:15.5px;font-weight:800;line-height:1.2}
+.sup-tx span{display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sup-row .chev{color:var(--text-3)}
+
+/* ============================================================
+   Modals / Toast
+   ============================================================ */
+.modal-layer{position:absolute;inset:0;z-index:100;display:none}
+.modal-layer.on{display:block}
+.m-backdrop{position:absolute;inset:0;background:color-mix(in srgb, var(--hero-1) 58%, rgba(0,0,0,.55));backdrop-filter:blur(7px);animation:fadeIn .18s ease}
+.m-dialog{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:var(--surface);border:1px solid var(--border);border-radius:24px;color:var(--text);
+  box-shadow:0 30px 70px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.06);
+  padding:22px 26px;animation:popIn .2s cubic-bezier(.2,.9,.3,1.15);
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translate(-50%,-47%) scale(.96)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.m-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.m-head .tile{width:44px;height:44px;border-radius:14px}
+.m-title{font-size:20px;font-weight:800;letter-spacing:-.3px;line-height:1.2}
+.m-sub{font-size:12.5px;font-weight:600;color:var(--text-2);margin-top:2px}
+.m-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+.m-actions{display:flex;gap:9px;margin-left:auto}
+
+.pin-slots{display:flex;gap:9px;justify-content:center;margin:14px 0}
+.pin-slot{width:46px;height:54px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface-2);display:grid;place-items:center}
+.pin-slot i{width:11px;height:11px;border-radius:50%;background:transparent;transition:all .12s}
+.pin-slot.on{border-color:var(--accent);background:var(--accent-soft)}
+.pin-slot.on i{background:var(--accent)}
+.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.pin-key{
+  height:46px;border-radius:13px;border:1.5px solid var(--border);background:var(--surface-2);
+  font-size:17px;font-weight:800;color:var(--text);cursor:pointer;display:grid;place-items:center;
+}
+.pin-key:hover{border-color:var(--accent-border);background:var(--accent-soft)}
+.pin-key.fn{font-size:12px;color:var(--text-2)}
+.pin-note{text-align:center;font-size:11.5px;font-weight:700;color:var(--text-3);margin-top:10px}
+
+.grant-slots{display:flex;gap:7px;justify-content:center;margin:14px 0 6px}
+.grant-slot{width:48px;height:56px;border-radius:13px;border:1.5px solid var(--border);background:var(--surface-2);display:grid;place-items:center;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}
+.grant-slot.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.grant-slot.cur{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%, transparent)}
+.result-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:6px 0 4px}
+.result-hero .tile{width:64px;height:64px;border-radius:22px}
+.result-hero h3{font-size:22px;font-weight:800}
+.result-hero .big{font-size:36px;font-weight:800;color:var(--accent);letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.result-hero p{font-size:12.5px;font-weight:600;color:var(--text-2)}
+.compare-box{display:flex;align-items:center;justify-content:center;gap:12px;padding:11px;border-radius:15px;background:var(--surface-2);margin:10px 0 4px;font-weight:800;font-variant-numeric:tabular-nums}
+.compare-box b{font-size:22px}
+.compare-box b.new{color:var(--accent)}
+.compare-box .arrow{color:var(--text-3);font-size:16px}
+.note-box{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:13px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;font-weight:600;color:var(--text-2);line-height:1.5;margin-top:10px}
+.note-box.acc{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent);font-weight:700}
+.note-box.warn{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning);font-weight:700}
+
+.stat-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.stat-box{border-radius:15px;background:var(--surface-2);padding:11px 13px}
+.stat-box span{display:block;font-size:11.5px;font-weight:700;color:var(--text-2)}
+.stat-box b{display:block;font-size:24px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.stat-box b small{font-size:12px;font-weight:700;color:var(--text-2);margin-left:3px;letter-spacing:0}
+.day-bar{display:flex;gap:2px;height:22px;border-radius:8px;overflow:hidden;background:var(--surface-2);padding:2px}
+.day-bar i{display:block;height:100%;border-radius:5px}
+.day-bar .free{background:var(--surface-3)}
+.day-bar .play{background:linear-gradient(180deg,var(--accent),var(--accent-2))}
+.day-bar .rest{background:repeating-linear-gradient(135deg,var(--warning-border) 0 4px,var(--warning-soft) 4px 8px)}
+.day-bar .night{background:var(--night-soft);border:1px solid var(--night-border)}
+.day-bar-leg{display:flex;gap:14px;font-size:11px;font-weight:700;color:var(--text-2);margin-top:6px}
+.day-bar-leg span{display:flex;align-items:center;gap:5px}
+.day-bar-leg i{width:9px;height:9px;border-radius:3px;display:block}
+
+.theme-body{display:grid;grid-template-columns:1fr 296px;gap:16px}
+.t-opt-label{font-size:12px;font-weight:800;color:var(--text-2);letter-spacing:.3px;margin-bottom:7px}
+.t-mode-row{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px}
+.t-opt{
+  border-radius:15px;border:1.5px solid var(--border);background:var(--surface-2);padding:11px 13px;
+  display:flex;align-items:center;gap:10px;cursor:pointer;text-align:left;color:var(--text);
+}
+.t-opt.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%, transparent)}
+.t-opt .radio{width:18px;height:18px;border-radius:50%;border:2px solid var(--border-strong);display:grid;place-items:center;flex-shrink:0}
+.t-opt.on .radio{border-color:var(--accent)}
+.t-opt.on .radio::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.t-opt b{display:block;font-size:13.5px;font-weight:800}
+.t-opt span{display:block;font-size:11px;font-weight:600;color:var(--text-2);margin-top:1px}
+.t-style-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.t-style{
+  border-radius:15px;border:1.5px solid var(--border);background:var(--surface-2);padding:10px;cursor:pointer;
+  text-align:left;color:var(--text);display:flex;flex-direction:column;gap:6px;
+}
+.t-style.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%, transparent)}
+.t-style b{font-size:13.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between}
+.t-style span{font-size:10.5px;font-weight:600;color:var(--text-2);line-height:1.4}
+.t-swatch{height:34px;border-radius:10px;position:relative;overflow:hidden}
+.t-swatch::after{content:"";position:absolute;right:6px;bottom:6px;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.85)}
+.t-preview{border-radius:18px;border:1px solid var(--border);background:var(--bg);padding:12px;display:flex;flex-direction:column;gap:9px}
+.tp-hero{border-radius:14px;padding:12px;color:var(--on-hero);background:linear-gradient(135deg,var(--hero-1),var(--hero-2));position:relative;overflow:hidden}
+.tp-hero::after{content:"";position:absolute;right:-24px;top:-30px;width:120px;height:120px;border-radius:50%;background:var(--hero-glow-1);filter:blur(24px);opacity:.5}
+.tp-hero small{font-size:10px;font-weight:700;color:var(--on-hero-2);display:block}
+.tp-hero b{font-size:26px;font-weight:800;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+.tp-hero span{font-size:11px;font-weight:800;color:var(--on-hero-2);margin-left:4px}
+.tp-row{display:flex;gap:6px}
+.tp-row .pill{font-size:10px;padding:3px 7px}
+.tp-card{border-radius:12px;background:var(--surface);border:1px solid var(--border);padding:9px;display:flex;align-items:center;gap:8px}
+.tp-card .tile{width:30px;height:30px;border-radius:9px}
+.tp-card b{display:block;font-size:11.5px;font-weight:800}
+.tp-card span{display:block;font-size:10px;font-weight:600;color:var(--text-2)}
+.tp-btn{height:34px;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--on-primary);display:grid;place-items:center;font-size:12px;font-weight:800}
+
+.list-rows{display:flex;flex-direction:column;gap:7px}
+.list-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:13px;background:var(--surface-2);font-size:12.5px;font-weight:700}
+.list-row .lr-tx{flex:1;min-width:0}
+.list-row .lr-tx b{display:block;font-size:13.5px;font-weight:800}
+.list-row .lr-tx span{display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-top:1px}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.mod-list{display:flex;flex-direction:column;gap:7px}
+.backup-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:13px;border:1px solid var(--border);background:var(--surface-2);font-size:12.5px;font-weight:700}
+.backup-row b{display:block;font-size:13px}
+.backup-row span{display:block;font-size:11px;color:var(--text-2);font-weight:600}
+.m-seg{display:flex;background:var(--surface-2);border:1px solid var(--border);border-radius:13px;padding:3px;gap:3px;margin-bottom:12px}
+.m-seg button{flex:1;border:none;background:transparent;padding:8px;border-radius:10px;font-size:13px;font-weight:800;color:var(--text-2);cursor:pointer}
+.m-seg button.on{background:var(--surface);color:var(--accent);box-shadow:0 2px 6px var(--shadow)}
+
+.toast{
+  position:absolute;left:50%;bottom:64px;z-index:90;transform:translate(-50%,14px);opacity:0;pointer-events:none;
+  background:var(--text);color:var(--surface);padding:10px 18px;border-radius:14px;
+  font-size:14px;font-weight:800;display:flex;align-items:center;gap:8px;white-space:nowrap;
+  box-shadow:0 16px 34px rgba(0,0,0,.38);transition:all .22s ease;max-width:960px;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (prefers-reduced-motion: reduce){
+  *{animation:none !important;transition:none !important}
+}
+
+/* ============================================================
+   Design spec section (studio, below device)
+   ============================================================ */
+.spec{margin-top:34px;display:flex;flex-direction:column;gap:16px}
+.spec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:0 4px}
+.spec-head h2{font-size:20px;font-weight:800;letter-spacing:-.3px}
+.spec-head p{font-size:12.5px;color:var(--st-muted);margin-top:4px}
+.spec-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:1100px){.spec-grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:680px){.spec-grid{grid-template-columns:1fr}}
+.spec-card{background:var(--st-panel);border:1px solid var(--st-border);border-radius:16px;padding:15px 16px}
+.spec-card h3{font-size:14px;font-weight:800;display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.spec-card h3 i{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:rgba(138,164,255,.14);color:var(--st-accent);font-style:normal;font-size:12px;font-weight:800}
+.spec-card p{font-size:12.5px;color:#A9B4CC;line-height:1.65}
+.spec-card p b{color:#E4EAF8;font-weight:700}
+.spec-card ul{list-style:none;display:flex;flex-direction:column;gap:5px;margin-top:4px}
+.spec-card li{font-size:12px;color:#A9B4CC;line-height:1.55;padding-left:12px;position:relative}
+.spec-card li::before{content:"";position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:var(--st-accent)}
+.palette-panel{background:var(--st-panel);border:1px solid var(--st-border);border-radius:16px;padding:15px 16px}
+.palette-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.palette-top h3{font-size:14px;font-weight:800}
+.palette-top span{font-size:12px;color:var(--st-muted)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px}
+.sw{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:11px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
+.sw i{width:30px;height:30px;border-radius:9px;flex-shrink:0;border:1px solid rgba(255,255,255,.14)}
+.sw b{display:block;font-size:11.5px;font-weight:800;color:#DCE4F6}
+.sw code{display:block;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--st-muted)}
+.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:860px){.compare-grid{grid-template-columns:1fr}}
+.cmp-card{background:var(--st-panel);border:1px solid var(--st-border);border-radius:16px;padding:15px 16px}
+.cmp-card h3{font-size:14px;font-weight:800;margin-bottom:10px}
+.cmp-table{width:100%;border-collapse:collapse;font-size:12px}
+.cmp-table td{padding:7px 6px;border-top:1px solid rgba(255,255,255,.07);vertical-align:top;color:#A9B4CC;line-height:1.5}
+.cmp-table tr:first-child td{border-top:none}
+.cmp-table td:first-child{width:96px;color:#DCE4F6;font-weight:800}
+.cmp-table td.old{color:#8491AC}
+.cmp-table td.new{color:#BFD0FF}
+</style>
+</head>
+<body>
+<div class="studio">
+  <header class="studio-bar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10.5" rx="4.2"/><path d="M7.5 9.8v4.9M5 12.2h5"/><circle cx="16.2" cy="10.8" r="1" fill="currentColor" stroke="none"/><circle cx="18.4" cy="13.4" r="1" fill="currentColor" stroke="none"/></svg>
+      </div>
+      <div>
+        <h1>PlayWise NRO · 界面重设计预览</h1>
+        <p>1280×720 原生画布 · 真机掌机外框模拟 · 仅设计稿，未改动任何源文件</p>
+      </div>
+    </div>
+    <div class="studio-ctl">
+      <div class="ctl-group" id="ctl-mode">
+        <span class="ctl-lbl">明暗</span>
+        <button class="ctl-btn on" data-v="light">浅色</button>
+        <button class="ctl-btn" data-v="dark">深色</button>
+      </div>
+      <div class="ctl-group" id="ctl-style">
+        <span class="ctl-lbl">配色</span>
+        <button class="ctl-btn style-on" data-v="aurora"><span class="sw" style="background:linear-gradient(135deg,#3B58D8,#3FE0D0)"></span>晴岚</button>
+        <button class="ctl-btn" data-v="mint"><span class="sw" style="background:linear-gradient(135deg,#0B7A68,#7BF0C0)"></span>森雾</button>
+        <button class="ctl-btn" data-v="dusk"><span class="sw" style="background:linear-gradient(135deg,#6D3FD1,#F58BD8)"></span>暮霞</button>
+      </div>
+      <div class="ctl-group">
+        <span class="ctl-lbl">场景</span>
+        <select class="ctl-sel" id="ctl-scenario">
+          <option value="normal">正常 · 现在可以玩</option>
+          <option value="rest">护眼休息中</option>
+          <option value="exhausted">今日额度耗尽</option>
+          <option value="bedtime">就寝时段</option>
+          <option value="stale">数据待刷新</option>
+        </select>
+      </div>
+      <div class="ctl-group">
+        <span class="ctl-lbl">页面</span>
+        <select class="ctl-sel" id="ctl-page">
+          <option value="child">儿童首页</option>
+          <option value="today">家长 · 今日安排</option>
+          <option value="plan">家长 · 时间计划</option>
+          <option value="grant">家长 · 离线加时</option>
+          <option value="settings">家长 · 安全与偏好</option>
+          <option value="support">家长 · 支持与恢复</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="switch-device" id="device">
+      <div class="jc jc-left">
+        <div class="jc-rail"></div>
+        <div class="jc-stick"></div>
+        <div class="jc-dpad">
+          <div class="jc-btn up"></div><div class="jc-btn down"></div><div class="jc-btn left"></div><div class="jc-btn right"></div>
+        </div>
+        <div class="jc-btn minus"></div>
+        <div class="jc-capture"></div>
+      </div>
+      <div class="tablet">
+        <div class="tablet-cam"></div>
+        <div class="screen" id="screen">
+          <div class="canvas" id="canvas">
+            <div class="nro" id="nro"></div>
+          </div>
+          <div class="glass"></div>
+        </div>
+      </div>
+      <div class="jc jc-right">
+        <div class="jc-rail"></div>
+        <div class="jc-abxy">
+          <div class="jc-btn x">X</div><div class="jc-btn b">B</div><div class="jc-btn y">Y</div><div class="jc-btn a">A</div>
+        </div>
+        <div class="jc-btn plus"></div>
+        <div class="jc-stick"></div>
+        <div class="jc-home">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg>
+        </div>
+      </div>
+    </div>
+    <div class="stage-foot">
+      <div class="kbd-hints">
+        <span><span class="kbd">点击屏幕</span>启用按键模拟</span>
+        <span><span class="kbd">方向键</span>移动焦点</span>
+        <span><span class="kbd">Enter</span><b>A 确认</b></span>
+        <span><span class="kbd">Esc</span><b>B 返回</b></span>
+        <span><span class="kbd">Q</span>/<span class="kbd">E</span><b>L / R 切页</b></span>
+        <span><span class="kbd">Y</span><b>刷新</b></span>
+      </div>
+      <div class="dev-state" id="devState"><i></i><span>按键模拟：点击屏幕启用</span></div>
+    </div>
+  </div>
+
+  <section class="spec">
+    <div class="spec-head">
+      <div>
+        <h2>设计说明 · 从「工具界面」到「主机原生感」</h2>
+        <p>新配色系统、信息层级与手柄/触控交互约定；在设备内点击或切换上方控件即可体验。</p>
+      </div>
+    </div>
+    <div class="spec-grid">
+      <div class="spec-card">
+        <h3><i>01</i>配色系统</h3>
+        <p><b>深空极光主视觉 + 三级表面层次。</b>主卡片改为带光晕的渐变 Hero，三套风格（晴岚 / 森雾 / 暮霞）各自拥有独立中性色、极光色与语义色；语义色坚持高饱和前景 + 超浅软底，深色模式按 RGBA4444 通道量化。</p>
+      </div>
+      <div class="spec-card">
+        <h3><i>02</i>信息层级</h3>
+        <p><b>一屏一个核心数字。</b>Hero 只承载「可连续游玩 / 倒计时」大数字与持续使用推演轨道；守护规则与操作收敛到右侧 344px 列；7 日计划改为大数字 + 双色进度条，今天与周末有明确语义色。</p>
+      </div>
+      <div class="spec-card">
+        <h3><i>03</i>焦点与交互</h3>
+        <p><b>Switch 原生按键语义。</b>A 确认 / B 返回 / X 快捷 / Y 刷新 / L·R 切页 / ZL 放弃 / + 保存。焦点态为 3px 强调色环 + 外发光 + 1px 抬升，所有卡片、页签、键帽均可点按并即时反馈。</p>
+      </div>
+      <div class="spec-card">
+        <h3><i>04</i>动效与反馈</h3>
+        <p><b>短促、有物理感。</b>页面 180ms 滑动淡入、焦点 160ms 过渡、弹窗 200ms 弹性缩放、待刷新呼吸光环、主按钮柔光脉冲；所有动效在系统「减少动态效果」下自动关闭。</p>
+      </div>
+    </div>
+
+    <div class="palette-panel">
+      <div class="palette-top">
+        <h3>当前配色令牌（随上方明暗 / 风格实时更新）</h3>
+        <span id="paletteLabel">晴岚 · 浅色</span>
+      </div>
+      <div class="swatches" id="swatches"></div>
+    </div>
+
+    <div class="compare-grid">
+      <div class="cmp-card">
+        <h3>主要改动对照</h3>
+        <table class="cmp-table">
+          <tr><td>底色与卡片</td><td class="old">冷灰底 + 纯白平面卡片，圆角 12–16px</td><td class="new">带色相环境底色 + 极光渐变 Hero + 22–24px 圆角与分层投影</td></tr>
+          <tr><td>核心数字</td><td class="old">剩余时间与余额分散在多张卡，字号接近</td><td class="new">Hero 86px 大数字 + 进度环 + 持续使用分段轨道，一眼读懂</td></tr>
+          <tr><td>顶栏</td><td class="old">单条长胶囊堆叠时间、日期、规则与新鲜度</td><td class="new">时间 / 日期 / 规则芯片 / 新鲜度分组，独立刷新按钮，过期时呼吸提示</td></tr>
+          <tr><td>操作区</td><td class="old">四个按钮权重接近，Emoji 与矢量图标混用</td><td class="new">统一矢量图标；主操作渐变实心，缓冲语义软底，家长区降权描边</td></tr>
+          <tr><td>7 日计划</td><td class="old">小字号数值，今天与明天高亮关系混乱</td><td class="new">26px 大数字 + 双色进度条；今天强调色、周末绿、不限时条纹；点击联动</td></tr>
+          <tr><td>焦点反馈</td><td class="old">细描边，手柄焦点不够醒目</td><td class="new">3px 焦点环 + 柔光 + 轻抬升；页签、卡片、键帽统一</td></tr>
+        </table>
+      </div>
+      <div class="cmp-card">
+        <h3>可体验的交互清单</h3>
+        <ul class="spec-card" style="background:transparent;border:none;padding:0">
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>儿童首页：加时码输入 → 核对 → 使用 +30 分钟；领取缓冲 +10 分钟；使用详情；7 日卡片选中联动。</li>
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>家长区：PIN 数字键盘（任意 4 位通过）→ 五个根页签 L/R 切换。</li>
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>今日安排：快速加时（含自定义）确认弹窗并实时重算余额；自主缓冲领取。</li>
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>时间计划 → 每周计划：选择日期、限时/不限时、±15 分、快捷档、草稿状态、保存/放弃与影响预览。</li>
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>离线加时：扫码防窥遮罩显示/隐藏、文件配对、本机生成 8 位加时码。</li>
+          <li style="color:#A9B4CC;font-size:12.5px;line-height:1.8;padding-left:14px;position:relative"><span style="position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:#8AA4FF"></span>安全与偏好：提醒开关；外观主题弹窗内实时切换明暗与三套配色并保存。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------------- icons ---------------- */
+const ICONS = {
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8c-2-4.5-6.5-3.2-5.2 0M12 8c2-4.5 6.5-3.2 5.2 0"/>',
+  key:'<circle cx="7.5" cy="16.5" r="3.5"/><path d="M10 14l9-9M16 5l3 3M13 8l2 2"/>',
+  eye:'<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/>',
+  moon:'<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
+  tv:'<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/>',
+  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  refresh:'<path d="M20 11a8 8 0 0 0-14.2-4.8L4 8M4 4v4h4M4 13a8 8 0 0 0 14.2 4.8L20 16M20 20v-4h-4"/>',
+  sliders:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="10" cy="17" r="2.2" fill="currentColor" stroke="none"/>',
+  infinity:'<path d="M7 9a3 3 0 1 0 0 6c2.6 0 4-3 5-3s2.4 3 5 3a3 3 0 1 0 0-6c-2.6 0-4 3-5 3s-2.4-3-5-3z"/>',
+  eraser:'<path d="M4 16l8-8 6 6-5 5H7z"/><path d="M9 21h11"/>',
+  chart:'<path d="M4 20h16M6.5 20v-6M12 20V6M17.5 20V11"/>',
+  bell:'<path d="M6 16v-5a6 6 0 1 1 12 0v5l1.8 2H4.2z"/><path d="M10 21h4"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  gamepad:'<rect x="2.5" y="7" width="19" height="10.5" rx="4.2"/><path d="M7.5 9.8v4.9M5 12.2h5"/><circle cx="16.2" cy="10.8" r="1" fill="currentColor" stroke="none"/><circle cx="18.4" cy="13.4" r="1" fill="currentColor" stroke="none"/>',
+  qr:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14h1"/>',
+  file:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  scan:'<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>',
+  code:'<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>',
+  sparkle:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  chev:'<path d="M9 5l7 7-7 7"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M5 12h14"/>',
+  back:'<path d="M15 5l-7 7 7 7"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  wifi:'<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>',
+  home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+  timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/>',
+  bolt:'<path d="M13 2L5 13h6l-1 9 8-11h-6z"/>',
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  book:'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
+  cloud:'<path d="M7 18h10a4 4 0 0 0 .8-7.9A6 6 0 0 0 6.2 9.5 4.3 4.3 0 0 0 7 18z"/>',
+  history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 4v4.5H8M12 8v4.5l3 1.8"/>',
+  drop:'<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'
+};
+function ic(name, size=20, cls=''){
+  return '<svg class="ic '+cls+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+(ICONS[name]||'')+'</svg>';
+}
+function key(k, cls=''){
+  return '<span class="key '+cls+'">'+k+'</span>';
+}
+function pill(text, kind){ return '<span class="pill '+kind+'">'+text+'</span>'; }
+
+/* ---------------- state ---------------- */
+const STYLE_NAMES = {aurora:'晴岚', mint:'森雾', dusk:'暮霞'};
+const MODE_NAMES = {light:'浅色', dark:'深色'};
+const PARENT_SUB = {
+  today:'今日安排 / 今日的额度调整与单次措施',
+  plan:'时间计划 / 每周计划与作息规则',
+  weekly:'时间计划 / 每周计划',
+  grant:'离线加时 / 扫码配对与加时码生成',
+  settings:'安全与偏好 / 外观、语言与守护设置',
+  support:'支持与恢复 / 系统健康与维护'
+};
+const TABS = [
+  {id:'today', label:'今日安排'},
+  {id:'plan', label:'时间计划'},
+  {id:'grant', label:'离线加时'},
+  {id:'settings', label:'安全与偏好'},
+  {id:'support', label:'支持与恢复'}
+];
+const WEEK = [
+  {wd:'今天', date:'12/15', mode:'limit', min:120, played:69},
+  {wd:'明天', date:'12/16', mode:'limit', min:90},
+  {wd:'周四', date:'12/17', mode:'limit', min:60},
+  {wd:'周五', date:'12/18', mode:'limit', min:60},
+  {wd:'周六', date:'12/19', mode:'unlimited', min:null},
+  {wd:'周日', date:'12/20', mode:'unlimited', min:null},
+  {wd:'周一', date:'12/21', mode:'limit', min:60}
+];
+const state = {
+  mode:'light', style:'aurora', scenario:'normal',
+  page:'child', parentTab:'today',
+  bonus:0, bufferClaimed:false,
+  selectedDay:0,
+  weeklySel:0, weeklyDraft:null, weeklyDirty:false,
+  grantMode:'qr', grantReveal:false, grantDuration:30, grantCode:null, grantSource:'github',
+  notifOn:true,
+  modal:null, pin:'', themeDraft:null,
+  deviceActive:false, kbIndex:-1,
+  toastTimer:null
+};
+
+/* ---------------- helpers ---------------- */
+function fmt(min){
+  min = ((min % 1440) + 1440) % 1440;
+  return String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');
+}
+function buildTimeline(start, remain, eyeOn=true, eyePlay=20, eyeRest=5){
+  const segs = []; let t = start, left = remain;
+  if (remain <= 0) return {segs:[], stop:start};
+  while (left > 0){
+    const p = Math.min(eyePlay, left);
+    segs.push({type:'play', mins:p, s:t, e:t+p}); t += p; left -= p;
+    if (left > 0 && eyeOn){
+      segs.push({type:'rest', mins:eyeRest, s:t, e:t+eyeRest}); t += eyeRest;
+    }
+  }
+  return {segs, stop:t};
+}
+function weekTotal(){
+  return WEEK.reduce((sum, d) => sum + (d.mode === 'limit' ? d.min : 0), 0);
+}
+function weekLimitDays(){ return WEEK.filter(d => d.mode === 'limit').length; }
+function weekUnlimitedDays(){ return WEEK.filter(d => d.mode === 'unlimited').length; }
+
+/* ---------------- scenario data ---------------- */
+function getData(){
+  const sc = state.scenario;
+  if (sc === 'bedtime'){
+    return {
+      status:'到睡觉时间啦', tone:'night', over:'距离明天 07:00 可玩还有', big:'9:42', unit:'小时 : 分钟',
+      sub:'就寝时段 21:00–07:00 · 好好休息，明天再玩吧',
+      remain:0, total:120, played:120, ringPct:0, ringBig:'', ringLabel:'就寝中', ringIcon:'moon',
+      fresh:true, clock:'21:18', dateLabel:'12月15日 周二',
+      eyePill:{t:'已结束',k:'off'}, bedPill:{t:'生效中',k:'night'}, tvPill:{t:'未开启',k:'off'},
+      canGrant:false, canBuffer:false, blockedReason:'就寝时段无法使用加时码或缓冲，好好休息吧'
+    };
+  }
+  const baseExhausted = sc === 'exhausted';
+  const played = baseExhausted ? 120 : 69;
+  const remain = (baseExhausted ? 0 : 51) + state.bonus;
+  const total = 120 + state.bonus;
+  const isExhausted = remain <= 0;
+  const isRest = sc === 'rest';
+  const isStale = sc === 'stale';
+  const tl = buildTimeline(496, remain, true, 20, 5);
+  const stop = remain > 0 ? tl.stop : 496;
+  const ringPct = total > 0 ? Math.min(100, Math.round(played / total * 100)) : 0;
+  let d;
+  if (isExhausted){
+    d = {status:'今日时间已用完', tone:'danger', over:'今日剩余时间', big:'0', unit:'分钟',
+         sub:'今天玩够啦，休息一下吧', ringPct:100, ringBig:'100%', ringLabel:'已用完'};
+  } else if (isRest){
+    d = {status:'让眼睛休息一下吧', tone:'warn', over:'护眼休息中', big:'04:12', unit:'休息倒计时',
+         sub:'休息结束后可继续游玩，今日还剩 '+remain+' 分钟', ringPct:58, ringBig:'04:12', ringLabel:'休息中'};
+  } else if (isStale){
+    d = {status:'数据待刷新', tone:'warn', over:'上次确认 · 本次预计可连续游玩', big:String(remain), unit:'分钟',
+         sub:'数据已超过 2 分钟未更新，请按 Y 刷新确认', ringPct, ringBig:ringPct+'%', ringLabel:'已用'};
+  } else {
+    d = {status:'现在可以玩', tone:'ok', over:'本次预计可连续游玩', big:String(remain), unit:'分钟',
+         sub:'预计 '+fmt(stop)+' 达到今日总额度', ringPct, ringBig:ringPct+'%', ringLabel:'已用'};
+  }
+  return Object.assign(d, {
+    remain, total, played, stop, tl,
+    fresh: !isStale, clock:'08:16', dateLabel:'12月15日 周二',
+    eyePill: isRest ? {t:'休息中',k:'warn'} : {t:'进行中',k:'ok'},
+    bedPill:{t:'19:44 后',k:'acc'}, tvPill:{t:'未开启',k:'off'},
+    canGrant: !isRest, canBuffer: !isRest,
+    blockedReason:'护眼休息中，先让眼睛休息一下吧'
+  });
+}
+
+/* ---------------- theme + studio ---------------- */
+const SWATCH_TOKENS = [
+  ['页面底色','--bg'], ['卡片表面','--surface'], ['次级表面','--surface-2'], ['装饰边框','--border'],
+  ['主要文字','--text'], ['次要文字','--text-2'], ['主强调','--accent'], ['强调渐变尾','--accent-2'],
+  ['强调软底','--accent-soft'], ['成功','--success'], ['成功软底','--success-soft'],
+  ['提醒','--warning'], ['提醒软底','--warning-soft'], ['危险','--danger'], ['危险软底','--danger-soft'],
+  ['夜间','--night'], ['夜间软底','--night-soft'], ['Hero 起始','--hero-1'], ['Hero 结束','--hero-2'], ['极光高光','--hero-glow-1']
+];
+function renderSwatches(){
+  const box = document.getElementById('swatches');
+  if (!box) return;
+  const cs = getComputedStyle(document.documentElement);
+  box.innerHTML = SWATCH_TOKENS.map(([label, v]) => {
+    const val = cs.getPropertyValue(v).trim();
+    return '<div class="sw"><i style="background:'+val+'"></i><div><b>'+label+'</b><code>'+val.toUpperCase()+'</code></div></div>';
+  }).join('');
+  const lbl = document.getElementById('paletteLabel');
+  if (lbl) lbl.textContent = STYLE_NAMES[state.style] + ' · ' + MODE_NAMES[state.mode];
+}
+function applyTheme(mode, style){
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.dataset.style = style;
+  document.querySelectorAll('#ctl-mode .ctl-btn').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
+  document.querySelectorAll('#ctl-style .ctl-btn').forEach(b => b.classList.toggle('style-on', b.dataset.v === style));
+  renderSwatches();
+}
+function syncStudio(){
+  const sel = document.getElementById('ctl-page');
+  if (sel) sel.value = state.page === 'weekly' ? 'plan' : state.page;
+  const sc = document.getElementById('ctl-scenario');
+  if (sc) sc.value = state.scenario;
+}
+function setPage(page){
+  state.page = page;
+  if (page !== 'weekly' && page !== 'child') state.parentTab = page;
+  state.kbIndex = -1;
+  state.weeklyDirty = false;
+  state.weeklyDraft = null;
+  if (page === 'weekly'){ state.weeklySel = 0; resetWeeklyDraft(); }
+  syncStudio();
+  renderApp();
+}
+function resetWeeklyDraft(){
+  const d = WEEK[state.weeklySel];
+  state.weeklyDraft = {mode:d.mode, min:d.mode === 'limit' ? d.min : 60};
+  state.weeklyDirty = false;
+}
+function updateWeeklyDirty(){
+  const d = WEEK[state.weeklySel], w = state.weeklyDraft;
+  if (!d || !w) return;
+  state.weeklyDirty = !(d.mode === w.mode && (w.mode === 'unlimited' || d.min === w.min));
+}
+
+/* ---------------- toast ---------------- */
+function toast(msg){
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.innerHTML = ic('check', 16) + '<span>' + msg + '</span>';
+  el.classList.add('on');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => el.classList.remove('on'), 2200);
+}
+
+/* ---------------- scaling ---------------- */
+function fitScreen(){
+  const screen = document.getElementById('screen');
+  if (!screen) return;
+  const s = screen.clientWidth / 1280;
+  screen.style.setProperty('--s', s.toFixed(5));
+  screen.dataset.scale = s.toFixed(3);
+}
+window.addEventListener('resize', fitScreen);
+if (window.ResizeObserver){
+  new ResizeObserver(fitScreen).observe(document.getElementById('screen'));
+}
+
+/* ---------------- QR generator (decorative, deterministic) ---------------- */
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function qrSVG(seed, n=25){
+  const rnd = mulberry32(seed), total = n + 4;
+  const r = (x,y,w,h) => '<rect x="'+(x+2)+'" y="'+(y+2)+'" width="'+w+'" height="'+h+'"/>';
+  const finder = (ox,oy) => r(ox,oy,7,1)+r(ox,oy+6,7,1)+r(ox+1,oy,1,5)+r(ox+5,oy,1,5)+r(ox+2,oy+2,3,1)+r(ox+2,oy+3,3,1)+r(ox+2,oy+4,3,1);
+  const inFinder = (x,y) => (x < 8 && y < 8) || (x >= n-8 && y < 8) || (x < 8 && y >= n-8);
+  let cells = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++){
+    if (inFinder(x,y)) continue;
+    if (rnd() < 0.46) cells += r(x,y,1,1);
+  }
+  const finders = finder(0,0) + finder(n-7,0) + finder(0,n-7);
+  return '<svg viewBox="0 0 '+total+' '+total+'" shape-rendering="crispEdges"><rect width="'+total+'" height="'+total+'" fill="#fff"/><g fill="#0B1020">'+cells+finders+'</g></svg>';
+}
+
+/* ---------------- app shell ---------------- */
+function headHTML(){
+  const d = getData();
+  const isChild = state.page === 'child';
+  const title = isChild ? '自律即自由' : '家长控制台';
+  const sub = isChild ? '合理安排时间，做自己时间的主人' : (PARENT_SUB[state.page] || '');
+  const fresh = d.fresh;
+  const modeChip = state.scenario === 'rest' ? {t:'护眼休息', c:'warn'} : state.scenario === 'bedtime' ? {t:'就寝中', c:'night'} : {t:'掌机模式', c:''};
+  return '<header class="nro-head '+(isChild ? '' : 'parent')+'">'
+    + '<div class="head-l"><div class="app-icon">'+ic('gamepad',28)+'</div><div><h1 class="h-title">'+title+'</h1><p class="h-sub">'+sub+'</p></div></div>'
+    + '<div class="head-r">'
+    + '<button class="lang-pill foc" data-act="lang">'+key('ZL')+ic('globe',15)+'<span>中 / EN</span></button>'
+    + '<div class="status-cap '+(fresh ? '' : 'stale')+'">'
+    + '<span class="cap-time">'+d.clock+'</span><span class="cap-date">'+d.dateLabel+'</span>'
+    + '<span class="cap-chip">周计划</span><span class="cap-chip '+modeChip.c+'">'+modeChip.t+'</span>'
+    + '<span class="cap-fresh"><i class="dot '+(fresh ? 'ok' : 'warn')+'"></i>'+(fresh ? '刚刚刷新' : '2 分钟前刷新')+'</span>'
+    + '</div>'
+    + '<button class="refresh-btn foc '+(fresh ? '' : 'pulse')+'" data-act="refresh" title="刷新">'+ic('refresh',19)+'</button>'
+    + '</div></header>';
+}
+function tabbarHTML(){
+  const tabs = TABS.map(t => '<button class="tab foc '+(state.parentTab === t.id ? 'on' : '')+'" data-act="tab" data-t="'+t.id+'">'+t.label+'</button>').join('');
+  return '<div class="tabbar"><button class="shoulder foc" data-act="tab-prev">L</button><div class="tabs">'+tabs+'</div><button class="shoulder foc" data-act="tab-next">R</button></div>';
+}
+function footHTML(){
+  const p = state.page;
+  const hint = (k, label) => '<span class="hint">'+key(k)+'<span>'+label+'</span></span>';
+  if (p === 'child'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('A','选择')+hint('X','快捷')+'</div>'
+      + '<div class="ft-mid">'+ic('refresh',14)+' 状态会在后台自动同步</div>'
+      + '<div class="ft-g">'+hint('B','退出')+hint('Y','刷新')+'</div></footer>';
+  }
+  if (p === 'today'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('L','上一页')+hint('R','下一页')+hint('B','返回孩子页')+hint('Y','刷新')+'</div>'
+      + '<div class="ft-g"><button class="ft-btn foc" data-act="details">'+key('+')+'今日安排详情</button><button class="ft-btn foc" data-act="rules">'+key('-')+'限时规则</button></div></footer>';
+  }
+  if (p === 'plan'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('L','上一页')+hint('R','下一页')+hint('B','返回孩子页')+hint('Y','刷新')+'</div>'
+      + '<div class="ft-g"><span class="hint">'+key('A')+'<span>打开规则</span></span></div></footer>';
+  }
+  if (p === 'weekly'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('ZL','放弃')+hint('+','保存')+hint('B','返回时间计划')+'</div>'
+      + '<div class="ft-g">'+hint('Y','刷新')+'</div></footer>';
+  }
+  if (p === 'grant'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('B','返回孩子页')+hint('Y','刷新')+'</div>'
+      + '<div class="ft-mid">'+ic('shield',14)+' 离开本页立即清除内存中的二维码与加时码</div>'
+      + '<div class="ft-g">'+hint('A','选择模式')+'</div></footer>';
+  }
+  if (p === 'settings'){
+    return '<footer class="nro-foot"><div class="ft-g">'+hint('B','返回孩子页')+hint('A','打开')+hint('X','快速切换')+hint('Y','刷新')+'</div>'
+      + '<div class="ft-mid">'+ic('shield',14)+' 外观与偏好修改会即时保存到本机</div></footer>';
+  }
+  return '<footer class="nro-foot"><div class="ft-g">'+hint('B','返回孩子页')+hint('A','打开')+hint('Y','刷新')+'</div>'
+    + '<div class="ft-mid">'+ic('shield',14)+' 只读体检不会修改任何系统设置</div></footer>';
+}
+function pageHTML(){
+  switch (state.page){
+    case 'child': return childHTML();
+    case 'today': return todayHTML();
+    case 'plan': return planHTML();
+    case 'weekly': return weeklyHTML();
+    case 'grant': return grantHTML();
+    case 'settings': return settingsHTML();
+    case 'support': return supportHTML();
+  }
+  return '';
+}
+function renderApp(){
+  const nro = document.getElementById('nro');
+  const isParent = state.page !== 'child';
+  const showTabs = isParent && state.page !== 'weekly';
+  let html = headHTML();
+  if (showTabs) html += tabbarHTML();
+  html += '<main class="nro-main'+(isParent ? ' no-pad' : '')+'">'+pageHTML()+'</main>';
+  html += footHTML();
+  html += '<div class="modal-layer'+(state.modal ? ' on' : '')+'" id="modalLayer">'+(state.modal ? modalHTML() : '')+'</div>';
+  html += '<div class="toast" id="toast"></div>';
+  nro.innerHTML = html;
+  nro.classList.toggle('kb', state.deviceActive);
+  if (state.deviceActive && state.kbIndex >= 0) applyKbFocus();
+  fitScreen();
+}
+
+/* ---------------- child page ---------------- */
+function timelineHTML(d){
+  if (state.scenario === 'bedtime'){
+    return '<div class="hero-tl"><div class="tl-head"><span>就寝时段</span><span class="tl-leg"><i class="lg night"></i>就寝中</span></div>'
+      + '<div class="tl-track"><div class="seg night" style="flex:1">就寝中 · 21:00 – 07:00</div></div>'
+      + '<div class="tl-labels"><span>21:00 就寝开始</span><span>21:18 现在</span><span>07:00 明天可玩</span></div></div>';
+  }
+  if (d.remain <= 0){
+    return '<div class="hero-tl"><div class="tl-head"><span>今日额度</span><span class="tl-leg"><i class="lg play"></i>已使用</span></div>'
+      + '<div class="tl-track"><div class="seg play" style="flex:1">今日额度已全部使用 · '+d.total+' 分钟</div></div>'
+      + '<div class="tl-labels"><span>00:00</span><span>额度已用完</span><span>24:00</span></div></div>';
+  }
+  const segs = d.tl.segs.map(s => s.type === 'rest'
+    ? '<div class="seg rest" style="flex:'+s.mins+' 1 0">休 '+s.mins+'分</div>'
+    : '<div class="seg play" style="flex:'+s.mins+' 1 0">玩 '+s.mins+'分</div>').join('');
+  return '<div class="hero-tl"><div class="tl-head"><span>从现在起 · 持续使用推演</span>'
+    + '<span class="tl-leg"><i class="lg play"></i>游玩<i class="lg rest"></i>护眼休息</span></div>'
+    + '<div class="tl-track">'+segs+'</div>'
+    + '<div class="tl-labels"><span>08:16 现在</span><span>'+fmt(d.tl.stop)+' 停用</span></div></div>';
+}
+function ringHTML(d){
+  if (d.ringIcon === 'moon'){
+    return '<div class="hero-ring"><svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="62" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="12" stroke-dasharray="4 9" stroke-linecap="round"/></svg>'
+      + '<div class="ring-center">'+ic('moon',34)+'<span>'+d.ringLabel+'</span></div></div>';
+  }
+  const r = 62, c = 2 * Math.PI * r;
+  const off = c * (1 - Math.max(0, Math.min(100, d.ringPct)) / 100);
+  return '<div class="hero-ring"><svg viewBox="0 0 160 160">'
+    + '<circle cx="80" cy="80" r="'+r+'" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="12"/>'
+    + '<circle cx="80" cy="80" r="'+r+'" fill="none" stroke="url(#ringGrad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'" transform="rotate(-90 80 80)"/>'
+    + '<defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="var(--hero-glow-1)"/></linearGradient></defs>'
+    + '</svg><div class="ring-center"><b>'+d.ringBig+'</b><span>'+d.ringLabel+'</span></div></div>';
+}
+function childDayHTML(d, i){
+  const isToday = i === 0, un = d.mode === 'unlimited';
+  let bar = '', sub = un ? '不限时' : '限时';
+  if (isToday){
+    const g = getData();
+    const total = g.total, played = g.played, remain = Math.max(0, g.remain);
+    bar = '<i style="width:'+(played/total*100).toFixed(1)+'%;background:var(--accent)"></i><i style="width:'+(remain/total*100).toFixed(1)+'%;background:var(--accent-border)"></i>';
+    sub = '已玩 '+played+' · 剩 '+remain;
+  } else if (un){
+    bar = '<i style="width:100%;background:var(--success)"></i>';
+  } else {
+    bar = '<i style="width:'+Math.min(100, d.min/180*100)+'%;background:var(--accent)"></i>';
+  }
+  const val = un ? '<div class="dv un">不限时</div>' : '<div class="dv">'+d.min+'<small>分</small></div>';
+  return '<div class="day foc '+(isToday ? 'today ' : '')+(un ? 'wknd ' : '')+(state.selectedDay === i ? 'sel' : '')+'" data-act="sel-day" data-i="'+i+'">'
+    + '<div class="dw">'+(isToday ? '今天' : d.wd)+'</div><div class="dd">'+d.date+'</div>'+val
+    + '<div class="bar">'+bar+'</div><div class="ds">'+sub+'</div></div>';
+}
+function childHTML(){
+  const d = getData();
+  const toneCls = d.tone === 'ok' ? 't-ok' : d.tone === 'warn' ? 't-warn' : d.tone === 'danger' ? 't-danger' : 't-night';
+  const daySel = WEEK[state.selectedDay];
+  const note = state.selectedDay === 0
+    ? '周计划基准 · 每日 60 分'
+    : '已选 '+daySel.wd+' '+daySel.date+' · '+(daySel.mode === 'unlimited' ? '不限时' : daySel.min+' 分钟');
+  const days = WEEK.map((x,i) => childDayHTML(x,i)).join('');
+  const guards = [
+    {ic:'eye', tile:'mint', t:'护眼休息', s:'每玩 20 分 · 休息 5 分', p:d.eyePill, act:'guard-eye'},
+    {ic:'moon', tile:'violet', t:'就寝时间', s:'21:00 – 次日 07:00', p:d.bedPill, act:'guard-bed'},
+    {ic:'tv', tile:'sky', t:'电视模式', s:'掌机模式 · 不限额', p:d.tvPill, act:'guard-tv'}
+  ].map(g => '<div class="g-row foc" data-act="'+g.act+'"><div class="tile '+g.tile+'">'+ic(g.ic,20)+'</div>'
+    + '<div class="g-info"><div class="g-title">'+g.t+'</div><div class="g-sub">'+g.s+'</div></div>'+pill(g.p.t,g.p.k)+'</div>').join('');
+
+  const grantCls = !d.canGrant ? 'act ghost dis' : (d.remain <= 0 ? 'act primary glow' : 'act primary');
+  const grantSub = !d.canGrant
+    ? (state.scenario === 'bedtime' ? '就寝时段无法使用加时码' : '护眼休息中，先休息一下吧')
+    : (d.remain <= 0 ? '输入 8 位加时码，立即恢复今日额度' : '用 8 位加时码增加今日额度');
+  const bufferCls = 'act ok '+(d.canBuffer && !state.bufferClaimed ? 'foc' : 'dis');
+  const bufferSub = !d.canBuffer ? '护眼休息中暂时无法领取'
+    : (state.bufferClaimed ? '今日已领取 +10 分钟' : '每日一次 · 今日可领 +10 分钟');
+
+  const hero = '<div class="hero '+toneCls+'">'
+    + '<div class="hero-glow g1"></div><div class="hero-glow g2"></div>'
+    + '<div class="hero-top"><span class="hero-status"><i class="dot"></i>'+d.status+'</span>'
+    + '<span class="hero-tag">'+(state.scenario === 'stale' ? '上次确认数据 · 待刷新' : '连续使用推演 · 已保存规则')+'</span></div>'
+    + '<div class="hero-body"><div class="hero-main">'
+    + '<div class="hero-over">'+d.over+'</div>'
+    + '<div class="hero-num"><span class="num">'+d.big+'</span><span class="unit">'+d.unit+'</span></div>'
+    + '<div class="hero-sub">'+ic('sparkle',14)+'<span>'+d.sub+'</span></div>'
+    + '<div class="hero-stats"><div><span>今日总额</span><b>'+d.total+' 分钟</b></div><div><span>已玩</span><b>'+d.played+' 分钟</b></div><div><span>今日剩余</span><b>'+d.remain+' 分钟</b></div></div>'
+    + '</div>'+ringHTML(d)+'</div>'+timelineHTML(d)+'</div>';
+
+  return '<div class="child-grid"><div class="child-left">'+hero
+    + '<div class="card week-card"><div class="card-head"><div class="card-title">'+ic('calendar',18)+'未来 7 天计划</div>'
+    + '<div class="card-note">'+ic('info',13)+'<span>'+note+'</span></div></div>'
+    + '<div class="week-grid">'+days+'</div></div></div>'
+    + '<aside class="child-right">'
+    + '<div class="card guard-card"><div class="card-head"><div class="card-title">'+ic('shield',18)+'今日守护</div><div class="card-note">独立生效</div></div>'
+    + '<div class="guard-list">'+guards+'</div></div>'
+    + '<div class="acts">'
+    + '<button class="'+grantCls+' foc" style="height:66px" data-act="open-grant"><span class="a-ic">'+ic('key',20)+'</span>'
+    + '<span class="a-tx"><span class="a-title">输入加时码</span><span class="a-sub">'+grantSub+'</span></span>'+key('A')+'</button>'
+    + '<button class="'+bufferCls+'" style="height:62px" data-act="buffer"><span class="a-ic">'+ic('gift',20)+'</span>'
+    + '<span class="a-tx"><span class="a-title">领取自主缓冲</span><span class="a-sub">'+bufferSub+'</span></span>'+pill(state.bufferClaimed ? '已领取' : '+10 分','ok')+'</button>'
+    + '<button class="act foc" style="height:54px" data-act="details"><span class="a-ic tile sky" style="width:34px;height:34px">'+ic('chart',18)+'</span>'
+    + '<span class="a-tx"><span class="a-title">使用详情</span></span>'+ic('chev',18,'chev')+'</button>'
+    + '<button class="act ghost foc" style="height:54px" data-act="parent"><span class="a-ic" style="background:var(--surface-2);width:34px;height:34px">'+ic('lock',18)+'</span>'
+    + '<span class="a-tx"><span class="a-title">家长区</span></span>'+ic('chev',18,'chev')+'</button>'
+    + '</div></aside></div>';
+}
+
+/* ---------------- parent: today ---------------- */
+function todayHTML(){
+  const d = getData();
+  const toneCls = d.tone === 'ok' ? 't-ok' : d.tone === 'warn' ? 't-warn' : d.tone === 'danger' ? 't-danger' : 't-night';
+  const shortNote = state.scenario === 'rest' ? '休息结束后继续'
+    : state.scenario === 'bedtime' ? '21:00–07:00 就寝'
+    : state.scenario === 'exhausted' || d.remain <= 0 ? '今天玩够啦'
+    : state.scenario === 'stale' ? '数据待确认'
+    : '预计 '+fmt(d.stop)+' 用完';
+  const pct = d.total > 0 ? d.played / d.total * 100 : 0;
+  const remainColor = d.remain <= 0 ? 'var(--danger)' : 'var(--accent)';
+  const guards = [
+    {ic:'eye', tile:'mint', t:'护眼休息', s:'每玩 20 分 · 休息 5 分', p:d.eyePill, plan:'eye'},
+    {ic:'moon', tile:'violet', t:'禁玩时段', s:'就寝 21:00–07:00 · 上课未设置', p:d.bedPill, plan:'bedtime'},
+    {ic:'tv', tile:'sky', t:'电视模式', s:'未开启 · 掌机与电视自由使用', p:d.tvPill, plan:'tv'}
+  ].map(g => '<div class="g-row foc" data-act="goto-plan" data-plan="'+g.plan+'"><div class="tile '+g.tile+'">'+ic(g.ic,20)+'</div>'
+    + '<div class="g-info"><div class="g-title">'+g.t+'</div><div class="g-sub">'+g.s+'</div></div>'+pill(g.p.t,g.p.k)+'</div>').join('');
+
+  const chips = [15,30,60].map(v => {
+    const after = d.remain + v;
+    return '<button class="qa-chip foc" data-act="quick-add" data-v="'+v+'">+'+v+' 分 <small>→ '+after+'</small></button>';
+  }).join('') + '<button class="qa-chip acc foc" data-act="quick-custom">自定义 <small>…</small></button>';
+
+  const mini = [
+    {k:'set-quota', tile:'sky', ic:'sliders', t:'设置今日额度', s:'当前由周计划生效', p:'未设置', cls:'acc'},
+    {k:'unlimited', tile:'gray', ic:'infinity', t:'今日不限时', s:'仅今天不限时；就寝照常', p:'未启用', cls:'off'},
+    {k:'clear-today', tile:'gray', ic:'eraser', t:'清除今日调整', s:'今天没有单独额度调整', p:'无调整', cls:'off'}
+  ].map(m => '<button class="mini-act foc '+m.cls+'" data-act="mini" data-k="'+m.k+'"><span class="ma-top"><span class="tile '+m.tile+'">'+ic(m.ic,17)+'</span>'+pill(m.p,'off')+'</span>'
+    + '<span class="ma-title">'+m.t+'</span><span class="ma-sub">'+m.s+'</span></button>').join('');
+
+  const bufferPill = state.bufferClaimed ? pill('已领取','ok') : pill('可领取','ok');
+  const others = [
+    {act:'other-rest', cls:'dis', tile:'amber', ic:'eye', t:'跳过本次休息', s:'护眼休息中才可跳过', p:pill('未在休息','off')},
+    {act:'other-bed', cls:'dis', tile:'violet', ic:'moon', t:'跳过本次就寝', s:'就寝生效中才可跳过', p:pill('未就寝','off')},
+    {act:'buffer', cls:'ok foc', tile:'mint', ic:'gift', t:'自主缓冲', s:state.bufferClaimed ? '今日已领取 +10 分钟' : '今日可领取 +10 分钟', p:bufferPill},
+    {act:'other-tv', cls:'dis', tile:'sky', ic:'tv', t:'今日解除电视模式限制', s:'电视模式规则未开启', p:pill('未启用','off')}
+  ].map(o => '<div class="o-act '+o.cls+'" '+(o.cls.indexOf('foc') >= 0 ? 'data-act="'+o.act+'"' : 'data-act="'+o.act+'"')+'><div class="tile '+o.tile+'">'+ic(o.ic,18)+'</div>'
+    + '<div class="oa-tx"><div class="oa-title">'+o.t+'</div><div class="oa-sub">'+o.s+'</div></div>'+o.p+'</div>').join('');
+
+  return '<div class="parent-grid today-grid">'
+    + '<div class="today-left">'
+    + '<div class="hero-sm '+toneCls+'"><div class="hero-glow g1"></div><div class="hero-glow g2"></div>'
+    + '<div class="hs-l"><div class="hs-status"><i class="dot"></i>'+d.status+'</div><div class="hs-over">'+d.over+'</div>'
+    + '<div class="hs-num"><b>'+d.big+'</b><span>'+d.unit+'</span></div></div>'
+    + '<div class="hs-r"><div class="hs-note">'+shortNote+'</div><div class="hs-chips"><span class="hs-chip">已玩 '+d.played+' 分</span><span class="hs-chip">总额 '+d.total+' 分</span></div></div></div>'
+    + '<div class="card bal-card"><div class="bal-top"><div class="bal-title">'+ic('timer',15)+'今日总余额</div>'+pill('周计划','acc')+'</div>'
+    + '<div class="bal-val"><b style="color:'+remainColor+'">'+d.remain+'</b><span>分钟</span><em>已玩 '+d.played+' / 总额 '+d.total+'</em></div>'
+    + '<div><div class="bal-bar"><i style="width:'+pct.toFixed(1)+'%;background:var(--accent)"></i><i style="width:'+Math.max(0,100-pct).toFixed(1)+'%;background:var(--accent-border)"></i></div>'
+    + '<div class="bal-foot"><span>已玩 '+d.played+' 分钟</span><span>剩余 '+d.remain+' 分钟</span></div></div></div>'
+    + '<div class="card guard-card"><div class="card-head"><div class="card-title">'+ic('shield',18)+'今日守护</div><div class="card-note">按 A 打开对应规则</div></div>'
+    + '<div class="guard-list">'+guards+'</div></div>'
+    + '</div>'
+    + '<div class="today-right">'
+    + '<div class="card quick-card"><div class="q-head"><div class="tile sky">'+ic('bolt',18)+'</div>'
+    + '<div class="q-tx"><div class="q-title">快速加时</div><div class="q-sub">仅对今天生效 · 明天恢复周计划</div></div>'
+    + '<span class="card-note">今日剩余 '+d.remain+' 分</span></div>'
+    + '<div class="qa-row">'+chips+'</div></div>'
+    + '<div class="three-acts">'+mini+'</div>'
+    + '<div class="card other-card"><div class="card-head"><div class="card-title" style="font-size:15px">'+ic('sliders',17)+'其他今日操作</div>'
+    + '<div class="card-note">就寝、护眼与电视模式独立限制</div></div>'
+    + '<div class="other-grid">'+others+'</div></div>'
+    + '</div></div>';
+}
+
+/* ---------------- parent: plan hub ---------------- */
+function planHTML(){
+  const d = getData();
+  const rules = [
+    {r:'weekly', ic:'calendar', tile:'sky', t:'每周计划', p:['已开启','ok'], s:'周一至周五 60–120 分 · 周末不限时', f:'今日 '+d.total+' 分钟', go:true, feat:true},
+    {r:'holiday', ic:'book', tile:'mint', t:'地区节假日', p:['已开启','ok'], s:'2026 法定节假日 · 最近：元旦 1/1', f:'自动调整假期额度', go:true},
+    {r:'bedtime', ic:'moon', tile:'violet', t:'就寝时间', p:['已开启','ok'], s:'每天 21:00 – 次日 07:00', f:'今晚 21:00 开始', go:true},
+    {r:'eye', ic:'eye', tile:'mint', t:'护眼休息', p:['已开启','ok'], s:'每玩 20 分钟 · 休息 5 分钟', f:'今日已休息 0 次', go:true},
+    {r:'tv', ic:'tv', tile:'amber', t:'电视模式规则', p:['未开启','off'], s:'掌机与电视均可自由使用', f:'未设置非电视额度', go:true},
+    {r:'buffer', ic:'gift', tile:'sky', t:'自主缓冲', p:['已开启','ok'], s:'每日可领取 1 次 · 每次 +10 分钟', f:'今日尚未领取', go:true}
+  ].map(x => '<button class="rule-card foc '+(x.feat ? 'feature' : '')+'" data-act="rule-open" data-r="'+x.r+'">'
+    + '<div class="rc-top"><div class="tile '+x.tile+'">'+ic(x.ic,20)+'</div>'+pill(x.p[0],x.p[1])+'</div>'
+    + '<div class="rc-title">'+x.t+'</div><div class="rc-sub">'+x.s+'</div>'
+    + '<div class="rc-foot"><span>'+x.f+'</span><span class="go">打开'+ic('chev',13)+'</span></div></button>').join('');
+  const maxH = 120;
+  const spark = WEEK.map((x,i) => {
+    const un = x.mode === 'unlimited';
+    const h = un ? 100 : Math.round(34 + x.min / maxH * 54);
+    return '<div class="sb '+(i === 0 ? 'today ' : '')+(un ? 'un' : '')+'"><i style="height:'+h+'%"></i><span>'+x.date.slice(3)+'</span></div>';
+  }).join('');
+  return '<div class="parent-grid plan-grid"><div class="rules-grid">'+rules+'</div>'
+    + '<aside class="plan-side">'
+    + '<div class="card"><div class="card-head"><div class="card-title" style="font-size:15px">'+ic('chart',17)+'今日安排总览</div>'+pill('刚刚刷新','ok')+'</div>'
+    + '<div class="mini-kv"><span>'+ic('timer',14)+'今日总额</span><b>'+d.total+' 分钟</b></div>'
+    + '<div class="mini-kv"><span>'+ic('bolt',14)+'当前剩余</span><b>'+d.remain+' 分钟</b></div>'
+    + '<div class="mini-kv"><span>'+ic('eye',14)+'护眼休息</span><b>20 / 5 分</b></div>'
+    + '<div class="mini-kv"><span>'+ic('moon',14)+'就寝时间</span><b>21:00</b></div></div>'
+    + '<div class="card" style="flex:1;min-height:0"><div class="card-head"><div class="card-title" style="font-size:15px">'+ic('calendar',17)+'未来 7 天</div><span class="card-note">周计划基准</span></div>'
+    + '<div class="spark">'+spark+'</div>'
+    + '<div class="plan-tip">'+ic('info',14)+'<span>今日由每周计划核定 '+d.total+' 分钟；护眼与就寝规则独立生效，不受额度调整影响。</span></div></div>'
+    + '</aside></div>';
+}
+
+/* ---------------- parent: weekly plan ---------------- */
+function weeklyHTML(){
+  const idx = state.weeklySel, w = state.weeklyDraft || {mode:'limit', min:60};
+  const saved = WEEK[idx];
+  const draftMin = w.mode === 'limit' ? w.min : 0;
+  const draftTotal = weekTotal() - (saved.mode === 'limit' ? saved.min : 0) + draftMin;
+  const draftLimitDays = weekLimitDays() - (saved.mode === 'limit' ? 1 : 0) + (w.mode === 'limit' ? 1 : 0);
+  const draftUnlimitedDays = 7 - draftLimitDays;
+  const avg = Math.round(draftTotal / 7);
+  const days = WEEK.map((d,i) => {
+    const isSel = i === idx, isToday = i === 0, un = d.mode === 'unlimited';
+    const val = un ? '<div class="dv un">不限时</div>' : '<div class="dv">'+d.min+'<small>分</small></div>';
+    return '<div class="day foc '+(isToday ? 'today ' : '')+(un ? 'wknd ' : '')+(isSel ? 'sel' : '')+'" data-act="wk-day" data-i="'+i+'">'
+      + '<div class="dw">'+(isToday ? '今天' : d.wd)+'</div><div class="dd">'+d.date+'</div>'+val
+      + '<div class="ds">'+(un ? '不限时' : '限时')+'</div></div>';
+  }).join('');
+  const presets = [30,60,90,120,180].map(v => '<button class="preset foc '+(w.mode === 'limit' && w.min === v ? 'on' : '')+'" data-act="wk-preset" data-v="'+v+'">'+v+' 分</button>').join('');
+  const draftPill = state.weeklyDirty ? pill('草稿未保存','warn') : pill('已保存 · 与周计划一致','ok');
+  const oldToday = saved.mode === 'limit' ? saved.min + ' 分' : '不限时';
+  const newToday = w.mode === 'limit' ? w.min + ' 分' : '不限时';
+  const changed = saved.mode === 'limit' ? saved.min : 0;
+  const scalePct = w.mode === 'unlimited' ? 100 : Math.max(0, Math.min(100, (w.min - 15) / 285 * 100));
+  const ticks = [15,60,120,180,240,300].map(v => {
+    const left = (v - 15) / 285 * 100;
+    const tr = v === 15 ? ';transform:none' : v === 300 ? ';transform:translateX(-100%)' : '';
+    return '<span style="left:'+left.toFixed(1)+'%'+tr+'">'+v+'</span>';
+  }).join('');
+  const valBox = w.mode === 'unlimited'
+    ? '<div class="step-val" style="min-width:176px"><b style="font-size:26px;letter-spacing:0">不限时</b></div>'
+    : '<div class="step-val"><b>'+w.min+'</b><span>分钟</span></div>';
+  return '<div class="weekly-wrap">'
+    + '<div class="wk-top"><div class="crumb"><button class="foc" data-act="wk-back">'+ic('back',14)+'时间计划</button><span>/</span><b>每周计划</b></div>'+draftPill+'</div>'
+    + '<div class="wk-days">'+days+'</div>'
+    + '<div class="wk-bottom">'
+    + '<div class="card editor"><div class="ed-head"><div class="ed-title">'+saved.wd+' '+saved.date+(idx === 0 ? pill('今天','acc') : '')+'</div>'
+    + '<div class="seg-ctl"><button class="foc '+(w.mode === 'limit' ? 'on' : '')+'" data-act="wk-mode" data-v="limit">限时</button><button class="foc '+(w.mode === 'unlimited' ? 'on' : '')+'" data-act="wk-mode" data-v="unlimited">不限时</button></div></div>'
+    + '<div class="ed-main"><div class="stepper"><button class="step-btn foc" data-act="wk-minus">'+ic('minus',20)+'</button>'+valBox
+    + '<button class="step-btn foc" data-act="wk-plus">'+ic('plus',20)+'</button></div>'
+    + '<div class="ed-right"><div class="presets">'+presets+'</div>'
+    + '<div class="ed-scale"><div class="scale-track '+(w.mode === 'unlimited' ? 'un' : '')+'"><i style="width:'+scalePct.toFixed(1)+'%"></i><span class="scale-knob" style="left:'+scalePct.toFixed(1)+'%"></span></div>'
+    + '<div class="scale-ticks">'+ticks+'</div></div></div></div>'
+    + '<div class="ed-foot"><div class="ed-note">'+ic('info',13)+'<span>草稿只保存在本页；按 + 保存后对孩子端生效</span></div>'
+    + '<div class="ed-btns"><button class="btn ghost foc" data-act="wk-discard">'+key('ZL')+'放弃</button><button class="btn primary foc" data-act="wk-save">'+key('+')+'保存</button></div></div></div>'
+    + '<div class="card impact"><h3>'+ic('sparkle',17)+'保存后影响</h3>'
+    + '<div class="imp-row"><span>选中日额度</span><b><em>'+oldToday+'</em><span class="arrow">→</span>'+newToday+'</b></div>'
+    + '<div class="imp-row"><span>本周限时总时长</span><b><em>'+weekTotal()+' 分</em><span class="arrow">→</span>'+draftTotal+' 分</b></div>'
+    + '<div class="imp-stats"><div class="imp-stat"><b>'+draftLimitDays+'</b><span>限时天数</span></div><div class="imp-stat"><b>'+draftUnlimitedDays+'</b><span>不限时天数</span></div><div class="imp-stat"><b>'+avg+'</b><span>日均分钟</span></div></div>'
+    + '<div class="note-box acc" style="margin-top:auto">'+ic('info',14)+'<span>护眼休息与就寝规则独立于每周计划，不会被本页修改。</span></div></div>'
+    + '</div></div>';
+}
+
+/* ---------------- parent: offline grant ---------------- */
+function grantHTML(){
+  const modes = [
+    {m:'qr', ic:'scan', t:'扫码配对', badge:'默认 · 防窥遮罩', s:'家长网页生成，主机扫码确认'},
+    {m:'file', ic:'file', t:'文件配对', badge:'无需联网', s:'导出配置到 SD 卡，再用离线网页发码'},
+    {m:'local', ic:'code', t:'本机直接生成', badge:'最快', s:'直接选择时长并生成 8 位加时码'}
+  ].map(x => '<button class="mode-card foc '+(state.grantMode === x.m ? 'on' : '')+'" data-act="grant-mode" data-m="'+x.m+'">'
+    + '<div class="tile '+(state.grantMode === x.m ? '' : 'sky')+'">'+ic(x.ic,20)+'</div>'
+    + '<div class="mc-tx"><div class="mc-title">'+x.t+pill(x.badge, state.grantMode === x.m ? 'acc' : 'off')+'</div><div class="mc-sub">'+x.s+'</div></div>'
+    + '<div class="mc-radio"></div></button>').join('');
+
+  let wb = '';
+  if (state.grantMode === 'qr'){
+    wb = '<div class="wb-head"><div class="wb-title"><div class="tile sky">'+ic('scan',20)+'</div><div><h3>扫码配对</h3><p>家长网页扫码 · 二维码 60 秒内有效</p></div></div>'+pill(state.grantReveal ? '二维码已显示' : '防窥遮罩已开启', state.grantReveal ? 'warn' : 'acc')+'</div>'
+      + '<div class="wb-body"><div class="qr-panel">'
+      + '<div class="qr-box '+(state.grantReveal ? 'revealed' : '')+'">'+qrSVG(20261215)+'<div class="qr-mask">'+ic('lock',26)+'<b>防窥遮罩已开启</b><span>仅本人查看时再显示</span></div></div>'
+      + '<button class="btn sm foc" data-act="grant-reveal">'+(state.grantReveal ? ic('eye',14)+'隐藏二维码' : ic('eye',14)+'显示二维码')+'</button>'
+      + '<div class="qr-cap">'+ic('shield',13)+' 离开本页立即清除内存二维码</div></div>'
+      + '<div class="wb-side">'
+      + '<div class="step-row"><span class="step-num">1</span><div class="step-tx"><b>家长网页选择「扫码配对」</b><span>在同一局域网打开 PlayWise 家长网页</span></div></div>'
+      + '<div class="step-row"><span class="step-num">2</span><div class="step-tx"><b>扫描二维码并确认主机</b><span>核对主机名称与孩子信息后确认</span></div></div>'
+      + '<div class="step-row"><span class="step-num">3</span><div class="step-tx"><b>生成 8 位加时码</b><span>交给孩子在「输入加时码」中使用</span></div></div>'
+      + '<div class="addr-box">'+ic('globe',15)+'<code>https://playwise.local/grant</code>'+ic('copy',15)+'</div>'
+      + '<div class="warn-box">'+ic('info',15)+'<span>二维码等同于加时权限，请勿在公共场合长时间展示；离开本页会立即清除。</span></div>'
+      + '</div></div>';
+  } else if (state.grantMode === 'file'){
+    wb = '<div class="wb-head"><div class="wb-title"><div class="tile sky">'+ic('file',20)+'</div><div><h3>文件配对</h3><p>导出配置到 SD 卡，再用离线发码网页生成</p></div></div>'+pill('无需联网','ok')+'</div>'
+      + '<div class="wb-body"><div class="file-grid">'
+      + '<div class="file-card"><h4>'+ic('file',16)+'导出到主机存储</h4>'
+      + '<button class="btn primary foc" data-act="grant-export" style="align-self:flex-start">'+ic('copy',16)+'导出配置文件</button>'
+      + '<div class="file-path">sdmc:/switch/playwise/parent-import.json</div>'
+      + '<div class="file-note">点击后会同时写入主机配对配置与单文件离线发码网页 <b>playwise-offline.html</b>，两者位于同一目录。</div>'
+      + '<div class="note-box">'+ic('info',14)+'<span>导出文件包含配对凭据，请勿通过聊天工具转发给他人。</span></div></div>'
+      + '<div class="file-card"><h4>'+ic('qr',16)+'离线发码网页</h4>'
+      + '<div class="mini-qr"><div class="qr-box">'+qrSVG(771204)+'</div><div><div class="src-toggle"><button class="foc '+(state.grantSource === 'github' ? 'on' : '')+'" data-act="grant-source" data-v="github">GitHub</button><button class="foc '+(state.grantSource === 'gitee' ? 'on' : '')+'" data-act="grant-source" data-v="gitee">Gitee</button></div>'
+      + '<div class="file-note" style="margin-top:7px">扫码下载单文件网页，浏览器打开后选择「文件配对」导入配置。</div></div></div>'
+      + '<div class="file-note">下载页首屏仅显示离线网页标题与主下载按钮，适合保存在手机主屏幕。</div></div>'
+      + '</div></div>';
+  } else {
+    const durs = [15,30,45,60,120].map(v => '<button class="dur-chip foc '+(state.grantDuration === v ? 'on' : '')+'" data-act="grant-dur" data-v="'+v+'">'+v+' 分钟</button>').join('');
+    const result = state.grantCode
+      ? '<div class="code-box"><div class="code-big">'+state.grantCode+'</div><div class="code-note">面额 '+state.grantDuration+' 分钟 · 有效期 15 分钟<br>仅可使用一次 · 不消耗自主缓冲</div></div>'
+      : '<div class="code-empty">尚未生成 · 选择时长后点击「生成加时码」</div>';
+    wb = '<div class="wb-head"><div class="wb-title"><div class="tile sky">'+ic('code',20)+'</div><div><h3>本机直接生成</h3><p>不联网 · 不扫码 · 立即得到 8 位加时码</p></div></div>'+pill('无需联网','ok')+'</div>'
+      + '<div class="wb-body"><div class="local-wrap">'
+      + '<div><div class="t-opt-label">选择加时面额</div><div class="dur-row">'+durs+'</div></div>'
+      + '<div class="gen-row"><button class="btn primary foc" data-act="grant-gen">'+ic('bolt',17)+'生成加时码</button>'
+      + '<span class="card-note">每次生成都会替换上一个未使用的加时码</span></div>'
+      + result
+      + '<div class="note-box warn" style="margin-top:auto">'+ic('info',14)+'<span>加时码只增加今日总额度，不会解除就寝、护眼或电视模式限制。</span></div>'
+      + '</div></div>';
+  }
+
+  return '<div class="parent-grid grant-grid">'
+    + '<div class="grant-left">'+modes
+    + '<div class="grant-bottom">'
+    + '<button class="card gb-card foc" data-act="usage"><div class="tile mint">'+ic('history',18)+'</div><h4>使用记录</h4><p>今日 2 次兑换<br>共 +30 分钟</p><span class="go">查看记录'+ic('chev',13)+'</span></button>'
+    + '<button class="card gb-card foc" data-act="gen-settings"><div class="tile violet">'+ic('sliders',18)+'</div><h4>生成设置</h4><p>面额 15–120 分<br>有效期 15 分钟</p><span class="go">查看设置'+ic('chev',13)+'</span></button>'
+    + '</div></div>'
+    + '<div class="card workbench">'+wb+'</div></div>';
+}
+
+/* ---------------- parent: settings ---------------- */
+function settingsHTML(){
+  const sw = state.style === 'aurora' ? '#3B58D8' : state.style === 'mint' ? '#0B7A68' : '#6D3FD1';
+  const cards = [
+    {k:'theme', tile:'sky', ic:'drop', t:'外观主题', p:'切换明暗与配色风格，立即在设备上预览。', val:'<span class="dots"><i style="background:#3B58D8"></i><i style="background:#0B7A68"></i><i style="background:#6D3FD1"></i></span>'+STYLE_NAMES[state.style]+' · '+MODE_NAMES[state.mode]},
+    {k:'language', tile:'mint', ic:'globe', t:'界面语言', p:'简体中文 / 繁體中文 / English，三语完整翻译。', val:'简体中文'},
+    {k:'shortcut', tile:'violet', ic:'bolt', t:'家长区快捷键', p:'设置进入家长区的前缀组合与触发方式。', val:key('L')+key('R')},
+    {k:'album', tile:'amber', ic:'shield', t:'相册防绕过', p:'阻止通过相册启动 hbmenu 绕过游玩限制。', val:pill('已开启','ok')},
+    {k:'activity', tile:'mint', ic:'history', t:'家庭活动记录', p:'查看加时、规则调整与保护事件。', val:'本周 12 条'},
+    {k:'lan', tile:'sky', ic:'wifi', t:'局域网远程管控', p:'在手机浏览器查看看板并管理规则。', val:pill('未开启','off')}
+  ].map(c => '<button class="set-card foc" data-act="set-card" data-k="'+c.k+'"><div class="sc-top"><div class="tile '+c.tile+'">'+ic(c.ic,19)+'</div>'+ic('chev',16,'chev')+'</div>'
+    + '<h4>'+c.t+'</h4><p>'+c.p+'</p><div class="sc-foot"><span>当前</span><span class="val">'+c.val+'</span></div></button>').join('');
+
+  return '<div class="set-page"><div class="set-grid">'
+    + '<div class="set-feature foc" data-act="notif-toggle"><div class="tile">'+ic('bell',22)+'</div>'
+    + '<div class="sf-tx"><div class="sf-title">玩不了时的提醒 '+pill(state.notifOn ? '已开启' : '已关闭', state.notifOn ? 'ok' : 'off')+'</div>'
+    + '<div class="sf-sub">孩子遇到限制时，通过 Ultrahand 通知说明原因；聚焦后按 X 可快速切换。</div></div>'
+    + '<div class="switch '+(state.notifOn ? '' : 'off')+'"></div></div>'
+    + cards
+    + '</div>'
+    + '<div class="tip-bar"><span>'+ic('info',15)+'选择卡片按 A 打开 · 外观主题支持实时预览，确认后保存</span><span>'+key('X')+'快速切换提醒开关</span></div></div>';
+}
+
+/* ---------------- parent: support ---------------- */
+function supportHTML(){
+  const rows = [
+    {act:'sup-update', tile:'sky', ic:'cloud', t:'版本与更新', s:'当前 v3.2.0-beta.4 · 后台 8f3c2a1 · 发现新版本 v3.2.1', p:pill('可更新','acc')},
+    {act:'sup-backup', tile:'mint', ic:'shield', t:'配置备份与恢复', s:'上次备份 12/14 21:30 · 6 项规则与偏好', p:pill('12/14','off')},
+    {act:'sup-generic', k:'guide', tile:'violet', ic:'book', t:'排障指南', s:'4 步排查：官方家长控制、时钟、后台与权限', p:pill('4 步','off')},
+    {act:'sup-generic', k:'calendar', tile:'amber', ic:'calendar', t:'地区日历管理', s:'2026 法定节假日已更新 · 下次休假 元旦 1/1', p:pill('已更新','ok')},
+    {act:'sup-generic', k:'pairing', tile:'sky', ic:'key', t:'离线加时与配对', s:'扫码配对 / 文件配对 / 本机直接生成', p:pill('3 种模式','off')},
+    {act:'sup-generic', k:'software', tile:'gray', ic:'info', t:'软件信息', s:'应用版本、后台构建与运行环境', p:''}
+  ].map(r => '<button class="sup-row foc" data-act="'+r.act+'"'+(r.k ? ' data-k="'+r.k+'"' : '')+'><div class="tile '+r.tile+'">'+ic(r.ic,20)+'</div>'
+    + '<div class="sup-tx"><b>'+r.t+'</b><span>'+r.s+'</span></div>'+r.p+ic('chev',18,'chev')+'</button>').join('');
+  const events = [
+    {d:'ok', t:'护眼休息规则已更新为 20 / 5 分钟', time:'今天 08:10'},
+    {d:'acc', t:'配置备份已创建 · 6 项规则与偏好', time:'12/14 21:30'},
+    {d:'ok', t:'自动更新检查完成 · 发现 v3.2.1', time:'12/14 09:02'}
+  ].map(e => '<div class="ev-row"><i class="dot '+e.d+'"></i><span>'+e.t+'</span><time>'+e.time+'</time></div>').join('');
+  return '<div class="parent-grid support-grid">'
+    + '<div class="sup-left">'
+    + '<div class="health-card"><div class="tile">'+ic('shield',24)+'</div><div style="flex:1"><h3>运行正常 '+pill('健康','ok')+'</h3><p>3 项健康检查全部通过 · 刚刚检查</p></div></div>'
+    + '<div class="card env-card"><div class="card-head"><div class="card-title" style="font-size:15px">'+ic('sliders',16)+'环境与刷新</div><span class="card-note">刚刚刷新</span></div>'
+    + '<div class="env-grid"><div class="env-item"><span>应用版本</span><b>v3.2.0-beta.4</b></div><div class="env-item"><span>后台构建</span><b>8f3c2a1</b></div>'
+    + '<div class="env-item"><span>运行环境</span><b>Atmosphère 1.8.0</b></div><div class="env-item"><span>网络</span><b>已连接 · 2.4 GHz</b></div></div></div>'
+    + '<div class="card events-card"><div class="card-head"><div class="card-title" style="font-size:15px">'+ic('history',16)+'最近事件</div><span class="card-note">只读</span></div>'+events+'</div>'
+    + '</div><div class="sup-list">'+rows+'</div></div>';
+}
+
+/* ---------------- modals ---------------- */
+function modalHead(icon, tile, title, sub){
+  return '<div class="m-head"><div class="tile '+tile+'">'+ic(icon,22)+'</div><div><div class="m-title">'+title+'</div><div class="m-sub">'+sub+'</div></div></div>';
+}
+function modalHTML(){
+  const m = state.modal;
+  if (!m) return '';
+  let inner = '';
+  switch (m.type){
+    case 'pin': inner = pinModal(); break;
+    case 'quickadd': inner = quickAddModal(); break;
+    case 'buffer': inner = bufferModal(); break;
+    case 'grant': inner = grantModal(); break;
+    case 'details': inner = detailsModal(); break;
+    case 'theme': inner = themeModal(); break;
+    case 'usage': inner = usageModal(); break;
+    case 'update': inner = updateModal(); break;
+    case 'backup': inner = backupModal(); break;
+    case 'generic': inner = genericModal(); break;
+  }
+  return '<div class="m-backdrop" data-act="m-backdrop"></div>' + inner;
+}
+function pinModal(){
+  const keys = ['1','2','3','4','5','6','7','8','9','del','0','clr'];
+  const pad = keys.map(k => {
+    if (k === 'del') return '<button class="pin-key fn foc" data-act="pin-key" data-k="del">ZL 退格</button>';
+    if (k === 'clr') return '<button class="pin-key fn foc" data-act="pin-key" data-k="clr">清空</button>';
+    return '<button class="pin-key foc" data-act="pin-key" data-k="'+k+'">'+k+'</button>';
+  }).join('');
+  const slots = Array.from({length:6}, (_,i) => '<span class="pin-slot '+(i < state.pin.length ? 'on' : '')+'"><i></i></span>').join('');
+  return '<div class="m-dialog" style="width:500px">'+modalHead('lock','sky','家长验证','请输入家长密码（演示：任意 4 位数字即可）')
+    + '<div class="pin-slots">'+slots+'</div><div class="pin-pad">'+pad+'</div>'
+    + '<div class="pin-note">连续 5 次错误将触发冷却 · 密码仅在本机校验</div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="pin-verify">'+key('A')+'验证</button></div></div></div>';
+}
+function quickAddModal(){
+  const m = state.modal, d = getData();
+  const amount = m.amount, after = d.remain + amount;
+  if (m.custom){
+    return '<div class="m-dialog" style="width:520px">'+modalHead('bolt','sky','自定义加时','为今天增加指定分钟数（5–180 分）')
+      + '<div class="compare-box"><button class="step-btn foc" data-act="qa-step" data-v="-5">'+ic('minus',18)+'</button>'
+      + '<b class="new" style="min-width:140px;text-align:center">'+amount+' 分钟</b>'
+      + '<button class="step-btn foc" data-act="qa-step" data-v="5">'+ic('plus',18)+'</button></div>'
+      + '<div class="note-box">'+ic('info',14)+'<span>当前今日剩余 '+d.remain+' 分钟，增加 '+amount+' 分钟后为 '+after+' 分钟。</span></div>'
+      + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="confirm-add">'+key('A')+'确认加时</button></div></div></div>';
+  }
+  return '<div class="m-dialog" style="width:520px">'+modalHead('bolt','sky','为今天增加 '+amount+' 分钟？','仅对今天生效，明天恢复周计划额度')
+    + '<div class="compare-box"><b>'+d.remain+'</b><span class="arrow">→</span><b class="new">'+after+'</b><span style="font-size:12px;color:var(--text-2);font-weight:700">今日剩余（分钟）</span></div>'
+    + '<div class="note-box acc">'+ic('info',14)+'<span>加时只增加今日总额度；护眼休息、就寝与电视模式限制仍然独立生效。</span></div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="confirm-add">'+key('A')+'确认加时</button></div></div></div>';
+}
+function bufferModal(){
+  const d = getData(), after = d.remain + 10;
+  return '<div class="m-dialog" style="width:520px">'+modalHead('gift','mint','领取自主缓冲？','每天限领 1 次 · 每次 +10 分钟')
+    + '<div class="compare-box"><b>'+d.remain+'</b><span class="arrow">→</span><b class="new">'+after+'</b><span style="font-size:12px;color:var(--text-2);font-weight:700">今日剩余（分钟）</span></div>'
+    + '<div class="note-box acc">'+ic('info',14)+'<span>自主缓冲只增加今日总额度，不会解除就寝、护眼或电视模式限制。</span></div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="buffer-confirm">'+key('A')+'确认领取</button></div></div></div>';
+}
+function grantModal(){
+  const m = state.modal;
+  if (m.step === 'ok'){
+    const d = getData();
+    return '<div class="m-dialog" style="width:520px">'
+      + '<div class="result-hero"><div class="tile mint">'+ic('check',30)+'</div><h3>加时码有效</h3><div class="big">+30 分钟</div><p>代码 '+m.code+' · 仅可使用一次</p></div>'
+      + '<div class="compare-box"><b>'+d.remain+'</b><span class="arrow">→</span><b class="new">'+(d.remain + 30)+'</b><span style="font-size:12px;color:var(--text-2);font-weight:700">今日剩余（分钟）</span></div>'
+      + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="grant-apply">'+key('A')+'使用加时码</button></div></div></div>';
+  }
+  const chars = m.code.split('');
+  const slots = Array.from({length:8}, (_,i) => '<span class="grant-slot '+(chars[i] ? 'on ' : '')+(i === chars.length ? 'cur' : '')+'">'+(chars[i] || '')+'</span>').join('');
+  const keys = ['1','2','3','4','5','6','7','8','9','del','0','clr'];
+  const pad = keys.map(k => {
+    if (k === 'del') return '<button class="pin-key fn foc" data-act="grant-key" data-k="del">ZL 退格</button>';
+    if (k === 'clr') return '<button class="pin-key fn foc" data-act="grant-key" data-k="clr">清空</button>';
+    return '<button class="pin-key foc" data-act="grant-key" data-k="'+k+'">'+k+'</button>';
+  }).join('');
+  return '<div class="m-dialog" style="width:560px">'+modalHead('key','sky','输入加时码','8 位加时码 · 演示：输入任意 8 位字符即可')
+    + '<div class="grant-slots">'+slots+'</div>'
+    + '<div class="pin-pad">'+pad+'</div>'
+    + '<div class="pin-note">也可以直接填入示例码 <button class="btn sm ghost foc" style="margin-left:6px" data-act="grant-fill">填入示例码 K7M2-9QXA</button></div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">取消</button><button class="btn primary foc" data-act="grant-verify">'+key('A')+'核对加时码</button></div></div></div>';
+}
+function detailsModal(){
+  const d = getData();
+  const blocks = [
+    ['night', 420, '就寝 00:00–07:00'], ['free', 76, ''], ['play', 20, ''], ['rest', 5, ''],
+    ['play', 20, ''], ['rest', 5, ''], ['play', 11, ''], ['free', 703, ''], ['night', 180, '就寝 21:00–24:00']
+  ];
+  const bar = blocks.map(b => '<i class="'+b[0]+'" style="width:'+(b[1] / 1440 * 100).toFixed(2)+'%" title="'+b[2]+'"></i>').join('');
+  const rows = [
+    {t:'护眼休息', s:'每玩 20 分 · 休息 5 分 · 今日已休息 0 次', p:pill('生效中','ok')},
+    {t:'就寝时间', s:'21:00 – 次日 07:00 · 19:44 后开始', p:pill('待命','acc')},
+    {t:'电视模式', s:'未开启 · 掌机与电视均可自由使用', p:pill('未开启','off')}
+  ].map(r => '<div class="list-row"><div class="lr-tx"><b>'+r.t+'</b><span>'+r.s+'</span></div>'+r.p+'</div>').join('');
+  return '<div class="m-dialog" style="width:720px">'+modalHead('chart','sky','今日使用详情','12月15日 周二 · 08:16 更新 · 演示数据')
+    + '<div class="stat-trio"><div class="stat-box"><span>今日总额</span><b>'+d.total+'<small>分钟</small></b></div>'
+    + '<div class="stat-box"><span>已玩</span><b>'+d.played+'<small>分钟</small></b></div>'
+    + '<div class="stat-box"><span>今日剩余</span><b style="color:'+(d.remain <= 0 ? 'var(--danger)' : 'var(--accent)')+'">'+d.remain+'<small>分钟</small></b></div></div>'
+    + '<div class="t-opt-label">24 小时作息</div><div class="day-bar">'+bar+'</div>'
+    + '<div class="day-bar-leg"><span><i style="background:var(--night-soft);border:1px solid var(--night-border)"></i>就寝</span><span><i style="background:linear-gradient(180deg,var(--accent),var(--accent-2))"></i>游玩</span><span><i style="background:repeating-linear-gradient(135deg,var(--warning-border) 0 4px,var(--warning-soft) 4px 8px)"></i>护眼休息</span><span><i style="background:var(--surface-3)"></i>空闲</span></div>'
+    + '<div class="t-opt-label" style="margin-top:12px">三条独立守护</div><div class="list-rows">'+rows+'</div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>关闭</span></span><div class="m-actions"><button class="btn primary foc" data-act="m-close">'+key('A')+'知道了</button></div></div></div>';
+}
+function themeModal(){
+  const draft = state.themeDraft || {mode:state.mode, style:state.style};
+  const modes = [
+    {v:'light', t:'浅色', s:'明亮环境与电视观看'},
+    {v:'dark', t:'深色', s:'夜间与暗光护眼'}
+  ].map(o => '<button class="t-opt foc '+(draft.mode === o.v ? 'on' : '')+'" data-act="theme-mode" data-v="'+o.v+'"><span class="radio"></span><div><b>'+o.t+'</b><span>'+o.s+'</span></div></button>').join('');
+  const styles = [
+    {v:'aurora', t:'晴岚', s:'靛蓝极光 · 清爽理性', g:'linear-gradient(135deg,#0E1942,#1D337E 55%,#3FE0D0)'},
+    {v:'mint', t:'森雾', s:'松石薄荷 · 自然护眼', g:'linear-gradient(135deg,#082824,#0F5248 55%,#7BF0C0)'},
+    {v:'dusk', t:'暮霞', s:'鸢尾紫霞 · 夜间友好', g:'linear-gradient(135deg,#200F3E,#4A1E76 55%,#F58BD8)'}
+  ].map(o => '<button class="t-style foc '+(draft.style === o.v ? 'on' : '')+'" data-act="theme-style" data-v="'+o.v+'"><div class="t-swatch" style="background:'+o.g+'"></div><b>'+o.t+'</b><span>'+o.s+'</span></button>').join('');
+  return '<div class="m-dialog" style="width:780px">'+modalHead('drop','sky','外观主题','修改会立即在设备上预览，确认后保存')
+    + '<div class="theme-body"><div><div class="t-opt-label">明暗模式</div><div class="t-mode-row">'+modes+'</div>'
+    + '<div class="t-opt-label">配色风格</div><div class="t-style-grid">'+styles+'</div>'
+    + '<div class="note-box acc" style="margin-top:12px">'+ic('info',14)+'<span>三套风格均提供浅色 / 深色两套完整令牌；深色模式按 RGBA4444 通道量化，保证软渲染与掌机可读性。</span></div></div>'
+    + '<div><div class="t-opt-label">实时预览</div><div class="t-preview">'
+    + '<div class="tp-hero"><small>本次预计可连续游玩</small><div><b>51</b><span>分钟</span></div></div>'
+    + '<div class="tp-row">'+pill('现在可以玩','ok')+pill('护眼休息','warn')+pill('额度耗尽','err')+pill('就寝','night')+'</div>'
+    + '<div class="tp-card"><div class="tile sky">'+ic('eye',15)+'</div><div><b>护眼休息</b><span>每玩 20 分 · 休息 5 分</span></div></div>'
+    + '<div class="tp-btn">输入加时码</div></div></div></div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>取消</span></span><div class="m-actions"><button class="btn ghost foc" data-act="theme-cancel">取消</button><button class="btn primary foc" data-act="theme-confirm">'+key('A')+'确认保存</button></div></div></div>';
+}
+function usageModal(){
+  const rows = [
+    {t:'本机直接生成 · +15 分钟', s:'今天 08:02 · 代码 K7M2-9QXA · 已使用', p:pill('已使用','ok')},
+    {t:'扫码配对 · +15 分钟', s:'今天 07:40 · 家长网页签发', p:pill('已使用','ok')},
+    {t:'自主缓冲 · +10 分钟', s:'昨天 20:15 · 每日自动领取', p:pill('已使用','off')}
+  ].map(r => '<div class="list-row"><div class="lr-tx"><b>'+r.t+'</b><span>'+r.s+'</span></div>'+r.p+'</div>').join('');
+  return '<div class="m-dialog" style="width:560px">'+modalHead('history','mint','加时使用记录','仅保留本机最近 30 天记录')
+    + '<div class="stat-trio"><div class="stat-box"><span>今日兑换</span><b>2<small>次</small></b></div><div class="stat-box"><span>今日增加</span><b>+30<small>分钟</small></b></div><div class="stat-box"><span>近 7 天</span><b>5<small>次</small></b></div></div>'
+    + '<div class="list-rows">'+rows+'</div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>关闭</span></span><div class="m-actions"><button class="btn primary foc" data-act="m-close">'+key('A')+'关闭</button></div></div></div>';
+}
+function updateModal(){
+  const steps = [['获取清单','完成',true],['下载安装包','62%',false],['校验与解压','等待',false],['重开本应用','等待',false]];
+  const bar = steps.map((s,i) => '<div style="flex:1;display:flex;flex-direction:column;gap:5px"><div style="height:6px;border-radius:999px;background:'+(s[2] ? 'var(--accent)' : i === 1 ? 'var(--accent-border)' : 'var(--surface-3)')+'"></div><span style="font-size:11px;font-weight:800;color:'+(s[2] ? 'var(--accent)' : 'var(--text-2)')+'">'+s[0]+' · '+s[1]+'</span></div>').join('');
+  return '<div class="m-dialog" style="width:640px">'+modalHead('cloud','sky','版本与更新','三语与四风格共享同一更新页壳')
+    + '<div class="list-rows"><div class="list-row"><div class="tile sky" style="width:34px;height:34px;border-radius:10px">'+ic('code',17)+'</div><div class="lr-tx"><b>应用版本 v3.2.0-beta.4 → v3.2.1</b><span>后台构建 8f3c2a1 · 包体积 2.4 MiB · 来源 Gitee</span></div>'+pill('可更新','acc')+'</div>'
+    + '<div class="list-row"><div class="tile mint" style="width:34px;height:34px;border-radius:10px">'+ic('shield',17)+'</div><div class="lr-tx"><b>更新前自动备份配置</b><span>6 项规则与偏好 · 可随时恢复安装前设置</span></div>'+pill('已启用','ok')+'</div></div>'
+    + '<div class="t-opt-label" style="margin-top:13px">更新进度</div><div style="display:flex;gap:8px">'+bar+'</div>'
+    + '<div class="note-box acc">'+ic('info',14)+'<span>下载与校验在后台进行，不影响当前使用；完成后需要「退出并重开本应用」，无需重启 Switch 主机。</span></div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>关闭</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">关闭</button><button class="btn primary foc" data-act="check-update">'+key('Y')+'检查更新</button></div></div></div>';
+}
+function backupModal(){
+  const m = state.modal, tab = m.tab || 'create';
+  let body = '';
+  if (tab === 'create'){
+    const mods = [
+      {t:'游玩规则', s:'每周计划、就寝、护眼、电视模式与节假日', p:pill('6 项','acc')},
+      {t:'偏好与安全', s:'外观主题、界面语言、家长区快捷键与提醒', p:pill('4 项','acc')},
+      {t:'防篡改校验', s:'生成 SHA-256 校验值，恢复前自动核对', p:pill('已就绪','ok')}
+    ].map(x => '<div class="list-row"><div class="lr-tx"><b>'+x.t+'</b><span>'+x.s+'</span></div>'+x.p+'</div>').join('');
+    body = '<div class="list-rows">'+mods+'</div>'
+      + '<div class="note-box">'+ic('info',14)+'<span>备份保存在主机 SD 卡 playwise/backups 目录，不包含家长密码与配对密钥。</span></div>'
+      + '<div style="margin-top:12px"><button class="btn primary foc" data-act="backup-create">'+ic('plus',15)+'创建备份</button></div>';
+  } else {
+    body = '<div class="list-rows">'
+      + '<div class="backup-row"><div class="tile mint" style="width:34px;height:34px;border-radius:10px">'+ic('shield',17)+'</div><div style="flex:1"><b>备份 2026-12-14 21:30</b><span>6 项规则 · 4 项偏好 · 校验通过</span></div>'+pill('推荐','ok')+'</div>'
+      + '<div class="backup-row"><div class="tile gray" style="width:34px;height:34px;border-radius:10px">'+ic('history',17)+'</div><div style="flex:1"><b>备份 2026-12-08 20:12</b><span>5 项规则 · 3 项偏好 · 校验通过</span></div>'+pill('旧版','off')+'</div></div>'
+      + '<div class="note-box warn" style="margin-top:12px">'+ic('info',14)+'<span>恢复规则会立即重算今日额度，可能立刻暂停正在进行的游戏；恢复偏好不会改动规则与额度。</span></div>'
+      + '<div style="margin-top:12px"><button class="btn danger foc" data-act="backup-restore">'+ic('shield',15)+'恢复选中备份（需长按）</button></div>';
+  }
+  return '<div class="m-dialog" style="width:660px">'+modalHead('shield','mint','配置备份与恢复','先备份，再放心调整规则')
+    + '<div class="m-seg"><button class="foc '+(tab === 'create' ? 'on' : '')+'" data-act="backup-tab" data-v="create">创建备份</button><button class="foc '+(tab === 'restore' ? 'on' : '')+'" data-act="backup-tab" data-v="restore">从备份恢复</button></div>'
+    + body
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>返回</span></span><div class="m-actions"><button class="btn ghost foc" data-act="m-close">关闭</button></div></div></div>';
+}
+const GENERIC = {
+  rules:{ic:'book', tile:'violet', title:'限时规则', sub:'四条规则相互独立，任一触发均会限制游玩', rows:[
+    {t:'今日总额度', s:'每周计划核定 120 分钟 · 今日已用 69 分钟', p:['生效中','ok']},
+    {t:'护眼休息', s:'每玩 20 分钟休息 5 分钟', p:['生效中','ok']},
+    {t:'就寝时间', s:'每天 21:00 – 次日 07:00', p:['待命','acc']},
+    {t:'电视模式规则', s:'未开启 · 掌机与电视自由使用', p:['未开启','off']}
+  ]},
+  language:{ic:'globe', tile:'mint', title:'界面语言', sub:'切换后立即生效，可在任意顶层页面按 ZL 切换', rows:[
+    {t:'简体中文', s:'当前界面语言', p:['使用中','ok']},
+    {t:'繁體中文', s:'完整繁體翻譯', p:['可切换','off']},
+    {t:'English', s:'Full English translation', p:['可切换','off']}
+  ]},
+  shortcut:{ic:'bolt', tile:'violet', title:'家长区快捷键', sub:'通过组合键快速进入家长验证', rows:[
+    {t:'前缀模式：L + R', s:'同时按住 L 与 R 再按 A 打开家长区', p:['已保存','ok']},
+    {t:'触发组合：L + R + A', s:'在孩子首页与游戏内浮窗均可用', p:['默认','acc']},
+    {t:'减号键兜底', s:'浮窗内按减号键可直接打开状态详情与家长入口', p:['常开','off']}
+  ]},
+  album:{ic:'shield', tile:'amber', title:'相册防绕过', sub:'防止通过系统相册启动 hbmenu 绕过游玩限制', rows:[
+    {t:'相册拦截', s:'按 A 打开相册时仅进入官方相册，不触发 hbmenu', p:['已开启','ok']},
+    {t:'手柄设置入口', s:'按住 X + A 进入 hbmenu，需要家长验证', p:['已保护','ok']}
+  ]},
+  activity:{ic:'history', tile:'mint', title:'家庭活动记录', sub:'最近 7 天的规则调整、加时与保护事件', rows:[
+    {t:'护眼休息规则更新', s:'20 / 5 分钟 · 家长操作', p:['今天 08:10','off']},
+    {t:'本机生成加时码 +15 分钟', s:'已使用 · 孩子端兑换', p:['今天 08:02','ok']},
+    {t:'配置备份已创建', s:'6 项规则与偏好 · 校验通过', p:['12/14 21:30','off']}
+  ]},
+  lan:{ic:'wifi', tile:'sky', title:'局域网远程管控', sub:'在手机浏览器查看看板并管理规则', rows:[
+    {t:'局域网服务', s:'当前未开启，开启后会显示配对二维码与访问地址', p:['未开启','off']},
+    {t:'安全提示', s:'仅在家庭可信局域网内使用，离开页面自动隐藏配对码', p:['只读','acc']}
+  ]},
+  guide:{ic:'book', tile:'violet', title:'排障指南', sub:'按顺序排查，4 步定位限制不生效的原因', rows:[
+    {t:'1. 核对官方家长控制', s:'确认主机时间正确，且没有冲突的官方限制', p:['待核对','off']},
+    {t:'2. 检查后台进程', s:'确认 PlayWise 后台正在运行且已加载最新规则', p:['正常','ok']},
+    {t:'3. 检查时钟与时区', s:'时区或日期错误会导致就寝与周计划判断偏移', p:['正常','ok']},
+    {t:'4. 刷新状态并复测', s:'按 Y 刷新后重新打开受限制的游戏验证', p:['可执行','acc']}
+  ]},
+  calendar:{ic:'calendar', tile:'amber', title:'地区日历管理', sub:'2026 法定节假日与调休数据已更新', rows:[
+    {t:'当前地区库', s:'中国大陆 · 2026 法定节假日', p:['已启用','ok']},
+    {t:'下一次休假', s:'元旦 · 1 月 1 日（周四）', p:['假期','acc']},
+    {t:'下一次调休', s:'待国务院办公厅 2027 年安排发布', p:['暂无','off']}
+  ]},
+  pairing:{ic:'key', tile:'sky', title:'离线加时与配对', sub:'三种发码方式，按场景选择', rows:[
+    {t:'扫码配对', s:'家长网页生成二维码，主机扫码确认，默认开启防窥遮罩', p:['推荐','acc']},
+    {t:'文件配对', s:'导出配置文件与离线发码网页到 SD 卡，无需联网', p:['离线','ok']},
+    {t:'本机直接生成', s:'在主机上直接选择时长生成 8 位加时码', p:['最快','ok']}
+  ]},
+  software:{ic:'info', tile:'gray', title:'软件信息', sub:'PlayWise Companion NRO', rows:[
+    {t:'应用版本', s:'v3.2.0-beta.4 · 2026-12-14 构建', p:['正式版','ok']},
+    {t:'后台构建', s:'8f3c2a1 · 已加载最新候选', p:['正常','ok']},
+    {t:'运行环境', s:'Atmosphère 1.8.0 · Switch 固件 19.0.1', p:['正常','ok']}
+  ]}
+};
+function genericModal(){
+  const g = GENERIC[state.modal.key] || GENERIC.rules;
+  const rows = g.rows.map(r => '<div class="list-row"><div class="lr-tx"><b>'+r.t+'</b><span>'+r.s+'</span></div>'+pill(r.p[0], r.p[1])+'</div>').join('');
+  return '<div class="m-dialog" style="width:620px">'+modalHead(g.ic, g.tile, g.title, g.sub)
+    + '<div class="list-rows">'+rows+'</div>'
+    + '<div class="m-foot"><span class="hint">'+key('B')+'<span>返回</span></span><div class="m-actions"><button class="btn primary foc" data-act="m-close">'+key('A')+'知道了</button></div></div></div>';
+}
+
+/* ---------------- actions ---------------- */
+function goTab(id){
+  state.page = id; state.parentTab = id; state.kbIndex = -1; state.modal = null;
+  syncStudio(); renderApp();
+}
+function cycleTab(dir){
+  if (state.page === 'child' || state.page === 'weekly') return;
+  let i = TABS.findIndex(t => t.id === state.parentTab);
+  if (i < 0) i = 0;
+  i = (i + dir + TABS.length) % TABS.length;
+  goTab(TABS[i].id);
+}
+function closeModal(){
+  if (state.modal && state.modal.type === 'theme'){
+    applyTheme(state.mode, state.style);
+    state.themeDraft = null;
+  }
+  state.modal = null; state.kbIndex = -1;
+  renderApp();
+}
+function openThemeModal(){
+  state.themeDraft = {mode:state.mode, style:state.style};
+  state.modal = {type:'theme'};
+  state.kbIndex = -1;
+  renderApp();
+}
+function pinKey(k){
+  if (k === 'del') state.pin = state.pin.slice(0, -1);
+  else if (k === 'clr') state.pin = '';
+  else if (state.pin.length < 6) state.pin += k;
+  renderApp();
+}
+function pinVerify(){
+  if (state.pin.length < 4){ toast('请输入至少 4 位家长密码'); return; }
+  state.pin = ''; state.modal = null;
+  goTab('today');
+  toast('验证通过 · 欢迎回来');
+}
+function grantKey(k){
+  if (!state.modal || state.modal.type !== 'grant') return;
+  if (k === 'del') state.modal.code = state.modal.code.slice(0, -1);
+  else if (k === 'clr') state.modal.code = '';
+  else if (state.modal.code.length < 8) state.modal.code += k;
+  renderApp();
+}
+function grantVerify(){
+  if (!state.modal || state.modal.type !== 'grant') return;
+  if (state.modal.code.length < 8){ toast('请输入完整的 8 位加时码'); return; }
+  state.modal.step = 'ok';
+  renderApp();
+}
+function genCode(){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out.slice(0,4) + '-' + out.slice(4);
+}
+function handleAct(act, el){
+  const d = getData();
+  switch (act){
+    case 'lang': toast('界面语言：简体中文（演示稿仅展示简体中文）'); break;
+    case 'sel-day': state.selectedDay = +el.dataset.i; renderApp(); break;
+    case 'refresh': {
+      if (state.scenario === 'stale'){ state.scenario = 'normal'; syncStudio(); renderApp(); toast('已刷新 · 状态已更新'); }
+      else {
+        renderApp();
+        const b = document.querySelector('.refresh-btn');
+        if (b) b.classList.add('spin');
+        toast('已刷新 · 刚刚');
+      }
+      break;
+    }
+    case 'tab': goTab(el.dataset.t); break;
+    case 'tab-prev': cycleTab(-1); break;
+    case 'tab-next': cycleTab(1); break;
+    case 'open-grant':
+      if (!d.canGrant){ toast(d.blockedReason); break; }
+      state.modal = {type:'grant', code:'', step:'input'}; state.kbIndex = -1; renderApp();
+      break;
+    case 'buffer':
+      if (!d.canBuffer){ toast(d.blockedReason); break; }
+      if (state.bufferClaimed){ toast('今日已领取过自主缓冲'); break; }
+      state.modal = {type:'buffer'}; state.kbIndex = -1; renderApp();
+      break;
+    case 'buffer-confirm':
+      state.bonus += 10; state.bufferClaimed = true; state.modal = null; state.kbIndex = -1;
+      renderApp(); toast('已领取自主缓冲 +10 分钟');
+      break;
+    case 'details': state.modal = {type:'details'}; state.kbIndex = -1; renderApp(); break;
+    case 'rules': state.modal = {type:'generic', key:'rules'}; state.kbIndex = -1; renderApp(); break;
+    case 'parent': state.modal = {type:'pin'}; state.pin = ''; state.kbIndex = -1; renderApp(); break;
+    case 'guard-eye': goTab('plan'); toast('已打开时间计划 · 演示定位：护眼休息'); break;
+    case 'guard-bed': goTab('plan'); toast('已打开时间计划 · 演示定位：就寝时间'); break;
+    case 'guard-tv': goTab('plan'); toast('已打开时间计划 · 演示定位：电视模式规则'); break;
+    case 'goto-plan': goTab('plan'); toast('已打开时间计划 · 演示定位：'+({eye:'护眼休息',bedtime:'禁玩时段',tv:'电视模式'}[el.dataset.plan] || '规则')); break;
+    case 'quick-add': state.modal = {type:'quickadd', amount:+el.dataset.v, custom:false}; state.kbIndex = -1; renderApp(); break;
+    case 'quick-custom': state.modal = {type:'quickadd', amount:45, custom:true}; state.kbIndex = -1; renderApp(); break;
+    case 'qa-step': {
+      if (!state.modal) break;
+      state.modal.amount = Math.max(5, Math.min(180, state.modal.amount + (+el.dataset.v)));
+      renderApp();
+      break;
+    }
+    case 'confirm-add': {
+      const amt = state.modal ? state.modal.amount : 0;
+      state.bonus += amt; state.modal = null; state.kbIndex = -1;
+      renderApp(); toast('已增加 '+amt+' 分钟 · 今日剩余 '+getData().remain+' 分钟');
+      break;
+    }
+    case 'mini': {
+      const k = el.dataset.k;
+      if (k === 'set-quota') toast('演示：打开今日额度编辑器（同款弹窗与步进器）');
+      else if (k === 'unlimited') toast('演示：今日不限时需确认，就寝与护眼照常生效');
+      else toast('今天没有单独额度调整，无需清除');
+      break;
+    }
+    case 'other-rest': toast('当前不在护眼休息时段，无需跳过'); break;
+    case 'other-bed': toast('当前不在就寝时段，无需跳过'); break;
+    case 'other-tv': toast('电视模式规则未开启，无需解除'); break;
+    case 'rule-open': {
+      const r = el.dataset.r;
+      if (r === 'weekly'){ setPage('weekly'); }
+      else {
+        const names = {holiday:'地区节假日', bedtime:'就寝时间', eye:'护眼休息', tv:'电视模式规则', buffer:'自主缓冲'};
+        toast('演示稿：'+names[r]+' 沿用同一设计语言');
+      }
+      break;
+    }
+    case 'wk-back': setPage('plan'); break;
+    case 'wk-day': state.weeklySel = +el.dataset.i; resetWeeklyDraft(); state.kbIndex = -1; renderApp(); break;
+    case 'wk-mode':
+      state.weeklyDraft.mode = el.dataset.v;
+      if (state.weeklyDraft.mode === 'limit' && !state.weeklyDraft.min) state.weeklyDraft.min = 60;
+      updateWeeklyDirty(); renderApp();
+      break;
+    case 'wk-minus': case 'wk-plus': {
+      const delta = act === 'wk-plus' ? 15 : -15;
+      state.weeklyDraft.mode = 'limit';
+      state.weeklyDraft.min = Math.max(15, Math.min(300, (state.weeklyDraft.min || 60) + delta));
+      updateWeeklyDirty(); renderApp();
+      break;
+    }
+    case 'wk-preset':
+      state.weeklyDraft.mode = 'limit'; state.weeklyDraft.min = +el.dataset.v;
+      updateWeeklyDirty(); renderApp();
+      break;
+    case 'wk-save': {
+      if (!state.weeklyDirty){ toast('没有需要保存的修改'); break; }
+      const w = state.weeklyDraft, day = WEEK[state.weeklySel];
+      day.mode = w.mode; day.min = w.mode === 'limit' ? w.min : null;
+      updateWeeklyDirty(); renderApp();
+      toast('已保存：'+day.wd+' '+day.date+' · '+(day.mode === 'limit' ? day.min+' 分钟' : '不限时'));
+      break;
+    }
+    case 'wk-discard': resetWeeklyDraft(); renderApp(); toast('已放弃草稿修改'); break;
+    case 'grant-mode': state.grantMode = el.dataset.m; state.kbIndex = -1; renderApp(); break;
+    case 'grant-reveal':
+      state.grantReveal = !state.grantReveal; renderApp();
+      toast(state.grantReveal ? '已显示二维码 · 60 秒后自动隐藏' : '已重新开启防窥遮罩');
+      break;
+    case 'grant-source': state.grantSource = el.dataset.v; renderApp(); break;
+    case 'grant-dur': state.grantDuration = +el.dataset.v; state.grantCode = null; renderApp(); break;
+    case 'grant-gen': state.grantCode = genCode(); renderApp(); toast('已生成加时码 '+state.grantCode+' · '+state.grantDuration+' 分钟'); break;
+    case 'grant-export': toast('已导出配置文件与离线发码网页（演示）'); break;
+    case 'gen-settings': toast('生成设置：面额 15–120 分 · 有效期 15 分钟'); break;
+    case 'usage': state.modal = {type:'usage'}; state.kbIndex = -1; renderApp(); break;
+    case 'notif-toggle':
+      state.notifOn = !state.notifOn; renderApp();
+      toast(state.notifOn ? '玩不了时的提醒已开启' : '玩不了时的提醒已关闭');
+      break;
+    case 'set-card':
+      if (el.dataset.k === 'theme'){ openThemeModal(); break; }
+      state.modal = {type:'generic', key:el.dataset.k}; state.kbIndex = -1; renderApp();
+      break;
+    case 'open-theme': openThemeModal(); break;
+    case 'theme-mode':
+      state.themeDraft.mode = el.dataset.v; applyTheme(state.themeDraft.mode, state.themeDraft.style); renderApp();
+      break;
+    case 'theme-style':
+      state.themeDraft.style = el.dataset.v; applyTheme(state.themeDraft.mode, state.themeDraft.style); renderApp();
+      break;
+    case 'theme-confirm':
+      state.mode = state.themeDraft.mode; state.style = state.themeDraft.style;
+      state.themeDraft = null; state.modal = null; state.kbIndex = -1;
+      applyTheme(state.mode, state.style); syncStudio(); renderApp();
+      toast('外观已保存：'+STYLE_NAMES[state.style]+' · '+MODE_NAMES[state.mode]);
+      break;
+    case 'theme-cancel': closeModal(); break;
+    case 'm-close': closeModal(); break;
+    case 'm-backdrop': closeModal(); break;
+    case 'pin-key': pinKey(el.dataset.k); break;
+    case 'pin-verify': pinVerify(); break;
+    case 'grant-key': grantKey(el.dataset.k); break;
+    case 'grant-fill': if (state.modal && state.modal.type === 'grant'){ state.modal.code = 'K7M2-9QXA'; renderApp(); } break;
+    case 'grant-verify': grantVerify(); break;
+    case 'grant-apply':
+      state.bonus += 30; state.modal = null; state.kbIndex = -1;
+      renderApp(); toast('加时码已使用 · 今日 +30 分钟');
+      break;
+    case 'sup-update': state.modal = {type:'update'}; state.kbIndex = -1; renderApp(); break;
+    case 'sup-backup': state.modal = {type:'backup', tab:'create'}; state.kbIndex = -1; renderApp(); break;
+    case 'sup-generic': state.modal = {type:'generic', key:el.dataset.k}; state.kbIndex = -1; renderApp(); break;
+    case 'backup-tab': state.modal.tab = el.dataset.v; renderApp(); break;
+    case 'backup-create': toast('备份已创建：6 项规则与 4 项偏好（演示）'); break;
+    case 'backup-restore': toast('演示：恢复需家长 PIN 与长按确认'); break;
+    case 'check-update': toast('正在检查更新… 当前已是最新（演示）'); break;
+  }
+}
+
+/* ---------------- keyboard focus simulation ---------------- */
+function getFocusables(){
+  const root = state.modal ? document.getElementById('modalLayer') : document.getElementById('nro');
+  if (!root) return [];
+  return Array.from(root.querySelectorAll('.foc')).filter(el => el.offsetParent !== null);
+}
+function applyKbFocus(){
+  const nro = document.getElementById('nro');
+  if (!nro) return;
+  nro.querySelectorAll('.kb-on').forEach(el => el.classList.remove('kb-on'));
+  const list = getFocusables();
+  if (!list.length){ state.kbIndex = -1; return; }
+  if (state.kbIndex < 0) state.kbIndex = 0;
+  if (state.kbIndex >= list.length) state.kbIndex = list.length - 1;
+  list[state.kbIndex].classList.add('kb-on');
+  nro.classList.toggle('kb', state.deviceActive);
+}
+function moveFocus(dir){
+  const list = getFocusables();
+  if (!list.length) return;
+  if (state.kbIndex < 0) state.kbIndex = 0;
+  else state.kbIndex = (state.kbIndex + dir + list.length) % list.length;
+  applyKbFocus();
+}
+function updateDevState(){
+  const el = document.getElementById('devState');
+  if (!el) return;
+  el.classList.toggle('on', state.deviceActive);
+  el.querySelector('span').textContent = state.deviceActive
+    ? '按键模拟：已开启（方向键 / Enter / Esc / Q E / Y）'
+    : '按键模拟：点击屏幕启用';
+}
+
+/* ---------------- events ---------------- */
+document.getElementById('nro').addEventListener('click', e => {
+  if (!state.deviceActive){
+    state.deviceActive = true;
+    updateDevState();
+    document.getElementById('nro').classList.add('kb');
+  }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  if (!state.modal){
+    const list = getFocusables();
+    const idx = list.indexOf(el);
+    if (idx >= 0) state.kbIndex = idx;
+  } else {
+    state.kbIndex = -1;
+  }
+  handleAct(el.dataset.act, el);
+});
+window.addEventListener('keydown', e => {
+  if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (!state.deviceActive) return;
+  const k = e.key;
+  if (state.modal && state.modal.type === 'pin' && /^[0-9]$/.test(k)){ e.preventDefault(); pinKey(k); return; }
+  if (state.modal && state.modal.type === 'grant' && state.modal.step === 'input' && /^[0-9]$/.test(k)){ e.preventDefault(); grantKey(k); return; }
+  if (state.modal && state.modal.type === 'pin' && k === 'Enter'){ e.preventDefault(); pinVerify(); return; }
+  if (state.modal && state.modal.type === 'grant' && state.modal.step === 'input' && k === 'Enter'){ e.preventDefault(); grantVerify(); return; }
+  switch (k){
+    case 'ArrowRight': case 'ArrowDown': e.preventDefault(); moveFocus(1); break;
+    case 'ArrowLeft': case 'ArrowUp': e.preventDefault(); moveFocus(-1); break;
+    case 'Enter': case ' ': {
+      const list = getFocusables();
+      if (state.kbIndex >= 0 && list[state.kbIndex]){ e.preventDefault(); list[state.kbIndex].click(); }
+      break;
+    }
+    case 'Escape': case 'Backspace': {
+      e.preventDefault();
+      if (state.modal){ closeModal(); }
+      else if (state.page === 'weekly'){ setPage('plan'); }
+      else if (state.page !== 'child'){ setPage('child'); }
+      else { toast('已在儿童首页'); }
+      break;
+    }
+    case 'q': case 'Q':
+      if (state.page !== 'child' && state.page !== 'weekly' && !state.modal){ e.preventDefault(); cycleTab(-1); }
+      break;
+    case 'e': case 'E':
+      if (state.page !== 'child' && state.page !== 'weekly' && !state.modal){ e.preventDefault(); cycleTab(1); }
+      break;
+    case 'y': case 'Y': {
+      if (state.modal) break;
+      e.preventDefault();
+      const b = document.querySelector('[data-act="refresh"]');
+      if (b) b.click();
+      break;
+    }
+    case 'x': case 'X': {
+      if (state.modal) break;
+      if (state.page === 'settings'){
+        e.preventDefault();
+        const b = document.querySelector('[data-act="notif-toggle"]');
+        if (b) b.click();
+      }
+      break;
+    }
+  }
+});
+
+/* studio controls */
+document.getElementById('ctl-mode').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  state.mode = b.dataset.v;
+  applyTheme(state.mode, state.style);
+  renderApp();
+});
+document.getElementById('ctl-style').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  state.style = b.dataset.v;
+  applyTheme(state.mode, state.style);
+  renderApp();
+});
+document.getElementById('ctl-scenario').addEventListener('change', e => {
+  state.scenario = e.target.value;
+  state.bonus = 0; state.bufferClaimed = false; state.modal = null;
+  state.selectedDay = 0; state.kbIndex = -1;
+  syncStudio();
+  renderApp();
+});
+document.getElementById('ctl-page').addEventListener('change', e => {
+  state.modal = null;
+  setPage(e.target.value);
+});
+
+/* boot */
+(function initFromHash(){
+  try {
+    const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (p.get('mode') && MODE_NAMES[p.get('mode')]) state.mode = p.get('mode');
+    if (p.get('style') && STYLE_NAMES[p.get('style')]) state.style = p.get('style');
+    if (p.get('scenario') && ['normal','rest','exhausted','bedtime','stale'].includes(p.get('scenario'))) state.scenario = p.get('scenario');
+    const page = p.get('page');
+    if (page && ['child','today','plan','weekly','grant','settings','support'].includes(page)){
+      state.page = page;
+      if (page !== 'weekly' && page !== 'child') state.parentTab = page;
+    }
+    const modal = p.get('modal');
+    if (modal === 'pin') state.modal = {type:'pin'};
+    else if (modal === 'theme') state.modal = {type:'theme', _draft:true};
+    else if (modal === 'details') state.modal = {type:'details'};
+    else if (modal === 'update') state.modal = {type:'update'};
+    else if (modal === 'backup') state.modal = {type:'backup', tab:'create'};
+    else if (modal === 'grant') state.modal = {type:'grant', code:'K7M2-9QXA', step:'input'};
+    else if (modal === 'quickadd') state.modal = {type:'quickadd', amount:30, custom:false};
+  } catch (err) {}
+})();
+state.weeklySel = 0;
+resetWeeklyDraft();
+if (state.modal && state.modal.type === 'theme') state.themeDraft = {mode:state.mode, style:state.style};
+applyTheme(state.mode, state.style);
+syncStudio();
+renderApp();
+fitScreen();
+setTimeout(fitScreen, 80);
+setTimeout(fitScreen, 400);
+
+</script>
+</body>
+</html>

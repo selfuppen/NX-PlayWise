@@ -3,7 +3,7 @@
 
 static const UiAction TODAY_ACTIONS[] = {
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_SET_TODAY_LIMIT), PTC_UI_TEXT_REFERENCE(PTC_UI_T_CONTROLLED_BY_RULES), UI_ACCENT, UI_ACTION_ICON_CLOCK, UI_ACTION_VISUAL_NONE},
-    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_QUICK_GRANT), "", UI_SUCCESS, UI_ACTION_ICON_ADD_TIME, UI_ACTION_VISUAL_QUICK_ADD},
+    {PTC_UI_TEXT_REFERENCE(PTC_UI_T_QUICK_GRANT), "", UI_SUCCESS, UI_ACTION_ICON_ADD_TIME, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_NO_LIMIT_TODAY), PTC_UI_TEXT_REFERENCE(PTC_UI_T_TODAY_ONLY_BEDTIME_STAYS_ON), UI_SUCCESS, UI_ACTION_ICON_INFINITY, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_CLEAR_TODAY_LIMIT), PTC_UI_TEXT_REFERENCE(PTC_UI_T_RESET_TO_REGULAR_PLAN), UI_MUTED, UI_ACTION_ICON_CLEAR_OVERRIDE, UI_ACTION_VISUAL_NONE},
     {PTC_UI_TEXT_REFERENCE(PTC_UI_T_SKIP_BEDTIME), PTC_UI_TEXT_REFERENCE(PTC_UI_T_IS_CURRENTLY_CLOSED), UI_WARNING, UI_ACTION_ICON_MOON, UI_ACTION_VISUAL_NONE},
@@ -123,7 +123,7 @@ static void project_parent_home_block_row(const PtcUiModel *model, const PtcPoli
     *state_out = policies->bedtime.state;
 }
 
-static void draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+static bool draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     UiRect box = to_uirect(ptc_ui_home_summary_rect(true));
     PtcUiOverview overview;
@@ -142,14 +142,22 @@ static void draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const Pt
     UiRect quota = {box.x + 18, box.y + 96, box.width - 36, 102};
     fill_round_rect(pixels, stride, quota, 12, UI_HERO);
     draw_text(pixels, stride, quota.x + 16, quota.y + 25, ptc_ui_text(PTC_UI_T_OVERVIEW_BALANCE), 16, UI_HERO_SECONDARY);
-    fit_text(fitted, sizeof(fitted), overview.balance, 38, quota.width - 32);
-    draw_text_bold(pixels, stride, quota.x + 16, quota.y + 69, fitted, 38, UI_ON_HERO);
+    char balance[96];
+    if (overview.total_known && !overview.total_unlimited)
+        snprintf(balance, sizeof(balance), ptc_ui_text(PTC_UI_T_CHILD_BAL_FRAC),
+            (unsigned)overview.total_remaining, (unsigned)model->forecast[0].minutes);
+    else snprintf(balance, sizeof(balance), "%s", overview.balance);
+    fit_text(fitted, sizeof(fitted), balance, 30, quota.width - 32);
+    draw_text_bold(pixels, stride, quota.x + 16, quota.y + 63, fitted, 30, UI_ON_HERO);
     if (overview.fresh && model->played_minutes_available && model->played_minutes >= 0)
         snprintf(fitted, sizeof(fitted), ptc_ui_text(model->usage_present ? PTC_UI_T_CONSOLE_USAGE_D_MIN : PTC_UI_T_PLAYED_D_MIN), model->played_minutes);
     else snprintf(fitted, sizeof(fitted), "%s", ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED));
     char used[128], source[96];
-    fit_text(used, sizeof(used), fitted, 12, quota.width / 2 - 16);
-    fit_text(source, sizeof(source), overview.fresh ? ui_rule_source_label(model->rule_source) : ptc_ui_text(PTC_UI_T_RULE_TO_CONFIRM), 12, quota.width / 2 - 16);
+    const char *rule = model->forecast_available && model->forecast[0].day_index == model->day_index &&
+        model->forecast[0].rule_source[0] ? model->forecast[0].rule_source : model->rule_source;
+    fit_text(used, sizeof(used), fitted, 12, quota.width - 32);
+    fit_text(source, sizeof(source), overview.fresh ? ui_rule_source_label(rule) : ptc_ui_text(PTC_UI_T_RULE_TO_CONFIRM),
+        12, ui_leading_width(quota.width - 32, measure_text(used, 12), 10));
     draw_text(pixels, stride, quota.x + 16, quota.y + 90, used, 12, UI_HERO_SECONDARY);
     draw_text(pixels, stride, quota.x + quota.width - 16 - measure_text(source, 12), quota.y + 90, source, 12, UI_HERO_SECONDARY);
     char eye[160];
@@ -178,6 +186,7 @@ static void draw_parent_home_summary(uint32_t *pixels, uint32_t stride, const Pt
     }
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_STATUS_OPEN_SETTINGS), 12, box.width - 36);
     draw_text(pixels, stride, box.x + 18, box.y + box.height - 18, fitted, 12, UI_ACCENT);
+    return overview.fresh;
 }
 
 static void draw_today_small_action(uint32_t *pixels, uint32_t stride, UiRect box,
@@ -330,7 +339,7 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
         draw_rect_outline(pixels, stride, banner, 12, 1, b_bd);
         fill_round_rect(pixels, stride, (UiRect){banner.x + 12, banner.y + 16, 10, 10}, 5, b_dot);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SUPPORT_HEALTH_TITLE), 15,
-                 bpill.x - (banner.x + 28) - 8);
+                 ui_leading_width(banner.width - 40, bw, 8));
         draw_text_bold(pixels, stride, banner.x + 28, banner.y + 26, fitted, 15, b_fg);
 
         fill_round_rect(pixels, stride, bpill, 11, UI_SURFACE);
@@ -368,9 +377,12 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
         else snprintf(troubleshoot, sizeof(troubleshoot), "%s", ptc_ui_text(PTC_UI_T_ENVIRONMENT_DETAILS_ARE_TEMPORARILY_UNAVAILABLE_DIAGNOSTICS_CA));
         fit_text(fitted, sizeof(fitted), troubleshoot, 13, env_box.width - 24);
         draw_text(pixels, stride, env_box.x + 12, env_box.y + 23, fitted, 13, UI_INK);
+        bool refresh_failed = strcmp(model->result_type, "status") == 0 && ptc_ui_status_refresh_failed(model);
         format_status_age(model, age, sizeof(age));
-        fit_text(fitted, sizeof(fitted), age, 12, env_box.width - 24);
-        draw_text(pixels, stride, env_box.x + 12, env_box.y + 44, fitted, 12, status_age_color(model));
+        fit_text(fitted, sizeof(fitted), refresh_failed ? ptc_ui_text(PTC_UI_T_REFRESH_FAILED) : age,
+                 12, env_box.width - 24);
+        draw_text(pixels, stride, env_box.x + 12, env_box.y + 44, fitted, 12,
+                  refresh_failed ? UI_DANGER : status_age_color(model));
     }
 
     /* 3. Structured Recent Events Card */
@@ -395,7 +407,7 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
         if (ebw > 128) ebw = 128;
         UiRect ebpill = {ev_card.x + ev_card.width - 12 - ebw, ev_card.y + 10, ebw, 22};
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_RECENT_EVENTS), 15,
-                 ebpill.x - (ev_card.x + 12) - 8);
+                 ui_leading_width(ev_card.width - 24, ebw, 8));
         draw_text_bold(pixels, stride, ev_card.x + 12, ev_card.y + 26, fitted, 15, UI_INK);
         fill_round_rect(pixels, stride, ebpill, 11, eb_bg);
         draw_rect_outline(pixels, stride, ebpill, 11, 1, eb_bd);
@@ -404,20 +416,23 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
         if (model->recent_event_count > 0) {
             for (int event_index = 0; event_index < model->recent_event_count; ++event_index) {
-                char latest[192];
                 char event_time[48];
                 int source_index = model->recent_event_count - 1 - event_index;
                 format_event_time(model->recent_event_timestamps[source_index], false, event_time, sizeof(event_time));
-                snprintf(latest, sizeof(latest), "%s  |  %s", model->recent_events[source_index], event_time);
                 UiRect ev_rect = to_uirect(ptc_ui_support_event_rect(event_index));
                 UiRect row_box = {ev_rect.x + 8, ev_rect.y, ev_rect.width - 16, ev_rect.height};
-                bool row_focused = event_index + 6 == model->selected_index && !model->parent_footer_focused && !model->header_language_focused;
-                fill_round_rect(pixels, stride, row_box, 8, row_focused ? UI_ACCENT_SOFT : UI_SURFACE);
-                if (row_focused) draw_focus_ring(pixels, stride, row_box, 8);
-                else draw_rect_outline(pixels, stride, row_box, 8, 1, UI_BORDER);
-                fit_text(latest, sizeof(latest), latest, 13, row_box.width - 20);
+                bool row_focused = event_index + 6 == model->selected_index &&
+                    !model->parent_footer_focused && !model->header_language_focused;
+                draw_control_surface(pixels, stride, row_box, 8, row_focused ? UI_ACCENT_SOFT : UI_SURFACE,
+                                     UI_CONTROL, row_focused, false);
+                int time_width = measure_text(event_time, 12);
+                draw_text(pixels, stride, row_box.x + row_box.width - 10 - time_width, row_box.y + 24,
+                          event_time, 12, UI_MUTED);
+                const char *event = model->recent_events[source_index];
+                fit_text(fitted, sizeof(fitted), event[0] ? event : ptc_ui_text(PTC_UI_T_UNKNOWN_EVENT), 13,
+                         ui_leading_width(row_box.width - 20, time_width, 8));
                 draw_text(pixels, stride, row_box.x + 10, row_box.y + 24,
-                          latest, 13, row_focused ? UI_ACCENT : UI_INK);
+                          fitted, 13, row_focused ? UI_ACCENT : UI_INK);
             }
         } else {
             /* Keep unread events calm when system is healthy rather than showing alarming red. */
@@ -432,11 +447,38 @@ static void draw_safety_status(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
     UiRect guide = to_uirect(ptc_ui_support_guide_rect());
     bool guide_focused = model->selected_index == 6 + model->recent_event_count && !model->parent_footer_focused && !model->header_language_focused;
-    fill_round_rect(pixels, stride, guide, 10, guide_focused ? UI_ACCENT : UI_ACCENT_SOFT);
-    if (guide_focused) draw_focus_ring(pixels, stride, guide, 10);
-    else draw_rect_outline(pixels, stride, guide, 10, 1, UI_ACCENT);
+    draw_control_surface(pixels, stride, guide, 10, guide_focused ? UI_ACCENT : UI_ACCENT_SOFT,
+                         UI_ACCENT, guide_focused, false);
     draw_text_center(pixels, stride, guide, ptc_ui_text(PTC_UI_T_SUPPORT_GUIDE), 15,
                      guide_focused ? UI_ON_ACCENT : UI_ACCENT);
+}
+
+static void draw_today_quick_add(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+    bool focused, bool fresh, bool disabled, const char *reason)
+{
+    for (int option = 0; option < 4; ++option) {
+        UiRect box = to_uirect(ptc_ui_today_quick_add_rect(option));
+        uint16_t minutes = ptc_ui_quick_add_option_minutes(option);
+        int remaining = fresh ? ptc_ui_today_quick_add_preview(model, minutes, ptc_ui_render_now()) : -1;
+        bool selected = focused && model->today_quick_add_option == option;
+        char label[64], detail[128], fitted[128];
+        if (minutes) snprintf(label, sizeof(label), "+%u", (unsigned)minutes);
+        else snprintf(label, sizeof(label), "%s", ptc_ui_text(PTC_UI_T_CUSTOM));
+        if (reason) snprintf(detail, sizeof(detail), "%s", reason);
+        else if (remaining >= 0) snprintf(detail, sizeof(detail), ptc_ui_text(PTC_UI_T_TODAY_ADD_LEFT), remaining);
+        else snprintf(detail, sizeof(detail), "%s", ptc_ui_text(minutes ?
+            PTC_UI_T_REMAINING_PENDING_REFRESH : PTC_UI_T_TODAY_ADD_CUSTOM));
+        fill_round_rect(pixels, stride, box, 12, disabled ? UI_PAGE : UI_SUCCESS_SOFT);
+        draw_rect_outline(pixels, stride, box, 12, 1, disabled ? UI_BORDER : UI_SUCCESS_BORDER);
+        if (selected) draw_focus_ring(pixels, stride, box, 12);
+        UiRect line = {box.x + 8, box.y + 10, box.width - 16, 40};
+        fit_text(fitted, sizeof(fitted), label, 24, line.width);
+        draw_text_center(pixels, stride, line, fitted, 24, disabled ? UI_MUTED : UI_INK);
+        line.y += line.height;
+        line.height = 28;
+        fit_text(fitted, sizeof(fitted), detail, 13, line.width);
+        draw_text_center(pixels, stride, line, fitted, 13, UI_INK);
+    }
 }
 
 static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -453,14 +495,14 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
                model->bedtime_next_window_instance_id == model->bedtime_skipped_window_instance_id));
     ptc_ui_format_today_adjustment_status(model, now, adjustment_badge, sizeof(adjustment_badge),
                                           adjustment_detail, sizeof(adjustment_detail));
-    draw_parent_home_summary(pixels, stride, model);
+    bool overview_fresh = draw_parent_home_summary(pixels, stride, model);
     bool is_en = (ptc_ui_language_get_resolved() == PTC_UI_LANGUAGE_ENGLISH);
     UiRect quota_group = {480, 176, 764, 230};
     UiRect other_group = {480, 416, 764, 212};
     fill_round_rect(pixels, stride, quota_group, 16, UI_RAISED);
     draw_rect_outline(pixels, stride, quota_group, 16, 1, UI_BORDER);
-    const char *title1 = ptc_ui_text(PTC_UI_T_TODAY_S_LIMIT_ADJUSTMENT_TODAY_ONLY);
-    const char *hint1 = ptc_ui_text(PTC_UI_T_ORIGINAL_PLAN_RESUMES_TOMORROW);
+    const char *title1 = ptc_ui_text(PTC_UI_T_QUICK_GRANT);
+    const char *hint1 = ptc_ui_text(PTC_UI_T_TODAY_ADD_SCOPE);
     char group_title1[160], group_hint1[160];
     fit_text(group_hint1, sizeof(group_hint1), hint1, 13, 400);
     int hint1_w = measure_text(group_hint1, 13);
@@ -493,9 +535,9 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
         UiAction action = TODAY_ACTIONS[index];
         if (index == 0) {
             subtitle = adjustment_detail;
-        } else if (index == 1 && unavailable) {
-            subtitle = unavailable;
-            action.visual = UI_ACTION_VISUAL_NONE;
+        } else if (index == 1) {
+            draw_today_quick_add(pixels, stride, model, focused, overview_fresh, disabled, unavailable);
+            continue;
         } else if (index == 3 && clear_unavailable) {
             subtitle = model->today_override_cleared_in_session
                 ? (ptc_ui_text(PTC_UI_T_CLEARED_IN_SESSION_LOWER_RULE_APPLIES))
@@ -579,33 +621,10 @@ static void draw_today_status(uint32_t *pixels, uint32_t stride, const PtcUiMode
         }
         action.title = title;
         action.subtitle = subtitle;
-        char quick_preview[48] = "";
-        int quick_badge_w = 0;
-        if (index == 1 && !disabled && !unavailable && fresh) {
-            int est = ptc_ui_preview_added_remaining_minutes(model, 30);
-            if (est >= 0) {
-                snprintf(quick_preview, sizeof(quick_preview), ptc_ui_text(PTC_UI_T_QUICK_GRANT_PREVIEW_BADGE), est);
-                quick_badge_w = measure_text(quick_preview, 11) + 16;
-                if (quick_badge_w > 136) quick_badge_w = 136;
-            }
-        }
-        if (index == 0 || index == 2 || index == 3) draw_today_small_action(pixels, stride, box, &action, focused, disabled);
-        else
-        draw_action_card(pixels, stride, box, &action, focused,
-                         disabled ? PTC_UI_ACTION_DISABLED : PTC_UI_ACTION_AVAILABLE,
-                         index == 1 ? (quick_badge_w > 0 ? quick_badge_w + 10 : 0) :
-                         ((index == 0 || index >= 2) ? (is_en ? 76 : 82) : 0), (UiRect){0});
-        if (index == 1 && quick_preview[0]) {
-            UiRect qbadge = {box.x + box.width - quick_badge_w - 10, box.y + 10, quick_badge_w, 22};
-            fill_round_rect(pixels, stride, qbadge, 6, UI_SUCCESS_SOFT);
-            draw_rect_outline(pixels, stride, qbadge, 6, 1, UI_SUCCESS_BORDER);
-            char fitted_q[48];
-            fit_text(fitted_q, sizeof(fitted_q), quick_preview, 11, qbadge.width - 10);
-            draw_text_center(pixels, stride, qbadge, fitted_q, 11, UI_SUCCESS);
-        }
-        if (index == 1 && unavailable)
-            draw_text(pixels, stride, box.x + 78, box.y + 88,
-                      ptc_ui_text(PTC_UI_T_TO_RESTORE_LIMIT_USE_SET_TODAY_LIMIT), 12, UI_DISABLED);
+        if (index == 0 || index == 2 || index == 3)
+            draw_today_small_action(pixels, stride, box, &action, focused, disabled);
+        else draw_action_card(pixels, stride, box, &action, focused,
+            disabled ? PTC_UI_ACTION_DISABLED : PTC_UI_ACTION_AVAILABLE, is_en ? 76 : 82, (UiRect){0});
         if (index == 0) {
             int t_width = measure_text(adjustment_badge, 12) + 16;
             if (t_width < 68) t_width = 68;
@@ -755,20 +774,14 @@ static void draw_parent_header(uint32_t *pixels, uint32_t stride, const PtcUiMod
 }
 
 static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                                       UiRect card, int index, bool paint)
+                                       UiRect card, int index, bool paint, PtcUiDecisionState quota)
 {
     if (model->parent_page == PTC_UI_PARENT_PLAN) {
         bool fresh = ptc_ui_status_is_fresh(model, ptc_ui_render_now());
-        bool scheduled_active = (strcmp(model->rule_source, "scheduled_override") == 0);
-        bool holiday_active = (strcmp(model->rule_source, "statutory_holiday") == 0 ||
-                               strcmp(model->rule_source, "makeup_workday") == 0);
-        bool today_active = (strcmp(model->rule_source, "today_override") == 0);
-        bool weekly_active = !scheduled_active && !holiday_active && !today_active;
         bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped) || model->school_status.current.active;
-        bool is_active_rule = (index == 0 && scheduled_active) ||
-                              (index == 1 && holiday_active) ||
-                              (index == 2 && weekly_active) ||
-                              (index == 3 && bedtime_enforcing);
+        bool is_active_rule = quota == PTC_UI_DECISION_SELECTED || (index == 3 && bedtime_enforcing);
+        bool skipped = model->school_status.skipped.active ||
+            ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy);
 
         /* 当前生效规则的高亮描边（非聚焦时呈现） */
         if (paint && fresh && is_active_rule && !(index == model->selected_index && !model->parent_footer_focused && !model->header_language_focused)) {
@@ -777,13 +790,13 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
         }
 
         const char *badge_label = !fresh ? ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED) :
-            index == 0 ? (scheduled_active ? ptc_ui_text(PTC_UI_T_ACTIVE_2) :
-                          (model->scheduled_override.enabled ? ptc_ui_text(PTC_UI_T_ENABLED) : ptc_ui_text(PTC_UI_T_DISABLED_2))) :
-            index == 1 ? (holiday_active ? ptc_ui_text(PTC_UI_T_ACTIVE_2) :
-                          (model->holiday_enabled ? ptc_ui_text(PTC_UI_T_ENABLED) : ptc_ui_text(PTC_UI_T_DISABLED_2))) :
-            index == 2 ? (weekly_active ? ptc_ui_text(PTC_UI_T_ACTIVE_2) : ptc_ui_text(PTC_UI_T_NOT_ACTIVE)) :
+            index < 3 ? ptc_ui_text(quota == PTC_UI_DECISION_SELECTED ? PTC_UI_T_ACTIVE_2 :
+                quota == PTC_UI_DECISION_OVERRIDDEN ? PTC_UI_T_DETAIL_RULES_OVERRIDDEN_BADGE :
+                quota == PTC_UI_DECISION_UNKNOWN ? PTC_UI_T_TO_BE_CONFIRMED :
+                quota == PTC_UI_DECISION_DISABLED || quota == PTC_UI_DECISION_NOT_CONFIGURED
+                    ? PTC_UI_T_DISABLED_2 : PTC_UI_T_ENABLED) :
             index == 3 ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_RESTRICTED) :
-                          (ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy) ? ptc_ui_text(PTC_UI_T_SKIPPED) :
+                          (skipped ? ptc_ui_text(PTC_UI_T_SKIPPED) :
                            (model->bedtime_policy.enabled || model->school_policy.enabled ? ptc_ui_text(PTC_UI_T_ENABLED) : ptc_ui_text(PTC_UI_T_DISABLED_2)))) :
             index == 4 ? ptc_ui_eye_care_plan_badge_label(model) :
             index == 5 ? (model->dock_restriction_active ? ptc_ui_text(PTC_UI_T_RESTRICTED) :
@@ -796,8 +809,8 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
         if (p_width < 76) p_width = 76;
         UiRect pbadge = {card.x + card.width - p_width - 12, card.y + 8, p_width, 22};
         if (!paint) return pbadge;
-        uint32_t badge_color = !fresh ? UI_WARNING :
-            bedtime_enforcing && index == 3 ? UI_DANGER :
+        uint32_t badge_color = !fresh || quota == PTC_UI_DECISION_OVERRIDDEN ? UI_WARNING :
+            (bedtime_enforcing && index == 3) || (index == 5 && model->dock_restriction_active) ? UI_DANGER :
             (strcmp(badge_label, ptc_ui_text(PTC_UI_T_ACTIVE_2)) == 0 ||
              strcmp(badge_label, ptc_ui_text(PTC_UI_T_AVAILABLE_TODAY)) == 0 ||
              strcmp(badge_label, ptc_ui_text(PTC_UI_T_SKIPPED)) == 0 ? UI_SUCCESS :
@@ -811,7 +824,7 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
                         (badge_color == UI_SUCCESS ? UI_SUCCESS_BORDER :
                          (badge_color == UI_WARNING ? UI_WARNING_BORDER : UI_BORDER));
         draw_rect_outline(pixels, stride, pbadge, 6, 1, p_bd);
-        draw_text_center(pixels, stride, pbadge, badge_label, 12, badge_color);
+        draw_text_center(pixels, stride, pbadge, badge_label, 12, badge_color == UI_WARNING ? UI_WARNING_TEXT : badge_color);
     } else if (model->parent_page == PTC_UI_PARENT_SETTINGS && index == 4) {
         const char *state_label = ptc_ui_text(PTC_UI_T_STATUS_UNKNOWN);
         uint32_t state_color = UI_DANGER;
@@ -891,8 +904,9 @@ static UiRect parent_action_badge(uint32_t *pixels, uint32_t stride, const PtcUi
 }
 
 static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                                     const UiAction *actions, int index)
+                                     const UiAction *actions, int index, const PtcUiTodayDecision *plan)
 {
+    PtcUiDecisionState quota = PTC_UI_DECISION_UNKNOWN;
     UiRect card = to_uirect(model->parent_page == PTC_UI_PARENT_SUPPORT
         ? ptc_ui_support_card_rect(index) : (model->parent_page == PTC_UI_PARENT_PLAN
             ? ptc_ui_plan_card_rect(index) : (model->parent_page == PTC_UI_PARENT_SETTINGS
@@ -942,68 +956,17 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         /* Use the card's single subtitle row; a second row at the same y overlaps it. */
         dynamic_action.subtitle = detail;
         action = &dynamic_action;
-    } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 0) {
-        static char plan_sub0[192];
+    } else if (plan && index < 3) {
+        const PtcUiDecisionStep *step = index == 0 ? &plan->scheduled_override :
+            index == 1 ? &plan->holiday : &plan->weekly;
+        quota = step->state;
         dynamic_action = *action;
-        bool scheduled_active = (strcmp(model->rule_source, "scheduled_override") == 0);
-        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        bool school_enforcing = model->school_status.current.active;
-        if (scheduled_active && !bedtime_enforcing && school_enforcing) {
-            snprintf(plan_sub0, sizeof(plan_sub0), "%s | %s",
-                ptc_ui_text(PTC_UI_T_THIS_PLAN_IS_CURRENTLY_USED_TO_DETERMINE),
-                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
-            dynamic_action.subtitle = plan_sub0;
-        } else {
-            dynamic_action.subtitle = scheduled_active
-                ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_THE_PLAN_IS_IN_EFFECT_WITH_CURRENT) : ptc_ui_text(PTC_UI_T_THIS_PLAN_IS_CURRENTLY_USED_TO_DETERMINE))
-                : (model->scheduled_override.enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_WITHIN_THE) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED));
-        }
-        action = &dynamic_action;
-    } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 1) {
-        static char plan_sub1[192];
-        dynamic_action = *action;
-        bool holiday_active = (strcmp(model->rule_source, "statutory_holiday") == 0 ||
-                               strcmp(model->rule_source, "makeup_workday") == 0);
-        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        bool school_enforcing = model->school_status.current.active;
-        if (holiday_active && !bedtime_enforcing && school_enforcing) {
-            snprintf(plan_sub1, sizeof(plan_sub1), "%s | %s",
-                strcmp(model->rule_source, "statutory_holiday") == 0
-                    ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_AND_IS_A)
-                    : ptc_ui_text(PTC_UI_T_CURRENTLY_IN_EFFECT_THE_NATIONAL_REST_DAYS),
-                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
-            dynamic_action.subtitle = plan_sub1;
-        } else {
-            dynamic_action.subtitle = holiday_active
-                ? (bedtime_enforcing ? ptc_ui_text(PTC_UI_T_IS_IN_EFFECT_DURING_HOLIDAYS_CURRENTLY_UNDER) :
-                   (strcmp(model->rule_source, "statutory_holiday") == 0
-                    ? ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_AND_IS_A) : ptc_ui_text(PTC_UI_T_CURRENTLY_IN_EFFECT_THE_NATIONAL_REST_DAYS)))
-                : (model->holiday_enabled ? ptc_ui_text(PTC_UI_T_IS_ENABLED_TODAY_IS_NOT_A_HOLIDAY) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_CLOSED_RULES_CAN_BE_PRESET));
-        }
-        action = &dynamic_action;
-    } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 2) {
-        static char plan_sub2[192];
-        dynamic_action = *action;
-        bool scheduled_active = (strcmp(model->rule_source, "scheduled_override") == 0);
-        bool holiday_active = (strcmp(model->rule_source, "statutory_holiday") == 0 ||
-                               strcmp(model->rule_source, "makeup_workday") == 0);
-        bool today_active = (strcmp(model->rule_source, "today_override") == 0);
-        bool bedtime_enforcing = (model->bedtime_active && !model->bedtime_skipped);
-        bool school_enforcing = model->school_status.current.active;
-        if (today_active) {
-            dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_TODAY_S_ADJUSTMENT_WILL_BE_USED_FIRST);
-        } else if (scheduled_active) {
-            dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_THE_SPECIFIED_DATE_QUOTA_WILL_BE_USED);
-        } else if (holiday_active) {
-            dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_HOLIDAY_SETTINGS_WILL_BE_USED_FIRST_TODAY);
-        } else if (!bedtime_enforcing && school_enforcing) {
-            snprintf(plan_sub2, sizeof(plan_sub2), "%s | %s",
-                ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_BASIC_QUOTA_FROM),
-                ptc_ui_text(PTC_UI_T_SCHOOL_ACTIVE));
-            dynamic_action.subtitle = plan_sub2;
-        } else {
-            dynamic_action.subtitle = bedtime_enforcing
-                ? ptc_ui_text(PTC_UI_T_WEEKLY_QUOTA_IS_IN_EFFECT_CURRENT_BEDTIME) : ptc_ui_text(PTC_UI_T_IS_CURRENTLY_IN_EFFECT_BASIC_QUOTA_FROM);
+        dynamic_action.subtitle = step->reason;
+        if (quota == PTC_UI_DECISION_OVERRIDDEN) {
+            dynamic_action.subtitle = ptc_ui_text(plan->effective.source == PTC_RULE_SOURCE_TODAY_OVERRIDE
+                ? PTC_UI_T_TODAY_S_ADJUSTMENT_WILL_BE_USED_FIRST :
+                plan->effective.source == PTC_RULE_SOURCE_SCHEDULED_OVERRIDE
+                ? PTC_UI_T_THE_SPECIFIED_DATE_QUOTA_WILL_BE_USED : PTC_UI_T_HOLIDAY_SETTINGS_WILL_BE_USED_FIRST_TODAY);
         }
         action = &dynamic_action;
     } else if (model->parent_page == PTC_UI_PARENT_PLAN && index == 3) {
@@ -1080,10 +1043,10 @@ static void draw_parent_action_card(uint32_t *pixels, uint32_t stride, const Ptc
         dynamic_action.subtitle = ptc_ui_text(PTC_UI_T_PRESS_Y_TO_REFRESH_TO_CONFIRM_THE);
         action = &dynamic_action;
     }
-    UiRect status_badge = parent_action_badge(pixels, stride, model, card, index, false);
+    UiRect status_badge = parent_action_badge(pixels, stride, model, card, index, false, quota);
     draw_action_card(pixels, stride, card, action, index == model->selected_index && !model->parent_footer_focused && !model->header_language_focused, astate,
                      0, status_badge);
-    parent_action_badge(pixels, stride, model, card, index, true);
+    parent_action_badge(pixels, stride, model, card, index, true, quota);
 }
 
 static void draw_settings_grouped_card(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
@@ -1255,7 +1218,7 @@ static void draw_parent_settings_quick_strip(uint32_t *pixels, uint32_t stride, 
         draw_text_center(pixels, stride, pill, fitted, 13, color);
 
         int left = icon.x + icon.width + 10;
-        int available = pill.x - left - 10;
+        int available = ui_leading_width(strip.x + strip.width - 14 - left, width, 10);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(lan ? PTC_UI_T_LAN_QUICK_TITLE : PTC_UI_T_UI_LANGUAGE_BILINGUAL),
                  16, available);
         draw_text_bold(pixels, stride, left, strip.y + 25, fitted, 16, selected ? UI_ACCENT : UI_INK);
@@ -1291,6 +1254,8 @@ static void draw_parent_action_grid(uint32_t *pixels, uint32_t stride, const Ptc
         return;
     }
     if (model->parent_page == PTC_UI_PARENT_PLAN) {
+        PtcUiTodayDecision plan;
+        ptc_ui_build_today_decision(model, PTC_UI_PLAN_SAVED, ptc_ui_render_now(), &plan);
         UiRect quota_zone = {42, 172, 388, 452};
         UiRect parallel_zone = {428, 172, 388, 452};
         fill_round_rect(pixels, stride, quota_zone, 16, UI_RAISED);
@@ -1302,7 +1267,9 @@ static void draw_parent_action_grid(uint32_t *pixels, uint32_t stride, const Ptc
         fill_round_rect(pixels, stride, qbadge, 6, UI_ACCENT_SOFT);
         draw_rect_outline(pixels, stride, qbadge, 6, 1, UI_ACCENT);
         draw_text_center(pixels, stride, qbadge, q_text, 12, UI_ACCENT);
-        draw_text(pixels, stride, 54 + qw + 8, 195, ptc_ui_text(PTC_UI_T_APPLIES_FROM_TOP_TO_BOTTOM), 13, UI_MUTED);
+        draw_text(pixels, stride, 54 + qw + 8, 195, ptc_ui_text(
+            plan.today_override.state == PTC_UI_DECISION_SELECTED
+                ? PTC_UI_T_TODAY_S_ADJUSTMENT_WILL_BE_USED_FIRST : PTC_UI_T_APPLIES_FROM_TOP_TO_BOTTOM), 13, UI_MUTED);
 
         fill_round_rect(pixels, stride, parallel_zone, 16, UI_RAISED);
         draw_rect_outline(pixels, stride, parallel_zone, 16, 1, UI_BORDER);
@@ -1315,26 +1282,24 @@ static void draw_parent_action_grid(uint32_t *pixels, uint32_t stride, const Ptc
         draw_text_center(pixels, stride, pbadge, p_text, 12, UI_WARNING_TEXT);
         draw_text(pixels, stride, 440 + pw + 8, 195, ptc_ui_text(PTC_UI_T_OPERATES_INDEPENDENTLY), 13, UI_MUTED);
 
+        for (index = 0; index < action_count; ++index)
+            draw_parent_action_card(pixels, stride, model, actions, index, &plan);
+        /* Leave the outer 3px focus ring clear on either side of each label. */
+        for (int i = 0; i < 2; ++i) {
+            PtcUiRect above = ptc_ui_plan_card_rect(i), below = ptc_ui_plan_card_rect(i + 1);
+            const char *label = ptc_ui_text(i == 0 ? PTC_UI_T_OVERRIDES_HOLIDAYS : PTC_UI_T_OVERRIDES_WEEKLY_PLAN);
+            int width = measure_text(label, 11) + 16;
+            if (width > above.w) width = above.w;
+            int top = above.y + above.h + 3;
+            UiRect pill = {above.x + (above.w - width) / 2, top, width, below.y - 3 - top};
+            fill_round_rect(pixels, stride, pill, 9, UI_PAGE);
+            draw_rect_outline(pixels, stride, pill, 9, 1, UI_BORDER);
+            draw_text_center(pixels, stride, pill, label, 11, i == 0 ? UI_ACCENT : UI_SUCCESS);
+        }
+        return;
     }
     for (index = 0; index < action_count; ++index) {
-        draw_parent_action_card(pixels, stride, model, actions, index);
-    }
-    if (model->parent_page == PTC_UI_PARENT_PLAN) {
-        /* 胶囊 1: 优先于节假日规则 (位于卡片 0 底部 316 与卡片 1 顶部 354 之间，y=325) */
-        const char *t0 = ptc_ui_text(PTC_UI_T_OVERRIDES_HOLIDAYS);
-        int w0 = measure_text(t0, 11) + 16;
-        UiRect pill0 = {54 + 20, 325, w0, 20};
-        fill_round_rect(pixels, stride, pill0, 10, UI_PAGE);
-        draw_rect_outline(pixels, stride, pill0, 10, 1, UI_BORDER);
-        draw_text_center(pixels, stride, pill0, t0, 11, UI_ACCENT);
-
-        /* 胶囊 2: 优先于每周常规计划 (位于卡片 1 底部 456 与卡片 2 顶部 494 之间，y=465) */
-        const char *t1 = ptc_ui_text(PTC_UI_T_OVERRIDES_WEEKLY_PLAN);
-        int w1 = measure_text(t1, 11) + 16;
-        UiRect pill1 = {54 + 20, 465, w1, 20};
-        fill_round_rect(pixels, stride, pill1, 10, UI_PAGE);
-        draw_rect_outline(pixels, stride, pill1, 10, 1, UI_BORDER);
-        draw_text_center(pixels, stride, pill1, t1, 11, UI_SUCCESS);
+        draw_parent_action_card(pixels, stride, model, actions, index, NULL);
     }
 }
 
@@ -1797,7 +1762,9 @@ void draw_parent(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     if (model->parent_page == PTC_UI_PARENT_SUPPORT &&
         model->diagnostic_status != PTC_UI_DIAGNOSTIC_IDLE) {
         draw_diagnostic_notice(pixels, stride, model);
-    } else if (notice_showing) {
+    } else if (notice_showing &&
+               !(model->parent_page == PTC_UI_PARENT_GRANT && !model->parent_export_html_written &&
+                 strcmp(model->message, ptc_ui_text(PTC_UI_T_CONFIGURATION_FILE_HAS_BEEN_EXPORTED)) == 0)) {
         draw_notice(pixels, stride, model);
     }
     draw_parent_footer(pixels, stride, model, plan_subpage);

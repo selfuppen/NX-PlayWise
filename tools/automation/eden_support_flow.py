@@ -356,14 +356,15 @@ class SupportFlow(MainFlow):
         disabled = self.archive_status("disabled", disable_flag_present=True)
         require(disabled["setup"]["disable_flag_present"] is True, "backend did not observe local disable flag")
         self.page(0)
-        self.action(target="card_2")  # The disabled quick-grant entry must not create a request.
-        self.wait_ui(overlay=0, waiting=False, disable_flag_present=True)
+        for target in ("quick_add_0", "card_2"):
+            self.action(target=target)
+            self.wait_ui(overlay=0, waiting=False, disable_flag_present=True, quick_add_refresh_pending=False)
         self.refresh(disable_flag_present=True)
         require((self.app / "rules.json").read_bytes() == rules and
                 (self.app / "ledger/used_nonces.jsonl").read_bytes() == self.ledger,
                 "disabled action changed rules or consumed nonce")
         new_results = [read(path) for path in (self.app / "results").glob("*.json") if path.stem not in before]
-        require(all(row.get("type") == "status" for row in new_results), "disabled quick grant submitted a write")
+        require(all(row.get("type") == "status" for row in new_results), "disabled grant or unlimited sent a write")
         self.export_diagnostic("disabled", True)
         self.checked("support_disable", ["cancel leaves control enabled", "confirmation persists local disable flag",
                                          "status and diagnostic export remain reachable", "disabled quick grant sends no write"])

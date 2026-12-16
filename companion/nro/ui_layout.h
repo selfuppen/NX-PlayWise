@@ -218,6 +218,7 @@ PtcUiRect ptc_ui_parent_footer_rect(int index);
 PtcUiRect ptc_ui_parent_subpage_footer_rect(int index);
 PtcUiRect ptc_ui_parent_tab_track_rect(void);
 PtcUiRect ptc_ui_parent_shoulder_key_rect(int key);
+PtcUiRect ptc_ui_parent_shoulder_hit_rect(int key);
 PtcUiRect ptc_ui_parent_tab_rect(int index);
 PtcUiRect ptc_ui_parent_card_rect(int index);
 PtcUiRect ptc_ui_settings_card_rect(int index);
@@ -347,7 +348,8 @@ PtcUiRect ptc_ui_eye_care_page_discard_rect(void);
 PtcUiRect ptc_ui_dock_preset_rect(int index);
 PtcUiRect ptc_ui_dock_step_rect(int index);
 PtcUiRect ptc_ui_dock_value_rect(void);
-PtcUiRect ptc_ui_quick_add_option_rect(int index);
+PtcUiRect ptc_ui_today_quick_add_rect(int option);
+int ptc_ui_today_quick_add_preview(const PtcUiModel *model, uint16_t minutes, int64_t now);
 uint16_t ptc_ui_quick_add_option_minutes(int index);
 PtcUiRect ptc_ui_block_primary_track_rect(void);
 PtcUiRect ptc_ui_block_shoulder_key_rect(int index);
@@ -428,6 +430,7 @@ PtcUiRect ptc_ui_shortcut_hint_rect(void);
 PtcUiRect ptc_ui_grant_adjust_rect(int index);
 bool ptc_ui_rect_contains(PtcUiRect rect, int x, int y);
 PtcUiHit ptc_ui_hit_test(const PtcUiModel *model, int x, int y);
+void ptc_ui_note_touch(PtcUiRect target);
 PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now);
 
 

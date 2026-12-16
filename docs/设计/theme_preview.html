@@ -18,30 +18,42 @@
       --meta-accent: #58a6ff;
 
       /* PlayWise Light Palette (Graphite, default) */
-      --pw-light-page-bg: #F3F4F6;
-      --pw-light-surface: #FCFCFD;
-      --pw-light-surface-raised: #E9EBEF;
-      --pw-light-border-decorative: #DDE0E5;
-      --pw-light-border-control: #7D8593;
-      --pw-light-text-primary: #171A20;
-      --pw-light-text-secondary: #545B68;
-      --pw-light-text-disabled: #7E8592;
-      --pw-light-accent: #2F5FD0;
-      --pw-light-accent-soft: #E6ECFB;
-      --pw-light-focus: #1C46AC;
+      --pw-light-page-bg: #EEF2FB;
+      --pw-light-surface: #FBFDFF;
+      --pw-light-surface-raised: #E4ECF9;
+      --pw-light-border-decorative: #D5E0F1;
+      --pw-light-border-control: #677C9C;
+      --pw-light-text-primary: #0F1A2E;
+      --pw-light-text-secondary: #455674;
+      --pw-light-text-disabled: #71819B;
+      --pw-light-accent: #3655CE;
+      --pw-light-accent-soft: #E8EEFF;
+      --pw-light-focus: #1C34A4;
       --pw-light-on-accent: #FFFFFF;
-      --pw-light-success: #2C7A4B;
-      --pw-light-success-vivid: #2C7A4B;
-      --pw-light-success-soft: #EAF5EE;
-      --pw-light-success-border: #9AD2AE;
-      --pw-light-warning: #9A6114;
-      --pw-light-warning-deep: #83500C;
-      --pw-light-warning-soft: #FBF2E1;
-      --pw-light-warning-border: #E4C17B;
-      --pw-light-danger: #B53A45;
-      --pw-light-danger-vivid: #B53A45;
-      --pw-light-danger-soft: #FAEBEC;
-      --pw-light-danger-border: #E2A2A8;
+      --pw-light-success: #087452;
+      --pw-light-success-vivid: #087452;
+      --pw-light-success-soft: #DEF6EB;
+      --pw-light-success-border: #8FD8BA;
+      --pw-light-warning: #9C5508;
+      --pw-light-warning-deep: #824207;
+      --pw-light-warning-soft: #FFF1D8;
+      --pw-light-warning-border: #EFC98A;
+      --pw-light-danger: #BA273D;
+      --pw-light-danger-vivid: #BA273D;
+      --pw-light-danger-soft: #FDE7EA;
+      --pw-light-danger-border: #F1ABB6;
+      --pw-light-hero: #1D337E;
+      --pw-light-on-hero: #F4F7FF;
+      --pw-light-hero-secondary: #B8C7F0;
+      --pw-light-coral: #00716F;
+      --pw-light-night: #5646BF;
+      --pw-light-night-soft: #ECE9FF;
+      --pw-light-night-border: #C0B6F4;
+      --pw-light-scrim: #DAE4F4;
+      --pw-light-key-glyph-bg: #E2EAF8;
+      --pw-light-key-glyph-border: #B5C5DF;
+      --pw-light-gauge-slot: #DBE5F6;
+      --pw-light-gauge-slot-border: #49658E;
 
       /* PlayWise Dark Palette (cool graphite) */
       --pw-dark-page-bg: #111111;
@@ -78,6 +90,7 @@
       --text-primary: var(--pw-light-text-primary);
       --text-secondary: var(--pw-light-text-secondary);
       --text-disabled: var(--pw-light-text-disabled);
+      --info-text: var(--text-disabled);
       --accent: var(--pw-light-accent);
       --accent-soft: var(--pw-light-accent-soft);
       --focus: var(--pw-light-focus);
@@ -717,7 +730,7 @@
       display: flex;
       justify-content: space-between;
       font-size: 10px;
-      color: var(--text-disabled);
+      color: var(--info-text);
       margin-top: 4px;
       font-family: 'Fira Code', monospace;
     }
@@ -870,6 +883,15 @@
     .focus-ring {
       outline: 2px solid var(--focus);
       outline-offset: 2px;
+    }
+
+    :root:not([data-theme="dark"]) .focus-ring {
+      outline-width: 3px;
+      outline-offset: 0;
+    }
+
+    :root:not([data-theme="dark"]) {
+      --info-text: var(--text-secondary);
     }
   </style>
 </head>
@@ -1048,7 +1070,7 @@
                   <span class="rule-badge" style="background: var(--surface-raised); color: var(--text-secondary);">2. 节假日日历</span>
                   <span>周五晚间作息 (120m)</span>
                 </div>
-                <div style="font-size: 11px; color: var(--text-disabled);">后备基础规则</div>
+                <div style="font-size: 11px; color: var(--info-text);">后备基础规则</div>
               </div>
             </div>
 
@@ -1067,7 +1089,7 @@
                   剩余: 75m
                 </div>
               </div>
-              <div style="font-size: 11px; color: var(--text-disabled); line-height: 1.3;">
+              <div style="font-size: 11px; color: var(--info-text); line-height: 1.3;">
                 pill_x = title_x + measure(title) + 8px<br>
                 desc_x = card_x + card_w - padding - measure(desc)
               </div>
@@ -1131,15 +1153,15 @@
         <div class="status-swatch-list">
           <div class="status-swatch-item" style="background: var(--success-soft); border-color: var(--success-border); color: var(--success);">
             <span class="status-swatch-role">软底 (UI_SUCCESS_SOFT)</span>
-            <span class="status-swatch-code" id="hexSuccessSoft">#EBF3E9</span>
+            <span class="status-swatch-code" id="hexSuccessSoft">#DEF6EB</span>
           </div>
           <div class="status-swatch-item" style="background: var(--surface-raised); border-color: var(--success-border); color: var(--text-primary);">
             <span class="status-swatch-role">边框 (Border 1~2px)</span>
-            <span class="status-swatch-code" id="hexSuccessBorder">#A8CDA4</span>
+            <span class="status-swatch-code" id="hexSuccessBorder">#8FD8BA</span>
           </div>
           <div class="status-swatch-item" style="background: var(--success); border-color: var(--success); color: #fff;">
             <span class="status-swatch-role">实体/胶囊/前景 (UI_SUCCESS)</span>
-            <span class="status-swatch-code" id="hexSuccessSolid">#3E7A4E</span>
+            <span class="status-swatch-code" id="hexSuccessSolid">#087452</span>
           </div>
         </div>
       </div>
@@ -1155,15 +1177,15 @@
         <div class="status-swatch-list">
           <div class="status-swatch-item" style="background: var(--warning-soft); border-color: var(--warning-border); color: var(--warning-deep);">
             <span class="status-swatch-role">软底 (UI_WARNING_SOFT)</span>
-            <span class="status-swatch-code" id="hexWarningSoft">#FAF1DF</span>
+            <span class="status-swatch-code" id="hexWarningSoft">#FFF1D8</span>
           </div>
           <div class="status-swatch-item" style="background: var(--surface-raised); border-color: var(--warning-border); color: var(--text-primary);">
             <span class="status-swatch-role">边框 (Border 1~2px)</span>
-            <span class="status-swatch-code" id="hexWarningBorder">#E3C07E</span>
+            <span class="status-swatch-code" id="hexWarningBorder">#EFC98A</span>
           </div>
           <div class="status-swatch-item" style="background: var(--warning); border-color: var(--warning); color: #fff;">
             <span class="status-swatch-role">实体/胶囊/前景 (UI_WARNING)</span>
-            <span class="status-swatch-code" id="hexWarningSolid">#96601A</span>
+            <span class="status-swatch-code" id="hexWarningSolid">#9C5508</span>
           </div>
         </div>
       </div>
@@ -1179,15 +1201,15 @@
         <div class="status-swatch-list">
           <div class="status-swatch-item" style="background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger);">
             <span class="status-swatch-role">软底 (UI_DANGER_SOFT)</span>
-            <span class="status-swatch-code" id="hexDangerSoft">#FAEBE7</span>
+            <span class="status-swatch-code" id="hexDangerSoft">#FDE7EA</span>
           </div>
           <div class="status-swatch-item" style="background: var(--surface-raised); border-color: var(--danger-border); color: var(--text-primary);">
             <span class="status-swatch-role">边框 (Border 1~2px)</span>
-            <span class="status-swatch-code" id="hexDangerBorder">#E3A79F</span>
+            <span class="status-swatch-code" id="hexDangerBorder">#F1ABB6</span>
           </div>
           <div class="status-swatch-item" style="background: var(--danger); border-color: var(--danger); color: #fff;">
             <span class="status-swatch-role">实体/胶囊/前景 (UI_DANGER)</span>
-            <span class="status-swatch-code" id="hexDangerSolid">#AE3E38</span>
+            <span class="status-swatch-code" id="hexDangerSolid">#BA273D</span>
           </div>
         </div>
       </div>
@@ -1203,15 +1225,15 @@
         <div class="status-swatch-list">
           <div class="status-swatch-item" style="background: var(--accent-soft); border-color: var(--accent); color: var(--accent);">
             <span class="status-swatch-role">软底 (UI_ACCENT_SOFT)</span>
-            <span class="status-swatch-code" id="hexAccentSoft">#E7EDF4</span>
+            <span class="status-swatch-code" id="hexAccentSoft">#E8EEFF</span>
           </div>
           <div class="status-swatch-item" style="background: var(--surface-raised); border-color: var(--accent); color: var(--text-primary);">
             <span class="status-swatch-role">高亮轮廓 (Focus Outline)</span>
-            <span class="status-swatch-code" id="hexFocus">#1B3350</span>
+            <span class="status-swatch-code" id="hexFocus">#1C34A4</span>
           </div>
           <div class="status-swatch-item" style="background: var(--accent); border-color: var(--accent); color: var(--on-accent);">
             <span class="status-swatch-role">主强调色 (UI_ACCENT)</span>
-            <span class="status-swatch-code" id="hexAccentSolid">#2C4A6E</span>
+            <span class="status-swatch-code" id="hexAccentSolid">#3655CE</span>
           </div>
         </div>
       </div>
@@ -1243,7 +1265,7 @@
         <span class="check-icon">✓</span>
         <div>
           <div class="check-title">高可读性明度对比</div>
-          <div class="check-desc">浅色模式正文字色 ≥ <code>#211E19</code>，深色模式正文字色 ≥ <code>#FFEEDD</code>，无昏暗发沉现象。</div>
+          <div class="check-desc">浅色模式正文与页面、卡片及次级表面的对比度至少为 7:1，次要文字至少为 4.5:1。</div>
         </div>
       </div>
 
@@ -1288,23 +1310,40 @@
   <script>
     const PALETTE_DATA = {
       light: [
-        { key: "page_bg", cName: ".page_bg", hex: "#F3F4F6", name: "页面底色", desc: "冷灰底色，低眩光，衬托前景卡片", textCol: "#111111" },
-        { key: "surface", cName: ".surface", hex: "#FCFCFD", name: "基础表面", desc: "冷白卡片，替代刺眼纯白", textCol: "#111111" },
-        { key: "surface_raised", cName: ".surface_raised", hex: "#E9EBEF", name: "浮层/次级卡片", desc: "次级容器、结果汇总卡、未激活选项底色", textCol: "#111111" },
-        { key: "border_decorative", cName: ".border_decorative", hex: "#DDE0E5", name: "装饰边框", desc: "面板微细描边、卡片分隔线 (1px)", textCol: "#111111" },
-        { key: "border_control", cName: ".border_control", hex: "#7D8593", name: "控件描边", desc: "交互按钮、未激活输入框轮廓", textCol: "#FFFFFF" },
-        { key: "text_primary", cName: ".text_primary", hex: "#171A20", name: "主要文字", desc: "核心标题、数字大值、高权重正文", textCol: "#FFFFFF" },
-        { key: "text_secondary", cName: ".text_secondary", hex: "#545B68", name: "次要文字", desc: "标签说明、副标题、辅助指标", textCol: "#FFFFFF" },
-        { key: "text_disabled", cName: ".text_disabled", hex: "#7E8592", name: "失效文字", desc: "禁用项、占位说明、未命中规则副文", textCol: "#FFFFFF" },
-        { key: "accent", cName: ".accent", hex: "#2F5FD0", name: "主强调色", desc: "高亮标题、活动项、关键关键帧", textCol: "#FFFFFF" },
-        { key: "accent_soft", cName: ".accent_soft", hex: "#E6ECFB", name: "主色软底", desc: "主色对应的浅蓝软背景", textCol: "#2F5FD0" },
-        { key: "focus", cName: ".focus", hex: "#1C46AC", name: "焦点高亮轮廓", desc: "手柄选中高亮外框", textCol: "#FFFFFF" },
-        { key: "success", cName: ".success", hex: "#2C7A4B", name: "成功/充沛实体", desc: "可用额度、加时成功、命中规则", textCol: "#FFFFFF" },
-        { key: "success_soft", cName: ".success_soft", hex: "#EAF5EE", name: "成功极浅软底", desc: "柔和绿软底", textCol: "#2C7A4B" },
-        { key: "warning", cName: ".warning", hex: "#9A6114", name: "提醒/休息实体", desc: "护眼休息、额度即将耗尽预警", textCol: "#FFFFFF" },
-        { key: "warning_soft", cName: ".warning_soft", hex: "#FBF2E1", name: "提醒柔和软底", desc: "柔和琥珀软底", textCol: "#83500C" },
-        { key: "danger", cName: ".danger", hex: "#B53A45", name: "危险/熔断实体", desc: "强制锁屏、就寝时段禁用、告警", textCol: "#FFFFFF" },
-        { key: "danger_soft", cName: ".danger_soft", hex: "#FAEBEC", name: "危险粉樱软底", desc: "柔和红软底", textCol: "#B53A45" }
+        { key: "page_bg", cName: ".page_bg", hex: "#EEF2FB", name: "页面底色", desc: "冷雾底色，低眩光，衬托前景卡片", textCol: "#111111" },
+        { key: "surface", cName: ".surface", hex: "#FBFDFF", name: "基础表面", desc: "冷白卡片，替代刺眼纯白", textCol: "#111111" },
+        { key: "surface_raised", cName: ".surface_raised", hex: "#E4ECF9", name: "浮层/次级卡片", desc: "次级容器、结果汇总卡、未激活选项底色", textCol: "#111111" },
+        { key: "border_decorative", cName: ".border_decorative", hex: "#D5E0F1", name: "装饰边框", desc: "面板微细描边、卡片分隔线 (1px)", textCol: "#111111" },
+        { key: "border_control", cName: ".border_control", hex: "#677C9C", name: "控件描边", desc: "交互按钮、未激活输入框轮廓", textCol: "#FFFFFF" },
+        { key: "text_primary", cName: ".text_primary", hex: "#0F1A2E", name: "主要文字", desc: "核心标题、数字大值、高权重正文", textCol: "#FFFFFF" },
+        { key: "text_secondary", cName: ".text_secondary", hex: "#455674", name: "次要文字", desc: "标签说明、副标题、辅助指标", textCol: "#FFFFFF" },
+        { key: "text_disabled", cName: ".text_disabled", hex: "#71819B", name: "失效文字", desc: "禁用项、占位说明、未命中规则副文", textCol: "#FFFFFF" },
+        { key: "accent", cName: ".accent", hex: "#3655CE", name: "主强调色", desc: "高亮标题、活动项、关键关键帧", textCol: "#FFFFFF" },
+        { key: "accent_soft", cName: ".accent_soft", hex: "#E8EEFF", name: "主色软底", desc: "主色对应的浅蓝软背景", textCol: "#3655CE" },
+        { key: "focus", cName: ".focus", hex: "#1C34A4", name: "焦点高亮轮廓", desc: "手柄选中高亮外框", textCol: "#FFFFFF" },
+        { key: "success", cName: ".success", hex: "#087452", name: "成功/充沛实体", desc: "可用额度、加时成功、命中规则", textCol: "#FFFFFF" },
+        { key: "success_soft", cName: ".success_soft", hex: "#DEF6EB", name: "成功极浅软底", desc: "柔和绿软底", textCol: "#087452" },
+        { key: "warning", cName: ".warning", hex: "#9C5508", name: "提醒/休息实体", desc: "护眼休息、额度即将耗尽预警", textCol: "#FFFFFF" },
+        { key: "warning_soft", cName: ".warning_soft", hex: "#FFF1D8", name: "提醒柔和软底", desc: "柔和琥珀软底", textCol: "#824207" },
+        { key: "danger", cName: ".danger", hex: "#BA273D", name: "危险/熔断实体", desc: "强制锁屏、就寝时段禁用、告警", textCol: "#FFFFFF" },
+        { key: "danger_soft", cName: ".danger_soft", hex: "#FDE7EA", name: "危险粉樱软底", desc: "柔和红软底", textCol: "#BA273D" },
+        { key: "on_accent", cName: ".on_accent", hex: "#FFFFFF", name: "主操作文字", desc: "实心强调按钮的前景" },
+        { key: "hero", cName: ".hero", hex: "#1D337E", name: "主卡底色", desc: "余额与核心状态" },
+        { key: "on_hero", cName: ".on_hero", hex: "#F4F7FF", name: "主卡文字", desc: "核心数值" },
+        { key: "hero_secondary", cName: ".hero_secondary", hex: "#B8C7F0", name: "主卡次要文字", desc: "单位与辅助说明" },
+        { key: "success_border", cName: ".success_border", hex: "#8FD8BA", name: "成功边框", desc: "成功提示轮廓" },
+        { key: "warning_text", cName: ".warning_text", hex: "#824207", name: "提醒文字", desc: "琥珀软底上的文字" },
+        { key: "warning_border", cName: ".warning_border", hex: "#EFC98A", name: "提醒边框", desc: "提醒提示轮廓" },
+        { key: "danger_border", cName: ".danger_border", hex: "#F1ABB6", name: "危险边框", desc: "危险提示轮廓" },
+        { key: "coral", cName: ".coral", hex: "#00716F", name: "点缀色", desc: "页头与弹窗细节" },
+        { key: "night", cName: ".night", hex: "#5646BF", name: "夜间文字", desc: "就寝状态" },
+        { key: "night_soft", cName: ".night_soft", hex: "#ECE9FF", name: "夜间软底", desc: "就寝状态背景" },
+        { key: "night_border", cName: ".night_border", hex: "#C0B6F4", name: "夜间边框", desc: "就寝状态轮廓" },
+        { key: "scrim", cName: ".scrim", hex: "#DAE4F4", name: "遮罩", desc: "弹窗背景" },
+        { key: "key_glyph_bg", cName: ".key_glyph_bg", hex: "#E2EAF8", name: "按键底色", desc: "手柄按键图例" },
+        { key: "key_glyph_border", cName: ".key_glyph_border", hex: "#B5C5DF", name: "按键边框", desc: "手柄按键图例" },
+        { key: "gauge_slot", cName: ".gauge_slot", hex: "#DBE5F6", name: "进度槽", desc: "额度进度条底色" },
+        { key: "gauge_slot_border", cName: ".gauge_slot_border", hex: "#49658E", name: "进度槽边框", desc: "额度进度条轮廓" }
       ],
       dark: [
         { key: "page_bg", cName: ".page_bg", hex: "#111111", name: "页面底色", desc: "中性炭黑底色，夜间低眩光", textCol: "#FFFFFF" },
@@ -1352,7 +1391,19 @@
           warning_text: "#7F4F10",
           danger: "#AE3E38",
           danger_soft: "#FAEBE7",
-          danger_border: "#E3A79F"
+          danger_border: "#E3A79F",
+          hero: "#233D5B",
+          on_hero: "#FBF9F4",
+          hero_secondary: "#C3D1E0",
+          coral: "#A04431",
+          night: "#5D4A8A",
+          night_soft: "#F0EBF7",
+          night_border: "#C5B7DE",
+          scrim: "#E6DFD1",
+          key_glyph_bg: "#EAE3D5",
+          key_glyph_border: "#C3B7A3",
+          gauge_slot: "#E8E1D2",
+          gauge_slot_border: "#6E6151"
         },
         dark: {
           page_bg: "#111111",
@@ -1382,28 +1433,40 @@
       teal: {
         name: '雾青 (Mist Teal)',
         light: {
-          page_bg: "#F2F5F2",
-          surface: "#FBFCFA",
-          surface_raised: "#E9EFEA",
-          border_decorative: "#DCE4DE",
-          border_control: "#768A81",
-          text_primary: "#182420",
-          text_secondary: "#52645C",
-          text_disabled: "#7F8C85",
-          accent: "#1F6B5C",
-          accent_soft: "#E2F0EB",
-          focus: "#124F44",
+          page_bg: "#ECF5F1",
+          surface: "#FAFFFC",
+          surface_raised: "#E1EFE9",
+          border_decorative: "#CFE3D9",
+          border_control: "#597D74",
+          text_primary: "#0C211B",
+          text_secondary: "#405D56",
+          text_disabled: "#708981",
+          accent: "#096E60",
+          accent_soft: "#DDF5EE",
+          focus: "#065A4B",
           on_accent: "#FFFFFF",
-          success: "#2E7D4F",
-          success_soft: "#EAF5EE",
-          success_border: "#9BD3AE",
-          warning: "#9A6212",
-          warning_soft: "#FBF3E3",
-          warning_border: "#E7C27B",
-          warning_text: "#85510B",
-          danger: "#B33B45",
-          danger_soft: "#FAECEC",
-          danger_border: "#E4A3A8"
+          success: "#08754B",
+          success_soft: "#DEF5E9",
+          success_border: "#8FD8B4",
+          warning: "#9C5508",
+          warning_soft: "#FFF1D8",
+          warning_border: "#EFC98A",
+          warning_text: "#824207",
+          danger: "#BA273D",
+          danger_soft: "#FDE7EA",
+          danger_border: "#F1ABB6",
+          hero: "#0F5248",
+          on_hero: "#F0FCF8",
+          hero_secondary: "#B2D8CE",
+          coral: "#006D55",
+          night: "#4F4BB5",
+          night_soft: "#EAE9FF",
+          night_border: "#BCBAF0",
+          scrim: "#D4E7DF",
+          key_glyph_bg: "#DEEDE6",
+          key_glyph_border: "#A8CDBF",
+          gauge_slot: "#D4E7DF",
+          gauge_slot_border: "#40695F"
         },
         dark: {
           page_bg: "#111111",
@@ -1433,28 +1496,40 @@
       amethyst: {
         name: '暮霭 (Dusk)',
         light: {
-          page_bg: "#F4F4F8",
-          surface: "#FCFCFE",
-          surface_raised: "#ECECF4",
-          border_decorative: "#DCDCE8",
-          border_control: "#7B7A93",
-          text_primary: "#181826",
-          text_secondary: "#53536A",
-          text_disabled: "#808098",
-          accent: "#54469E",
-          accent_soft: "#EEEBFA",
-          focus: "#3C307C",
+          page_bg: "#F4F0FB",
+          surface: "#FDFCFF",
+          surface_raised: "#ECE6F7",
+          border_decorative: "#DFD6F0",
+          border_control: "#796C95",
+          text_primary: "#1B102C",
+          text_secondary: "#594971",
+          text_disabled: "#84769A",
+          accent: "#6D3FD1",
+          accent_soft: "#F0E8FF",
+          focus: "#4C25A8",
           on_accent: "#FFFFFF",
-          success: "#2E7D4F",
-          success_soft: "#EAF5EE",
-          success_border: "#9BD3AE",
-          warning: "#96601A",
-          warning_soft: "#FAF1DF",
-          warning_border: "#E3C07E",
-          warning_text: "#7F4F10",
-          danger: "#B03E46",
-          danger_soft: "#FAEAEC",
-          danger_border: "#E3A3A8"
+          success: "#087452",
+          success_soft: "#DEF6EB",
+          success_border: "#8FD8BA",
+          warning: "#9C5508",
+          warning_soft: "#FFF1D8",
+          warning_border: "#EFC98A",
+          warning_text: "#824207",
+          danger: "#BA273D",
+          danger_soft: "#FDE7EA",
+          danger_border: "#F1ABB6",
+          hero: "#4A1E76",
+          on_hero: "#FBF6FF",
+          hero_secondary: "#D5C2EE",
+          coral: "#A33480",
+          night: "#4F46B8",
+          night_soft: "#EBE8FF",
+          night_border: "#BDB5F2",
+          scrim: "#E1D7F0",
+          key_glyph_bg: "#EAE3F5",
+          key_glyph_border: "#C5B2DF",
+          gauge_slot: "#E3DDF2",
+          gauge_slot_border: "#655389"
         },
         dark: {
           page_bg: "#111111",
@@ -1484,28 +1559,40 @@
       slate: {
         name: '石墨 (Graphite)',
         light: {
-          page_bg: "#F3F4F6",
-          surface: "#FCFCFD",
-          surface_raised: "#E9EBEF",
-          border_decorative: "#DDE0E5",
-          border_control: "#7D8593",
-          text_primary: "#171A20",
-          text_secondary: "#545B68",
-          text_disabled: "#7E8592",
-          accent: "#2F5FD0",
-          accent_soft: "#E6ECFB",
-          focus: "#1C46AC",
+          page_bg: "#EEF2FB",
+          surface: "#FBFDFF",
+          surface_raised: "#E4ECF9",
+          border_decorative: "#D5E0F1",
+          border_control: "#677C9C",
+          text_primary: "#0F1A2E",
+          text_secondary: "#455674",
+          text_disabled: "#71819B",
+          accent: "#3655CE",
+          accent_soft: "#E8EEFF",
+          focus: "#1C34A4",
           on_accent: "#FFFFFF",
-          success: "#2C7A4B",
-          success_soft: "#EAF5EE",
-          success_border: "#9AD2AE",
-          warning: "#9A6114",
-          warning_soft: "#FBF2E1",
-          warning_border: "#E4C17B",
-          warning_text: "#83500C",
-          danger: "#B53A45",
-          danger_soft: "#FAEBEC",
-          danger_border: "#E2A2A8"
+          success: "#087452",
+          success_soft: "#DEF6EB",
+          success_border: "#8FD8BA",
+          warning: "#9C5508",
+          warning_soft: "#FFF1D8",
+          warning_border: "#EFC98A",
+          warning_text: "#824207",
+          danger: "#BA273D",
+          danger_soft: "#FDE7EA",
+          danger_border: "#F1ABB6",
+          hero: "#1D337E",
+          on_hero: "#F4F7FF",
+          hero_secondary: "#B8C7F0",
+          coral: "#00716F",
+          night: "#5646BF",
+          night_soft: "#ECE9FF",
+          night_border: "#C0B6F4",
+          scrim: "#DAE4F4",
+          key_glyph_bg: "#E2EAF8",
+          key_glyph_border: "#B5C5DF",
+          gauge_slot: "#DBE5F6",
+          gauge_slot_border: "#49658E"
         },
         dark: {
           page_bg: "#111111",
@@ -1547,22 +1634,25 @@
     let currentTheme = 'light';
     let currentStyle = 'slate';
 
-    function paletteTextColor(hex) {
+    function paletteTextColor(hex, mode) {
       const h = hex.replace('#', '');
       const lin = [0, 2, 4].map(i => {
         const v = parseInt(h.slice(i, i + 2), 16) / 255;
         return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
       });
       const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+      if (mode === 'light') return l > 0.179 ? '#000000' : '#FFFFFF';
       return l > 0.45 ? '#111111' : '#FFFFFF';
     }
 
     function itemTextColor(key, palette, mode) {
+      if (key === 'night_soft') return palette.night;
+      if (key === 'hero') return palette.on_hero;
       if (key === 'accent_soft') return palette.accent;
       if (key === 'success_soft') return palette.success;
       if (key === 'warning_soft') return palette.warning_text;
       if (key === 'danger_soft') return palette.danger;
-      return paletteTextColor(palette[key]);
+      return paletteTextColor(palette[key], mode);
     }
 
     function setStyle(style) {
@@ -1576,6 +1666,9 @@
 
       const s = STYLE_DATA[style];
       const root = document.documentElement;
+      for (const [key, hex] of Object.entries(s.light)) {
+        if (!(key in STYLE_CSS_KEYS)) root.style.setProperty('--pw-light-' + key.replaceAll('_', '-'), hex);
+      }
       ['light', 'dark'].forEach(mode => {
         const p = s[mode];
         Object.keys(STYLE_CSS_KEYS).forEach(key => {
@@ -1706,7 +1799,7 @@
 
         card.innerHTML = `
           <div class="swatch-color-box" style="background-color: ${item.hex};">
-            <span class="swatch-sample-text" style="color: ${item.textCol}; background: ${item.hex}; filter: invert(0.1);">
+            <span class="swatch-sample-text" style="color: ${item.textCol}; background: ${item.hex}; filter: ${currentTheme === 'dark' ? 'invert(0.1)' : 'none'};">
               Aa 123
             </span>
           </div>

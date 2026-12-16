@@ -299,8 +299,9 @@ static void paint_round_rect_gradient(uint32_t *pixels, uint32_t stride, UiRect 
     if (last_y > ui_clip_bottom) last_y = ui_clip_bottom;
     for (int y = first_y; y < last_y; ++y) {
         int local_y = y - rect.y;
-        int percent = (local_y * 100) / (rect.height > 0 ? rect.height : 1);
-        uint32_t resolved = pack_rgb(ui_mix_rgb(top_rgb, bottom_rgb, percent));
+        int percent = rect.height > 1 ? local_y * 100 / (rect.height - 1) : 0;
+        /* resolve_color already returns framebuffer channel order. */
+        uint32_t resolved = 0xff000000u | ui_mix_rgb(top_rgb, bottom_rgb, percent);
 
         if (local_y >= band && local_y < rect.height - band) {
             fill_rect_packed(pixels, stride, (UiRect){rect.x, y, rect.width, 1}, resolved);
@@ -565,28 +566,11 @@ void draw_card_shadow(uint32_t *pixels, uint32_t stride, UiRect rect, int radius
                                    pack_rgb(shadow_rgb), true);
 }
 
-/* 焦点光环（方案 B + C 组合）：
- * 1. 获焦时向外投射冷蓝环境悬浮投影（blur=9, peak_alpha=52, y_bias=3）；
- * 2. 紧贴卡片边缘绘制 2px UI_ACCENT 主框 + 外侧紧贴 1px（底座 2px）UI_FOCUS 呼吸宽框，
- *    构成零黑缝的 3px Switch 原生风贴边宽框。 */
+/* 呼吸只调节外侧柔光，三像素实线在掌机与底座模式下都使用完整焦点色。 */
 void draw_focus_ring(uint32_t *pixels, uint32_t stride, UiRect rect, int radius)
 {
-    int phase = get_breathing_phase();
-    int outer_w = is_docked_mode() ? 2 : 1;
-
-    /* 呼吸动态颜色：在基础 UI_FOCUS 与呼吸高光荧光亮蓝之间平滑脉冲插值 */
-    uint32_t focus_token = UI_FOCUS;
-    if (phase > 0 && g_palette) {
-        uint32_t raw_rgb = UI_BLENDED(focus);
-        uint32_t r = (raw_rgb >> 16) & 0xff;
-        uint32_t g = (raw_rgb >> 8) & 0xff;
-        uint32_t b = raw_rgb & 0xff;
-        r += (uint32_t)((215 - (int)r) * phase) / 30u;
-        g += (uint32_t)((238 - (int)g) * phase) / 30u;
-        b += (uint32_t)((255 - (int)b) * phase) / 30u;
-        focus_token = UI_RGB((r << 16) | (g << 8) | b);
-    }
-
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const int outer_w = 3;
     UiRect outer_rect = {
         rect.x - outer_w,
         rect.y - outer_w,
@@ -594,9 +578,8 @@ void draw_focus_ring(uint32_t *pixels, uint32_t stride, UiRect rect, int radius)
         rect.height + 2 * outer_w
     };
     draw_round_rect_shadow_colored(pixels, stride, outer_rect, radius + outer_w,
-                                   9, 52, 3, resolve_color(focus_token), false);
-    draw_rect_outline(pixels, stride, rect, radius, 2, UI_ACCENT);
-    draw_rect_outline(pixels, stride, outer_rect, radius + outer_w, outer_w, focus_token);
+                                   4, 20 + get_breathing_phase(), 1, resolve_color(UI_FOCUS), false);
+    draw_rect_outline(pixels, stride, outer_rect, radius + outer_w, outer_w, UI_FOCUS);
 }
 
 void draw_semantic_pulse_glow(uint32_t *pixels, uint32_t stride, UiRect rect, int radius, uint32_t color)
@@ -802,10 +785,7 @@ void draw_ring_progress(
     if (fraction > 1) fraction = 1;
     full = fraction >= 0.999f;
     sweep = fraction * two_pi;
-    if (x_start < 0) x_start = 0;
-    if (y_start < 0) y_start = 0;
-    if (x_end > SCREEN_WIDTH) x_end = SCREEN_WIDTH;
-    if (y_end > SCREEN_HEIGHT) y_end = SCREEN_HEIGHT;
+    ui_clip_raster_bounds(&x_start, &y_start, &x_end, &y_end);
     for (y = y_start; y < y_end; ++y) {
         for (x = x_start; x < x_end; ++x) {
             float fx = (float)x + 0.5f - (float)center_x;

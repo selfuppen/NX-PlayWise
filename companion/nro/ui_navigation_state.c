@@ -116,6 +116,7 @@ void ptc_ui_change_parent_page(PtcUiModel *model, int direction)
     }
     if (model->parent_page == PTC_UI_PARENT_GRANT) ptc_ui_clear_pairing_qr(model);
     model->parent_page = (PtcUiParentPage)page;
+    model->today_quick_add_option = 0;
     model->header_language_focused = false;
     model->today_settings_origin = false;
     if (model->parent_page == PTC_UI_PARENT_PLAN) model->plan_page = PTC_UI_PLAN_PAGE_ROOT;
@@ -137,7 +138,7 @@ bool ptc_ui_move_child_focus(PtcUiModel *model, int horizontal, int vertical, in
         return false;
     }
     if (model->child_actions_focused) {
-        if (horizontal != 0) {
+        if (horizontal != 0 && !vertical) {
             int next = model->child_action_focus + (horizontal > 0 ? 1 : -1);
             if (next >= 0 && next < 4) {
                 model->child_action_focus = next;
@@ -398,14 +399,23 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
         static const int right[] = {2, 1, 3, 3, 4, 7, 4, 7, 0, 6, 5};
         static const int up[]    = {1, 1, 1, 1, 3, 6, 0, 4, 8, 8, 9};
         static const int down[]  = {6, 0, 4, 4, 7, 5, 5, 7, 9, 10, 10};
+        if (index == 1 && (horizontal > 0 || (horizontal < 0 && model->today_quick_add_option > 0))) {
+            int next = model->today_quick_add_option + horizontal;
+            if (ptc_ui_today_quick_add_rect(next).w) model->today_quick_add_option = next;
+            return;
+        }
         if (horizontal < 0) index = left[index];
         else if (horizontal > 0) index = right[index];
         else if (vertical < 0 && index == 1) {
             model->parent_content_selection = index;
             model->header_language_focused = true;
             return;
-        } else if (vertical < 0) index = up[index];
-        else if (vertical > 0 && down[index] == index) {
+        } else if (vertical < 0) {
+            if (up[index] == 1) model->today_quick_add_option = index;
+            index = up[index];
+        } else if (vertical > 0 && index == 1) {
+            index = model->today_quick_add_option < 2 ? 0 : model->today_quick_add_option;
+        } else if (vertical > 0 && down[index] == index) {
             model->parent_content_selection = index;
             model->parent_footer_focused = true;
             model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?

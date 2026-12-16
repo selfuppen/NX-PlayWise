@@ -109,6 +109,66 @@ void request_school_skip(UiState *ui, bool clear, bool retry)
         title, body);
 }
 
+bool quick_add_context_valid(const UiState *ui)
+{
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    uint16_t day;
+    const PtcUiModel *model = &ui->model;
+    return model->view == PTC_UI_PARENT && model->parent_page == PTC_UI_PARENT_TODAY &&
+        !model->parent_support_only && !model->disable_flag_present && !model->recovery_active &&
+        local && ptc_day_index_from_date(local->tm_year + 1900, local->tm_mon + 1, local->tm_mday, &day) &&
+        day == ui->quick_add_day && day == model->day_index;
+}
+
+static void request_today_action(UiState *ui, int index)
+{
+    if (ui->waiting) return;
+    clear_pending_today_action(ui);
+    ui->pending_today_action = ptc_ui_today_operation(index);
+    if (index == 1) {
+        ui->quick_add_day = ui->model.day_index;
+        ui->pending_quick_add_option = ui->model.today_quick_add_option;
+    }
+    submit_status(ui);
+    if (!ui->waiting) {
+        clear_pending_today_action(ui);
+        return;
+    }
+    if (index == 1) {
+        ui->model.quick_add_refresh_pending = true;
+        snprintf(ui->quick_add_status_id, sizeof(ui->quick_add_status_id), "%s", ui->active_request_id);
+    }
+    snprintf(ui->model.message, sizeof(ui->model.message), "%s",
+        ptc_ui_text(PTC_UI_T_IS_REFRESHING_THE_CREDIT_CONSUMPTION_ESTIMATE_AND));
+}
+
+static void format_quick_add_result(PtcUiModel *model, char *body, size_t size)
+{
+    int effective = ptc_ui_preview_effective_add_minutes(model);
+    int remaining = ptc_ui_preview_remaining_minutes(model);
+    unsigned total = model->played_minutes + remaining;
+    if (model->usage_present && model->usage_ns % UINT64_C(60000000000)) ++total;
+    if (total > 1440) total = 1440;
+    snprintf(body, size, ptc_ui_text(PTC_UI_T_TODAY_ADD_RESULT), effective, total, remaining);
+}
+
+void open_quick_add_confirmation(UiState *ui, uint16_t minutes)
+{
+    PtcUiModel *model = &ui->model;
+    char body[192];
+    if (!quick_add_context_valid(ui) || ptc_ui_today_quick_add_preview(model, minutes, time(NULL)) < 0) {
+        model->operation = PTC_UI_OPERATION_NONE;
+        model->draft_minutes = 0;
+        snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_REMAINING_PENDING_REFRESH));
+        return;
+    }
+    model->operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
+    model->draft_minutes = minutes;
+    format_quick_add_result(model, body, sizeof(body));
+    open_confirm_overlay(ui, model->operation, ptc_ui_text(PTC_UI_T_CONFIRM_RAPID_GRANT), body);
+}
+
 void handle_today_action_ready(UiState *ui, int index)
 {
     char date[64];
@@ -154,17 +214,13 @@ void handle_today_action_ready(UiState *ui, int index)
             refresh_today_limit_editor(ui, false);
         break;
     case PTC_UI_OPERATION_ADD_TODAY_MINUTES:
-        if (ui->model.unrestricted_today == 1) {
-            snprintf(ui->model.message, sizeof(ui->model.message),
-                     "%s", ptc_ui_text(PTC_UI_T_TODAY_IS_ALREADY_UNLIMITED_USE_SET_TODAY));
-        } else {
+        if (ui->model.today_quick_add_option == 3) {
             ui->model.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
-            ui->model.draft_minutes = 15;
-            ui->model.overlay = PTC_UI_OVERLAY_QUICK_ADD;
-            ui->model.overlay_selection = 0;
-            snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_QUICK_GRANT));
-            snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
-                "%s", ptc_ui_text(PTC_UI_T_SELECT_A_COMMONLY_USED_DURATION_OR_CUSTOMIZE));
+            ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_MINUTES, PTC_UI_OVERLAY_NONE,
+                ptc_ui_text(PTC_UI_T_CUSTOMIZED_QUICK_GRANT), ptc_ui_text(PTC_UI_T_ENTER_1_TO_120_MINUTES_CONFIRMATION_WILL),
+                3, 1, 120, 15);
+        } else {
+            open_quick_add_confirmation(ui, ptc_ui_quick_add_option_minutes(ui->model.today_quick_add_option));
         }
         break;
     case PTC_UI_OPERATION_DISABLE_TODAY_LIMIT:
@@ -275,11 +331,7 @@ void handle_parent_action(UiState *ui)
         if (index == 0) {
             handle_today_action_ready(ui, PTC_UI_OPERATION_SET_TODAY_LIMIT);
         } else if (ptc_ui_today_operation(index) != PTC_UI_OPERATION_NONE) {
-            submit_status(ui);
-            /* A failed submit must not leave an action for a later auto-refresh. */
-            ui->pending_today_action = ui->waiting ? (int)ptc_ui_today_operation(index) : -1;
-            if (ui->waiting)
-                snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_IS_REFRESHING_THE_CREDIT_CONSUMPTION_ESTIMATE_AND));
+            request_today_action(ui, index);
         } else if (index == 5) {
             if (ui->model.daily_buffer_minutes == 0) {
                 snprintf(ui->model.message, sizeof(ui->model.message),
@@ -614,6 +666,12 @@ void start_quota_recheck(UiState *ui, bool manual)
     ui->quota_recheck_ready = false;
     ui->model.quota_refresh_failed = false;
     ptc_ui_quota_recheck_snapshot(model, &ui->quota_before);
+    if (model->operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
+        ui->quick_add_remaining = ptc_ui_preview_remaining_minutes(model);
+        ui->quick_add_effective = ptc_ui_preview_effective_add_minutes(model);
+        ui->quick_add_quota = model->forecast[0].minutes;
+        ui->quick_add_resting = strcmp(model->eye_care_phase, "resting") == 0;
+    }
     ptc_ui_confirm_hold_update(&ui->confirm_hold, false, ptc_ui_anim_now_ms(), DANGER_CONFIRM_HOLD_MS);
     ui->model.confirm_hold_progress = 0;
     submit_status(ui);
@@ -631,6 +689,20 @@ void finish_quota_recheck(UiState *ui, bool success)
         model->operation != ui->quota_before.operation) return;
     decision = ptc_ui_quota_recheck_decide(&ui->quota_before, model, success,
         ui->quota_recheck_manual, (int64_t)time(NULL), &hold);
+    if (model->operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
+        if (decision == PTC_UI_QUOTA_RECHECK_BLOCK || !quick_add_context_valid(ui) ||
+            ptc_ui_today_quick_add_preview(model, model->draft_minutes, time(NULL)) < 0) {
+            ptc_ui_cancel_overlay(model);
+            snprintf(model->message, sizeof(model->message), "%s", ptc_ui_text(PTC_UI_T_REMAINING_PENDING_REFRESH));
+            return;
+        }
+        if (ui->quick_add_remaining != ptc_ui_preview_remaining_minutes(model) ||
+            ui->quick_add_effective != ptc_ui_preview_effective_add_minutes(model) ||
+            ui->quick_add_quota != model->forecast[0].minutes ||
+            ui->quick_add_resting != (strcmp(model->eye_care_phase, "resting") == 0))
+            decision = PTC_UI_QUOTA_RECHECK_CONFIRM_AGAIN;
+        format_quick_add_result(model, model->overlay_body, sizeof(model->overlay_body));
+    }
     if (decision == PTC_UI_QUOTA_RECHECK_BLOCK) {
         ui->quota_recheck_ready = false;
         model->quota_refresh_failed = true;
@@ -749,6 +821,7 @@ void confirm_operation(UiState *ui)
         break;
     case PTC_UI_OPERATION_ADD_TODAY_MINUTES:
         submit_minutes(ui, operation, ui->model.draft_minutes);
+        ui->quick_add_submitted = ui->waiting;
         break;
     case PTC_UI_OPERATION_SAVE_WEEKLY:
         submit_weekly(ui);

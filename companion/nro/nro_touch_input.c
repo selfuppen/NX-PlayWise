@@ -1,5 +1,62 @@
 #include "nro_app_internal.h"
 
+/* A child hit already passed the same freshness and eligibility checks for
+   touch, shortcuts and focused A. The transport may also be busy inter-frame. */
+static bool handle_child_hit(UiState *ui, PtcUiHit hit)
+{
+    if (ui->model.view != PTC_UI_CHILD || ui->model.overlay != PTC_UI_OVERLAY_NONE) return false;
+    switch (hit.kind) {
+    case PTC_UI_HIT_CHILD_SUBMIT_CODE:
+        if (!ui->waiting) {
+            ptc_audio_play(PTC_SE_CONFIRM);
+            open_offline_code_input(ui);
+        }
+        break;
+    case PTC_UI_HIT_CHILD_BUFFER:
+        if (!ui->waiting) {
+            ptc_audio_play(PTC_SE_CLAIM_BUFFER);
+            submit_transport_empty(ui, "claim_daily_buffer",
+                ptc_ui_text(PTC_UI_T_IS_RECEIVING_TODAY_S_INDEPENDENT_BUFFER),
+                ptc_ui_text(PTC_UI_T_FAILED_TO_RECEIVE_TODAY_S_INDEPENDENT_BUFFERING));
+        }
+        break;
+    case PTC_UI_HIT_CHILD_PARENT:
+        if (!ui->waiting) {
+            ptc_audio_play(PTC_SE_CONFIRM);
+            enter_parent_area(ui);
+        }
+        break;
+    case PTC_UI_HIT_HOME_DETAILS:
+        if (!ui->waiting && ptc_ui_open_home_details(&ui->model)) ptc_audio_play(PTC_SE_POPUP);
+        break;
+    case PTC_UI_HIT_CHILD_FORECAST:
+        ui->model.header_language_focused = false;
+        ui->model.child_actions_focused = false;
+        ui->model.child_forecast_focus = hit.index + 1;
+        ptc_audio_play(PTC_SE_FOCUS);
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+void activate_child_control(UiState *ui, PtcUiRect rect)
+{
+    if (ui->model.view != PTC_UI_CHILD || ui->model.overlay != PTC_UI_OVERLAY_NONE) return;
+    PtcUiHit hit = ptc_ui_hit_test(&ui->model, rect.x + rect.w / 2, rect.y + rect.h / 2);
+    if (!handle_child_hit(ui, hit)) {
+        ptc_audio_play(PTC_SE_ERROR);
+        if (ptc_ui_rect_contains(ptc_ui_child_buffer_rect(), rect.x, rect.y) && !ui->waiting) {
+            PtcUiTextId reason = ui->model.disable_flag_present ? PTC_UI_T_CONTROL_HAS_BEEN_DEACTIVATED_AND_AUTONOMOUS_BUFFERING :
+                ptc_ui_child_forecast_source(&ui->model, 0, time(NULL)) == PTC_UI_CHILD_FORECAST_UNKNOWN ? PTC_UI_T_OVERVIEW_REFRESH :
+                ui->model.daily_buffer_claimed ? PTC_UI_T_THE_BUFFER_HAS_BEEN_USED_TODAY_AND :
+                PTC_UI_T_THERE_ARE_NO_AUTONOMOUS_BUFFERS_TO_CLAIM;
+            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(reason));
+        }
+    }
+}
+
 /* A tap resolves to the renderer's control geometry, then drives the same
    shared action as its button shortcut so pointer and pad stay in lock-step. */
 void handle_touch(UiState *ui, int x, int y)
@@ -7,6 +64,9 @@ void handle_touch(UiState *ui, int x, int y)
     if (handle_parent_auth_error_touch(ui, x, y)) return;
     if (ptc_ui_busy_modal_blocks_input(&ui->model)) return;
     PtcUiHit hit = ptc_ui_hit_test(&ui->model, x, y);
+    if (handle_child_hit(ui, hit)) return;
+    if (hit.kind == PTC_UI_HIT_PARENT_BACK || hit.kind == PTC_UI_HIT_PARENT_TAB ||
+        hit.kind == PTC_UI_HIT_LANGUAGE_SWITCH) cancel_today_precheck(ui);
     if (ui->waiting && ui->model.view == PTC_UI_PARENT &&
         ui->model.overlay == PTC_UI_OVERLAY_NONE &&
         hit.kind != PTC_UI_HIT_SUPPORT_GUIDE &&
@@ -129,37 +189,9 @@ void handle_touch(UiState *ui, int x, int y)
         else ptc_audio_play(PTC_SE_CONFIRM);
         config_backup_action(ui, hit.index);
         break;
-    case PTC_UI_HIT_CHILD_SUBMIT_CODE:
-        if (ui->waiting) {
-            ptc_audio_play(PTC_SE_ERROR);
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_PLEASE_WAIT_FOR_THE_CURRENT_OPERATION_TO));
-        } else {
-            ptc_audio_play(PTC_SE_CONFIRM);
-            open_offline_code_input(ui);
-        }
-        break;
     case PTC_UI_HIT_CHILD_REFRESH:
         ptc_audio_play(PTC_SE_CONFIRM);
         submit_status(ui);
-        break;
-    case PTC_UI_HIT_CHILD_FORECAST:
-        ui->model.header_language_focused = false;
-        ui->model.child_actions_focused = false;
-        ui->model.child_forecast_focus = hit.index + 1;
-        ptc_audio_play(PTC_SE_FOCUS);
-        break;
-    case PTC_UI_HIT_CHILD_BUFFER:
-        if (!ui->waiting && ui->model.daily_buffer_available) {
-            ptc_audio_play(PTC_SE_CLAIM_BUFFER);
-            submit_transport_empty(ui, "claim_daily_buffer",
-                ptc_ui_text(PTC_UI_T_IS_RECEIVING_TODAY_S_INDEPENDENT_BUFFER), ptc_ui_text(PTC_UI_T_FAILED_TO_RECEIVE_TODAY_S_INDEPENDENT_BUFFERING));
-        } else {
-            ptc_audio_play(PTC_SE_ERROR);
-        }
-        break;
-    case PTC_UI_HIT_CHILD_PARENT:
-        ptc_audio_play(PTC_SE_CONFIRM);
-        enter_parent_area(ui);
         break;
     case PTC_UI_HIT_CHILD_EXIT:
         ptc_audio_play(PTC_SE_CANCEL);
@@ -665,7 +697,11 @@ void handle_touch(UiState *ui, int x, int y)
         break;
     case PTC_UI_HIT_QUICK_ADD_OPTION:
         ptc_audio_play(PTC_SE_CONFIRM);
-        ui->model.overlay_selection = hit.index;
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 1;
+        ui->model.today_quick_add_option = hit.index;
+        handle_parent_action(ui);
         break;
     case PTC_UI_HIT_BEDTIME_SECTION:
         ptc_audio_play(PTC_SE_TAB);

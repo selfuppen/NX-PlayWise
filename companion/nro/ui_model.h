@@ -136,7 +136,7 @@ typedef enum {
     PTC_UI_OVERLAY_HOME_DETAILS = 27,
     PTC_UI_OVERLAY_SCHEDULED_LEAVE = 28,
     PTC_UI_OVERLAY_BEDTIME = 29,
-    PTC_UI_OVERLAY_QUICK_ADD = 30,
+    /* 30: reserved (removed legacy PTC_UI_OVERLAY_QUICK_ADD) */
     PTC_UI_OVERLAY_BEDTIME_WINDOW = 31,
     PTC_UI_OVERLAY_BEDTIME_SPECIAL = 32,
     PTC_UI_OVERLAY_BEDTIME_LEAVE = 33,
@@ -505,6 +505,8 @@ typedef struct {
     PtcUiPlanPage plan_page;
     bool today_settings_origin;
     int today_settings_selection;
+    int today_quick_add_option;
+    bool quick_add_refresh_pending;
     PtcUiBedtimeSection bedtime_section;
     PtcUiBedtimeSection last_bedtime_sub_section;
     int selected_index;

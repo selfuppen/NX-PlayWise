@@ -1,4 +1,5 @@
 #include "ui_render_internal.h"
+#include "../../common/protocol/error_code.h"
 
 static void masked_value(const char *value, bool revealed, char *out, size_t out_size)
 {
@@ -98,7 +99,10 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
     char after_value[48];
     char actual_value[48];
     char fitted[160];
-    bool remaining_fresh = !model->code_result_failed && ptc_ui_status_is_fresh(model, ptc_ui_render_now());
+    bool pending = model->code_result_pending;
+    bool failed = model->code_result_failed;
+    bool already_used = failed && model->error_code == PTC_ERR_USED_TOKEN;
+    bool can_confirm_balance = !pending && !failed && ptc_ui_status_is_fresh(model, ptc_ui_render_now());
     format_duration(model->code_actual_add_minutes, actual_value, sizeof(actual_value));
     if (model->code_result_pending) {
         snprintf(shell_model.overlay_title, sizeof(shell_model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRMING_GRANT_RESULT));
@@ -118,8 +122,8 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
     /* Top-right semantic status badge */
     {
         const char *badge_txt = model->code_result_pending ? ptc_ui_text(PTC_UI_T_REDEEM_PENDING_BADGE)
-            : (model->code_result_failed ? ptc_ui_text(PTC_UI_T_REDEEM_NOT_CONSUMED_BADGE)
-                                         : ptc_ui_text(PTC_UI_T_REDEEM_SUCCESS_BADGE));
+            : (already_used ? ptc_ui_text(PTC_UI_T_GRANT_FAILED)
+                : ptc_ui_text(failed ? PTC_UI_T_REDEEM_NOT_CONSUMED_BADGE : PTC_UI_T_REDEEM_SUCCESS_BADGE));
         uint32_t bbg = model->code_result_pending ? UI_WARNING_SOFT
             : (model->code_result_failed ? UI_DANGER_SOFT : UI_SUCCESS_SOFT);
         uint32_t bbd = model->code_result_pending ? UI_WARNING_BORDER
@@ -139,8 +143,8 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
                          (UiRect){dialog.x + 54, dialog.y + 72, dialog.width - 108, 30}, 2);
 
     /* Concise body guidance line */
-    draw_wrapped_text(pixels, stride, dialog.x + 54, dialog.y + 124,
-                      shell_model.overlay_body, 15, dialog.width - 108, 20, 2, UI_MUTED);
+    draw_wrapped_text(pixels, stride, dialog.x + 54, dialog.y + 123,
+                      shell_model.overlay_body, 15, dialog.width - 108, 18, 2, UI_MUTED);
 
     if (model->code_before_unlimited) snprintf(before_value, sizeof(before_value), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
     else format_duration(model->code_before_remaining_available ? model->code_before_remaining_minutes : -1,
@@ -148,7 +152,7 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
     if (model->code_result_pending) {
         format_duration(model->code_preview_after_available ? model->code_preview_after_minutes : -1,
                         after_value, sizeof(after_value));
-    } else if (!remaining_fresh) snprintf(after_value, sizeof(after_value), "%s", ptc_ui_text(PTC_UI_T_STATUS_UNCONFIRMED));
+    } else if (!can_confirm_balance) snprintf(after_value, sizeof(after_value), "%s", ptc_ui_text(PTC_UI_T_STATUS_UNCONFIRMED));
     else if (model->unrestricted_today == 1) snprintf(after_value, sizeof(after_value), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
     else format_duration(model->remaining_available ? model->remaining_minutes : -1,
                          after_value, sizeof(after_value));
@@ -162,7 +166,7 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
     draw_time_state_card(pixels, stride, (UiRect){dialog.x + 54 + card_w + 24, dialog.y + 158, card_w, 96},
                          model->code_result_pending ? ptc_ui_text(PTC_UI_T_PREVIEW_AFTER_GRANT) : (model->code_result_failed ? ptc_ui_text(PTC_UI_T_LAST_REMAINING_READING) : ptc_ui_text(PTC_UI_T_REMAINING_AFTER_REDEMPTION)), after_value,
                          time_state_accent(model->code_result_pending ? model->code_preview_after_available :
-                                           (remaining_fresh && (model->unrestricted_today == 1 || model->remaining_available)),
+                                           (can_confirm_balance && (model->unrestricted_today == 1 || model->remaining_available)),
                                            model->code_result_pending ? false : model->unrestricted_today == 1,
                                            model->code_result_pending ? model->code_preview_after_minutes : model->remaining_minutes));
 
@@ -174,25 +178,36 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
             : (model->code_result_failed ? UI_DANGER_BORDER : UI_SUCCESS_BORDER);
         uint32_t sfg = model->code_result_pending ? UI_WARNING_TEXT
             : (model->code_result_failed ? UI_DANGER : UI_SUCCESS);
-        fill_round_rect(pixels, stride, status_strip, 12, sbg);
-        draw_rect_outline(pixels, stride, status_strip, 12, 1, sbd);
+        draw_control_surface(pixels, stride, status_strip, 12, sbg, sbd, false, false);
         const char *msg = model->code_result_pending
             ? ptc_ui_text(PTC_UI_T_CAN_BE_CLOSED_DURING_RESULT_CONFIRMATION_IT)
             : (model->code_result_failed
-                ? ptc_ui_text(PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED)
+                ? ptc_ui_text(already_used ? PTC_UI_T_THIS_GRANT_CODE_HAS_ALREADY_BEEN_USED
+                                           : PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED)
                 : (model->code_actual_add_available && model->code_actual_add_minutes < model->code_grant_minutes
                     ? ptc_ui_text(PTC_UI_T_HAS_REACHED_THE_DAILY_LIMIT_AND_THE)
                     : (model->code_actual_add_available
                         ? ptc_ui_text(PTC_UI_T_THE_EXCHANGE_RESULT_HAS_BEEN_CONFIRMED_AND)
                         : ptc_ui_text(PTC_UI_T_SUCCESS_HAS_BEEN_CONFIRMED_GRANT_DETAILS_CANNOT))));
-        fit_text(fitted, sizeof(fitted), msg, 16, status_strip.width - 24);
-        draw_text_center(pixels, stride, status_strip, fitted, 16, sfg);
+        int width = status_strip.width - 24;
+        int lines = count_wrapped_lines(msg, 16, width, 2);
+        draw_wrapped_text_centered(pixels, stride, status_strip.x + status_strip.width / 2,
+                                   status_strip.y + (lines > 1 ? 25 : 35), msg, 16, width, 20, 2, sfg);
     }
 
-    if (!model->code_result_pending) {
-        char age[80];
+    if (!pending) {
+        char age[80], completed[64], timestamp[96] = "";
+        const int edge = dialog.x + dialog.width - 54;
         format_status_age(model, age, sizeof(age));
-        draw_text_center(pixels, stride, (UiRect){dialog.x + 54, dialog.y + 344, dialog.width - 108, 24}, age, 15, status_age_color(model));
+        if (!failed && model->code_completed_at > 0) {
+            format_event_time(model->code_completed_at, true, completed, sizeof(completed));
+            snprintf(timestamp, sizeof(timestamp), ptc_ui_text(PTC_UI_T_TIME_S), completed);
+        }
+        int time_width = measure_text(timestamp, 15);
+        fit_text(fitted, sizeof(fitted), age, 15, ui_leading_width(dialog.width - 108, time_width, 16));
+        draw_text(pixels, stride, dialog.x + 54, dialog.y + 363, fitted, 15, status_age_color(model));
+        if (time_width > 0)
+            draw_text(pixels, stride, edge - time_width, dialog.y + 363, timestamp, 15, UI_MUTED);
     }
 
     draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_RETURN_TO_CHILD_AREA),
@@ -210,9 +225,12 @@ static void draw_auth_error_overlay(uint32_t *pixels, uint32_t stride, const Ptc
     bool cooldown = model->auth_cooldown_seconds > 0;
     snprintf(shell_model.overlay_title, sizeof(shell_model.overlay_title), "%s",
              model->auth_error_title[0] ? model->auth_error_title : ptc_ui_text(PTC_UI_T_PIN_VERIFICATION_FAILED));
-    snprintf(shell_model.overlay_body, sizeof(shell_model.overlay_body), "%s",
-             model->auth_error_message[0] ? model->auth_error_message : ptc_ui_text(PTC_UI_T_PIN_IS_INCORRECT_PLEASE_TRY_AGAIN));
+    const char *message = model->auth_error_message[0] ? model->auth_error_message
+        : ptc_ui_text(PTC_UI_T_PIN_IS_INCORRECT_PLEASE_TRY_AGAIN);
+    shell_model.overlay_body[0] = '\0';
     draw_dialog_shell(pixels, stride, &shell_model, &dialog, 820, 400);
+    draw_wrapped_text(pixels, stride, dialog.x + 36, dialog.y + 88, message, 18,
+                      dialog.width - 72, 23, 3, UI_INK);
 
     /* Top-right status badge */
     {
@@ -227,10 +245,10 @@ static void draw_auth_error_overlay(uint32_t *pixels, uint32_t stride, const Ptc
     }
 
     UiRect alert_box = {dialog.x + 36, dialog.y + 148, dialog.width - 72, 114};
-    fill_round_rect(pixels, stride, alert_box, 14, UI_DANGER_SOFT);
-    draw_rect_outline(pixels, stride, alert_box, 14, 1, UI_DANGER_BORDER);
+    draw_control_surface(pixels, stride, alert_box, 14, UI_DANGER_SOFT, UI_DANGER_BORDER, false, false);
     {
-        int text_w = cooldown ? (alert_box.width - 156) : (alert_box.width - 36);
+        UiRect cd_box = {alert_box.x + alert_box.width - 124, alert_box.y + 20, 106, 74};
+        int text_w = ui_leading_width(alert_box.width - 36, cooldown ? cd_box.width : 0, 14);
         fit_text(fitted, sizeof(fitted),
                  cooldown ? ptc_ui_text(PTC_UI_T_TOO_MANY_ERRORS_YOU_CAN_TRY_AGAIN)
                           : ptc_ui_text(PTC_UI_T_ERROR_PIN_WILL_NOT_BE_RETAINED_INPUT),
@@ -243,11 +261,11 @@ static void draw_auth_error_overlay(uint32_t *pixels, uint32_t stride, const Ptc
                           14, text_w, 20, 2, UI_MUTED);
         if (cooldown) {
             char sec_text[32];
-            UiRect cd_box = {alert_box.x + alert_box.width - 124, alert_box.y + 20, 106, 74};
             snprintf(sec_text, sizeof(sec_text), ptc_ui_text(PTC_UI_T_PIN_COOLDOWN_SEC_FMT), model->auth_cooldown_seconds);
-            fill_round_rect(pixels, stride, cd_box, 12, UI_SURFACE);
-            draw_rect_outline(pixels, stride, cd_box, 12, 2, UI_DANGER);
-            draw_text_center(pixels, stride, cd_box, sec_text, 28, UI_DANGER);
+            draw_control_surface(pixels, stride, cd_box, 12, UI_DANGER_SOFT, UI_DANGER_BORDER, false, false);
+            int size = 28;
+            while (size > 14 && measure_text(sec_text, size) > cd_box.width - 16) --size;
+            draw_button_label(pixels, stride, cd_box, sec_text, size, UI_DANGER);
         }
     }
 
@@ -260,14 +278,17 @@ static void draw_auth_error_overlay(uint32_t *pixels, uint32_t stride, const Ptc
     } else {
         snprintf(retry_label, sizeof(retry_label), "%s", ptc_ui_text(PTC_UI_T_A_RE_ENTER));
     }
-    draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_B_BACK : PTC_UI_T_B_CANCEL),
-                       UI_RAISED, UI_INK, true);
-    draw_dialog_button(pixels, stride, ptc_ui_auth_error_guide_rect(), ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_X_SUPPORT_RECOVERY : PTC_UI_T_X_SUPPORT_GUIDE),
-                       UI_WARNING_SOFT, UI_WARNING_TEXT, false);
-    draw_rect_outline(pixels, stride, to_uirect(ptc_ui_auth_error_guide_rect()), 12, 1, UI_WARNING_BORDER);
-    draw_dialog_button(pixels, stride, ptc_ui_confirm_rect(model->overlay), retry_label,
-                       cooldown ? UI_BORDER : UI_ACCENT,
-                       cooldown ? UI_MUTED : UI_ON_ACCENT, false);
+    draw_candidate_button(pixels, stride, ptc_ui_cancel_rect(model->overlay),
+                          ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_B_BACK : PTC_UI_T_B_CANCEL),
+                          UI_RAISED, UI_INK, cooldown, false);
+    UiRect guide = to_uirect(ptc_ui_auth_error_guide_rect());
+    draw_control_surface(pixels, stride, guide, 12, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
+    draw_button_label(pixels, stride, guide,
+                      ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_X_SUPPORT_RECOVERY : PTC_UI_T_X_SUPPORT_GUIDE),
+                      18, UI_WARNING_TEXT);
+    UiRect retry = to_uirect(ptc_ui_confirm_rect(model->overlay));
+    draw_control_surface(pixels, stride, retry, 12, UI_ACCENT, UI_ACCENT, !cooldown, cooldown);
+    draw_button_label(pixels, stride, retry, retry_label, 18, cooldown ? UI_MUTED : UI_ON_ACCENT);
 }
 
 static void draw_grant_manager_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -759,7 +780,6 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         UiRect address = to_uirect(ptc_ui_qr_address_rect());
         UiRect warning = to_uirect(ptc_ui_qr_warning_rect());
         bool qr_visible = ptc_ui_pairing_qr_visible(model);
-        int qr_size = qr_visible ? qrcodegen_getSize(model->qr_code) : 0;
         bool btn_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5);
 
         const char *badge_txt = model->demo_secret_enabled
@@ -777,27 +797,10 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         draw_text_center(pixels, stride, bpill, fitted, 12, model->demo_secret_enabled ? UI_DANGER : UI_ACCENT);
 
         if (qr_visible) {
-            /* QR polarity MUST stay pure #000000 on #FFFFFF in both light and dark themes. */
-            fill_rect_packed(pixels, stride, canvas, pack_rgb(0xFFFFFF));
-            draw_rect_outline(pixels, stride, canvas, 4, 1, UI_BORDER);
-            int scale = canvas.width / (qr_size + 8);
-            if (scale < 2) scale = 2;
-            int total = (qr_size + 8) * scale;
-            int origin_x = canvas.x + (canvas.width - total) / 2;
-            int origin_y = canvas.y + (canvas.height - total) / 2;
-            for (int y = 0; y < qr_size; ++y) {
-                for (int x = 0; x < qr_size; ++x) {
-                    if (qrcodegen_getModule(model->qr_code, x, y)) {
-                        fill_rect_packed(pixels, stride,
-                                         (UiRect){origin_x + (x + 4) * scale, origin_y + (y + 4) * scale, scale, scale},
-                                         pack_rgb(0x000000));
-                    }
-                }
-            }
+            draw_qr_matrix(pixels, stride, canvas, model->qr_code);
         } else {
             /* Anti-shoulder-surfing mask until parent presses A / touches reveal. */
-            fill_round_rect(pixels, stride, canvas, 12, UI_RAISED);
-            draw_rect_outline(pixels, stride, canvas, 12, 1, UI_BORDER);
+            draw_control_surface(pixels, stride, canvas, 12, UI_RAISED, UI_CONTROL, false, false);
             {
                 int cx = canvas.x + canvas.width / 2;
                 int cy = canvas.y + 78;
@@ -829,10 +832,28 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
         fill_round_rect(pixels, stride, address, 10, UI_PAGE);
         draw_rect_outline(pixels, stride, address, 10, 1, UI_BORDER);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_PAIRING_PAGE_ADDRESS), 12, address.width - 24);
-        draw_text(pixels, stride, address.x + 12, address.y + 20, fitted, 12, UI_MUTED);
-        draw_wrapped_text(pixels, stride, address.x + 12, address.y + 40,
-                          model->pairing_base_url, 13, address.width - 24, 16, 2, UI_ACCENT);
+        int url_width = address.width - 24;
+        int url_size = 13;
+        int url_y = address.y + 40;
+        int url_lines = 2;
+        int url_spacing = 16;
+        if (count_wrapped_lines(model->pairing_base_url, url_size, url_width, 3) > 2) {
+            url_y = address.y + 34;
+            url_spacing = 14;
+            url_lines = 3;
+            while (url_size > 8 &&
+                   count_wrapped_lines(model->pairing_base_url, url_size, url_width, url_lines + 1) > url_lines)
+                --url_size;
+            if (count_wrapped_lines(model->pairing_base_url, url_size, url_width, url_lines + 1) > url_lines) {
+                url_y = address.y + 24;
+                url_lines = 5;
+                url_spacing = 10;
+            }
+        }
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_PAIRING_PAGE_ADDRESS), 12, url_width);
+        draw_text(pixels, stride, address.x + 12, address.y + (url_lines > 3 ? 13 : 20), fitted, 12, UI_MUTED);
+        draw_wrapped_text(pixels, stride, address.x + 12, url_y, model->pairing_base_url,
+                          url_size, url_width, url_spacing, url_lines, UI_ACCENT);
 
         fill_round_rect(pixels, stride, warning, 10, UI_DANGER_SOFT);
         draw_rect_outline(pixels, stride, warning, 10, 1, UI_DANGER_BORDER);
@@ -842,7 +863,8 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
         draw_line(pixels, stride, right.x + 24, right.y + 384, right.x + right.width - 24, right.y + 384, 1, UI_BORDER);
         draw_wrapped_text(pixels, stride, right.x + 24, right.y + 412,
-                          ptc_ui_text(PTC_UI_T_GRANT_QR_FILE_HINT), 12, 420, 16, 2, UI_MUTED);
+                          ptc_ui_text(PTC_UI_T_GRANT_QR_FILE_HINT), 12,
+                          ui_leading_width(right.width - 48, ptc_ui_qr_reveal_rect().w, 16), 16, 2, UI_MUTED);
         draw_candidate_button(pixels, stride, ptc_ui_qr_reveal_rect(),
                               qr_visible ? ptc_ui_text(PTC_UI_T_GRANT_QR_HIDE_BTN)
                                          : ptc_ui_text(PTC_UI_T_GRANT_QR_SHOW_BTN),
@@ -996,12 +1018,8 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             bool chip_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 7 + p);
             bool disabled = (model->grant_max_minutes > 0 && preset > model->grant_max_minutes);
             snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)preset);
-            fill_round_rect(pixels, stride, chip, 9, active ? UI_ACCENT : UI_SURFACE);
-            if (chip_focused) {
-                draw_focus_ring(pixels, stride, chip, 9);
-            } else {
-                draw_rect_outline(pixels, stride, chip, 9, 1, active ? UI_ACCENT : UI_CONTROL);
-            }
+            draw_control_surface(pixels, stride, chip, 9, active ? UI_ACCENT : UI_SURFACE,
+                                 active ? UI_ACCENT : UI_CONTROL, chip_focused && !disabled, disabled);
             fit_text(fitted, sizeof(fitted), buf, 13, chip.width - 8);
             draw_text_center(pixels, stride, chip, fitted, 13,
                              disabled ? UI_DISABLED : (active ? UI_ON_ACCENT : UI_INK));
@@ -1099,18 +1117,16 @@ static void draw_parent_export_result_overlay(
 {
     UiRect dialog;
     draw_dialog_shell(pixels, stride, model, &dialog, 800, 420);
-    if (model->parent_export_succeeded) {
+    if (model->parent_export_succeeded && model->parent_export_html_written) {
         draw_text(pixels, stride, dialog.x + 42, dialog.y + 124,
             ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_HAS_BEEN_WRITTEN_TO), 19, UI_SUCCESS);
         draw_text(pixels, stride, dialog.x + 42, dialog.y + 158,
             PLAYWISE_SD_ROOT "/parent-import.json", 17, UI_ACCENT);
-        if (model->parent_export_html_written) {
-            draw_text(pixels, stride, dialog.x + 42, dialog.y + 190,
-                ptc_ui_text(PTC_UI_T_GRANT_EXPORT_HTML_INCLUDED), 15, UI_MUTED);
-            draw_text(pixels, stride, dialog.x + 42, dialog.y + 216,
-                PLAYWISE_SD_ROOT "/playwise-offline.html", 17, UI_SUCCESS);
-        }
-        int guide_y = model->parent_export_html_written ? (dialog.y + 248) : (dialog.y + 214);
+        draw_text(pixels, stride, dialog.x + 42, dialog.y + 190,
+            ptc_ui_text(PTC_UI_T_GRANT_EXPORT_HTML_INCLUDED), 15, UI_MUTED);
+        draw_text(pixels, stride, dialog.x + 42, dialog.y + 216,
+            PLAYWISE_SD_ROOT "/playwise-offline.html", 17, UI_SUCCESS);
+        int guide_y = dialog.y + 248;
         draw_text(pixels, stride, dialog.x + 42, guide_y,
             ptc_ui_text(PTC_UI_T_COPY_FROM_THE_SWITCH_PLAYWISE_DIRECTORY_OF), 16, UI_INK);
         draw_text(pixels, stride, dialog.x + 42, guide_y + 30,
@@ -1118,10 +1134,14 @@ static void draw_parent_export_result_overlay(
         draw_text(pixels, stride, dialog.x + 42, guide_y + 62,
             ptc_ui_text(PTC_UI_T_FILE_CONTAINS_A_TIME_CODED_KEY_AND), 14, UI_DANGER);
     } else {
-        draw_text(pixels, stride, dialog.x + 42, dialog.y + 150,
-            ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_IS_NOT_EXPORTED), 22, UI_DANGER);
+        const char *problem = model->parent_export_succeeded
+            ? ptc_ui_text(PTC_UI_T_FAILED_TO_WRITE_TO_THE_SD_CARD)
+            : ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_IS_NOT_EXPORTED);
+        draw_button_label(pixels, stride, (UiRect){dialog.x + 34, dialog.y + 118, dialog.width - 68, 54},
+                          problem, 22, UI_DANGER);
         draw_wrapped_text(pixels, stride, dialog.x + 42, dialog.y + 204,
-            model->message, 18, dialog.width - 84, 28, 3, UI_INK);
+            model->parent_export_succeeded ? PLAYWISE_SD_ROOT "/playwise-offline.html" : model->message,
+            18, dialog.width - 84, 28, 3, UI_INK);
     }
     draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay),
         ptc_ui_text(PTC_UI_T_A_B_RETURN), UI_RAISED, UI_INK, true);

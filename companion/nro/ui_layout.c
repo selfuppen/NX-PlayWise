@@ -370,6 +370,15 @@ PtcUiRect ptc_ui_parent_tab_rect(int index)
     return rect;
 }
 
+PtcUiRect ptc_ui_parent_shoulder_hit_rect(int key)
+{
+    PtcUiRect track = ptc_ui_parent_tab_track_rect();
+    PtcUiRect tab = ptc_ui_parent_tab_rect(key == 0 ? 0 : PTC_UI_PARENT_PAGE_COUNT - 1);
+    if (key == 0) return (PtcUiRect){track.x, track.y, tab.x - track.x - 2, track.h};
+    int left = tab.x + tab.w + 2;
+    return (PtcUiRect){left, track.y, track.x + track.w - left, track.h};
+}
+
 PtcUiRect ptc_ui_parent_card_rect(int index)
 {
     int column = index % 2;
@@ -756,7 +765,8 @@ PtcUiRect ptc_ui_today_card_rect(int index)
 
 PtcUiRect ptc_ui_plan_card_rect(int index)
 {
-    if (index >= 0 && index < 3) return (PtcUiRect){54, 212 + index * 136, 365, 120};
+    /* Two 24px priority gaps align the last quota card with the fourth parallel card. */
+    if (index >= 0 && index < 3) return (PtcUiRect){54, 212 + index * 144, 365, 120};
     if (index >= 3 && index <= 6) return (PtcUiRect){439, 212 + (index - 3) * 106, 365, 90};
     return (PtcUiRect){0, 0, 0, 0};
 }
@@ -1523,11 +1533,13 @@ PtcUiRect ptc_ui_eye_care_field_rect(int index)
     return (PtcUiRect){0, 0, 0, 0};
 }
 
-PtcUiRect ptc_ui_quick_add_option_rect(int index)
+PtcUiRect ptc_ui_today_quick_add_rect(int option)
 {
-    PtcUiRect dialog = ptc_ui_dialog_for(PTC_UI_OVERLAY_QUICK_ADD);
-    if (index < 0 || index >= 4) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){dialog.x + 48 + index * 164, dialog.y + 166, 148, 92};
+    if (option < 0 || option >= 4) return (PtcUiRect){0};
+    PtcUiRect row = ptc_ui_today_card_rect(1);
+    const int gap = 8;
+    int width = (row.w - gap * 3) / 4;
+    return (PtcUiRect){row.x + option * (width + gap), row.y, width, row.h};
 }
 
 uint16_t ptc_ui_quick_add_option_minutes(int index)

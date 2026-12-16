@@ -111,7 +111,6 @@ typedef enum {
 
 typedef enum {
     UI_ACTION_VISUAL_NONE = 0,
-    UI_ACTION_VISUAL_QUICK_ADD,
     UI_ACTION_VISUAL_THEME
 } UiActionVisual;
 
@@ -179,6 +178,11 @@ void draw_rect_outline(uint32_t *pixels, uint32_t stride, UiRect rect, int radiu
 void draw_focus_ring(uint32_t *pixels, uint32_t stride, UiRect rect, int radius);
 void draw_semantic_pulse_glow(uint32_t *pixels, uint32_t stride, UiRect rect, int radius, uint32_t color);
 void draw_card_shadow(uint32_t *pixels, uint32_t stride, UiRect rect, int radius);
+void draw_control_surface(uint32_t *pixels, uint32_t stride, UiRect rect, int radius,
+                          uint32_t fill, uint32_t border, bool focused, bool disabled);
+bool ui_key_held(char key);
+uint32_t ui_control_fill(UiRect rect, uint32_t fill, bool pressed);
+int ui_leading_width(int available, int trailing_width, int gap);
 void draw_circle_outline(uint32_t *pixels, uint32_t stride, int cx, int cy, int radius, int width, uint32_t color);
 void draw_ring_progress(uint32_t *pixels, uint32_t stride, int cx, int cy, int radius,
                         int thickness, float fraction, uint32_t track, uint32_t fill);
@@ -191,6 +195,8 @@ uint32_t ui_darken(uint32_t rgb, int percent);
 void draw_round_rect_shadow(uint32_t *pixels, uint32_t stride, UiRect rect,
                             int radius, int blur, int peak_alpha, int y_bias);
 int measure_text(const char *text, int size);
+int ui_large_value_size(const char *value, const char *unit, int unit_size, int width,
+                        int ascent, int descent);
 void draw_text(uint32_t *pixels, uint32_t stride, int x, int baseline, const char *text, int size, uint32_t color);
 void draw_text_bold(uint32_t *pixels, uint32_t stride, int x, int baseline, const char *text, int size, uint32_t color);
 void draw_text_center(uint32_t *pixels, uint32_t stride, UiRect rect, const char *text, int size, uint32_t color);

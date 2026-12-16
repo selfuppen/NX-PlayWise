@@ -311,11 +311,7 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         return;
     }
     shell_model = *model;
-    if (code_preview) {
-        snprintf(shell_model.overlay_body, sizeof(shell_model.overlay_body),
-                 ptc_ui_text(PTC_UI_T_CODE_DURATION_D_MIN_ESTIMATED_D_MIN),
-                 model->code_grant_minutes, model->code_effective_add_minutes);
-    } else if (restore) {
+    if (restore) {
         ptc_ui_format_restore_today_basis(model, shell_model.overlay_body, sizeof(shell_model.overlay_body));
     } else if (limit_change) {
         snprintf(shell_model.overlay_body, sizeof(shell_model.overlay_body),
@@ -355,7 +351,8 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             if (fresh && model->played_minutes_available) {
                 snprintf(before_formula, sizeof(before_formula), ptc_ui_text(model->usage_present ? PTC_UI_T_CONSOLE_USAGE_D_MIN : PTC_UI_T_PLAYED_D_MIN_TODAY), model->played_minutes);
             }
-            snprintf(after_formula, sizeof(after_formula), ptc_ui_text(PTC_UI_T_CURRENT_D_MIN), model->code_grant_minutes);
+            snprintf(after_formula, sizeof(after_formula), ptc_ui_text(PTC_UI_T_ESTIMATED_D_MIN),
+                     model->code_effective_add_minutes);
             draw_quota_transition_detailed(pixels, stride, card_box,
                 ptc_ui_text(PTC_UI_T_CURRENT_REMAINING), fresh ? ui_rule_source_label(model->rule_source) : (ptc_ui_text(PTC_UI_T_ADJUST_BADGE_PENDING)),
                 current_value, before_formula,
@@ -508,7 +505,11 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             pbg = UI_RAISED; pbd = UI_BORDER; pfg = UI_MUTED;
         } else if (model->confirm_hold_required) {
             bool policy_confirm = restore || limit_change || direct_quota_change || code_preview || bedtime_save;
-            if (!policy_confirm) {
+            if (code_preview) {
+                pill_txt = ptc_ui_text(!model->code_preview_after_available ? PTC_UI_T_CONFIRM_STATUS_PENDING
+                    : (model->code_preview_after_minutes == 0 ? PTC_UI_T_CONFIRM_STATUS_PAUSE
+                                                              : PTC_UI_T_CONFIRM_STATUS_HOLD_GENERIC));
+            } else if (!policy_confirm) {
                 pill_txt = ptc_ui_text(PTC_UI_T_CONFIRM_STATUS_HOLD_GENERIC);
             } else if (!fresh || (!bedtime_save && !model->played_minutes_available)) {
                 pill_txt = ptc_ui_text(PTC_UI_T_CONFIRM_STATUS_PENDING);
@@ -546,8 +547,12 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         uint32_t impact_fg = unchanged ? UI_MUTED
             : (model->confirm_hold_required ? UI_DANGER
                 : (safe_direct ? UI_SUCCESS : UI_WARNING_TEXT));
-        fill_round_rect(pixels, stride, impact_box, 12, impact_bg);
-        draw_rect_outline(pixels, stride, impact_box, 12, 1, impact_bd);
+        if (code_preview) {
+            draw_control_surface(pixels, stride, impact_box, 12, impact_bg, impact_bd, false, false);
+        } else {
+            fill_round_rect(pixels, stride, impact_box, 12, impact_bg);
+            draw_rect_outline(pixels, stride, impact_box, 12, 1, impact_bd);
+        }
         if (code_preview) {
             char warning[160];
             if (model->code_preview_converts_unlimited) {
@@ -564,7 +569,11 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             } else {
                 snprintf(warning, sizeof(warning), "%s", ptc_ui_text(PTC_UI_T_THIS_ONE_TIME_GRANT_CODE_WILL_TAKE));
             }
-            draw_text_center(pixels, stride, impact_box, warning, 16, impact_fg);
+            int width = impact_box.width - 24;
+            int lines = count_wrapped_lines(warning, 16, width, 2);
+            draw_wrapped_text_centered(pixels, stride, impact_box.x + impact_box.width / 2,
+                                       impact_box.y + (lines > 1 ? 25 : 35),
+                                       warning, 16, width, 20, 2, impact_fg);
         } else if (limit_change && limit_keeps_quota) {
             draw_text_center(pixels, stride, impact_box,
                              ptc_ui_text(PTC_UI_T_TODAY_S_QUOTA_REMAINS_UNCHANGED_TODAY_S), 16, UI_MUTED);

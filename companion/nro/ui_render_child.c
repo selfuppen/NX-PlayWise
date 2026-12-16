@@ -137,27 +137,19 @@ void draw_home_policy_row(uint32_t *pixels, uint32_t stride, UiRect box,
 
 static void child_format_hhmm(int seconds, char *out, size_t size)
 {
-    if (seconds < 0) seconds = 0;
-    if (seconds >= 86400) {
-        snprintf(out, size, "24:00");
-        return;
-    }
-    int mins = (seconds + 30) / 60;
-    if (mins >= 1440) {
-        snprintf(out, size, "24:00");
-        return;
-    }
-    snprintf(out, size, "%02d:%02d", mins / 60, mins % 60);
+    if (seconds % 60)
+        snprintf(out, size, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+    else snprintf(out, size, "%02d:%02d", seconds / 3600, seconds / 60 % 60);
 }
 
 static void child_format_stop_reasons(unsigned reasons, char *out, size_t size)
 {
     static const unsigned bits[] = {
-        PTC_UI_STOP_DAILY, PTC_UI_STOP_BEDTIME, PTC_UI_STOP_EYE, PTC_UI_STOP_DOCK, PTC_UI_STOP_DAY_END, PTC_UI_STOP_SCHOOL
+        PTC_UI_STOP_BEDTIME, PTC_UI_STOP_SCHOOL, PTC_UI_STOP_EYE, PTC_UI_STOP_DOCK, PTC_UI_STOP_DAILY, PTC_UI_STOP_DAY_END
     };
     static const PtcUiTextId labels[] = {
-        PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_STOP_BEDTIME,
-        PTC_UI_T_DETAIL_REST, PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_DAY_END, PTC_UI_T_SCHOOL_TITLE
+        PTC_UI_T_DETAIL_STOP_BEDTIME, PTC_UI_T_DETAIL_STOP_SCHOOL, PTC_UI_T_DETAIL_REST,
+        PTC_UI_T_DETAIL_STOP_DOCK, PTC_UI_T_DETAIL_STOP_DAILY, PTC_UI_T_DETAIL_DAY_END
     };
     out[0] = '\0';
     for (unsigned i = 0; i < sizeof(bits) / sizeof(bits[0]); ++i) {
@@ -185,26 +177,18 @@ static const char *child_pending_reason_text(PtcUiEstimatePending reason)
     return ptc_ui_text(ids[reason]);
 }
 
-static bool child_forecast_unlimited_today(const PtcUiModel *model, int offset)
-{
-    return offset == 0 && (model->unrestricted_today == 1 ||
-        model->eye_care_unlimited_capped || model->dock_unlimited_capped);
-}
-
 static PtcDayRule child_forecast_rule(const PtcUiModel *model, int offset, PtcUiChildForecastSource source)
 {
     if (source == PTC_UI_CHILD_FORECAST_WEEKLY)
         return model->current_week[ptc_weekday_from_day_index(model->day_index + offset)];
     const PtcResultForecastDay *day = &model->forecast[offset];
-    return (PtcDayRule){child_forecast_unlimited_today(model, offset) ?
-        PTC_RULE_MODE_UNLIMITED : (PtcRuleMode)day->mode, day->minutes};
+    return (PtcDayRule){(PtcRuleMode)day->mode, day->minutes};
 }
 
 static const char *child_forecast_source_key(const PtcUiModel *model, int offset, PtcUiChildForecastSource source)
 {
     if (source == PTC_UI_CHILD_FORECAST_WEEKLY) return "weekly";
-    return child_forecast_unlimited_today(model, offset) ?
-        model->rule_source : model->forecast[offset].rule_source;
+    return model->forecast[offset].rule_source;
 }
 
 static const char *child_forecast_special_tag(const PtcUiModel *model, int offset,
@@ -234,176 +218,62 @@ static bool child_day_bedtime_start(const PtcUiModel *model, uint16_t target_day
 
 /* ---------- Tier 1: Hero Left Semantic Panel + Right Projection Stage ---------- */
 
-typedef enum {
-    CHILD_STEP_PLAY = 0,
-    CHILD_STEP_REST,
-    CHILD_STEP_NIGHT,
-    CHILD_STEP_STOP
-} ChildStepTone;
-
-typedef struct {
-    char time[24];
-    char title[96];
-    char sub[96];
-    ChildStepTone tone;
-} ChildMilestoneStep;
-
-static int child_build_milestones(const PtcUiTodayProjection *p, ChildMilestoneStep out[4])
+static void draw_break_texture(uint32_t *pixels, uint32_t stride, UiRect box)
 {
-    int count = 0;
-    if (!p || !p->simulation_available || p->segment_count <= 0) return 0;
+    fill_rect(pixels, stride, box, UI_RGB(0xFFB743));
+    for (int y = 0; y < box.height; ++y) {
+        /* Include the stripe that enters through the left edge of a 1 px rest. */
+        for (int x = (box.height - y) % 9 - 9; x < box.width; x += 9) {
+            int left = x < 0 ? 0 : x;
+            int right = x + 3 < box.width ? x + 3 : box.width;
+            if (right > left) fill_rect(pixels, stride,
+                (UiRect){box.x + left, box.y + y, right - left, 1}, UI_RGB(0xFFCF75));
+        }
+    }
+}
 
-    int total_play_sec = 0;
-    int rest_count = 0;
+/* Both rails use the same time scale. Subrows preserve alternating minutes
+   even when a full day contains more segments than there are screen columns. */
+int draw_usage_track(uint32_t *pixels, uint32_t stride, UiRect rail, const PtcUiTodayProjection *p, bool labels)
+{
+    int range = p->stop_second - p->now_second;
+    if (range <= 0) return -1;
     int first_rest = -1;
+    int samples = (p->segment_count + rail.width - 1) / rail.width;
     for (int i = 0; i < p->segment_count; ++i) {
-        int dur = p->segments[i].end_second - p->segments[i].start_second;
-        if (dur <= 0) continue;
-        if (p->segments[i].resting) {
-            ++rest_count;
-            if (first_rest < 0) first_rest = i;
-        } else {
-            total_play_sec += dur;
+        const PtcUiUsageSegment *seg = &p->segments[i];
+        if (seg->resting && first_rest < 0) first_rest = i;
+        int start = (seg->start_second - p->now_second) * rail.width * samples / range;
+        int end = (seg->end_second - p->now_second) * rail.width * samples / range;
+        for (int row = 0; row < samples; ++row) {
+            int x = (start + samples - 1 - row) / samples;
+            int right = (end + samples - 1 - row) / samples;
+            if (right <= x) continue;
+            int y = rail.height * row / samples;
+            UiRect block = {rail.x + x, rail.y + y, right - x, rail.height * (row + 1) / samples - y};
+            if (seg->resting) draw_break_texture(pixels, stride, block);
+            else fill_rect(pixels, stride, block, UI_ACCENT);
+            if (!labels || samples > 1 || block.width < 24) continue;
+            int duration = seg->end_second - seg->start_second;
+            char label[64];
+            if (duration % 60) snprintf(label, sizeof(label), "%02d:%02d", duration / 60, duration % 60);
+            else snprintf(label, sizeof(label), ptc_ui_text(seg->resting ?
+                PTC_UI_T_CHILD_SEG_REST_FULL : PTC_UI_T_CHILD_SEG_PLAY_FULL), (unsigned)duration / 60);
+            if (measure_text(label, 14) + 12 <= block.width)
+                draw_text_center(pixels, stride, block, label, 14, seg->resting ? UI_RGB(0x342004) : UI_ON_ACCENT);
         }
     }
-    unsigned total_play_min = (unsigned)((total_play_sec + 30) / 60);
-    if (total_play_sec > 0 && total_play_min == 0) total_play_min = 1;
+    return first_rest;
+}
 
-    char t0[12], t1[12], stop_t[12], stop_reason[96];
-    child_format_hhmm(p->stop_second, stop_t, sizeof(stop_t));
-    child_format_stop_reasons(p->stop_reasons, stop_reason, sizeof(stop_reason));
-    bool stop_night = (p->stop_reasons & PTC_UI_STOP_BEDTIME) != 0;
-
-    if (p->segments[0].resting) {
-        const PtcUiUsageSegment *r0 = &p->segments[0];
-        child_format_hhmm(r0->start_second, t0, sizeof(t0));
-        child_format_hhmm(r0->end_second, t1, sizeof(t1));
-        snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, t1);
-        snprintf(out[count].title, sizeof(out[count].title), "%s", ptc_ui_text(PTC_UI_T_CHILD_STEP_REST_NOW));
-        snprintf(out[count].sub, sizeof(out[count].sub), "%s", ptc_ui_text(PTC_UI_T_CHILD_STEP_REST_AFTER));
-        out[count].tone = CHILD_STEP_REST;
-        ++count;
-
-        if (p->segment_count > 1) {
-            const PtcUiUsageSegment *p1 = &p->segments[1];
-            unsigned p1_min = (unsigned)((p1->end_second - p1->start_second + 30) / 60);
-            if (p1_min == 0) p1_min = 1;
-            child_format_hhmm(p1->start_second, t0, sizeof(t0));
-            child_format_hhmm(p1->end_second, t1, sizeof(t1));
-            snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, t1);
-            snprintf(out[count].title, sizeof(out[count].title),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_PLAY_NEXT_FMT), p1_min);
-            if (p->segment_count > 2 && p->segments[2].resting) {
-                snprintf(out[count].sub, sizeof(out[count].sub),
-                         ptc_ui_text(PTC_UI_T_CHILD_STEP_TO_REST_FMT), t1);
-            } else {
-                snprintf(out[count].sub, sizeof(out[count].sub), "%s",
-                         ptc_ui_text(PTC_UI_T_CHILD_STEP_USE_BALANCE));
-            }
-            out[count].tone = CHILD_STEP_PLAY;
-            ++count;
-        }
-        if (p->segment_count > 3) {
-            int more_sec = 0;
-            unsigned more_rests = 0;
-            for (int i = 2; i < p->segment_count; ++i) {
-                if (p->segments[i].resting) ++more_rests;
-                else more_sec += p->segments[i].end_second - p->segments[i].start_second;
-            }
-            if (more_sec > 0) {
-                unsigned more_min = (unsigned)((more_sec + 30) / 60);
-                if (more_min == 0) more_min = 1;
-                child_format_hhmm(p->segments[2].start_second, t0, sizeof(t0));
-                snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, stop_t);
-                snprintf(out[count].title, sizeof(out[count].title),
-                         ptc_ui_text(PTC_UI_T_CHILD_STEP_PLAY_MORE_FMT), more_min);
-                snprintf(out[count].sub, sizeof(out[count].sub),
-                         ptc_ui_text(PTC_UI_T_CHILD_STEP_WITH_RESTS_FMT), more_rests);
-                out[count].tone = CHILD_STEP_PLAY;
-                ++count;
-            }
-        }
-    } else if (first_rest >= 0) {
-        const PtcUiUsageSegment *p0 = &p->segments[0];
-        const PtcUiUsageSegment *r0 = &p->segments[first_rest];
-        unsigned p0_min = (unsigned)((p0->end_second - p0->start_second + 30) / 60);
-        unsigned r0_min = (unsigned)((r0->end_second - r0->start_second + 30) / 60);
-        if (p0_min == 0) p0_min = 1;
-        if (r0_min == 0) r0_min = 1;
-
-        child_format_hhmm(p0->start_second, t0, sizeof(t0));
-        child_format_hhmm(p0->end_second, t1, sizeof(t1));
-        snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, t1);
-        snprintf(out[count].title, sizeof(out[count].title),
-                 ptc_ui_text(PTC_UI_T_CHILD_STEP_PLAY_NOW_FMT), p0_min);
-        snprintf(out[count].sub, sizeof(out[count].sub),
-                 ptc_ui_text(PTC_UI_T_CHILD_STEP_TO_REST_FMT), t1);
-        out[count].tone = CHILD_STEP_PLAY;
-        ++count;
-
-        child_format_hhmm(r0->start_second, t0, sizeof(t0));
-        child_format_hhmm(r0->end_second, t1, sizeof(t1));
-        snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, t1);
-        snprintf(out[count].title, sizeof(out[count].title),
-                 ptc_ui_text(PTC_UI_T_CHILD_STEP_REST_MIN_FMT), r0_min);
-        snprintf(out[count].sub, sizeof(out[count].sub),
-                 ptc_ui_text(PTC_UI_T_CHILD_STEP_RESUME_FMT), t1);
-        out[count].tone = CHILD_STEP_REST;
-        ++count;
-
-        if (first_rest + 1 < p->segment_count) {
-            int rem_sec = 0;
-            unsigned rem_rests = 0;
-            for (int i = first_rest + 1; i < p->segment_count; ++i) {
-                if (p->segments[i].resting) ++rem_rests;
-                else rem_sec += p->segments[i].end_second - p->segments[i].start_second;
-            }
-            if (rem_sec > 0) {
-                unsigned rem_min = (unsigned)((rem_sec + 30) / 60);
-                if (rem_min == 0) rem_min = 1;
-                child_format_hhmm(p->segments[first_rest + 1].start_second, t0, sizeof(t0));
-                snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, stop_t);
-                snprintf(out[count].title, sizeof(out[count].title),
-                         ptc_ui_text(PTC_UI_T_CHILD_STEP_PLAY_MORE_FMT), rem_min);
-                if (rem_rests > 0) {
-                    snprintf(out[count].sub, sizeof(out[count].sub),
-                             ptc_ui_text(PTC_UI_T_CHILD_STEP_WITH_RESTS_FMT), rem_rests);
-                } else {
-                    snprintf(out[count].sub, sizeof(out[count].sub), "%s",
-                             ptc_ui_text(PTC_UI_T_CHILD_STEP_USE_BALANCE));
-                }
-                out[count].tone = CHILD_STEP_PLAY;
-                ++count;
-            }
-        }
-    } else {
-        child_format_hhmm(p->now_second, t0, sizeof(t0));
-        snprintf(out[count].time, sizeof(out[count].time), "%s-%s", t0, stop_t);
-        snprintf(out[count].title, sizeof(out[count].title),
-                 ptc_ui_text(PTC_UI_T_CHILD_PROJ_CONTINUOUS_FMT), total_play_min);
-        snprintf(out[count].sub, sizeof(out[count].sub), "%s", ptc_ui_text(PTC_UI_T_CHILD_STEP_NO_REST));
-        out[count].tone = CHILD_STEP_PLAY;
-        ++count;
-    }
-
-    /* Final stop milestone */
-    if (count < 4) {
-        snprintf(out[count].time, sizeof(out[count].time), "%s", stop_t);
-        snprintf(out[count].title, sizeof(out[count].title), "%s", stop_reason);
-        if (p->stop_reasons == PTC_UI_STOP_DOCK && !p->total_unlimited && p->total_at_stop > 0) {
-            snprintf(out[count].sub, sizeof(out[count].sub),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_TV_LEFT_FMT), (unsigned)p->total_at_stop);
-        } else if (total_play_min > 0) {
-            snprintf(out[count].sub, sizeof(out[count].sub),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_TOTAL_PLAY_FMT), total_play_min);
-        } else {
-            snprintf(out[count].sub, sizeof(out[count].sub), "%s",
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_USE_BALANCE));
-        }
-        out[count].tone = stop_night ? CHILD_STEP_NIGHT : CHILD_STEP_STOP;
-        ++count;
-    }
-    return count;
+static void draw_child_event(uint32_t *pixels, uint32_t stride, UiRect cell, int second,
+                             const char *label, uint32_t fg, uint32_t bg)
+{
+    char time[16];
+    child_format_hhmm(second, time, sizeof(time));
+    fill_round_rect(pixels, stride, cell, 12, bg);
+    draw_text_bold(pixels, stride, cell.x + 14, cell.y + 33, time, 23, fg);
+    draw_wrapped_text(pixels, stride, cell.x + 14, cell.y + 57, label, 14, cell.width - 28, 18, 2, UI_INK);
 }
 
 static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
@@ -578,241 +448,84 @@ static void draw_child_rule_strip(uint32_t *pixels, uint32_t stride, const PtcUi
     }
 }
 
-static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                                        const PtcUiOverview *overview, const PtcUiTodayProjection *p, UiRect box)
+bool ui_tv_can_resume(const PtcUiModel *model, const PtcUiTodayProjection *p)
 {
-    const bool dark = (g_theme.resolved == PTC_UI_RESOLVED_DARK);
+    return p->simulation_available && p->stop_reasons == PTC_UI_STOP_DOCK &&
+        strcmp(model->operation_mode, "undocked") == 0 && p->conditions[2] != PTC_UI_CONDITION_UNKNOWN &&
+        (p->total_unlimited || p->total_at_stop > 0);
+}
+
+static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+                                        const PtcUiOverview *overview, const PtcUiTodayProjection *p, UiRect box,
+                                        const PtcUiHomeDetailsStatus *status, bool can_redeem)
+{
+    const bool tv_can_resume = ui_tv_can_resume(model, p);
     const int pad_x = 20;
     const int rx = box.x + pad_x;
     const int rw = box.width - pad_x * 2;
-    const bool has_segments = p->fresh && p->simulation_available && p->segment_count > 0;
+    const bool has_segments = p->simulation_available && p->segment_count > 0 &&
+        (model->hot_reload_status != PTC_UI_HOT_RELOAD_PENDING || model->hot_reload_capture_restart) &&
+        model->hot_reload_status != PTC_UI_HOT_RELOAD_RECOVERY_REQUIRED;
 
-    /* 1. Stage Header: Clock Icon + Title + Projected Stop Time Pill */
-    bool is_tv = p->fresh && model->dock_available && strcmp(model->operation_mode, "docked") == 0;
-    bool is_handheld = p->fresh && model->dock_available && strcmp(model->operation_mode, "undocked") == 0;
+    bool is_tv = status->policies.mode == PTC_UI_T_DOCK_TV_BADGE;
+    bool is_handheld = status->policies.mode == PTC_UI_T_DOCK_HANDHELD_BADGE;
     const char *proj_title = is_tv ? ptc_ui_text(PTC_UI_T_CHILD_PROJ_TITLE_TV) :
         (is_handheld ? ptc_ui_text(PTC_UI_T_CHILD_PROJ_TITLE_HANDHELD) : ptc_ui_text(PTC_UI_T_DETAIL_PREDICTION));
 
     draw_child_clock_icon(pixels, stride, rx + 9, box.y + 27, UI_ACCENT);
     int title_max_w = rw - 28;
-    if (has_segments) {
-        char stop_t[12], stop_reason[96], until_str[128], fitted_until[128];
-        child_format_hhmm(p->stop_second, stop_t, sizeof(stop_t));
-        child_format_stop_reasons(p->stop_reasons, stop_reason, sizeof(stop_reason));
-        snprintf(until_str, sizeof(until_str), ptc_ui_text(PTC_UI_T_CHILD_PROJ_UNTIL_FMT), stop_t, stop_reason);
-        fit_text(fitted_until, sizeof(fitted_until), until_str, 13, rw / 2);
-        int uw = measure_text(fitted_until, 13);
-        int pill_w = uw + 22;
-        UiRect upill = {box.x + box.width - pad_x - pill_w, box.y + 14, pill_w, 26};
-        bool stop_night = (p->stop_reasons & PTC_UI_STOP_BEDTIME) != 0;
-        bool stop_day_end = (p->stop_reasons == PTC_UI_STOP_DAY_END);
-        uint32_t pbg = stop_night ? UI_NIGHT_SOFT : (stop_day_end ? UI_ACCENT_SOFT : UI_DANGER_SOFT);
-        uint32_t pbd = stop_night ? UI_NIGHT_BORDER : (stop_day_end ? UI_ACCENT : UI_DANGER_BORDER);
-        uint32_t pfg = stop_night ? UI_NIGHT : (stop_day_end ? UI_ACCENT : UI_DANGER);
-        fill_round_rect(pixels, stride, upill, 13, pbg);
-        draw_rect_outline(pixels, stride, upill, 13, 1, pbd);
-        draw_text_center(pixels, stride, upill, fitted_until, 13, pfg);
-        title_max_w = upill.x - (rx + 26) - 12;
-    }
     char fitted_title[128];
     fit_text(fitted_title, sizeof(fitted_title), proj_title, 17, title_max_w);
     draw_text_bold(pixels, stride, rx + 26, box.y + 33, fitted_title, 17, UI_INK);
 
-    /* 2. Body: Either Full Segmented Track + Step Cards, or Honest Unavailable Guidance */
     int footer_y = box.y + box.height - 46;
+    draw_line(pixels, stride, rx, footer_y, rx + rw, footer_y, 1, UI_BORDER);
     if (has_segments) {
-        int total_play_sec = 0;
-        unsigned rest_count = 0;
-        int first_rest = -1;
-        for (int i = 0; i < p->segment_count; ++i) {
-            int dur = p->segments[i].end_second - p->segments[i].start_second;
-            if (dur <= 0) continue;
-            if (p->segments[i].resting) {
-                ++rest_count;
-                if (first_rest < 0) first_rest = i;
-            } else {
-                total_play_sec += dur;
+        char start[16], stop[16], reasons[160], summary[160];
+        child_format_hhmm(p->now_second, start, sizeof(start));
+        child_format_hhmm(p->stop_second, stop, sizeof(stop));
+        child_format_stop_reasons(p->stop_reasons, reasons, sizeof(reasons));
+        const char *play = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_PLAY);
+        const char *rest = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_REST);
+        int rest_x = rx + rw - measure_text(rest, 14);
+        int play_x = rest_x - 52 - measure_text(play, 14);
+        draw_break_texture(pixels, stride, (UiRect){rest_x - 26, box.y + 20, 20, 13});
+        fill_rect(pixels, stride, (UiRect){play_x - 26, box.y + 20, 20, 13}, UI_ACCENT);
+        draw_text(pixels, stride, play_x, box.y + 32, play, 14, UI_INK);
+        draw_text(pixels, stride, rest_x, box.y + 32, rest, 14, UI_INK);
+        UiRect rail = {rx, box.y + 52, rw, 42};
+        int first = draw_usage_track(pixels, stride, rail, p, true);
+        draw_text(pixels, stride, rx, box.y + 114, start, 13, UI_MUTED);
+        draw_text(pixels, stride, rx + rw - measure_text(stop, 13), box.y + 114, stop, 13, UI_MUTED);
+        const PtcUiUsageSegment *pause = first >= 0 ? &p->segments[first] : NULL;
+        bool resumes = pause && pause->end_second < p->stop_second;
+        int count = 1 + (pause != NULL) + resumes;
+        int step = (rw + 12) / count;
+        UiRect cell = {rx, box.y + 126, step - 12, 90};
+        if (pause) {
+            draw_child_event(pixels, stride, cell, pause->start_second,
+                ptc_ui_text(first == 0 ? PTC_UI_T_CHILD_STEP_REST_NOW : PTC_UI_T_DETAIL_REST),
+                UI_WARNING_TEXT, UI_WARNING_SOFT);
+            cell.x += step;
+            if (resumes) {
+                draw_child_event(pixels, stride, cell, pause->end_second,
+                    ptc_ui_text(PTC_UI_T_DETAIL_RESUME), UI_ACCENT, UI_ACCENT_SOFT);
+                cell.x += step;
             }
         }
-        unsigned total_play_min = (unsigned)((total_play_sec + 30) / 60);
-        if (total_play_sec > 0 && total_play_min == 0) total_play_min = 1;
-
-        /* 2a. Time Axis Header */
-        char start_t[12], stop_t[12], start_lbl[48], stop_lbl[96], mid_lbl[96];
-        char stop_reason[64];
-        child_format_hhmm(p->now_second, start_t, sizeof(start_t));
-        child_format_hhmm(p->stop_second, stop_t, sizeof(stop_t));
-        child_format_stop_reasons(p->stop_reasons, stop_reason, sizeof(stop_reason));
-        snprintf(start_lbl, sizeof(start_lbl), ptc_ui_text(PTC_UI_T_CHILD_PROJ_START_FMT), start_t);
-        snprintf(stop_lbl, sizeof(stop_lbl), "%s %s", stop_t, stop_reason);
-        if (first_rest >= 0) {
-            char r0s[12], r0e[12];
-            child_format_hhmm(p->segments[first_rest].start_second, r0s, sizeof(r0s));
-            child_format_hhmm(p->segments[first_rest].end_second, r0e, sizeof(r0e));
-            if (first_rest == 0) {
-                snprintf(mid_lbl, sizeof(mid_lbl), ptc_ui_text(PTC_UI_T_CHILD_PROJ_RESUME_AT_FMT), r0e);
-            } else {
-                snprintf(mid_lbl, sizeof(mid_lbl), ptc_ui_text(PTC_UI_T_CHILD_PROJ_REST_WIN_FMT), r0s, r0e);
-            }
+        cell.width = rx + rw - cell.x;
+        bool night = (p->stop_reasons & PTC_UI_STOP_BEDTIME) != 0;
+        draw_child_event(pixels, stride, cell, p->stop_second, reasons,
+            night ? UI_NIGHT : UI_INK, night ? UI_NIGHT_SOFT : UI_RAISED);
+        if (tv_can_resume && !p->total_unlimited) {
+            snprintf(summary, sizeof(summary), ptc_ui_text(PTC_UI_T_CHILD_STEP_TV_FOOTER_FMT), (unsigned)p->total_at_stop);
         } else {
-            snprintf(mid_lbl, sizeof(mid_lbl), ptc_ui_text(PTC_UI_T_CHILD_PROJ_CONTINUOUS_FMT), total_play_min);
+            snprintf(summary, sizeof(summary), "%s", ptc_ui_text(PTC_UI_T_DETAIL_ESTIMATE));
         }
-
-        int axis_y = box.y + 62;
-        bool stop_night = (p->stop_reasons & PTC_UI_STOP_BEDTIME) != 0;
-        uint32_t stop_col = stop_night ? UI_NIGHT : (p->stop_reasons == PTC_UI_STOP_DAY_END ? UI_ACCENT : UI_DANGER);
-        char fitted_stop_lbl[96];
-        fit_text(fitted_stop_lbl, sizeof(fitted_stop_lbl), stop_lbl, 12, rw / 2);
-        int sw = measure_text(start_lbl, 12);
-        int ew = measure_text(fitted_stop_lbl, 12);
-        draw_text_bold(pixels, stride, rx, axis_y, start_lbl, 12, UI_INK);
-        draw_text_bold(pixels, stride, rx + rw - ew, axis_y, fitted_stop_lbl, 12, stop_col);
-        int mid_space = rw - sw - ew - 28;
-        if (mid_space > 80) {
-            char fitted_mid[96];
-            fit_text(fitted_mid, sizeof(fitted_mid), mid_lbl, 12, mid_space);
-            int mw = measure_text(fitted_mid, 12);
-            int mx = rx + (rw - mw) / 2;
-            if (mx > rx + sw + 10 && mx + mw < rx + rw - ew - 10) {
-                draw_text(pixels, stride, mx, axis_y, fitted_mid, 12, UI_MUTED);
-            }
-        }
-
-        /* 2b. 48px Segmented Track */
-        UiRect track = {rx, box.y + 70, rw, 48};
-        fill_round_rect(pixels, stride, track, 12, UI_RAISED);
-        draw_rect_outline(pixels, stride, track, 12, 1, UI_BORDER);
-
-        const int max_blocks = 7;
-        int vis_count = p->segment_count < max_blocks ? p->segment_count : max_blocks;
-        int seg_durs[7];
-        bool seg_rest[7];
-        int total_dur = 0;
-        for (int i = 0; i < vis_count; ++i) {
-            if (i == max_blocks - 1 && p->segment_count > max_blocks) {
-                int merged = 0;
-                for (int j = i; j < p->segment_count; ++j)
-                    merged += p->segments[j].end_second - p->segments[j].start_second;
-                seg_durs[i] = merged > 0 ? merged : 1;
-                seg_rest[i] = p->segments[i].resting;
-            } else {
-                int d = p->segments[i].end_second - p->segments[i].start_second;
-                seg_durs[i] = d > 0 ? d : 1;
-                seg_rest[i] = p->segments[i].resting;
-            }
-            total_dur += seg_durs[i];
-        }
-        if (total_dur <= 0) total_dur = 1;
-
-        const int seg_gap = 4;
-        const int inner_x = track.x + 4;
-        const int inner_y = track.y + 4;
-        const int inner_h = track.height - 8;
-        const int inner_w = track.width - 8;
-        const int avail_w = inner_w - seg_gap * (vis_count - 1);
-        int min_w = vis_count > 1 ? 34 : avail_w;
-        if (min_w * vis_count > avail_w) min_w = avail_w / vis_count;
-        int extra_w = avail_w - min_w * vis_count;
-        int widths[7];
-        int used_w = 0;
-        for (int i = 0; i < vis_count; ++i) {
-            int add = (int)((int64_t)extra_w * seg_durs[i] / total_dur);
-            widths[i] = min_w + add;
-            used_w += widths[i];
-        }
-        if (vis_count > 0) widths[vis_count - 1] += (avail_w - used_w);
-
-        uint32_t rest_bg = dark ? UI_WARNING : UI_RGB(0xD98218);
-        uint32_t rest_fg = dark ? UI_RGB(0x1E1505) : UI_RGB(0xFFFFFF);
-        int bx = inner_x;
-        for (int i = 0; i < vis_count; ++i) {
-            UiRect blk = {bx, inner_y, widths[i], inner_h};
-            uint32_t bbg = seg_rest[i] ? rest_bg : UI_ACCENT;
-            uint32_t bfg = seg_rest[i] ? rest_fg : UI_ON_ACCENT;
-            fill_round_rect(pixels, stride, blk, 8, bbg);
-
-            unsigned mins = (unsigned)((seg_durs[i] + 30) / 60);
-            if (mins == 0) mins = 1;
-            char full_t[48], mid_t[32], num_t[16];
-            snprintf(full_t, sizeof(full_t),
-                     ptc_ui_text(seg_rest[i] ? PTC_UI_T_CHILD_SEG_REST_FULL : PTC_UI_T_CHILD_SEG_PLAY_FULL), mins);
-            snprintf(mid_t, sizeof(mid_t),
-                     ptc_ui_text(seg_rest[i] ? PTC_UI_T_CHILD_SEG_REST_MID : PTC_UI_T_CHILD_SEG_PLAY_MID), mins);
-            snprintf(num_t, sizeof(num_t), "%u", mins);
-
-            if (measure_text(full_t, 13) <= blk.width - 10) {
-                draw_text_center(pixels, stride, blk, full_t, 13, bfg);
-            } else if (measure_text(mid_t, 12) <= blk.width - 8) {
-                draw_text_center(pixels, stride, blk, mid_t, 12, bfg);
-            } else if (measure_text(num_t, 11) <= blk.width - 4) {
-                draw_text_center(pixels, stride, blk, num_t, 11, bfg);
-            }
-            bx += widths[i] + seg_gap;
-        }
-
-        /* 2c. 2-4 Milestone Step Cards */
-        ChildMilestoneStep steps[4];
-        int step_count = child_build_milestones(p, steps);
-        if (step_count > 0) {
-            const int step_gap = 10;
-            const int step_y = box.y + 128;
-            const int step_h = 88;
-            int step_w = (rw - step_gap * (step_count - 1)) / step_count;
-            for (int i = 0; i < step_count; ++i) {
-                int sx = rx + i * (step_w + step_gap);
-                int cw = (i == step_count - 1) ? (rx + rw - sx) : step_w;
-                UiRect scard = {sx, step_y, cw, step_h};
-                uint32_t sbg = UI_ACCENT_SOFT, sbd = UI_BORDER, sfg = UI_ACCENT;
-                const char *badge = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_PLAY);
-                if (steps[i].tone == CHILD_STEP_REST) {
-                    sbg = UI_WARNING_SOFT; sbd = UI_WARNING_BORDER; sfg = UI_WARNING_TEXT;
-                    badge = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_REST);
-                } else if (steps[i].tone == CHILD_STEP_NIGHT) {
-                    sbg = UI_NIGHT_SOFT; sbd = UI_NIGHT_BORDER; sfg = UI_NIGHT;
-                    badge = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_NIGHT);
-                } else if (steps[i].tone == CHILD_STEP_STOP) {
-                    sbg = UI_DANGER_SOFT; sbd = UI_DANGER_BORDER; sfg = UI_DANGER;
-                    badge = ptc_ui_text(PTC_UI_T_CHILD_STEP_BADGE_STOP);
-                }
-                fill_round_rect(pixels, stride, scard, 12, sbg);
-                draw_rect_outline(pixels, stride, scard, 12, 1, sbd);
-
-                int bw = measure_text(badge, 11) + 14;
-                UiRect bpill = {scard.x + scard.width - 10 - bw, scard.y + 10, bw, 20};
-                fill_round_rect(pixels, stride, bpill, 10, UI_SURFACE);
-                draw_text_center(pixels, stride, bpill, badge, 11, sfg);
-
-                char f_time[24], f_title[96], f_sub[96];
-                fit_text(f_time, sizeof(f_time), steps[i].time, 14, bpill.x - (scard.x + 12) - 6);
-                draw_text_bold(pixels, stride, scard.x + 12, scard.y + 25, f_time, 14, sfg);
-
-                fit_text(f_title, sizeof(f_title), steps[i].title, 14, scard.width - 24);
-                draw_text_bold(pixels, stride, scard.x + 12, scard.y + 53, f_title, 14, UI_INK);
-
-                fit_text(f_sub, sizeof(f_sub), steps[i].sub, 12, scard.width - 24);
-                draw_text(pixels, stride, scard.x + 12, scard.y + 74, f_sub, 12, UI_MUTED);
-            }
-        }
-
-        /* 2d. Footer Divider + Active-only Rules + Concise Totals */
-        draw_line(pixels, stride, rx, footer_y, rx + rw, footer_y, 1, UI_BORDER);
-        char right_sum[128], fitted_sum[128];
-        if (p->stop_reasons == PTC_UI_STOP_DOCK && !p->total_unlimited && p->total_at_stop > 0) {
-            snprintf(right_sum, sizeof(right_sum),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_TV_FOOTER_FMT), (unsigned)p->total_at_stop);
-        } else if (rest_count > 0) {
-            snprintf(right_sum, sizeof(right_sum),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_TOTAL_RESTS_FMT), total_play_min, rest_count);
-        } else {
-            snprintf(right_sum, sizeof(right_sum),
-                     ptc_ui_text(PTC_UI_T_CHILD_STEP_TOTAL_PLAY_FMT), total_play_min);
-        }
-        fit_text(fitted_sum, sizeof(fitted_sum), right_sum, 12, rw / 2 - 12);
-        int sum_w = measure_text(fitted_sum, 12);
-        draw_text(pixels, stride, rx + rw - sum_w, footer_y + 27, fitted_sum, 12, UI_MUTED);
-        draw_child_rule_strip(pixels, stride, model, overview, p, rx, footer_y + 11, rx + rw - sum_w - 14);
+        int sw = measure_text(summary, 12);
+        draw_text(pixels, stride, rx + rw - sw, footer_y + 27, summary, 12, UI_MUTED);
+        draw_child_rule_strip(pixels, stride, model, overview, p, rx, footer_y + 11, rx + rw - sw - 14);
     } else {
-        /* Unavailable / Blocked / Pending Honest Explanation Card */
         UiRect card = {rx, box.y + 52, rw, footer_y - (box.y + 52) - 12};
         bool hot_reload_pending = model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING &&
             !model->hot_reload_capture_restart;
@@ -836,7 +549,7 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
 
         const char *headline = overview->title;
         const char *subtext = overview->hint;
-        char school_hint[192];
+        char reasons[192], guidance[320];
         if (hot_reload_recovery) {
             headline = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_HOT_RELOAD_RECOVERY_TITLE);
             subtext = ptc_ui_text(PTC_UI_T_CHILD_GUIDE_HOT_RELOAD_RECOVERY_SUB);
@@ -862,16 +575,28 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
             } else {
                 subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_PENDING_SUB);
             }
-        } else if (overview->blocked) {
-            if (overview->reasons == PTC_UI_STOP_DAILY) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DAILY_SUB);
-            else if (overview->reasons == PTC_UI_STOP_DOCK) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DOCK_SUB);
-            else if (overview->reasons == PTC_UI_STOP_BEDTIME) subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_BED_SUB);
-            else if (overview->reasons & PTC_UI_STOP_SCHOOL) {
-                unsigned end = model->school_status.current.end_minute;
-                int length = snprintf(school_hint, sizeof(school_hint), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60u, end % 60u);
-                if (overview->reasons != PTC_UI_STOP_SCHOOL && length > 0 && (size_t)length < sizeof(school_hint))
-                    snprintf(school_hint + length, sizeof(school_hint) - (size_t)length, "\n%s", ptc_ui_text(PTC_UI_T_SCHOOL_EFFECT));
-                subtext = school_hint;
+        } else if (model->apply_pending_confirmation) {
+            subtext = child_pending_reason_text(PTC_UI_ESTIMATE_READBACK);
+        } else if (overview->blocked && p->pending_reason != PTC_UI_ESTIMATE_TEMPORARY_UNLOCK) {
+            child_format_stop_reasons(overview->reasons, reasons, sizeof(reasons));
+            headline = reasons;
+            if (overview->reasons == PTC_UI_STOP_DAILY && can_redeem) {
+                subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_DAILY_SUB);
+            } else if (overview->reasons & PTC_UI_STOP_DOCK) {
+                unsigned other = overview->reasons & ~PTC_UI_STOP_DOCK;
+                if (other) {
+                    char limits[160];
+                    child_format_stop_reasons(other, limits, sizeof(limits));
+                    snprintf(guidance, sizeof(guidance), ptc_ui_text(PTC_UI_T_DETAIL_SIM_TV_OTHER_FMT), limits);
+                    subtext = guidance;
+                } else if (tv_can_resume && !p->total_unlimited) {
+                    snprintf(guidance, sizeof(guidance), ptc_ui_text(PTC_UI_T_DETAIL_SIM_FOOTER_FMT), (unsigned)p->total_at_stop);
+                    subtext = guidance;
+                } else subtext = ptc_ui_text(tv_can_resume ? PTC_UI_T_DETAIL_SIM_TV_UNLIMITED : PTC_UI_T_CHILD_UNAVAIL_DOCK_SUB);
+            } else if (overview->reasons & PTC_UI_STOP_BEDTIME) {
+                subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_BED_SUB);
+            } else if (overview->reasons == PTC_UI_STOP_EYE) {
+                subtext = ptc_ui_text(PTC_UI_T_CHILD_UNAVAIL_PENDING_SUB);
             }
         } else if (p->pending_reason == PTC_UI_ESTIMATE_TEMPORARY_UNLOCK) {
             headline = ptc_ui_text(PTC_UI_T_OVERVIEW_TEMP_UNLOCK_TITLE);
@@ -885,187 +610,161 @@ static void draw_child_projection_stage(uint32_t *pixels, uint32_t stride, const
         draw_text_bold(pixels, stride, card.x + 22, card.y + 46, fitted_head, 20, cfg);
         draw_wrapped_text(pixels, stride, card.x + 22, card.y + 82, subtext, 15, card.width - 44, 22, 3, UI_INK);
 
-        draw_line(pixels, stride, rx, footer_y, rx + rw, footer_y, 1, UI_BORDER);
-        draw_child_rule_strip(pixels, stride, model, overview, p, rx, footer_y + 11, rx + rw);
+        if (!p->fresh) {
+            char known[512] = "";
+            if (model->eye_care_policy.enabled) snprintf(known, sizeof(known), "%s", status->eye);
+            if (status->policies.bedtime.state != PTC_POLICY_UNKNOWN && status->policies.bedtime.state != PTC_POLICY_OFF) {
+                size_t used = strlen(known);
+                snprintf(known + used, sizeof(known) - used, "%s%s", used ? "   /   " : "", status->policies.bedtime.detail);
+            }
+            fit_text(guidance, sizeof(guidance), known, 14, rw);
+            draw_text(pixels, stride, rx, footer_y + 28, guidance, 14, UI_INK);
+        } else draw_child_rule_strip(pixels, stride, model, overview, p, rx, footer_y + 11, rx + rw);
     }
 }
 
+static void draw_child_balance(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
+                               const PtcUiOverview *overview, uint32_t base)
+{
+    UiRect box = to_uirect(ptc_ui_child_balance_rect());
+    int x = box.x + 20, width = box.width - 40;
+    uint32_t track = UI_RGB(ui_mix_rgb(base, 0xFFFFFF, 19));
+    draw_line(pixels, stride, x, box.y, x + width, box.y, 1, track);
+    char value[64], played[80], source[96], label[64];
+    bool limited = overview->total_known && !overview->total_unlimited;
+    int total = limited ? model->forecast[0].minutes : 0;
+    if (limited) snprintf(value, sizeof(value), ptc_ui_text(PTC_UI_T_CHILD_BAL_FRAC),
+        (unsigned)overview->total_remaining, (unsigned)total);
+    else snprintf(value, sizeof(value), "%s", overview->balance);
+    int vw = measure_text(value, 18);
+    fit_text(label, sizeof(label), ptc_ui_text(PTC_UI_T_CHILD_BAL_SHORT), 14, ui_leading_width(width, vw, 10));
+    draw_text(pixels, stride, x, box.y + 30, label, 14, UI_HERO_SECONDARY);
+    draw_text_bold(pixels, stride, x + width - vw, box.y + 30, value, 18, UI_ON_HERO);
+    if (total > 0) {
+        UiRect bar = {x, box.y + 44, width, 10};
+        fill_round_rect(pixels, stride, bar, 5, track);
+        bar.width = (width * overview->total_remaining + total - 1) / total;
+        if (bar.width > 0) fill_round_rect(pixels, stride, bar, 5, UI_RGB(0x65E7BD));
+    }
+    if (!overview->fresh) return;
+    const char *src = model->forecast_available && model->forecast[0].day_index == model->day_index ?
+        model->forecast[0].rule_source : NULL;
+    if (!src || !src[0]) src = model->rule_source;
+    if (model->played_minutes_available && model->played_minutes >= 0)
+        snprintf(played, sizeof(played), ptc_ui_text(PTC_UI_T_CHILD_PLAYED_SHORT), model->played_minutes);
+    else snprintf(played, sizeof(played), "%s", ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED));
+    fit_text(source, sizeof(source), ui_rule_source_label(src), 13,
+        ui_leading_width(width, measure_text(played, 13), 10));
+    draw_text(pixels, stride, x, box.y + 80, played, 13, UI_HERO_SECONDARY);
+    draw_text(pixels, stride, x + width - measure_text(source, 13), box.y + 80, source, 13, UI_HERO_SECONDARY);
+}
+
 static void draw_child_today_hero(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                                  const PtcUiOverview *overview, const PtcUiTodayProjection *p)
+    const PtcUiOverview *overview, const PtcUiTodayProjection *p, const PtcUiHomeDetailsStatus *status,
+    bool parent_step, bool can_redeem)
 {
     UiRect top = to_uirect(ptc_ui_child_hero_rect());
-    const bool dark = (g_theme.resolved == PTC_UI_RESOLVED_DARK);
-    const int left_w = 316;
-    UiRect left = {top.x, top.y, left_w, top.height};
-    UiRect right = {top.x + left_w, top.y, top.width - left_w, top.height};
-
-    /* Semantic left hero colors derived from active theme palette */
-    uint32_t bg_rgb = UI_BLENDED(hero);
-    uint32_t border_col = UI_BORDER;
-    uint32_t dot_col = UI_SUCCESS;
-    if (overview->available) {
-        bg_rgb = UI_BLENDED(hero);
-        border_col = UI_BORDER;
-        dot_col = UI_RGB(0x4ADE80);
-    } else if (overview->blocked && overview->reasons == PTC_UI_STOP_BEDTIME) {
-        bg_rgb = dark ? ui_mix_rgb(UI_BLENDED(night_soft), UI_BLENDED(night), 22)
-                      : ui_mix_rgb(UI_BLENDED(night), 0x16102B, 34);
-        border_col = UI_NIGHT_BORDER;
-        dot_col = UI_NIGHT;
-    } else if (overview->state == PTC_POLICY_WAITING || !overview->fresh || !overview->blocked) {
-        bg_rgb = dark ? ui_mix_rgb(UI_BLENDED(warning_soft), UI_BLENDED(warning), 22)
-                      : ui_mix_rgb(UI_BLENDED(warning), 0x241404, 28);
-        border_col = UI_WARNING_BORDER;
-        dot_col = UI_RGB(0xF6C453);
-    } else {
-        bg_rgb = dark ? ui_mix_rgb(UI_BLENDED(danger_soft), UI_BLENDED(danger), 22)
-                      : ui_mix_rgb(UI_BLENDED(danger), 0x24080C, 28);
-        border_col = UI_DANGER_BORDER;
-        dot_col = UI_RGB(0xFF9EA8);
-    }
-    uint32_t hero_bg = UI_RGB(bg_rgb);
-    uint32_t pill_bg = UI_RGB(ui_mix_rgb(bg_rgb, 0xFFFFFF, 16));
-    uint32_t div_col = UI_RGB(ui_mix_rgb(bg_rgb, 0xFFFFFF, 22));
-    uint32_t track_col = UI_RGB(ui_mix_rgb(bg_rgb, 0xFFFFFF, 20));
-
-    /* Outer unified rounded card */
+    UiRect left = {top.x, top.y, ptc_ui_child_balance_rect().w, top.height};
+    UiRect right = {top.x + left.width, top.y, top.width - left.width, top.height};
+    int x = left.x + 22, width = left.width - 44;
+    bool playable = overview->available && !parent_step;
+    bool pending = !p->fresh || p->pending_reason != PTC_UI_ESTIMATE_READINGS || parent_step;
+    unsigned reasons = pending ? 0 : overview->reasons;
+    bool night = (reasons & PTC_UI_STOP_BEDTIME) != 0;
+    bool school = (reasons & PTC_UI_STOP_SCHOOL) != 0;
+    bool resting = reasons == PTC_UI_STOP_EYE;
+    bool exhausted = reasons == PTC_UI_STOP_DAILY;
+    uint32_t tone = night ? 0x372268 : resting ? 0x603208 : reasons ? 0x751B35 : 0x263448;
+    uint32_t base = ui_mix_rgb(UI_BLENDED(hero), tone, playable ? 8 : 74);
+    uint32_t edge = ui_mix_rgb(base, 0x070F22, 28);
+    uint32_t dot = UI_RGB(playable ? 0x65E7BD : night ? 0xCEBAFF : resting || !reasons ? 0xFFBF52 : 0xFFA8B3);
     draw_card_shadow(pixels, stride, top, 16);
     fill_round_rect(pixels, stride, top, 16, UI_SURFACE);
-    /* Left semantic half with flat right edge */
-    fill_round_rect(pixels, stride, left, 16, hero_bg);
-    fill_rect(pixels, stride, (UiRect){left.x + left.width - 16, left.y, 16, left.height}, hero_bg);
+    fill_round_rect_gradient(pixels, stride, left, 16, UI_RGB(base), UI_RGB(edge));
+    fill_round_rect_gradient(pixels, stride, (UiRect){right.x - 16, left.y, 16, left.height}, 0, UI_RGB(base), UI_RGB(edge));
 
-    /* Left Top: Status Pill */
-    bool hot_reload_pending = model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING &&
-        !model->hot_reload_capture_restart;
-    bool hot_reload_recovery = model->hot_reload_status == PTC_UI_HOT_RELOAD_RECOVERY_REQUIRED;
-    bool reconfirm = ptc_ui_runtime_fingerprint_reconfirmation_needed(model);
-    bool parent_step_needed = hot_reload_pending || hot_reload_recovery || reconfirm ||
-        model->disable_flag_present ||
-        strcmp(model->setup_phase, "protection") == 0 ||
-        strcmp(model->setup_phase, "failed") == 0;
-    const char *pill_title = overview->title;
-    if (!overview->available) {
-        if (hot_reload_recovery) pill_title = ptc_ui_text(PTC_UI_T_REQUIRES_RECOVERY);
-        else if (hot_reload_pending) pill_title = ptc_ui_text(PTC_UI_T_TO_BE_LOADED);
-        else if (reconfirm) pill_title = ptc_ui_text(PTC_UI_T_RECONFIRM_BADGE);
-        else if (!parent_step_needed && !overview->fresh && model->waiting) pill_title = ptc_ui_text(PTC_UI_T_SYNCING);
-    }
-    char fitted_pill[96];
-    fit_text(fitted_pill, sizeof(fitted_pill), pill_title, 13, left.width - 68);
-    int pill_w = measure_text(fitted_pill, 13) + 34;
-    UiRect spill = {left.x + 20, left.y + 18, pill_w, 26};
-    fill_round_rect(pixels, stride, spill, 13, pill_bg);
-    fill_round_rect(pixels, stride, (UiRect){spill.x + 11, spill.y + 9, 8, 8}, 4, dot_col);
-    draw_text_bold(pixels, stride, spill.x + 25, spill.y + 18, fitted_pill, 13, UI_ON_HERO);
-
-    /* Left Mid: Hero Label + Big Value */
-    bool temp_unlocked = !parent_step_needed && p->pending_reason == PTC_UI_ESTIMATE_TEMPORARY_UNLOCK;
-    const char *hero_lbl = overview->available ? ptc_ui_text(PTC_UI_T_CHILD_HERO_PLAYABLE) :
-        (parent_step_needed ? ptc_ui_text(PTC_UI_T_CHILD_HERO_NEXT_STEP) :
-        (overview->reasons == PTC_UI_STOP_EYE ? ptc_ui_text(PTC_UI_T_CHILD_HERO_REST_LEFT) :
-        (!overview->fresh ? ptc_ui_text(PTC_UI_T_CHILD_HERO_PENDING) :
-        (temp_unlocked ? ptc_ui_text(PTC_UI_T_CHILD_HERO_TEMP_UNLOCK) :
-        (overview->reasons == PTC_UI_STOP_DAILY ? ptc_ui_text(PTC_UI_T_CHILD_HERO_ENDED) :
-        ptc_ui_text(PTC_UI_T_CHILD_HERO_BLOCKED))))));
-    char fitted_lbl[96];
-    fit_text(fitted_lbl, sizeof(fitted_lbl), hero_lbl, 14, left.width - 40);
-    draw_text(pixels, stride, left.x + 22, left.y + 72, fitted_lbl, 14, UI_HERO_SECONDARY);
-
-    if (overview->available && p->simulation_available && p->continuous_seconds >= 0) {
-        char num[24];
-        snprintf(num, sizeof(num), "%u", (unsigned)(p->continuous_seconds / 60));
-        const char *unit = ptc_ui_text(PTC_UI_T_MIN);
-        int num_sz = strlen(num) > 3 ? 38 : 48;
-        int nw = measure_text(num, num_sz);
-        draw_text_bold(pixels, stride, left.x + 22, left.y + 126, num, num_sz, UI_ON_HERO);
-        draw_text_bold(pixels, stride, left.x + 22 + nw + 8, left.y + 124, unit, 20, UI_HERO_SECONDARY);
-    } else {
-        const char *hero_val = overview->value;
-        if (hot_reload_recovery) hero_val = ptc_ui_text(PTC_UI_T_CHILD_HERO_REBOOT_HOST);
-        else if (parent_step_needed) hero_val = ptc_ui_text(PTC_UI_T_CHILD_HERO_GO_PARENT);
-        char fitted_val[64];
-        int val_sz = 40;
-        while (val_sz > 24 && measure_text(hero_val, val_sz) > left.width - 44) val_sz -= 4;
-        fit_text(fitted_val, sizeof(fitted_val), hero_val, val_sz, left.width - 44);
-        draw_text_bold(pixels, stride, left.x + 22, left.y + 124, fitted_val, val_sz, UI_ON_HERO);
-    }
-
-    const char *notice = ptc_ui_runtime_notice_summary(model);
-    const char *feedback = hot_reload_pending ? ptc_ui_text(PTC_UI_T_A_NEW_VERSION_HAS_BEEN_INSTALLED_PLEASE) :
-        (notice[0] ? notice :
-        (ptc_ui_operation_feedback_visible(model) && model->message[0] ? model->message : ""));
-    if (feedback[0]) {
-        char fitted_fb[128];
-        fit_text(fitted_fb, sizeof(fitted_fb), feedback, 12, left.width - 44);
-        draw_text(pixels, stride, left.x + 22, left.y + 154, fitted_fb, 12,
-                  hot_reload_pending ? UI_ON_HERO : UI_HERO_SECONDARY);
-    }
-
-    /* Left Bottom: Integrated Daily Balance + Progress Bar + Played/Source */
-    int bal_y = left.y + 174;
-    draw_line(pixels, stride, left.x + 20, bal_y, left.x + left.width - 20, bal_y, 1, div_col);
-
-    char bal_val[64], fitted_bal[64];
-    int total_min = 0;
-    if (!overview->fresh || !overview->total_known) {
-        snprintf(bal_val, sizeof(bal_val), "%s", ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED));
-    } else if (overview->total_unlimited) {
-        snprintf(bal_val, sizeof(bal_val), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
-    } else if (model->forecast_available && model->forecast[0].day_index == model->day_index &&
-               model->forecast[0].mode == PTC_RULE_MODE_LIMIT && model->forecast[0].minutes > 0) {
-        total_min = model->forecast[0].minutes;
-        snprintf(bal_val, sizeof(bal_val), ptc_ui_text(PTC_UI_T_CHILD_BAL_FRAC),
-                 (unsigned)overview->total_remaining, (unsigned)total_min);
-    } else {
-        snprintf(bal_val, sizeof(bal_val), "%s", overview->balance);
-    }
-    fit_text(fitted_bal, sizeof(fitted_bal), bal_val, 15, left.width - 110);
-    int bw = measure_text(fitted_bal, 15);
-    draw_text(pixels, stride, left.x + 20, bal_y + 28, ptc_ui_text(PTC_UI_T_CHILD_BAL_SHORT), 13, UI_HERO_SECONDARY);
-    draw_text_bold(pixels, stride, left.x + left.width - 20 - bw, bal_y + 28, fitted_bal, 15, UI_ON_HERO);
-
-    UiRect bar = {left.x + 20, bal_y + 42, left.width - 40, 8};
-    fill_round_rect(pixels, stride, bar, 4, track_col);
-    if (overview->fresh && overview->total_known) {
-        if (overview->total_unlimited) {
-            fill_round_rect(pixels, stride, bar, 4, dot_col);
-        } else if (overview->total_remaining <= 0) {
-            fill_round_rect(pixels, stride, bar, 4, UI_RGB(0xFFAAB4));
-        } else {
-            int denom = total_min > 0 ? total_min : (overview->total_remaining + (model->played_minutes > 0 ? model->played_minutes : 0));
-            if (denom <= 0) denom = overview->total_remaining;
-            int fw = bar.width * overview->total_remaining / denom;
-            if (fw < 6) fw = 6;
-            if (fw > bar.width) fw = bar.width;
-            fill_round_rect(pixels, stride, (UiRect){bar.x, bar.y, fw, bar.height}, 4, dot_col);
+    const char *title = overview->title;
+    const char *label = ptc_ui_text(PTC_UI_T_CHILD_HERO_PENDING);
+    const char *value = overview->value;
+    const char *unit = NULL;
+    char number[24], event[192] = "", fitted[192];
+    if (playable) {
+        label = ptc_ui_text(PTC_UI_T_CHILD_HERO_PLAYABLE);
+        snprintf(number, sizeof(number), "%u", (unsigned)p->continuous_seconds / 60);
+        value = number;
+        unit = ptc_ui_text(PTC_UI_T_MIN);
+        char time[16], reason[144];
+        child_format_hhmm(p->now_second + p->continuous_seconds, time, sizeof(time));
+        child_format_stop_reasons(p->segment_count > 1 ? PTC_UI_STOP_EYE : p->stop_reasons, reason, sizeof(reason));
+        snprintf(event, sizeof(event), "%s  %s", time, reason);
+    } else if (parent_step) {
+        label = ptc_ui_text(PTC_UI_T_CHILD_HERO_NEXT_STEP);
+        value = ptc_ui_text(PTC_UI_T_CHILD_HERO_GO_PARENT);
+        if (model->hot_reload_status == PTC_UI_HOT_RELOAD_RECOVERY_REQUIRED) {
+            title = ptc_ui_text(PTC_UI_T_REQUIRES_RECOVERY);
+            value = ptc_ui_text(PTC_UI_T_CHILD_HERO_REBOOT_HOST);
+        } else if (model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING) title = ptc_ui_text(PTC_UI_T_TO_BE_LOADED);
+    } else if (!p->fresh) {
+        value = ptc_ui_text(model->waiting ? PTC_UI_T_SYNCING : PTC_UI_T_CHILD_REFRESH);
+    } else if (p->pending_reason == PTC_UI_ESTIMATE_TEMPORARY_UNLOCK) {
+        label = ptc_ui_text(PTC_UI_T_CHILD_HERO_TEMP_UNLOCK);
+    } else if (resting) {
+        label = ptc_ui_text(PTC_UI_T_CHILD_HERO_REST_LEFT);
+    } else if (reasons) {
+        label = ptc_ui_text(PTC_UI_T_CHILD_HERO_BLOCKED);
+        if (night || school) {
+            label = ptc_ui_text(night ? PTC_UI_T_BEDTIME_ACTIVE : PTC_UI_T_SCHOOL_ACTIVE);
+            bool known = night ? status->policies.bedtime.state == PTC_POLICY_ACTIVE :
+                model->school_status.current.start_day_index == model->day_index &&
+                model->school_status.current.end_minute * 60 > p->now_second;
+            if (known) {
+                unsigned end = night ? model->bedtime_end_minute : model->school_status.current.end_minute;
+                snprintf(number, sizeof(number), "%02u:%02u", end / 60, end % 60);
+                value = number;
+                snprintf(event, sizeof(event), ptc_ui_text(PTC_UI_T_SCHOOL_END), end / 60, end % 60);
+            } else value = ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED);
+        } else if (exhausted) value = ptc_ui_text(PTC_UI_T_CHILD_HERO_ENDED);
+        else if (reasons & PTC_UI_STOP_EYE) {
+            value = ptc_ui_text(PTC_UI_T_DETAIL_REST);
+            char other[128];
+            child_format_stop_reasons(reasons & ~PTC_UI_STOP_EYE, other, sizeof(other));
+            snprintf(event, sizeof(event), "%s  %s", ptc_ui_text(PTC_UI_T_CHILD_OTHER_LIMITS), other);
+        }
+        else {
+            title = ptc_ui_text(PTC_UI_T_DETAIL_STOP_DOCK);
+            value = ptc_ui_text(status->policies.mode);
         }
     }
-
-    char played_str[64], src_str[64], f_played[64], f_src[64];
-    if (overview->fresh && model->played_minutes_available && model->played_minutes >= 0) {
-        snprintf(played_str, sizeof(played_str), ptc_ui_text(PTC_UI_T_CHILD_PLAYED_SHORT), model->played_minutes);
-    } else {
-        snprintf(played_str, sizeof(played_str), "%s", ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED));
+    fit_text(fitted, sizeof(fitted), title, 14, width - 34);
+    UiRect pill = {x, left.y + 13, measure_text(fitted, 14) + 34, 27};
+    fill_round_rect(pixels, stride, pill, 13, UI_RGB(ui_mix_rgb(base, 0xFFFFFF, 9)));
+    fill_round_rect(pixels, stride, (UiRect){x + 10, pill.y + 10, 8, 8}, 4, dot);
+    draw_text_bold(pixels, stride, x + 24, pill.y + 19, fitted, 14, UI_ON_HERO);
+    fit_text(fitted, sizeof(fitted), label, 15, width);
+    draw_text(pixels, stride, x, left.y + 63, fitted, 15, UI_HERO_SECONDARY);
+    int size = ui_large_value_size(value, unit, 20, width, 58, 10);
+    if (!size) {
+        size = 36;
+        while (size > 16 && measure_text(value, size) + 1 > width) size -= 2;
     }
-    snprintf(src_str, sizeof(src_str), "%s", overview->fresh ? ui_rule_source_label(model->rule_source) : ptc_ui_text(PTC_UI_T_RULE_TO_CONFIRM));
-    fit_text(f_src, sizeof(f_src), src_str, 12, left.width / 2 - 22);
-    int src_w = measure_text(f_src, 12);
-    fit_text(f_played, sizeof(f_played), played_str, 12, left.width - 44 - src_w - 8);
-    draw_text(pixels, stride, left.x + 20, bal_y + 74, f_played, 12, UI_HERO_SECONDARY);
-    draw_text(pixels, stride, left.x + left.width - 20 - src_w, bal_y + 74, f_src, 12, UI_HERO_SECONDARY);
-
-    /* Right Half: Continuous-Use Projection Stage */
-    draw_child_projection_stage(pixels, stride, model, overview, p, right);
-
-    /* Outer Border on top for crisp unified edge */
-    draw_rect_outline(pixels, stride, top, 16, 1, border_col);
+    fit_text(fitted, sizeof(fitted), value, size, width - 1);
+    draw_text_bold(pixels, stride, x, left.y + 128, fitted, size, UI_ON_HERO);
+    if (unit) draw_text_bold(pixels, stride, x + measure_text(fitted, size) + 8, left.y + 126, unit, 20, UI_HERO_SECONDARY);
+    const char *feedback = event;
+    if (!event[0] && ptc_ui_operation_feedback_visible(model)) feedback = model->message;
+    else if (parent_step || model->recovery_active || model->apply_pending_confirmation)
+        feedback = ptc_ui_runtime_notice_summary(model);
+    fit_text(fitted, sizeof(fitted), feedback, 13, width);
+    draw_text(pixels, stride, x, left.y + 158, fitted, 13, UI_HERO_SECONDARY);
+    draw_child_balance(pixels, stride, model, overview, edge);
+    draw_child_projection_stage(pixels, stride, model, overview, p, right, status, can_redeem);
+    draw_rect_outline(pixels, stride, top, 16, 1, UI_BORDER);
 }
 
 /* ---------- Tier 2: Spacious Full-Width 7-Day Plan Calendar ---------- */
 
 static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const PtcUiModel *model,
-                                        const PtcUiOverview *overview, UiRect container)
+                                        const PtcUiOverview *overview, UiRect container, int64_t now)
 {
     draw_card_shadow(pixels, stride, container, 16);
     fill_round_rect(pixels, stride, container, 16, UI_SURFACE);
@@ -1076,8 +775,7 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
     int title_x = container.x + 44;
     int heading_width = container.width - 60;
     char title[192], summary[160], detail[160];
-    int64_t now = ptc_ui_render_now();
-    int focused_offset = model->child_forecast_focus - 1;
+    int focused_offset = model->child_actions_focused || model->header_language_focused ? -1 : model->child_forecast_focus - 1;
     int active_offset = focused_offset >= 0 ? focused_offset : 0;
     PtcUiChildForecastSource active_source = ptc_ui_child_forecast_source(model, active_offset, now);
     const char *summary_text = ptc_ui_text(PTC_UI_T_REST_AS_PLANNED);
@@ -1099,17 +797,20 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             snprintf(bed_lbl, sizeof(bed_lbl), ptc_ui_text(PTC_UI_T_CHILD_DAY_BED_FMT),
                      (unsigned)(bed_min / 60), (unsigned)(bed_min % 60));
             snprintf(bed_part, sizeof(bed_part), " / %s", bed_lbl);
-        }
-        if (model->school_policy.enabled && focused_offset < 7 && model->school_status.forecast_count[focused_offset] > 0) {
+        } else snprintf(bed_part, sizeof(bed_part), " / %s", ptc_ui_text(PTC_UI_T_CHILD_NO_BED));
+        if (model->school_policy.enabled && model->school_status.available) {
             char sch_lbl[32];
             snprintf(sch_lbl, sizeof(sch_lbl), ptc_ui_text(PTC_UI_T_CHILD_DAY_SCHOOL_FMT),
                      (unsigned)model->school_status.forecast_count[focused_offset]);
             snprintf(sch_part, sizeof(sch_part), " / %s", sch_lbl);
-        }
+        } else snprintf(sch_part, sizeof(sch_part), " / %s", ptc_ui_text(model->school_policy.enabled ?
+            PTC_UI_T_STATUS_TO_CONFIRM : PTC_UI_T_CHILD_RULE_SCHOOL_NONE));
         snprintf(detail, sizeof(detail), "%s%s / %s%s%s",
                  ptc_ui_text(PTC_UI_T_CHILD_VIEWING_PREFIX), date, quota, bed_part, sch_part);
         summary_text = detail;
         summary_col = UI_ACCENT;
+    } else if (!overview->fresh) {
+        summary_text = ptc_ui_text(PTC_UI_T_REFRESH_STATUS_TO_VIEW_FORECAST_DATA);
     } else if (model->school_policy.enabled) {
         unsigned school_days = 0;
         for (int i = 0; i < 7; ++i) {
@@ -1122,11 +823,11 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
         }
     }
 
-    fit_text(summary, sizeof(summary), summary_text, 13, heading_width / 2);
+    fit_text(summary, sizeof(summary), summary_text, 13, heading_width * 2 / 3);
     int summary_width = measure_text(summary, 13);
     int summary_x = container.x + container.width - 16 - summary_width;
     fit_text(title, sizeof(title), ptc_ui_text(PTC_UI_T_7_DAY_PLAN_BEDTIME_FORECAST), 16,
-             summary_x - title_x - 16);
+             ui_leading_width(heading_width, summary_width, 16));
     draw_text_bold(pixels, stride, title_x, container.y + 25, title, 16, UI_INK);
     draw_text(pixels, stride, summary_x, container.y + 25, summary, 13, summary_col);
 
@@ -1144,20 +845,7 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
         UiRect card = to_uirect(ptc_ui_child_forecast_day_rect(i, 1));
         uint16_t target_day = model->day_index + (uint16_t)i;
         PtcUiChildForecastSource source = ptc_ui_child_forecast_source(model, i, now);
-        if (source == PTC_UI_CHILD_FORECAST_UNKNOWN) {
-            int end = i + 1;
-            while (end < (int)PTC_RESULT_FORECAST_DAYS &&
-                ptc_ui_child_forecast_source(model, end, now) == PTC_UI_CHILD_FORECAST_UNKNOWN) ++end;
-            card = to_uirect(ptc_ui_child_forecast_day_rect(i, end - i));
-            fill_round_rect(pixels, stride, card, 12, UI_RAISED);
-            draw_rect_outline(pixels, stride, card, 12, 1, UI_BORDER);
-            char fitted[160];
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(end - i == 1 ? PTC_UI_T_TO_BE_CONFIRMED :
-                PTC_UI_T_REFRESH_STATUS_TO_VIEW_FORECAST_DATA), 15, card.width - 24);
-            draw_text_center(pixels, stride, card, fitted, 15, UI_MUTED);
-            i = end - 1;
-            continue;
-        }
+        bool unknown = source == PTC_UI_CHILD_FORECAST_UNKNOWN;
 
         uint16_t yr = 0;
         uint8_t mo = 0, da = 0;
@@ -1173,22 +861,26 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             (is_weekend ? UI_SUCCESS_SOFT : UI_RAISED);
         uint32_t border_col = is_today ? UI_ACCENT :
             (is_weekend ? UI_SUCCESS_BORDER : UI_BORDER);
-        fill_round_rect(pixels, stride, card, 12, card_bg);
-        if (focused) draw_focus_ring(pixels, stride, card, 12);
-        else draw_rect_outline(pixels, stride, card, 12, is_today ? 2 : 1, border_col);
-
-        /* Day label + Date */
-        char day_title[32];
-        uint32_t title_color = is_today ? UI_ACCENT : (is_weekend ? UI_SUCCESS : UI_INK);
-        if (is_today) snprintf(day_title, sizeof(day_title), "%s", ptc_ui_text(PTC_UI_T_CHILD_TODAY_SHORT));
-        else if (is_tomorrow) snprintf(day_title, sizeof(day_title), "%s", ptc_ui_text(PTC_UI_T_CHILD_TOMORROW_SHORT));
-        else snprintf(day_title, sizeof(day_title), "%s", ptc_ui_weekday_label(w));
-        draw_text_center(pixels, stride, (UiRect){card.x + 4, card.y + 8, card.width - 8, 22}, day_title, 15, title_color);
-
-        char date_str[32];
-        if (date_ok) snprintf(date_str, sizeof(date_str), "%02u/%02u", mo, da);
-        else snprintf(date_str, sizeof(date_str), "--/--");
-        draw_text_center(pixels, stride, (UiRect){card.x + 4, card.y + 28, card.width - 8, 16}, date_str, 12, UI_MUTED);
+        draw_control_surface(pixels, stride, card, 12, card_bg, border_col, focused && !unknown, unknown);
+        const char *day_title = is_today ? ptc_ui_text(PTC_UI_T_CHILD_TODAY_SHORT) :
+            is_tomorrow ? ptc_ui_text(PTC_UI_T_CHILD_TOMORROW_SHORT) : ptc_ui_weekday_label(w);
+        char date[16], heading[48];
+        if (date_ok && overview->fresh && i <= UINT16_MAX - model->day_index)
+            snprintf(date, sizeof(date), "%02u/%02u", mo, da);
+        else snprintf(date, sizeof(date), "--/--");
+        int date_width = measure_text(date, 12);
+        fit_text(heading, sizeof(heading), overview->fresh || is_today ? day_title : "", 14,
+            ui_leading_width(card.width - 24, date_width, 6));
+        draw_text_bold(pixels, stride, card.x + 12, card.y + 23, heading, 14, is_today ? UI_ACCENT : UI_INK);
+        draw_text(pixels, stride, card.x + card.width - 12 - date_width, card.y + 23, date, 12, UI_MUTED);
+        const char *origin = ptc_ui_text(unknown ? PTC_UI_T_UNKNOWN_2 :
+            source == PTC_UI_CHILD_FORECAST_WEEKLY ? PTC_UI_T_CHILD_BASELINE : PTC_UI_T_CHILD_CONFIRMED);
+        draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 30, card.width - 12, 18}, origin, 13, UI_MUTED);
+        if (unknown) {
+            draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 54, card.width - 12, 30},
+                ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED), 14, UI_MUTED);
+            continue;
+        }
 
         /* Quota Value */
         PtcDayRule rule = child_forecast_rule(model, i, source);
@@ -1198,7 +890,8 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             char num[16];
             const char *unit = ptc_ui_text(PTC_UI_T_MIN);
             snprintf(num, sizeof(num), "%u", (unsigned)rule.minutes);
-            int nsz = strlen(num) >= 4 ? 22 : 28;
+            int nsz = 28;
+            while (nsz > 18 && measure_text(num, nsz) + measure_text(unit, 13) + 4 > card.width - 24) nsz -= 2;
             int vw = measure_text(num, nsz);
             int uw = measure_text(unit, 13);
             int tx = card.x + (card.width - (vw + uw + 3)) / 2;
@@ -1219,8 +912,8 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             char rem_s[32], used_s[32], f_rem[32], f_used[32];
             snprintf(rem_s, sizeof(rem_s), ptc_ui_text(PTC_UI_T_CHILD_DAY_REM_FMT), (unsigned)overview->total_remaining);
             snprintf(used_s, sizeof(used_s), ptc_ui_text(PTC_UI_T_CHILD_DAY_PLAYED_FMT), model->played_minutes);
-            fit_text(f_rem, sizeof(f_rem), rem_s, 11, bar.width / 2 + 6);
             fit_text(f_used, sizeof(f_used), used_s, 11, bar.width / 2 + 6);
+            fit_text(f_rem, sizeof(f_rem), rem_s, 11, ui_leading_width(bar.width, measure_text(f_used, 11), 4));
             int rw_rem = measure_text(f_rem, 11);
             int rw_used = measure_text(f_used, 11);
             draw_text_bold(pixels, stride, bar.x, bar.y - 6, f_rem, 11,
@@ -1230,12 +923,8 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
             }
             fill_round_rect(pixels, stride, bar, 4, UI_BORDER);
             if (overview->total_remaining > 0) {
-                int fw = bar.width * overview->total_remaining / (int)rule.minutes;
-                if (fw < 6) fw = 6;
-                if (fw > bar.width) fw = bar.width;
+                int fw = (bar.width * overview->total_remaining + rule.minutes - 1) / rule.minutes;
                 fill_round_rect(pixels, stride, (UiRect){bar.x, bar.y, fw, bar.height}, 4, UI_ACCENT);
-            } else {
-                fill_round_rect(pixels, stride, bar, 4, UI_DANGER);
             }
         } else {
             uint16_t bed_min = 0;
@@ -1251,12 +940,15 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
                 right_edge -= (tw + 6);
             }
             int left_x = bar.x;
-            if (has_bed && right_edge - left_x >= 44) {
+            if (has_bed) {
                 char bed_t[16];
                 snprintf(bed_t, sizeof(bed_t), "%02u:%02u", (unsigned)(bed_min / 60), (unsigned)(bed_min % 60));
-                draw_icon_moon(pixels, stride, left_x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
-                draw_text(pixels, stride, left_x + 13, bar.y - 6, bed_t, 11, UI_MUTED);
-                left_x += 13 + measure_text(bed_t, 11) + 6;
+                int bed_width = 13 + measure_text(bed_t, 11);
+                if (bed_width <= right_edge - left_x) {
+                    draw_icon_moon(pixels, stride, left_x + 5, bar.y - 10, 4, UI_NIGHT, card_bg);
+                    draw_text(pixels, stride, left_x + 13, bar.y - 6, bed_t, 11, UI_MUTED);
+                    left_x += bed_width + 6;
+                }
             }
             if (model->school_policy.enabled && model->school_status.forecast_count[i] > 0 && right_edge - left_x >= 32) {
                 char sch_t[24];
@@ -1267,20 +959,11 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
                 if (fitted_s[0]) draw_text(pixels, stride, left_x, bar.y - 6, fitted_s, 11, UI_ACCENT);
             }
 
-            fill_round_rect(pixels, stride, bar, 4, is_today || is_weekend ? UI_SURFACE : UI_BORDER);
-            int pct = 0;
-            if (rule.mode == PTC_RULE_MODE_UNLIMITED) pct = 100;
-            else if (rule.mode == PTC_RULE_MODE_LIMIT && rule.minutes > 0) {
-                pct = (int)rule.minutes * 100 / max_min;
-                if (pct < 16) pct = 16;
-                if (pct > 100) pct = 100;
-            }
-            if (pct > 0) {
-                int fw = bar.width * pct / 100;
-                uint32_t bar_col = is_today ? UI_ACCENT :
-                    ((is_weekend || rule.mode == PTC_RULE_MODE_UNLIMITED) ? UI_SUCCESS : UI_CONTROL);
-                fill_round_rect(pixels, stride, (UiRect){bar.x, bar.y, fw, bar.height}, 4, bar_col);
-            }
+            if (is_today || rule.mode != PTC_RULE_MODE_LIMIT || !rule.minutes) continue;
+            fill_round_rect(pixels, stride, bar, 4, is_weekend ? UI_SURFACE : UI_BORDER);
+            int bar_width = (bar.width * rule.minutes + max_min - 1) / max_min;
+            fill_round_rect(pixels, stride, (UiRect){bar.x, bar.y, bar_width, bar.height}, 4,
+                is_weekend ? UI_SUCCESS : UI_CONTROL);
         }
     }
 }
@@ -1289,29 +972,16 @@ static void draw_child_forecast_columns(uint32_t *pixels, uint32_t stride, const
 
 static void draw_child_action_pill(uint32_t *pixels, uint32_t stride, PtcUiRect target,
                                    const char *key, const char *label, int icon_kind,
-                                   bool ghost, bool highlighted, bool completed,
+                                   bool highlighted, bool completed,
                                    bool selected, bool disabled)
 {
     UiRect box = to_uirect(target);
-    uint32_t bg = disabled ? UI_RAISED :
-        (completed ? UI_SUCCESS_SOFT :
-        (highlighted ? UI_ACCENT :
-        (ghost ? UI_PAGE : UI_SURFACE)));
-    uint32_t bd = disabled ? UI_BORDER :
-        (completed ? UI_SUCCESS_BORDER :
-        (highlighted ? UI_ACCENT : UI_BORDER));
-    uint32_t fg = disabled ? UI_DISABLED :
-        (completed ? UI_SUCCESS :
-        (highlighted ? UI_ON_ACCENT :
-        (ghost ? UI_MUTED : UI_INK)));
-    uint32_t ic = disabled ? UI_DISABLED :
-        (completed ? UI_SUCCESS :
-        (highlighted ? UI_ON_ACCENT :
-        (ghost ? UI_MUTED : UI_ACCENT)));
+    uint32_t bg = highlighted ? UI_ACCENT : UI_SURFACE;
+    uint32_t bd = highlighted ? UI_ACCENT : UI_BORDER;
+    uint32_t fg = disabled ? UI_DISABLED : highlighted ? UI_ON_ACCENT : UI_INK;
+    uint32_t ic = completed ? UI_SUCCESS : disabled ? UI_DISABLED : highlighted ? UI_ON_ACCENT : UI_ACCENT;
 
-    fill_round_rect(pixels, stride, box, 12, bg);
-    if (selected) draw_focus_ring(pixels, stride, box, 12);
-    else draw_rect_outline(pixels, stride, box, 12, 1, bd);
+    draw_control_surface(pixels, stride, box, 12, bg, bd, selected, disabled);
 
     int cy = box.y + box.height / 2;
     int key_size = 22;
@@ -1338,11 +1008,15 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     ptc_ui_project_today(model, now, day, second, &projection);
     ptc_ui_project_overview(model, now, day, second, &overview);
 
-    bool fresh = ptc_ui_status_is_fresh(model, now);
-    bool dock_blocked = fresh && model->dock_restriction_active;
-    bool disabled = model->disable_flag_present || model->waiting || dock_blocked;
-    bool code_unavailable = fresh &&
-        (model->unrestricted_today == 1 || model->eye_care_unlimited_capped || model->dock_unlimited_capped);
+    PtcUiHomeDetailsStatus status;
+    ptc_ui_project_home_details_status(model, now, day, second, &status);
+    bool enabled[4];
+    for (int i = 0; i < 4; ++i) {
+        PtcUiRect rect = ptc_ui_child_action_rect(i);
+        enabled[i] = ptc_ui_hit_test_at(model, rect.x + rect.w / 2, rect.y + rect.h / 2, now).kind ==
+            ptc_ui_child_action_kind(i);
+    }
+    bool code_unavailable = overview.total_unlimited;
 
     /* Header */
     draw_header_limited(pixels, stride, ptc_ui_text(PTC_UI_T_SELF_DISCIPLINE_IS_FREEDOM),
@@ -1352,13 +1026,6 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     draw_language_switcher_badge(pixels, stride, to_uirect(ptc_ui_header_language_rect()),
                                  model->header_language_focused);
 
-    /* Tier 1: Full-width Today Planning Hero (Left Status/Balance + Right Continuous Projection) */
-    draw_child_today_hero(pixels, stride, model, &overview, &projection);
-
-    /* Tier 2: Full-width Spacious 7-Day Plan Calendar */
-    draw_child_forecast_columns(pixels, stride, model, &overview, to_uirect(ptc_ui_child_forecast_rect()));
-
-    /* Tier 3: Subtle Single-Row Action Bar */
     bool hot_reload_pending = model->hot_reload_status == PTC_UI_HOT_RELOAD_PENDING &&
         !model->hot_reload_capture_restart;
     bool reconfirm_needed = ptc_ui_runtime_fingerprint_reconfirmation_needed(model);
@@ -1367,49 +1034,49 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
         reconfirm_needed || model->disable_flag_present ||
         strcmp(model->setup_phase, "protection") == 0 ||
         strcmp(model->setup_phase, "failed") == 0;
-    bool redeem_recommended = overview.blocked && overview.reasons == PTC_UI_STOP_DAILY &&
-        !disabled && !code_unavailable && !parent_action_needed;
-    bool parent_recommended = parent_action_needed || (overview.blocked && !redeem_recommended);
+    bool redeem_recommended = enabled[0] && overview.total_known && overview.reasons == PTC_UI_STOP_DAILY &&
+        !parent_action_needed;
+    bool parent_recommended = parent_action_needed || (overview.blocked && !redeem_recommended &&
+        overview.reasons != PTC_UI_STOP_EYE && !model->temporary_unlocked && !model->apply_pending_confirmation);
+    draw_child_today_hero(pixels, stride, model, &overview, &projection, &status, parent_action_needed, redeem_recommended);
+    draw_child_forecast_columns(pixels, stride, model, &overview, to_uirect(ptc_ui_child_forecast_rect()), now);
+
     for (int i = 0; i < 4; ++i) {
         PtcUiHitKind kind = ptc_ui_child_action_kind(i);
         const char *key = "+";
         const char *label = ptc_ui_text(PTC_UI_T_CHILD_ACT_DETAILS);
         int icon = 2;
-        bool ghost = false;
         bool highlighted = false;
         bool completed = false;
-        bool unavailable = model->waiting;
+        bool unavailable = !enabled[i];
 
         if (kind == PTC_UI_HIT_CHILD_SUBMIT_CODE) {
             key = "A";
             label = code_unavailable ? ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE_UNLIM) : ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE);
             icon = 0;
-            unavailable = disabled || code_unavailable;
             highlighted = redeem_recommended;
         } else if (kind == PTC_UI_HIT_CHILD_BUFFER) {
             key = "X";
-            if (model->daily_buffer_available) {
+            if (enabled[i]) {
                 snprintf(buffer, sizeof(buffer), ptc_ui_text(PTC_UI_T_CHILD_ACT_BUF_FMT), (unsigned)model->daily_buffer_minutes);
             } else {
                 snprintf(buffer, sizeof(buffer), "%s",
-                         ptc_ui_text(model->daily_buffer_claimed ? PTC_UI_T_CHILD_ACT_BUF_USED : PTC_UI_T_CHILD_ACT_BUF_NONE));
+                         ptc_ui_text(!overview.fresh ? PTC_UI_T_CHILD_BUF_PENDING :
+                             model->daily_buffer_claimed ? PTC_UI_T_CHILD_ACT_BUF_USED : PTC_UI_T_CHILD_ACT_BUF_NONE));
             }
             label = buffer;
-            completed = model->daily_buffer_claimed;
+            completed = overview.fresh && model->daily_buffer_claimed;
             icon = completed ? 3 : 1;
-            unavailable = disabled || !model->daily_buffer_available;
         } else if (kind == PTC_UI_HIT_CHILD_PARENT) {
             key = "-";
             label = ptc_ui_text(PTC_UI_T_OVERVIEW_PARENT);
             icon = 4;
-            unavailable = model->waiting;
             highlighted = parent_recommended;
-            ghost = !highlighted;
         }
 
         draw_child_action_pill(pixels, stride, ptc_ui_child_action_rect(i), key, label, icon,
-                               ghost, highlighted, completed,
-                               model->child_actions_focused && model->child_action_focus == i,
+                               highlighted, completed,
+                               !model->header_language_focused && model->child_actions_focused && model->child_action_focus == i,
                                unavailable);
     }
 
@@ -1431,10 +1098,12 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     }
 
     /* Footer */
-    draw_button_label(pixels, stride, to_uirect(ptc_ui_child_footer_rect(0)),
-                      ptc_ui_text((model->child_actions_focused || model->header_language_focused)
+    PtcUiRect primary = ptc_ui_child_footer_rect(0);
+    bool primary_enabled = ptc_ui_hit_test_at(model, primary.x + primary.w / 2, primary.y + primary.h / 2, now).kind != PTC_UI_HIT_NONE;
+    draw_button_label(pixels, stride, to_uirect(primary),
+                      ptc_ui_text((model->child_actions_focused || model->header_language_focused || model->child_forecast_focus > 0)
                           ? PTC_UI_T_OVERVIEW_FOCUS : PTC_UI_T_A_ENTER_CODE),
-                      18, disabled && !model->header_language_focused ? UI_DISABLED : UI_MUTED);
+                      18, primary_enabled ? UI_MUTED : UI_DISABLED);
     if (model->update_exit_pending) {
         snprintf(hint, sizeof(hint), "%s", ptc_ui_text(PTC_UI_T_EXITING_CANCEL_UPDATE_CHECK));
     } else if (model->show_parent_shortcut_hint && model->custom_shortcut_enabled)
@@ -1445,6 +1114,6 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     draw_button_label(pixels, stride, to_uirect(ptc_ui_child_footer_rect(2)), ptc_ui_text(PTC_UI_T_B_EXIT),
                       18, model->update_exit_pending ? UI_DISABLED : UI_MUTED);
     draw_refresh_footer_button(pixels, stride, ptc_ui_child_refresh_rect(),
-        ptc_ui_text(PTC_UI_T_Y_REFRESH), ptc_ui_status_needs_refresh(model, now),
+        ptc_ui_text(PTC_UI_T_Y_REFRESH), !model->waiting && (!overview.fresh || !overview.total_known),
         ptc_ui_status_refresh_failed(model), false, model->waiting);
 }

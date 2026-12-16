@@ -95,7 +95,7 @@ void draw_card_action_icon(uint32_t *pixels, uint32_t stride, int cx, int cy,
 {
     switch (icon) {
     case UI_ACTION_ICON_CLOCK:
-        draw_circle_outline(pixels, stride, cx, cy, 11, 2, color);
+        draw_ring_progress(pixels, stride, cx, cy, 10, 2, 1.0f, color, color);
         fill_circle_mini(pixels, stride, (float)cx, (float)cy, 2.0f, color);
         draw_line(pixels, stride, cx, cy, cx, cy - 6, 2, color);
         draw_line(pixels, stride, cx, cy, cx + 5, cy + 1, 2, color);
@@ -290,21 +290,8 @@ void draw_card_action_icon(uint32_t *pixels, uint32_t stride, int cx, int cy,
 static void draw_action_visual(uint32_t *pixels, uint32_t stride, UiRect area,
                                const UiAction *action, bool disabled)
 {
-    uint32_t ink = disabled ? UI_DISABLED : action->accent;
     bool is_en = (ptc_ui_language_get_resolved() == PTC_UI_LANGUAGE_ENGLISH);
-    if (action->visual == UI_ACTION_VISUAL_QUICK_ADD) {
-        const char *LABELS[] = {"+15", "+30", "+60", ptc_ui_text(PTC_UI_T_CUSTOM)};
-        int gap = 5;
-        int width = (area.width - gap * 3) / 4;
-        for (int index = 0; index < 4; ++index) {
-            UiRect chip = {area.x + index * (width + gap), area.y, width, area.height};
-            fill_round_rect(pixels, stride, chip, 4, disabled ? UI_PAGE : UI_SUCCESS_SOFT);
-            draw_rect_outline(pixels, stride, chip, 4, 1, disabled ? UI_DISABLED : UI_SUCCESS_BORDER);
-            const char *label = LABELS[index];
-            int font_size = index == 3 ? (is_en ? 11 : 12) : 13;
-            draw_text_center(pixels, stride, chip, label, font_size, ink);
-        }
-    } else if (action->visual == UI_ACTION_VISUAL_THEME) {
+    if (action->visual == UI_ACTION_VISUAL_THEME) {
         const char *LABELS[] = {ptc_ui_text(PTC_UI_T_SYSTEM), ptc_ui_text(PTC_UI_T_LIGHT), ptc_ui_text(PTC_UI_T_DARK)};
         const char *selected = action->subtitle ? action->subtitle : "";
         int gap = 5;
@@ -312,8 +299,8 @@ static void draw_action_visual(uint32_t *pixels, uint32_t stride, UiRect area,
         for (int index = 0; index < 3; ++index) {
             bool active = strstr(selected, LABELS[index]) != NULL;
             UiRect chip = {area.x + index * (width + gap), area.y, width, area.height};
-            fill_round_rect(pixels, stride, chip, 6, active ? UI_ACCENT_SOFT : UI_RAISED);
-            draw_rect_outline(pixels, stride, chip, 6, active ? 2 : 1,
+            fill_round_rect(pixels, stride, chip, 4, active ? UI_ACCENT_SOFT : UI_RAISED);
+            draw_rect_outline(pixels, stride, chip, 4, active ? 2 : 1,
                               disabled ? UI_DISABLED : (active ? UI_ACCENT : UI_BORDER));
             draw_text_center(pixels, stride, chip, LABELS[index], is_en ? 11 : 12,
                              disabled ? UI_DISABLED : (active ? UI_ACCENT : UI_MUTED));
@@ -336,27 +323,21 @@ void draw_action_card(uint32_t *pixels, uint32_t stride, UiRect rect,
     int title_size = compact ? 20 : 22;
     int sub_size = compact ? 14 : 15;
     int text_x = rect.x + 18 + badge_size + 16;
-    int rec_reserve = recommended ? (is_en ? 56 : 64) : (reserved_right > 0 ? 0 : 16);
-    int title_width = rect.width - (text_x - rect.x) - rec_reserve - reserved_right;
-    int sub_width = rect.width - (text_x - rect.x) - 16;
-    if (title_width < 100) title_width = 100;
-    if (sub_width < 100) sub_width = 100;
+    const char *badge_text = recommended ? ptc_ui_text(PTC_UI_T_REC) : NULL;
+    int badge_font = is_en ? 14 : 16;
+    int badge_width = recommended ? measure_text(badge_text, badge_font) + 20 : 0;
+    int text_space = rect.x + rect.width - text_x;
+    int sub_width = ui_leading_width(text_space, 16, 0);
+    int title_width = reserved_right > 0 ? ui_leading_width(text_space, reserved_right, 8) : sub_width;
+    if (recommended) title_width = ui_leading_width(text_space - reserved_right - 10, badge_width, 8);
 
     int min_title_size = is_en ? 12 : 14;
     while (title_size > min_title_size && measure_text(action->title, title_size) > title_width) {
         title_size--;
     }
 
-    uint32_t background = disabled ? UI_RAISED : (selected ? UI_ACCENT_SOFT : UI_SURFACE);
-    if (!selected) {
-        draw_card_shadow(pixels, stride, rect, 16);
-    }
-    fill_round_rect(pixels, stride, rect, 16, background);
-    if (selected) {
-        draw_focus_ring(pixels, stride, rect, 16);
-    } else {
-        draw_rect_outline(pixels, stride, rect, 16, 1, UI_BORDER);
-    }
+    draw_control_surface(pixels, stride, rect, 16, selected ? UI_ACCENT_SOFT : UI_SURFACE,
+                         UI_BORDER, selected, disabled);
 
     bool has_sub = action->subtitle && action->subtitle[0];
     bool has_visual = action->visual != UI_ACTION_VISUAL_NONE;
@@ -365,8 +346,8 @@ void draw_action_card(uint32_t *pixels, uint32_t stride, UiRect rect,
     if (text_top < rect.y + 12) text_top = rect.y + 12;
     /* Keep the title at its normal size when a measured status badge needs
      * its own row. Compact and regular cards use the same collision rule. */
-    int title_right = text_x + measure_text(action->title, title_size);
-    if (status_badge.width > 0 && title_right + 8 > status_badge.x &&
+    int inline_width = ui_leading_width(text_space, rect.x + rect.width - status_badge.x, 8);
+    if (status_badge.width > 0 && measure_text(action->title, title_size) > inline_width &&
         text_top < status_badge.y + status_badge.height + 4) {
         text_top = status_badge.y + status_badge.height + 4;
     }
@@ -402,10 +383,9 @@ void draw_action_card(uint32_t *pixels, uint32_t stride, UiRect rect,
     }
 
     if (recommended && !disabled) {
-        const char *badge_text = ptc_ui_text(PTC_UI_T_REC);
-        int badge_w = is_en ? 50 : 56;
-        UiRect rec_pill = {rect.x + rect.width - badge_w - 10, rect.y + 8, badge_w, 24};
-        fill_round_rect(pixels, stride, rec_pill, 6, UI_SUCCESS);
-        draw_text_center(pixels, stride, rec_pill, badge_text, is_en ? 14 : 16, UI_ON_ACCENT);
+        UiRect rec_pill = {rect.x + rect.width - reserved_right - badge_width - 10,
+                           rect.y + 8, badge_width, 24};
+        fill_round_rect(pixels, stride, rec_pill, 4, UI_SUCCESS);
+        draw_text_center(pixels, stride, rec_pill, badge_text, badge_font, UI_ON_ACCENT);
     }
 }

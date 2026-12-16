@@ -594,6 +594,12 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
     return runtime, identity
 
 
+def quick_add_wait(ui: dict) -> bool:
+    return (ui.get("waiting") is True and ui.get("quick_add_refresh_pending") is True and
+            ui.get("view") == 1 and ui.get("parent_page") == 0 and ui.get("overlay") == 0 and
+            ui.get("selected_index") == 1 and ui.get("today_quick_add_option") == 1)
+
+
 class Suite:
     def __init__(self, client: McpClient, output: Path, runtime: Path, identity: dict, seconds: int,
                  suite: str = "smoke") -> None:
@@ -655,10 +661,15 @@ class Suite:
                         "; no dependent input")
 
     def action(self, button: str | None = None, target: str | None = None, hold_ms: int = 200,
-               *, observe_quota_hold: bool = False) -> None:
+               *, observe_quota_hold: bool = False, cancel_quick_add: bool = False) -> None:
         self.bounded()
         healthy_launch(self.client.tool("eden_status"))
-        value = self.wait_action_ready()
+        if cancel_quick_add:
+            require(self.suite == "refresh" and button in ("B", "R") and target is None,
+                    "only refresh navigation may detach the quick-add status")
+            value = self.wait_action_ready(cancel_quick_add=True)
+        else:
+            value = self.wait_action_ready()
         self.step += 1
         # X05 danger-confirm A presses use a bounded 2500 ms ceiling. The
         # safeguards quota case can instead observe actual guest hold progress
@@ -712,7 +723,7 @@ class Suite:
             time.sleep(0.025)
         raise GateError("quota hold did not finish within six seconds; no replay")
 
-    def wait_action_ready(self) -> dict:
+    def wait_action_ready(self, *, cancel_quick_add: bool = False) -> dict:
         # A cached neutral snapshot may precede a slow first render of a new
         # dialog. Require two progressing, presented idle frames before down.
         # This is a read-only wait before down, independent of input sampling.
@@ -734,8 +745,9 @@ class Suite:
                         "invalid input readiness observation")
                 # Independent HID publication can be ahead of the last UI
                 # frame. Wait for UI to catch up; it is not an instance reset.
+                ready_state = quick_add_wait(value["ui"]) if cancel_quick_add else value["ui"]["waiting"] is False
                 if (value["input_sequence"] < baseline["input_sequence"] or value["input_active"] or
-                        value["ui"]["waiting"] or value["ui"]["overlay_animating"]):
+                        not ready_state or value["ui"]["overlay_animating"]):
                     previous = None
                     ready = 0
                 elif previous is None:
@@ -1165,7 +1177,7 @@ def verify(output: Path) -> dict:
         if summary.get("capture_readiness_version") == 1:
             verify_capture_readiness(output)
         if summary.get("input_readiness_version") == 1:
-            verify_input_readiness(output, summary["actions"])
+            verify_input_readiness(output, summary["actions"], refresh=suite == "refresh")
         if summary.get("progress_trace_version") == 1:
             verify_progress_streams(output)
         if (output / "app-final/support/automation-ui.jsonl").is_file():
@@ -1279,18 +1291,30 @@ def verify_observation_streams(output: Path) -> None:
         require(found == group.keys(), "input samples absent from original observation streams")
 
 
-def verify_input_readiness(output: Path, actions: int) -> None:
+def verify_input_readiness(output: Path, actions: int, *, refresh: bool = False) -> None:
     require(type(actions) is int and 0 < actions <= 500, "invalid readiness action count")
     files = list((output / "input-readiness").glob("*.json"))
     require(len(files) == actions * 3, "input readiness samples missing or duplicated")
+    if refresh:
+        calls = [read(p)["params"] for p in sorted((output / "calls").glob("*.json"))]
+        downs = [p for p in calls if p.get("name") in ("eden_press_button", "eden_touch_screen")
+                 and p["arguments"]["action"] == "down"]
+        require(len(downs) == actions, "refresh input calls differ")
     for action in range(1, actions + 1):
         previous = None
         for index in range(3):
             value = read(output / f"input-readiness/{action:03d}-{index}.json")
+            if index == 0:
+                cancelling = refresh and quick_add_wait(value["ui"])
+                if cancelling:
+                    down = downs[action - 1]
+                    require(down["name"] == "eden_press_button" and down["arguments"]["button"] in ("B", "R"),
+                            "invalid input during quick-add refresh")
+            ready_state = quick_add_wait(value["ui"]) if cancelling else value["ui"]["waiting"] is False
             require(type(value.get("presentation_version")) is int and value["presentation_version"] == 1 and
                     type(value.get("input_sampling_version")) is int and value["input_sampling_version"] in (1, 2) and
                     type(value.get("sequence")) is int and type(value.get("input_sequence")) is int and
-                    value["input_active"] is False and value["ui"]["waiting"] is False and
+                    value["input_active"] is False and ready_state and
                     value["ui"]["overlay_animating"] is False, "invalid presented neutral frame")
             if previous:
                 require(value["instance"] == previous["instance"] and value["sequence"] > previous["sequence"] and

@@ -32,14 +32,14 @@ All pages must adapt seamlessly to both color modes, matching system or user pre
 
 ### 2.1 Base Surface & UI Styles (`companion/nro/ui_theme.c`)
 
-PlayWise supports real-time runtime switching across 4 calibrated UI styles with zero code changes, adhering strictly to the 4-bit RGBA4444 dark contract (each channel is a multiple of 0x11; the default Graphite dark body text reaches about 13.7:1 against its card surface, and every style meets its own contrast floors). Each style owns its neutral ramp, surface layers and semantic colors; the accent is reserved for focus and primary actions:
+PlayWise supports real-time runtime switching across 4 calibrated UI styles with zero code changes, adhering strictly to the 4-bit RGBA4444 dark contract (each channel is a multiple of 0x11; the default Graphite dark body text reaches about 13.7:1 against its card surface, and every style meets its own contrast floors). Each style owns its neutral ramp, surface layers and semantic colors; the accent is reserved for focus and primary actions. Light NRO colors are defined in `companion/nro/ui_theme.c`. All four `DARK_*_PALETTE` entries (including `DARK_PALETTE` for Paper & Ink) retain the 4-bit RGBA4444 baseline. Color channels are multiples of `0x11` and match the corresponding mappings in `companion/overlay/source/render_types.hpp` exactly (Delta = 0).
 
 | UI Style | Light Accent (`accent`) | Light Soft (`accent_soft`) | Dark Accent (4-bit) | Dark Soft (4-bit) | Aesthetic & Concept |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **0. Graphite (Default)** | `#2F5FD0` | `#E6ECFB` | `#88AAEE` | `#223344` | Cool graphite, clear blue, product-like near-black layers |
+| **0. Graphite (Default)** | `#3655CE` | `#E8EEFF` | `#88AAEE` | `#223344` | Cool graphite, clear blue, product-like near-black layers |
 | **1. Paper & Ink** | `#2C4A6E` | `#E7EDF4` | `#99BBDD` | `#223344` | Warm paper, ink-blue, low glare, warm-charcoal night |
-| **2. Mist Teal** | `#1F6B5C` | `#E2F0EB` | `#77CCBB` | `#113333` | Mist green, porcelain teal, breathing room |
-| **3. Dusk** | `#54469E` | `#EEEBFA` | `#9988EE` | `#222244` | Modern lavender, iris accent, cool-toned night-friendly |
+| **2. Mist Teal** | `#096E60` | `#DDF5EE` | `#77CCBB` | `#113333` | Mist green, porcelain teal, breathing room |
+| **3. Dusk** | `#6D3FD1` | `#F0E8FF` | `#9988EE` | `#222244` | Modern lavender, iris accent, cool-toned night-friendly |
 
 #### Global Surface & Structural Colors
 
@@ -47,27 +47,27 @@ The table below shows the default Graphite style. Switching styles changes the n
 
 | Semantic Role | Light Mode | Dark Mode | Usage Description |
 | :--- | :--- | :--- | :--- |
-| **Page Background (`page_bg`)** | `#F3F4F6` | `#111111` | Cool grey / neutral charcoal canvas |
-| **Base Surface (`surface`)** | `#FCFCFD` | `#222222` | Top-level cards, main panels (4-bit RGBA4444 safe) |
-| **Raised Surface (`surface_raised`)** | `#E9EBEF` | `#333333` | Secondary containers, result summary cards |
-| **Decorative Border (`border_decorative`)** | `#DDE0E5` | `#444444` | Subtle card dividers and panel strokes (1px) |
-| **Control Border (`border_control`)** | `#7D8593` | `#888888` | Interactive buttons, inactive input frames |
-| **Primary Text (`text_primary`)** | `#171A20` | `#EEEEEE` | Key headlines, major numbers, body emphasis |
-| **Secondary Text (`text_secondary`)** | `#545B68` | `#BBBBBB` | Subtitles, labels, auxiliary metrics |
-| **Disabled Text (`text_disabled`)** | `#7E8592` | `#777777` | Disabled actions, placeholders, decorative glyphs |
+| **Page Background (`page_bg`)** | `#EEF2FB` | `#111111` | Cool white / neutral charcoal canvas |
+| **Base Surface (`surface`)** | `#FBFDFF` | `#222222` | Top-level cards, main panels (4-bit RGBA4444 safe) |
+| **Raised Surface (`surface_raised`)** | `#E4ECF9` | `#333333` | Secondary containers, result summary cards |
+| **Decorative Border (`border_decorative`)** | `#D5E0F1` | `#444444` | Subtle card dividers and panel strokes (1px) |
+| **Control Border (`border_control`)** | `#677C9C` | `#888888` | Interactive buttons, inactive input frames |
+| **Primary Text (`text_primary`)** | `#0F1A2E` | `#EEEEEE` | Key headlines, major numbers, body emphasis |
+| **Secondary Text (`text_secondary`)** | `#455674` | `#BBBBBB` | Subtitles, labels, auxiliary metrics |
+| **Disabled Text (`text_disabled`)** | `#71819B` | `#777777` | Disabled actions, placeholders, decorative glyphs |
 
 ---
 
 ### 2.2 Semantic Status Colors
 
-PlayWise follows modern UI principles pairing **saturated foregrounds with ultra-soft pastel backgrounds**. Muddy or grayish intermediate tones (such as legacy `#865600`) are strictly avoided.
+The values below are for the default Graphite style. PlayWise pairs **saturated foregrounds with ultra-soft pastel backgrounds**. Muddy or grayish intermediate tones (such as legacy `#865600`) are strictly avoided.
 
 #### A. Active / Success / Sufficient (Success)
 * **Context**: Quota active, grant confirmed, rules satisfied, schedule running.
 * **Light Mode**:
-  * Soft Background (`UI_SUCCESS_SOFT`): `#EAF5EE` (restrained green)
-  * Border: `#9AD2AE` (muted grass green, 1–2px)
-  * Solid / Text / Foreground (`UI_SUCCESS`): `#2C7A4B` (calm green)
+  * Soft Background (`UI_SUCCESS_SOFT`): `#DEF6EB` (restrained green)
+  * Border: `#8FD8BA` (muted grass green, 1–2px)
+  * Solid / Text / Foreground (`UI_SUCCESS`): `#087452` (calm green)
 * **Dark Mode**:
   * Soft Background: `#113322` (deep green)
   * Border: `#336644`
@@ -76,10 +76,10 @@ PlayWise follows modern UI principles pairing **saturated foregrounds with ultra
 #### B. Warning / Rest / Pending (Warning)
 * **Context**: Eye-care rest underway, quota running low, pending changes, bedtime approaching.
 * **Light Mode**:
-  * Soft Background (`UI_WARNING_SOFT`): `#FBF2E1` (warm amber cream)
-  * Border: `#E4C17B` (warm amber border, 1–2px, reinforcing outer contour)
-  * Solid / Text / Foreground (`UI_WARNING`): `#9A6114` (deep amber, WCAG AA >= 4.5:1 compliant)
-  * Warning text on soft background (`warning_text`): `#83500C`
+  * Soft Background (`UI_WARNING_SOFT`): `#FFF1D8` (warm amber cream)
+  * Border: `#EFC98A` (warm amber border, 1–2px, reinforcing outer contour)
+  * Solid / Text / Foreground (`UI_WARNING`): `#9C5508` (deep amber, WCAG AA >= 4.5:1 compliant)
+  * Warning text on soft background (`warning_text`): `#824207`
 * **Dark Mode**:
   * Soft Background: `#332211` (deep warm brown)
   * Border: `#775522`
@@ -88,9 +88,9 @@ PlayWise follows modern UI principles pairing **saturated foregrounds with ultra
 #### C. Restriction / Danger / Exhausted (Danger)
 * **Context**: Daily limit reached, bedtime lock active, quota exhausted, safety error.
 * **Light Mode**:
-  * Soft Background (`UI_DANGER_SOFT`): `#FAEBEC` (soft red)
-  * Border: `#E2A2A8` (red)
-  * Solid / Text / Foreground (`UI_DANGER`): `#B53A45` (calm red)
+  * Soft Background (`UI_DANGER_SOFT`): `#FDE7EA` (soft red)
+  * Border: `#F1ABB6` (red)
+  * Solid / Text / Foreground (`UI_DANGER`): `#BA273D` (calm red)
 * **Dark Mode**:
   * Soft Background: `#441122` (deep red)
   * Border: `#882233`
@@ -98,7 +98,7 @@ PlayWise follows modern UI principles pairing **saturated foregrounds with ultra
 
 #### D. Primary Accent & Information (Accent / Info)
 * **Context**: Focus rings, decision sequence pills, keyframe dots, default active segments.
-* **Light Mode**: Accent `#2F5FD0` (clear blue), Soft background `#E6ECFB`.
+* **Light Mode**: Accent `#3655CE` (clear blue), Soft background `#E8EEFF`.
 * **Dark Mode**: Accent `#88AAEE` (mist blue), Soft background `#223344`.
 
 ---
@@ -106,7 +106,7 @@ PlayWise follows modern UI principles pairing **saturated foregrounds with ultra
 
 #### E. Night & Bedtime Schedule (Night)
 * **Context**: Bedtime schedule active, nightly curfew countdown, peaceful wind-down.
-* **Light Mode**: Solid `#5B4CB0` (night violet), Soft background `#EDEAF9`, Border `#BDB4E8`.
+* **Light Mode**: Solid `#5646BF` (night violet), Soft background `#ECE9FF`, Border `#C0B6F4`.
 * **Dark Mode**: Solid `#BBAAFF`, Soft background `#221144`, Border `#554488`.
 
 ## 3. Spatial Typography & Dynamic Alignment Contracts
@@ -131,6 +131,8 @@ In list rows, health-care cards, and decision cells, content must strictly separ
      $$\text{desc\_x} = \text{card\_x} + \text{card\_width} - \text{padding\_right} - \text{measure\_text}(\text{desc})$$
    * This contract guarantees zero overlapping between short 4-character CJK words and longer 25-character European text strings.
 
+Measure and draw large values and units separately. `ui_large_value_size` steps down through 64 → 60 → 56 → 48 → 38 px using the available width and height and the gap to the unit. `ui_leading_width` reserves space for the measured trailing content and minimum gap before fitting the leading label.
+
 ### 3.2 Spacing & Grid System
 * **Global Margin**: Fixed at 108px left and right; main cards occupy `1064px` width (centered across 1280px Switch resolution: $108 + 1064 + 108 = 1280$).
 * **Card Padding**: Standard panels use 16px or 20px padding; compact sub-cards use 12px.
@@ -153,7 +155,7 @@ Across the Nintendo Switch 1280x720 global canvas, all main pages (Child Home, P
      * Physical shoulder key caps are embedded at both ends (`ptc_ui_parent_shoulder_key_rect`): left end hosts `[L]` (X=66, Y=124, 34×28px), right end symmetrically hosts `[R]` (X=1178, Y=124, 34×28px), establishing strong handheld switching mental anchors.
      * The 5 navigation tabs are evenly distributed within the rail track (`ptc_ui_parent_tab_rect`): starting at X=118, each 196px wide with 14px gaps, Y=120..156 (height 36px), corner radius 10px; the active indicator pill smoothly slides along the rail, while inactive tabs use soft `UI_RAISED`. Touch input supports tapping tabs directly as well as tapping the physical `[L]` / `[R]` ends to switch pages.
      * A balanced 12–16px vertical breathing space is maintained between the top hairline (Y=104) and the rail track, and 16px between the track bottom (Y=160) and content cards (Y=176). Subpage back button start aligns with Y=120, preserving uniform visual rhythm across the application.
-   * **Unified Stage Card & Button Shadow / Focus Contract**: Parent main menu tabs and secondary subpages share a single elevation and focus language: unfocused cards and stage buttons cast a tight, cool-slate **bottom-edge micro-shadow** (`blur=4, peak_alpha=22, y_bias=2`) paired with a `1px UI_BORDER` outline so shadows never bleed out of group trays or muddy narrow gaps; focused elements transition to `UI_ACCENT_SOFT` fill, project a floating **cool-blue ambient shadow** (`blur=9, peak_alpha=52, y_bias=3`), and render a zero-gap **2px flush `UI_ACCENT` main frame + 1px (2px docked) flush outer `UI_FOCUS` breathing ring** (3px Switch-style flush frame).
+   * **Stage cards and buttons** share fills, borders, shadows, focus, and disabled states through `draw_control_surface`. In both handheld and docked modes, `draw_focus_ring` draws a solid 3 px `UI_FOCUS` ring outside the control. Only the glow pulses. Controls with press feedback change fill brightness for a 100 ms touch feedback window.
    * **Settings Secondary Pages Use the Full-Page Shell**: Appearance theme, UI language, parent shortcut keys, homebrew entry, family activity and software info no longer open as modal dialogs over the settings root. Each one repaints the whole console shell, then draws the page header and time capsule, the `B  Back to Safety & Preferences` pill and the `Safety & Preferences / <page>` breadcrumb, keeps content inside the `Y=176..651` stage and puts its actions on the footer row (`Y=664..708`). The header back pill, footer back and the B key share one rect, matching the time-plan subpages exactly.
    * **Appearance Theme Page: Two Radio Groups, One Commit**: Theme mode (Follow System / Light / Dark) and design style (Graphite / Paper & Ink / Mist Teal / Dusk) are each a radio group. Each card draws an 18px radio marker in its top-left corner: unselected is a 2px `border_control` ring, selected is a 3px accent ring with a 4px solid dot. Focus only adds the outer breathing ring and soft fill; it never changes selection semantics. Moving or tapping writes the draft and repaints the preview immediately (mode previews use the draft style). The footer primary "Confirm and save" and `A` commit both values together; `B` or the back pill discards the draft and restores the saved appearance. Above the footer the page shows `Saved: <mode> / <style>`, plus an amber `Pending: <mode> / <style>` segment on the same row while the draft differs. Per-card "Apply" buttons and "In use" badges are gone.
    * **Eye-Care Break Page (Plan A)**: Uses the left-edit / right-summary layout. The left column holds the master toggle card, duration configuration card (`20/30/40/60m` play and `5/10/15/20m` rest quick presets plus `- / min / +` capsule steppers), and a 3-cycle proportional rhythm bar with an on-demand 4-card "Rule guide" modal replacing the old footer wall of text. The right column summarizes live status, before/after comparison, `X Skip this break` (when resting), prerequisite notice, and a right-column `ZL Discard / + Save` action row.
@@ -174,18 +176,20 @@ Across the Nintendo Switch 1280x720 global canvas, all main pages (Child Home, P
   * Big metric: 20–24px bold figure (`UI_ACCENT` or semantic color).
   * Bottom badge: 4px rounded pill or micro-icon conveying status.
 
+The child hero uses `fill_round_rect_gradient` for a two-color gradient. Interpolation uses the original rectangle's row positions. Vertical clipping limits the rows drawn and preserves the gradient and framebuffer channel order.
+
 ### 4.2 24-Hour Activity Track
 * **Track Slot**: Height 14–18px, corner radius 8px, background `UI_RAISED`.
 * **Segments**:
   * **Played Segment**: Primary accent (`UI_ACCENT`).
   * **Bedtime Lock Segment**: Dark slate / danger-soft diagonal strip with crescent moon icon.
-  * **Remaining Playable**: Success border (`#9AD2AE`) or translucent accent.
+  * **Remaining Playable**: Success border (`#8FD8BA`) or translucent accent.
 * **Current Time Needle**: Vertical high-contrast line with subtle outer shadow and indicator tip.
 
 ### 4.3 Continuous Play Forecast Bar
 * **Alternating Session & Rest Chunks**:
-  * Play Session: Deep blue (`#1E3566` / `#2F5FD0`), rounded rectangle.
-  * Rest Period: Warm amber (`#FBF2E1` bg + `#9A6114` border), displaying rest duration clearly.
+  * Play Session: Deep blue (`UI_ACCENT`, `#3655CE` in Graphite Light), rounded rectangle.
+  * Rest Period: Warm amber (Graphite Light soft fill `#FFF1D8` and warning color `#9C5508`), displaying rest duration clearly.
   * Exhaustion Point: Pulsing micro-circle paired with an endpoint time balloon.
 
 ![Today: plan and status composite control preview](../images/usage-en/parent/today-planning-light.png)
@@ -281,8 +285,8 @@ When authoring or updating Companion NRO pages or overlays:
 - [ ] **Dual-Theme Compatible (NRO)**: All colors resolve through `palette->xxx`, `UI_xxx`, or dark/light ternaries; no hardcoded single-mode colors.
 - [ ] **Overlay Dark Baseline**: Overlay strictly locks to the dark palette, fills its own panel with `panel_bg` (black alpha `0xE`) and keeps card surfaces opaque instead of drawing text on the bare `0xD` host background.
 - [ ] **Overlay Zero-Emoji Contract**: Overlay strings contain no 4-byte emojis; controller prompts strictly use official Switch font glyphs (`\uE0E0`, etc.).
-- [ ] **Contrast & Luminance**: Text passes legibility standards on handheld screens (Light mode primary text $\ge$ `#171A20`, Dark mode primary text $\ge$ `#EEEEEE`).
-- [ ] **Semantic Color Harmony**: Active/success uses calm green (`#2C7A4B` / `#EAF5EE`), rest/warning uses deep amber (`#9A6114` / `#FBF2E1`), limits use red (`#B53A45` / `#FAEBEC`). Avoid muddy yellow/brown tones.
+- [ ] **Contrast & Luminance**: Text passes legibility standards on handheld screens (Light mode primary text $\ge$ `#0F1A2E`, Dark mode primary text $\ge$ `#EEEEEE`).
+- [ ] **Semantic Color Harmony**: Active/success uses calm green (`#087452` / `#DEF6EB`), rest/warning uses deep amber (`#9C5508` / `#FFF1D8`), limits use red (`#BA273D` / `#FDE7EA`). Avoid muddy yellow/brown tones.
 - [ ] **Dynamic Text Measurement**: Adjacent items and badges calculate positions dynamically using `measure_text(...)`.
 - [ ] **Edge-to-Edge Right Alignment**: Right-hand descriptions and metrics align strictly via `card_x + card_w - padding - desc_w`.
 - [ ] **Text Overflow Protection**: Long strings or localized variations use `fit_text(...)` with ellipses to prevent layout breaking.
@@ -290,7 +294,7 @@ When authoring or updating Companion NRO pages or overlays:
 
 ## 6. Policy information in overviews
 
-The child hero uses four compact 56px cards for quota, eye care, bedtime and TV, preserving the primary allowance and weekly forecast. Bedtime retains its clock and countdown. TV prioritizes the remaining usage and end-of-allowance guidance, followed by mode, allowance and estimated use. The parent's TV card is 70px high and retains existing touch and focus-return behavior.
+The child hero separates continuous play from the daily balance. The right side shows the continuous-use projection, and the seven-day forecast has its own row below. The parent's TV card is 70px high and retains existing touch and focus-return behavior.
 
 The global status bar adapts to eye-care and policy rows, with its bottom no lower than y=104. Bedtime and TV summaries share two columns when both are enabled. The Overlay displays policies in individual large overview cards and complete scrollable status details. Input, submit, parent access and the Tesla footer must remain unobstructed. Boundary confirmation uses warning colors; active backend restrictions use danger colors. An empty non-TV balance on TV uses warning colors. Existing measured multilingual layouts, overflow handling, NRO themes and the Overlay dark baseline remain mandatory.
 
@@ -340,17 +344,21 @@ When the parent Support & Recovery tab has an attention or incomplete status, st
 
 ## 8. Finalized Page Layout Specifications
 
-The subsections below summarize the merged layout contracts across core Companion NRO pages; historical review iterations live in the [UI Layout Optimization Archive](页面优化/README.md).
+The subsections below summarize the finalized layout contracts across core Companion NRO pages; historical review iterations live in the [UI Layout Optimization Archive](页面优化/README.md).
 
 ### Today details A: two timelines and a separate balance
 
-The left column contains the current verdict, the 24-hour bedtime schedule, and the continuous-use estimate for the current screen mode. The right column contains the daily balance, three independent guardians, and the existing rules entry. The child reading guide remains; both variants end at y=616 above the unchanged footer and source-separated history.
+The left column contains the current verdict, the 24-hour bedtime and school schedule, and the continuous-use estimate for the current screen mode. The right column contains the daily balance, three independent guardians, and the existing rules entry. The child reading guide remains; both variants end at y=616 above the unchanged footer and source-separated history.
 
 The continuous rail retains every play/rest segment. First rest, first resume and final stop have separate cells below it, avoiding overlapping leaders in dense cycles. A day without rest shows current time and final stop. Unknown, restricted, recovery and unconfirmed states retain the existing projection and pending reasons. The 24-hour rail has its own scale; its current-time bubble is measured and clamped to the rail.
 
 Balance, usage, source and guardian state reuse existing projections and freshness rules. Titles and right-aligned badges are measured; text wraps or fits within each panel in all three languages and both themes. The rules page retains its current implementation.
 
 If a sleep interval is too narrow for both times, show the full range below the tick labels. The forecast leads with the current restriction, prioritizing bedtime, eye rest, non-TV use, then daily quota. Keep all simultaneous reasons visible. Advise switching to TV to resume only when the non-TV limit is the sole confirmed reason play would stop.
+
+### Time Plans root
+
+The root retains the three-column Option A. Left-column quota cards advance by 144 px. The last card and the middle column end at `y=620`. Priority pills are centered between neighboring shared card rectangles and clear the 3 px focus ring. The weekly editor, date and holiday editors, Play-block Schedule, Eye Care, TV Mode, and Self Buffer share text measurement and control styling while keeping their draft, confirmation, and save interactions.
 
 ### Weekly plan A: seven-day overview and selected-day editor
 
@@ -360,14 +368,14 @@ Left/right selects a day; down enters mode, then the minutes stepper (`-15 / Val
 
 ### Child overview layout B
 
-The home page separates current play status and confirmed continuous-use projection from the daily balance. The 320px status/balance row and 190px seven-day forecast retain a 14px gap and the shared bottom at 644. Three guardian rows (upgraded to a 4-slot rule strip with Play-block split into Bedtime and School when school hours are enabled) fill the balance panel down to its 16px inset. On the Overlay child overview and status details, upcoming school windows disambiguate the day (`Today HH:MM-HH:MM` highlighted in accent, `Tomorrow` / weekday name / `MM/DD` with time range dimmed to standby muted color across days). Unknown, stale, cross-day, recovery and unconfirmed results never imply permission or expose old current balances; concurrent limits and countdown confirmation remain independent.
+In the full-width NRO hero, the two-color gradient panel separates current play status and the continuous-play estimate or rest countdown from the daily balance. The large value and its unit are drawn separately. The balance shows used time, the daily total, and its source. The 10 px horizontal bar represents a confirmed positive time limit. Comparison in the same scene favored the horizontal bar because it leaves room for the primary value and projection. Unlimited, unknown, and zero totals have separate states. The right-side projection retains every segment in dense cycles. Short segments use solid or hatched fills, and key events sit below the track. Details retain separate daily and continuous-use timelines. The seven-day forecast starts today and distinguishes confirmed values, weekly baseline, and unknown dates. On the Overlay child overview and status details, upcoming school windows disambiguate the day (`Today HH:MM-HH:MM` highlighted in accent, `Tomorrow` / weekday name / `MM/DD` with time range dimmed to standby muted color across days). Unknown, stale, cross-day, recovery and unconfirmed results never imply permission or expose old current balances; concurrent limits and countdown confirmation remain independent.
 
-The bottom row always shows code, buffer, details, and PIN-protected parent entry in that order. A confirmed daily-quota restriction highlights code entry when redemption is available. Other confirmed restrictions and states that need parental attention highlight parent entry. The D-pad follows the visible action positions. A activates the focused action, which shares its rectangle with touch. Status warnings and operation feedback are preserved in the main status card. Host regressions cover the first eye boundary, remaining balance during rest, concurrent limits, expiry and PIN/waiting hit targets.
+The bottom row always shows code, buffer, details, and PIN-protected parent entry in that order. A confirmed daily-quota restriction highlights code entry when redemption is available. Other confirmed restrictions and states that need parental attention highlight parent entry. The D-pad follows the visible action positions. A activates the focused action, which shares its rectangle with touch. The buffer button, `X`, focused `A`, and touch use the same eligibility check. A stale snapshot prompts a refresh first. Pending work, disabled control, or lost eligibility blocks submission. Status warnings and operation feedback are preserved in the main status card. Host regressions cover the first eye boundary, remaining balance during rest, concurrent limits, expiry and PIN/waiting hit targets.
 
 
 ### Parent schedule combined layout
 
-Today's Schedule combines the B status-first summary on the left with the A action layout on the right. Quick add spans the first row; set allowance, unlimited today and clear adjustment share the next three-column row. Eye/Play-block skips (skipping the active or upcoming Bedtime/School window by priority) and buffer/TV waiver occupy two further rows. All eight protocol identities, unavailable reasons, PIN and hold confirmations remain intact. Guardian targets (Eye Care, Play-block Schedule, TV Mode) and action cards share their draw/touch geometry; directional navigation follows the visible rows and enters the existing footer from the bottom. Host checks cover containment, non-overlap, operation identities, disabled paths and navigation.
+Today's Schedule combines the B status-first summary on the left with the A action layout on the right. The first full-width row holds `+15 / +30 / +60 / Custom`, with shared draw, navigation, and touch rectangles from `ptc_ui_today_quick_add_rect(0..3)`. Presets show estimated remaining time when current readings support it. Custom shows the 1–120 minute range before entry. Tap or focus and press `A` to refresh backend status and check eligibility. A preset then opens confirmation directly, and Custom opens its numeric keypad. The former `overlay=30` picker was removed. Set allowance, unlimited today, and clear adjustment share the next three-column row. Eye/Play-block skips (skipping the active or upcoming Bedtime/School window by priority) and buffer/TV waiver occupy two further rows. All eight protocol identities, unavailable reasons, PIN and hold confirmations remain intact. Guardian targets (Eye Care, Play-block Schedule, TV Mode) and action cards share their draw/touch geometry; directional navigation follows the visible rows and enters the existing footer from the bottom. Host checks cover containment, non-overlap, operation identities, disabled paths and navigation.
 
 ### Batch 3 schedule and bedtime layouts (2026-11-22)
 
@@ -377,6 +385,10 @@ Batch 3 implements the selected layouts for **Regional Holidays (Option B)**, **
 - **Scheduled Allowance B**: Promoted to the standard full-page console shell (`draw_subpage_shell`) with breadcrumb header, `Y Refresh`, and `B Back` footer. Left column organizes editing into two step cards: (1) Active Dates with master toggle, visual range bar, Start Date `-1 / A Date / +1` controls, and `3d / 7d / 14d / Custom` duration chips; (2) Daily Quota with Limit/Unlimited toggle, prominent readout, and `60 / 90 / 120 / 180 / Custom` quick chips. Right column displays range summary, Today Impact, and `ZL Discard / + Save Draft`.
 - **Bedtime A**: Single-row top bar pairs the left Master Switch with right-aligned section tabs (`Weekly / Holiday Bedtime / Scheduled` plus `School Hours` inside Play-block Schedule). Right column anchors Tonight's Status & Impact with `Y Skip Once / X Restore Once` buttons above `ZL Discard / + Save Page`. Weekly uses seven compact day cards paired with an inline Selected-Day Editor (24h overnight timeline, direct Start/End time editing, Day On/Off toggle, Copy to Weekdays/Weekends, and five family preset chips). Holidays uses two equal-height side-by-side cards with three-state mode bars and mini timelines; Scheduled pairs a compact active-range card with a unified three-state rule card and mini timeline.
 - **Play-block Schedule: School Hours & Combined View**: Shares the same micro-card and dynamic measurement system as Bedtime — top-left Master Switch card with state pill and breathing border, seven top day cards (Mon–Sun) showing segment count or first window plus changed markers, inline editor with a **24h dual-band combined timeline** (top `UI_NIGHT` bedtime band, bottom `UI_ACCENT` school-hours band) and up to three compact time-slot editors with direct deletion hints. Right column stacks `Holidays & Date Exceptions` (Statutory Holiday Pause / Makeup Workday as Monday switches, three-state date override bar, and Start Date / Duration cards), `Status Preview & Quick Skip` (weekly stats, today summary, confirmation hints), and `ZL Discard / + Save Page`. Header pills and Plan Root cards follow the active restriction reason; Overlay Child Home appends the `School` guard row on demand only when school hours are enabled and not already the active primary reason, while splitting skip undo actions into independent instance-locked `Undo Bedtime Skip` and `Undo School Skip`.
+
+### Shared controls for account, connectivity, and recovery pages
+
+Parent PIN, child offline redemption, the A2 pairing privacy mask, Security & Preferences, LAN remote control, first-time setup, and Support & Recovery share control surfaces, focus treatment, and measured text. PIN and redemption retain secure entry and confirmation. Pairing leaves room for the instructions and controls and restores the mask on exit. Long text in LAN remote control, first-time setup, and support stays clear of status and footer actions.
 
 ### Batch 5 input, pairing, issuance and confirmation layouts (2026-11-22)
 

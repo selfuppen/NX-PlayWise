@@ -136,8 +136,17 @@ bool ptc_ui_status_needs_refresh(const PtcUiModel *model, int64_t now)
 
 PtcUiChildForecastSource ptc_ui_child_forecast_source(const PtcUiModel *model, int offset, int64_t now)
 {
-    if (!ptc_ui_status_is_fresh(model, now) || offset < 0 || offset >= (int)PTC_RESULT_FORECAST_DAYS ||
+    if (!ptc_ui_status_is_fresh(model, now) || ptc_ui_status_refresh_failed(model) || model->waiting ||
+        offset < 0 || offset >= (int)PTC_RESULT_FORECAST_DAYS ||
         offset > UINT16_MAX - model->day_index) return PTC_UI_CHILD_FORECAST_UNKNOWN;
+#ifndef PTC_UI_PREVIEW_WALL_TIME
+    /* The first column is today, even during the 120 s straddling midnight. */
+    time_t clock = (time_t)now;
+    struct tm *local = localtime(&clock);
+    uint16_t day;
+    if (!local || !ptc_day_index_from_date(local->tm_year + 1900, local->tm_mon + 1, local->tm_mday, &day) ||
+        day != model->day_index) return PTC_UI_CHILD_FORECAST_UNKNOWN;
+#endif
     if (model->forecast_available && model->forecast[offset].day_index == model->day_index + offset)
         return PTC_UI_CHILD_FORECAST_CONFIRMED;
     if (offset > 0 && model->weekly_baseline_available) return PTC_UI_CHILD_FORECAST_WEEKLY;
@@ -163,7 +172,7 @@ static int today_min(int a, int b) { return a < b ? a : b; }
 static bool today_status_fresh(const PtcUiModel *model, int64_t now, uint16_t day)
 {
     return model && ptc_ui_status_is_fresh(model, now) &&
-        !model->home_details_refresh_failed && !model->waiting && day == model->day_index;
+        !ptc_ui_status_refresh_failed(model) && !model->waiting && day == model->day_index;
 }
 
 void ptc_ui_project_home_details_status(const PtcUiModel *model, int64_t now,
@@ -196,9 +205,9 @@ void ptc_ui_project_home_details_status(const PtcUiModel *model, int64_t now,
         if (quota->mode == PTC_RULE_MODE_UNLIMITED) {
             snprintf(out->quota, sizeof(out->quota), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
             out->usage_progress_percent = 100;
-        } else if (quota->mode == PTC_RULE_MODE_LIMIT && quota->minutes > 0 && quota->minutes <= 1440) {
+        } else if (quota->mode == PTC_RULE_MODE_LIMIT && quota->minutes <= 1440) {
             snprintf(out->quota, sizeof(out->quota), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)quota->minutes);
-            if (out->usage_available) {
+            if (out->usage_available && quota->minutes > 0) {
                 int64_t percent = (int64_t)model->played_minutes * 100 / quota->minutes;
                 out->usage_progress_percent = percent > 100 ? 100 : (int)percent;
             }
@@ -248,7 +257,7 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
     out->now_second = out->stop_second = second_of_day;
     ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &rules);
     out->fresh = today_status_fresh(model, now, local_day_index);
-    if (model->home_details_refresh_failed || model->waiting) out->pending_reason = PTC_UI_ESTIMATE_REFRESH;
+    if (ptc_ui_status_refresh_failed(model) || model->waiting) out->pending_reason = PTC_UI_ESTIMATE_REFRESH;
     else if (local_day_index != model->day_index) out->pending_reason = PTC_UI_ESTIMATE_DATE;
     else if (ptc_ui_status_age_seconds(model, now) > 120) out->pending_reason = PTC_UI_ESTIMATE_STALE;
 
@@ -291,7 +300,7 @@ void ptc_ui_project_today(const PtcUiModel *model, int64_t now,
         model->forecast[0].mode == PTC_RULE_MODE_UNLIMITED;
     if (out->total_unlimited) out->total_known = true;
     else if (model->forecast_available && model->forecast[0].day_index == local_day_index &&
-        model->forecast[0].mode == PTC_RULE_MODE_LIMIT &&
+        model->forecast[0].mode == PTC_RULE_MODE_LIMIT && model->forecast[0].minutes <= 1440 &&
         model->played_minutes_available && model->played_minutes >= 0) {
         out->total_known = true;
         out->total_remaining = model->forecast[0].minutes - model->played_minutes;
@@ -433,7 +442,7 @@ void ptc_ui_project_overview(const PtcUiModel *model, int64_t now,
     bool known = true;
     for (int i = 0; i < 4; ++i) if (p.conditions[i] == PTC_UI_CONDITION_UNKNOWN) known = false;
     out->blocked = p.active_reasons != 0;
-    out->available = runtime && known && !out->blocked && model->restricted_now != 1 && model->blocked_today != 1;
+    out->available = runtime && known && !out->blocked && p.simulation_available && p.continuous_seconds > 0;
     if (!runtime) {
         if (ptc_ui_runtime_fingerprint_reconfirmation_needed(model)) {
             snprintf(out->title, sizeof(out->title), "%s", ptc_ui_text(PTC_UI_T_RECONFIRM_BADGE));
@@ -466,7 +475,7 @@ void ptc_ui_project_overview(const PtcUiModel *model, int64_t now,
             PtcUiTextId title = p.active_reasons & PTC_UI_STOP_EYE ? PTC_UI_T_OVERVIEW_REST :
                 p.active_reasons & PTC_UI_STOP_BEDTIME ? PTC_UI_T_BEDTIME_ACTIVE :
                 p.active_reasons & PTC_UI_STOP_SCHOOL ? PTC_UI_T_SCHOOL_ACTIVE :
-                p.active_reasons & PTC_UI_STOP_DOCK ? PTC_UI_T_DOCK_BLOCKED : PTC_UI_T_DETAIL_STOP_DAILY;
+                p.active_reasons & PTC_UI_STOP_DOCK ? PTC_UI_T_DETAIL_STOP_DOCK : PTC_UI_T_DETAIL_STOP_DAILY;
             snprintf(out->title, sizeof(out->title), "%s", ptc_ui_text(title));
             snprintf(out->value, sizeof(out->value), "%s", ptc_ui_text(PTC_UI_T_DETAIL_BLOCKED));
             if (p.active_reasons == PTC_UI_STOP_EYE) {
@@ -1247,7 +1256,7 @@ void ptc_ui_project_policy_status(const PtcUiModel *model, int64_t now,
         snprintf(summary.operation_mode, sizeof(summary.operation_mode), "%s", model->operation_mode);
     }
     ptc_policy_status_project(ptc_ui_status_age_seconds(model, now) >= 0 ? &summary : NULL,
-        ptc_ui_status_is_fresh(model, now) && !model->waiting && !model->home_details_refresh_failed,
+        ptc_ui_status_is_fresh(model, now) && !model->waiting && !ptc_ui_status_refresh_failed(model),
         local_day_index, second_of_day, out);
 }
 

@@ -282,6 +282,15 @@ bool ptc_ui_limit_minutes_would_restrict(const PtcUiModel *model, uint16_t minut
         minutes <= (uint16_t)model->played_minutes;
 }
 
+int ptc_ui_today_quick_add_preview(const PtcUiModel *model, uint16_t minutes, int64_t now)
+{
+    if (!model || minutes < 1 || minutes > 120 || model->waiting || model->disable_flag_present ||
+        model->recovery_active || !model->played_minutes_available || model->played_minutes < 0 ||
+        ptc_ui_status_needs_refresh(model, now) || ptc_ui_today_action_unavailable_reason(model, 1, now))
+        return -1;
+    return ptc_ui_preview_added_remaining_minutes(model, minutes);
+}
+
 bool ptc_ui_today_limit_requires_hold(const PtcUiModel *model, uint16_t minutes)
 {
     return model && (!model->played_minutes_available || model->played_minutes < 0 ||
@@ -455,6 +464,11 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
     }
     clear_pending_code = model->operation == PTC_UI_OPERATION_REDEEM_OFFLINE_CODE ||
         model->overlay == PTC_UI_OVERLAY_CODE_RESULT;
+    if (model->operation == PTC_UI_OPERATION_ADD_TODAY_MINUTES) {
+        model->operation = PTC_UI_OPERATION_NONE;
+        model->draft_minutes = 0;
+        model->quota_refresh_failed = false;
+    }
     if (model->overlay == PTC_UI_OVERLAY_PIN) {
         ptc_ui_pin_finish(model);
     } else if (model->overlay == PTC_UI_OVERLAY_NUMPAD ||

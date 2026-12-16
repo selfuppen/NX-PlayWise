@@ -11,6 +11,7 @@
 #define ptc_mkdir(dir) mkdir(dir, 0777)
 #endif
 #include "../../companion/nro/ui_render_internal.h"
+#include "../../common/protocol/error_code.h"
 #include "../../common/update/update.h"
 #include "selection.h"
 
@@ -280,6 +281,17 @@ static int check_parent_tabs(const PtcUiModel *baseline)
     int failed = 0;
     for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
         ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
+        ui_glyph_cache_clear();
+        const char *unit = ptc_ui_text(PTC_UI_T_MIN);
+        int size = ui_large_value_size("1440", unit, 20, 316 - 44, 50, 10);
+        if (size <= 0 || measure_text("1440", size) + 8 + measure_text(unit, 20) + 1 > 272 ||
+            ui_large_value_size("1440", unit, 20, 8, 50, 10) != 0 ||
+            ui_large_value_size("1440", unit, 20, 272, 4, 10) != 0 ||
+            ui_large_value_size("1440", NULL, 0, 272, 80, 16) != 64 ||
+            ui_leading_width(272, 100, 8) != 164 || ui_leading_width(80, 100, 8) != 0) {
+            fprintf(stderr, "FAIL: value and badge fit lang=%d size=%d\n", lang, size);
+            ++failed;
+        }
         for (int dark = 0; dark < 2; ++dark) {
             PtcUiThemeView theme = ptc_ui_theme_make_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
                 PTC_UI_SYSTEM_THEME_UNAVAILABLE);
@@ -406,6 +418,55 @@ static int check_child_details_guide(bool dark)
     return fits ? 0 : 1;
 }
 
+static double pixel_luminance(uint32_t pixel)
+{
+    const double weights[] = {0.2126, 0.7152, 0.0722};
+    double result = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        double channel = ((pixel >> (8 * i)) & 255) / 255.0;
+        result += weights[i] * (channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4));
+    }
+    return result;
+}
+
+static int check_light_surfaces(void)
+{
+    int failed = 0;
+    const UiRect card = {20, 20, 96, 64};
+    for (int style = 0; style < PTC_UI_THEME_STYLE_COUNT; ++style) {
+        g_palette = ptc_ui_theme_style_palette(PTC_UI_RESOLVED_LIGHT, (PtcUiThemeStyle)style);
+        fill_rect(preview_pixels, 1280, (UiRect){0, 0, 140, 110}, UI_PAGE);
+        draw_plan_card(preview_pixels, 1280, card, false);
+        double ink = pixel_luminance(resolve_color(UI_INK)) + 0.05;
+        double muted = pixel_luminance(resolve_color(UI_MUTED)) + 0.05;
+        for (int y = card.y + 1; y < card.y + card.height - 1; ++y) {
+            double surface = pixel_luminance(preview_pixels[y * 1280 + 60]) + 0.05;
+            if (surface / ink < 7.0 || surface / muted < 4.5) ++failed;
+        }
+        fill_round_rect_gradient(preview_pixels, 1280, card, 12, UI_ACCENT, UI_RAISED);
+        if (preview_pixels[20 * 1280 + 60] != resolve_color(UI_ACCENT) ||
+            preview_pixels[83 * 1280 + 60] != resolve_color(UI_RAISED)) ++failed;
+        draw_plan_card(preview_pixels, 1280, card, true);
+        double focus = pixel_luminance(preview_pixels[40 * 1280 + 18]) + 0.05;
+        if ((pixel_luminance(resolve_color(UI_PAGE)) + 0.05) / focus < 3.0 ||
+            preview_pixels[40 * 1280 + 20] != resolve_color(UI_ACCENT_SOFT)) ++failed;
+        draw_ring_progress(preview_pixels, 1280, 60, 50, 18, 6, 0.5f, UI_RAISED, UI_ACCENT);
+        if (preview_pixels[50 * 1280 + 78] != resolve_color(UI_ACCENT) ||
+            preview_pixels[50 * 1280 + 42] != resolve_color(UI_RAISED) ||
+            preview_pixels[50 * 1280 + 60] != resolve_color(UI_ACCENT_SOFT)) ++failed;
+    }
+    ptc_ui_note_touch((PtcUiRect){card.x, card.y, card.width, card.height});
+    draw_plan_card(preview_pixels, 1280, card, true);
+    if (preview_pixels[40 * 1280 + 40] == resolve_color(UI_ACCENT_SOFT)) ++failed;
+    draw_control_surface(preview_pixels, 1280, card, 12, UI_ACCENT, UI_CONTROL, false, true);
+    if (preview_pixels[40 * 1280 + 40] != resolve_color(UI_RAISED)) ++failed;
+    ptc_ui_note_touch((PtcUiRect){card.x + 1, card.y, card.width, card.height});
+    if (ui_control_fill(card, UI_ACCENT_SOFT, false) != UI_ACCENT_SOFT ||
+        ui_control_fill(card, UI_ACCENT_SOFT, true) == UI_ACCENT_SOFT) ++failed;
+    ptc_ui_note_touch((PtcUiRect){0});
+    return failed;
+}
+
 static int check_primitives(void)
 {
     const uint32_t background = pack_rgb(0x182838), ink = pack_rgb(0xe0c0a0);
@@ -428,12 +489,19 @@ static int check_primitives(void)
     draw_rect_outline(preview_pixels, 1280, rect, 16, 3, UI_RGB(0xabcdef));
     if (preview_pixels[40 * 1280 + 40] != pack_rgb(0xff00ff) || preview_pixels[20 * 1280 + 20] != background) ++failed;
     if (preview_pixels[21 * 1280 + 60] != pack_rgb(0xabcdef) || preview_pixels[40 * 1280 + 21] != pack_rgb(0xabcdef)) ++failed;
+    uint32_t inner_edge = preview_pixels[40 * 1280 + 20];
     draw_focus_ring(preview_pixels, 1280, rect, 16);
     if (preview_pixels[40 * 1280 + 4] != background ||
         preview_pixels[40 * 1280 + 16] == background ||
         preview_pixels[40 * 1280 + 19] != resolve_color(UI_FOCUS) ||
-        preview_pixels[40 * 1280 + 20] != resolve_color(UI_ACCENT) ||
+        preview_pixels[40 * 1280 + 20] != inner_edge ||
         preview_pixels[40 * 1280 + 40] != pack_rgb(0xff00ff)) ++failed;
+    for (int offset = 1; offset <= 3; ++offset) {
+        if (preview_pixels[40 * 1280 + 20 - offset] != resolve_color(UI_FOCUS) ||
+            preview_pixels[40 * 1280 + 115 + offset] != resolve_color(UI_FOCUS) ||
+            preview_pixels[(20 - offset) * 1280 + 60] != resolve_color(UI_FOCUS) ||
+            preview_pixels[(83 + offset) * 1280 + 60] != resolve_color(UI_FOCUS)) ++failed;
+    }
     /* Requested radii remain distinct even on large cards. */
     fill_round_rect(preview_pixels, 1280, (UiRect){200, 20, 96, 64}, 8, UI_RGB(0xe0c0a0));
     if (preview_pixels[22 * 1280 + 202] == preview_pixels[22 * 1280 + 22]) ++failed;
@@ -577,7 +645,8 @@ static int check_primitives(void)
             }
         }
     }
-    printf("%s: UI primitive coverage, symmetry, strokes, clipping and settled preview toggles\n", failed ? "FAIL" : "PASS");
+    failed += check_light_surfaces();
+    printf("%s: UI primitive coverage, contrast, focus, clipping and settled preview toggles\n", failed ? "FAIL" : "PASS");
     return failed ? 1 : 0;
 }
 
@@ -2491,6 +2560,266 @@ static bool action_trace_has_text(const char *needle)
     return false;
 }
 
+static int check_child_balance_fit(int language)
+{
+    PtcUiRect balance = ptc_ui_child_balance_rect();
+    int width = balance.w - 40;
+    int radius = (balance.h - 20 - 8) / 2;
+    int inner = radius * 2 - 8 - 8;
+    int side = width - (radius * 2 + 8) - 12;
+    int failed = 0;
+    const unsigned values[] = {51, 111, 1440};
+    const unsigned totals[] = {120, 180, 1440};
+    for (int i = 0; i < 3; ++i) {
+        char number[16], fraction[64], played[64];
+        snprintf(number, sizeof(number), "%u", values[i]);
+        snprintf(fraction, sizeof(fraction), ptc_ui_text(PTC_UI_T_CHILD_BAL_FRAC), values[i], totals[i]);
+        snprintf(played, sizeof(played), ptc_ui_text(PTC_UI_T_CHILD_PLAYED_SHORT), (int)(totals[i] - values[i]));
+        draw_ring_progress(preview_pixels, SCREEN_WIDTH, balance.x + 61, balance.y + 51, radius, 8,
+            (float)values[i] / totals[i], UI_RAISED, UI_ACCENT);
+        int ring_size = 38;
+        while (ring_size > 12 && measure_text(number, ring_size) + 1 > inner) --ring_size;
+        int row = measure_text(ptc_ui_text(PTC_UI_T_CHILD_BAL_SHORT), 14) + 10 + measure_text(fraction, 18) + 1;
+        int lower = measure_text(played, 13) + 10 + measure_text(ui_rule_source_label("scheduled_override"), 13);
+        int size = ui_large_value_size(number, ptc_ui_text(PTC_UI_T_MIN), 20, 272, 58, 10);
+        fprintf(stderr, "Child lang=%d left=%u ring=%dpx center=%dpx at38=%dpx side=%dpx bar=%d,%d/%dpx hero=%dpx\n",
+            language, values[i], ring_size, inner, measure_text(number, 38) + 1, side, row, lower, width, size);
+        if (balance.h != 102 || row > width || lower > width || size <= 0) ++failed;
+    }
+    return failed;
+}
+
+static int check_child_scene(const PtcUiModel *baseline, const PtcUiThemeView *theme, int scene,
+                             double *main_min, double *secondary_min)
+{
+    PtcUiModel m = *baseline;
+    m.eye_care_policy = (PtcEyeCarePolicy){true, 20, 5};
+    strcpy(m.eye_care_phase, "playing");
+    switch (scene) {
+    case 1: m.eye_care_policy.enabled = false; break;
+    case 2: m.eye_care_used_minutes = 17; break;
+    case 3:
+        strcpy(m.eye_care_phase, "resting");
+        m.eye_care_break_id = 9;
+        m.eye_care_rest_remaining_seconds = 254;
+        break;
+    case 4:
+        m.home_details_preview_second = 16 * 3600;
+        m.dock_policy = (PtcDockPolicy){false, true, 30};
+        m.undocked_usage_available = true;
+        m.undocked_remaining_minutes = 18;
+        m.eye_care_policy = (PtcEyeCarePolicy){true, 40, 10};
+        m.eye_care_used_minutes = 25;
+        break;
+    case 5: m.played_minutes = 120; break;
+    case 6:
+        m.bedtime_active = m.bedtime_status_enabled = m.bedtime_policy.enabled = true;
+        m.bedtime_start_day_index = m.day_index - 1;
+        m.bedtime_start_minute = 1320;
+        m.bedtime_end_minute = 540;
+        m.bedtime_window_instance_id = ptc_bedtime_window_instance_id(m.day_index - 1, 1320);
+        m.school_status.current = (PtcScheduleWindow){.active=true, .start_day_index=m.day_index, .end_minute=600};
+        break;
+    case 7: m.status_updated_at = 879; break;
+    case 8: m.forecast[0].minutes = 180; break;
+    case 9: m.eye_care_policy = (PtcEyeCarePolicy){true, 1, 1}; break;
+    case 10:
+        m.forecast[0].minutes = 1440;
+        m.played_minutes = 0;
+        m.eye_care_policy.enabled = false;
+        m.weekly_baseline_available = false;
+        break;
+    case 11: m.forecast[0].minutes = 0; break;
+    case 12: m.forecast[0].mode = PTC_RULE_MODE_UNLIMITED; break;
+    case 13: m.played_minutes_available = false; break;
+    case 14: m.played_minutes = 120; m.disable_flag_present = true; break;
+    case 15: m.dock_restriction_active = m.dock_policy.force_docked = true; break;
+    case 16: m.temporary_unlocked = true; m.unrestricted_today = 1; break;
+    case 17: m.apply_pending_confirmation = true; break;
+    case 18: m.recovery_active = true; break;
+    case 19: m.waiting = true; break;
+    case 20:
+        m.school_policy.enabled = m.school_status.enabled = m.school_status.available = true;
+        m.school_status.current = (PtcScheduleWindow){.active=true, .start_day_index=m.day_index, .end_minute=600};
+        break;
+    case 21:
+        m.played_minutes = 120;
+        strcpy(m.eye_care_phase, "resting");
+        m.eye_care_break_id = 9;
+        m.eye_care_rest_remaining_seconds = 254;
+        break;
+    case 22:
+        m.dock_restriction_active = m.dock_policy.force_docked = true;
+        m.bedtime_active = true;
+        break;
+    case 23:
+        m.forecast[0].minutes = 1440;
+        m.played_minutes = 0;
+        m.eye_care_policy = (PtcEyeCarePolicy){true, 1, 1};
+        m.home_details_preview_second = 1;
+        break;
+    }
+    memset(&action_trace, 0, sizeof(action_trace));
+    action_trace.enabled = true;
+    ptc_ui_graphics_draw(&m, theme);
+    action_trace.enabled = false;
+    int failed = 0;
+    PtcUiRect hero = ptc_ui_child_hero_rect();
+    PtcUiRect balance = ptc_ui_child_balance_rect();
+    for (int y = hero.y + 1; y < hero.y + hero.h - 1; ++y) {
+        /* Just outside the text column, inside the two rounded corners. */
+        double bg = pixel_luminance(preview_pixels[y * SCREEN_WIDTH + hero.x + 18]) + 0.05;
+        double primary = (pixel_luminance(resolve_color(UI_ON_HERO)) + 0.05) / bg;
+        double secondary = (pixel_luminance(resolve_color(UI_HERO_SECONDARY)) + 0.05) / bg;
+        if (primary < *main_min) *main_min = primary;
+        if (secondary < *secondary_min) *secondary_min = secondary;
+        if (primary < 4.5 || secondary < 4.5) ++failed;
+    }
+    const char *digits[] = {"20", "51", "3", "04:12", "15"};
+    if (scene <= 4 && !action_trace_has_text(digits[scene])) ++failed;
+    if (scene == 0 && (!action_trace_has_text("08:36") || !action_trace_has_text("08:41") ||
+        !action_trace_has_text("09:17") || !action_trace_has_text(ptc_ui_text(PTC_UI_T_CHILD_BASELINE)))) ++failed;
+    if (scene == 1 && !action_trace_has_text("09:07")) ++failed;
+    if (scene == 3 && !action_trace_has_text("08:20:12")) ++failed;
+    if (scene == 4 && (!action_trace_has_text("16:15") || !action_trace_has_text("16:25") ||
+        !action_trace_has_text("16:28"))) ++failed;
+    if (scene == 6 && !action_trace_has_text("09:00")) ++failed;
+    if (scene == 20 && !action_trace_has_text("10:00")) ++failed;
+    if (scene == 23 && !action_trace_has_text("24:00")) ++failed;
+    if (scene == 9 || scene == 23) {
+        int play = 0, rest = 0, hatch = 0;
+        for (int x = hero.x + balance.w + 20; x < hero.x + hero.w - 20; ++x) {
+            for (int y = hero.y + 52; y < hero.y + 94; ++y) {
+                uint32_t pixel = preview_pixels[y * SCREEN_WIDTH + x];
+                play += pixel == resolve_color(UI_ACCENT);
+                rest += pixel == resolve_color(UI_RGB(0xFFB743));
+                hatch += pixel == resolve_color(UI_RGB(0xFFCF75));
+            }
+        }
+        if (play < 16000 || rest < 9000 || hatch < 4000 || play + rest + hatch != 828 * 42) ++failed;
+    }
+    if (scene == 7 && !action_trace_has_text(ptc_ui_text(PTC_UI_T_CHILD_REFRESH))) ++failed;
+    if (scene == 10 && (!action_trace_has_text(ptc_ui_text(PTC_UI_T_UNKNOWN_2)) || !action_trace_has_text("24:00"))) ++failed;
+    if (scene == 8 || scene == 10 || scene == 16) {
+        char fraction[64], rem[64];
+        unsigned total = m.forecast[0].minutes, left = total - m.played_minutes;
+        snprintf(fraction, sizeof(fraction), ptc_ui_text(PTC_UI_T_CHILD_BAL_FRAC), left, total);
+        snprintf(rem, sizeof(rem), ptc_ui_text(PTC_UI_T_CHILD_DAY_REM_FMT), left);
+        if (!action_trace_has_text(fraction) || !action_trace_has_text(rem)) ++failed;
+    }
+    if (scene == 7 || scene == 11 || scene == 12 || scene == 13) {
+        int row = (balance.y + 49) * SCREEN_WIDTH + balance.x;
+        if (preview_pixels[row + 90] != preview_pixels[row + 18]) ++failed;
+    }
+    PtcUiRect code = ptc_ui_child_action_rect(0);
+    bool strong = preview_pixels[(code.y + 8) * SCREEN_WIDTH + code.x + code.w / 2] == resolve_color(UI_ACCENT);
+    if (strong != (scene == 5 || scene == 11)) ++failed;
+    for (int i = 0; i < action_trace.count; ++i) {
+        UiRect a = action_trace.bounds[i];
+        int baseline_y = a.y + a.height;
+        if (baseline_y > hero.y && baseline_y < hero.y + hero.h && a.x < balance.x + balance.w &&
+            (a.x < balance.x + 16 || a.x + a.width > balance.x + balance.w - 16)) ++failed;
+        if ((scene == 9 || scene == 23) && baseline_y > hero.y + 52 && baseline_y < hero.y + 94 && a.x >= balance.x + balance.w)
+            ++failed;
+        if (a.x == hero.x + 22 && baseline_y == hero.y + 128 && theme->palette == ptc_ui_theme_style_palette(PTC_UI_RESOLVED_LIGHT, 0))
+            fprintf(stderr, "Child hero lang=%d scene=%d size=%d width=%d value=%s\n",
+                ptc_ui_language_get_resolved(), scene, a.height, a.width, action_trace.text[i]);
+        if (baseline_y > 442 && baseline_y < 574) {
+            int column = (a.x - ptc_ui_child_forecast_day_rect(0, 1).x) / 166;
+            PtcUiRect card = ptc_ui_child_forecast_day_rect(column, 1);
+            if (a.x < card.x || a.x + a.width > card.x + card.w) ++failed;
+        }
+    }
+    if (scene == 0 || scene == 4 || scene == 6 || scene == 22) {
+        ptc_ui_open_home_details(&m);
+        m.rendered_overlay = m.overlay;
+        m.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        memset(&action_trace, 0, sizeof(action_trace));
+        action_trace.enabled = true;
+        draw_details_overlay_surface(preview_pixels, SCREEN_WIDTH, &m);
+        action_trace.enabled = false;
+        if (!action_trace_has_text(ptc_ui_text(PTC_UI_T_DETAIL_SLEEP)) ||
+            !action_trace_has_text(ptc_ui_text(PTC_UI_T_DOCK_HANDHELD_BADGE))) ++failed;
+        if (scene == 0 && (!action_trace_has_text("08:36") || !action_trace_has_text("08:41") ||
+            !action_trace_has_text("09:17"))) ++failed;
+        if (scene == 4 && (!action_trace_has_text("16:15") || !action_trace_has_text("16:25") ||
+            !action_trace_has_text("16:28"))) ++failed;
+        if (scene == 6 || scene == 22) {
+            char all[192];
+            snprintf(all, sizeof(all), "%s / %s", ptc_ui_text(PTC_UI_T_DETAIL_STOP_BEDTIME),
+                ptc_ui_text(scene == 6 ? PTC_UI_T_DETAIL_STOP_SCHOOL : PTC_UI_T_DETAIL_STOP_DOCK));
+            if (!action_trace_has_text(all)) ++failed;
+        }
+    }
+    if (failed) fprintf(stderr, "FAIL child scene=%d lang=%d issues=%d\n", scene, ptc_ui_language_get_resolved(), failed);
+    return failed;
+}
+
+static int check_child_controls(const PtcUiModel *baseline, const PtcUiThemeView *theme)
+{
+    PtcUiModel m = *baseline;
+    int failed = 0;
+    m.child_actions_focused = true;
+    for (int focus = 0; focus < 4; ++focus) {
+        m.child_action_focus = focus;
+        ptc_ui_graphics_draw(&m, theme);
+        for (int index = 0; index < 4; ++index) {
+            PtcUiRect r = ptc_ui_child_action_rect(index);
+            for (int d = 1; d <= 3; ++d) {
+                bool ring = preview_pixels[(r.y - d) * SCREEN_WIDTH + r.x + r.w / 2] == resolve_color(UI_FOCUS);
+                if (ring != (focus == index)) ++failed;
+            }
+        }
+    }
+    m.child_actions_focused = false;
+    m.child_forecast_focus = 2;
+    PtcUiRect day = ptc_ui_child_forecast_day_rect(1, 1);
+    ptc_ui_graphics_draw(&m, theme);
+    int sample = (day.y + 6) * SCREEN_WIDTH + day.x + day.w / 2;
+    uint32_t idle = preview_pixels[sample];
+    ptc_ui_note_touch(day);
+    ptc_ui_graphics_draw(&m, theme);
+    if (preview_pixels[sample] == idle || preview_pixels[sample - 8 * SCREEN_WIDTH] != resolve_color(UI_FOCUS)) ++failed;
+    ptc_ui_note_touch((PtcUiRect){0});
+    ptc_ui_open_home_details(&m);
+    for (int focus = 0; focus < 3; ++focus) {
+        m.home_details_focus = focus;
+        draw_details_overlay_surface(preview_pixels, SCREEN_WIDTH, &m);
+        for (int index = 0; index < 3; ++index) {
+            PtcUiRect r = ptc_ui_home_details_action_rect(&m, index);
+            bool ring = preview_pixels[(r.y - 2) * SCREEN_WIDTH + r.x + r.w / 2] == resolve_color(UI_FOCUS);
+            if (ring != (focus == index)) ++failed;
+        }
+    }
+    if (failed) fprintf(stderr, "FAIL child I01 focus or touch feedback: %d\n", failed);
+    return failed;
+}
+
+static int check_child_scenes(const PtcUiModel *baseline)
+{
+    int failed = 0;
+    double main_min = 21.0, secondary_min = 21.0;
+    PtcUiLanguagePreference saved = ptc_ui_language_get_resolved();
+    for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
+        ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
+        ui_glyph_cache_clear();
+        failed += check_child_balance_fit(lang);
+        for (int dark = 0; dark < 2; ++dark) {
+            for (int style = 0; style < PTC_UI_THEME_STYLE_COUNT; ++style) {
+                PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+                    (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+                failed += check_child_controls(baseline, &theme);
+                for (int scene = 0; scene < 24; ++scene) {
+                    failed += check_child_scene(baseline, &theme, scene, &main_min, &secondary_min);
+                }
+            }
+        }
+    }
+    ptc_ui_language_set_resolved(saved);
+    fprintf(stderr, "%s child C01-C07 contrast primary=%.2f secondary=%.2f\n", failed ? "FAIL" : "PASS", main_min, secondary_min);
+    return failed;
+}
+
 static int check_action_text(UiRect card, const char *required_title)
 {
     int failed = 0;
@@ -2514,6 +2843,66 @@ static int check_action_text(UiRect card, const char *required_title)
     return failed + !title;
 }
 
+static int check_today_quick_add(const PtcUiModel *baseline, int dark, int style)
+{
+    PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+        (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    PtcUiModel m = *baseline;
+    m.view = PTC_UI_PARENT;
+    m.parent_page = PTC_UI_PARENT_TODAY;
+    m.selected_index = 1;
+    m.today_quick_add_option = 1;
+    m.eye_care_policy = (PtcEyeCarePolicy){true, 20, 5};
+    strcpy(m.eye_care_phase, "playing");
+    m.bedtime_status_enabled = m.bedtime_policy.enabled = m.bedtime_next_available = true;
+    m.bedtime_next_start_day_index = m.day_index;
+    m.bedtime_next_start_minute = 1290;
+    m.bedtime_next_end_minute = 420;
+    m.bedtime_next_window_instance_id = ptc_bedtime_window_instance_id(m.day_index, 1290);
+    m.school_policy.enabled = m.school_status.enabled = m.school_status.available = true;
+    m.school_status.next = (PtcScheduleWindow){.active=true, .start_day_index=m.day_index,
+        .start_minute=540, .end_minute=720};
+    memset(&action_trace, 0, sizeof(action_trace));
+    action_trace.enabled = true;
+    ptc_ui_graphics_draw(&m, &theme);
+    action_trace.enabled = false;
+
+    int failed = check_action_text(to_uirect(ptc_ui_home_summary_rect(true)), NULL);
+    PtcUiRect block = ptc_ui_today_status_rect(9);
+    failed += check_action_text(to_uirect(block), ptc_ui_text(PTC_UI_T_PLAY_BLOCK_SCHEDULE));
+    bool merged = false;
+    for (int i = 0; i < action_trace.count; ++i) {
+        UiRect a = action_trace.bounds[i];
+        if (ptc_ui_rect_contains(block, a.x, a.y) && strstr(action_trace.text[i], "21:30") &&
+            strstr(action_trace.text[i], " | ") && strstr(action_trace.text[i], "09:00") &&
+            strstr(action_trace.text[i], "12:00")) merged = true;
+    }
+    double muted = pixel_luminance(resolve_color(UI_MUTED)) + 0.05;
+    double surface = pixel_luminance(preview_pixels[(block.y + block.h / 2) * SCREEN_WIDTH + block.x + 6]) + 0.05;
+    if (!merged || (muted > surface ? muted / surface : surface / muted) < 4.5) ++failed;
+    const char *labels[] = {"+15", "+30", "+60", ptc_ui_text(PTC_UI_T_CUSTOM)};
+    const int balances[] = {66, 81, 111};
+    for (int option = 0; option < 4; ++option) {
+        UiRect box = to_uirect(ptc_ui_today_quick_add_rect(option));
+        char detail[128];
+        if (option == 3) snprintf(detail, sizeof(detail), "%s", ptc_ui_text(PTC_UI_T_TODAY_ADD_CUSTOM));
+        else snprintf(detail, sizeof(detail), ptc_ui_text(PTC_UI_T_TODAY_ADD_LEFT), balances[option]);
+        failed += check_action_text(box, labels[option]);
+        bool found = false;
+        for (int i = 0; i < action_trace.count; ++i) {
+            UiRect a = action_trace.bounds[i];
+            if (a.x >= box.x + 8 && a.x < box.x + box.width && a.y >= box.y && a.y < box.y + box.height &&
+                !strcmp(action_trace.text[i], detail)) found = true;
+        }
+        double ink = pixel_luminance(resolve_color(UI_INK)) + 0.05;
+        double bg = pixel_luminance(preview_pixels[(box.y + box.height / 2) * SCREEN_WIDTH + box.x + 6]) + 0.05;
+        if (!found || (ink > bg ? ink / bg : bg / ink) < 4.5) ++failed;
+    }
+    if (failed) fprintf(stderr, "FAIL today quick add lang=%d dark=%d style=%d merged=%d errors=%d\n",
+        ptc_ui_language_get_resolved(), dark, style, merged, failed);
+    return failed;
+}
+
 static int check_modal_action_text(UiRect dialog, const char *modal_title)
 {
     int start = -1;
@@ -2532,15 +2921,86 @@ static int check_modal_action_text(UiRect dialog, const char *modal_title)
     return check_action_text(dialog, modal_title);
 }
 
+static bool plan_focus_ring(PtcUiRect rect)
+{
+    int center = rect.x + rect.w / 2;
+    for (int px = 1; px <= 3; ++px)
+        if (preview_pixels[(rect.y - px) * SCREEN_WIDTH + center] != resolve_color(UI_FOCUS)) return false;
+    return true;
+}
+
+static double plan_contrast(uint32_t foreground, uint32_t background)
+{
+    double a = pixel_luminance(foreground) + 0.05, b = pixel_luminance(background) + 0.05;
+    return a > b ? a / b : b / a;
+}
+
+static int check_plan_focus(PtcUiRect rect, bool expected)
+{
+    if (plan_focus_ring(rect) == expected) return 0;
+    fprintf(stderr, "FAIL I01 focus at %d,%d expected=%d\n", rect.x, rect.y, expected);
+    return 1;
+}
+
+static int check_plan_root(const PtcUiModel *baseline, bool dark, int style)
+{
+    int failed = 0;
+    PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+        (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    PtcUiModel model = *baseline;
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_PLAN;
+    model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
+    model.today_override_present = true;
+    model.today_override_rule = (PtcDayRule){PTC_RULE_MODE_LIMIT, 1440};
+    model.scheduled_override = (PtcScheduledOverride){true, model.day_index, model.day_index, {PTC_RULE_MODE_LIMIT, 90}};
+    model.school_status.available = true;
+    for (int i = 0; i < 7; ++i) {
+        model.school_status.forecast_count[i] = 2;
+        model.forecast[i] = (PtcResultForecastDay){.day_index=model.day_index + i,
+            .mode=i % 2 ? PTC_RULE_MODE_UNLIMITED : PTC_RULE_MODE_LIMIT, .minutes=1440,
+            .rule_source=i ? "weekly" : "today_override"};
+    }
+    for (int focus = 0; focus < 14; ++focus) {
+        model.selected_index = focus;
+        model.status_updated_at = focus == 6 ? 879 : 998;
+        memset(&action_trace, 0, sizeof(action_trace));
+        action_trace.enabled = true;
+        ptc_ui_graphics_draw(&model, &theme);
+        action_trace.enabled = false;
+        for (int i = 0; i < 7; ++i) {
+            PtcUiRect card = ptc_ui_plan_card_rect(i), row = ptc_ui_forecast_day_row_rect(i);
+            failed += check_plan_focus(card, focus == i);
+            failed += check_plan_focus(row, focus == 7 + i);
+            failed += check_action_text(to_uirect(card), NULL);
+            failed += check_action_text(to_uirect(row), NULL);
+            uint32_t bg = preview_pixels[(card.y + card.h / 2) * SCREEN_WIDTH + card.x + 6];
+            if (plan_contrast(resolve_color(UI_INK), bg) < 4.5) ++failed;
+        }
+        if (focus == 6) {
+            if (!action_trace_has_text(ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED))) ++failed;
+        } else if (!action_trace_has_text(ptc_ui_text(PTC_UI_T_DETAIL_RULES_OVERRIDDEN_BADGE)) ||
+                   !action_trace_has_text(ptc_ui_text(PTC_UI_T_TODAY_S_ADJUSTMENT_WILL_BE_USED_FIRST))) ++failed;
+        if (plan_contrast(resolve_color(UI_FOCUS), resolve_color(UI_PAGE)) < 3.0) ++failed;
+    }
+    if (failed) fprintf(stderr, "FAIL I01 root lang=%d dark=%d style=%d errors=%d\n",
+                        ptc_ui_language_get_resolved(), dark, style, failed);
+    return failed;
+}
+
 static int check_weekly_page_text(const PtcUiModel *baseline, bool dark, int style)
 {
     int failed = 0;
-    for (int state = 0; state < 8; ++state) {
+    for (int state = 0; state < 13; ++state) {
         PtcUiModel model = *baseline;
         model.view = PTC_UI_PARENT; model.parent_page = PTC_UI_PARENT_PLAN;
         model.plan_page = PTC_UI_PLAN_PAGE_WEEKLY; model.overlay = PTC_UI_OVERLAY_NONE;
         model.parent_footer_focused = false;
+        if (state >= 8) {
+            while (ptc_weekday_from_day_index(model.day_index) != 2) ++model.day_index;
+        }
         model.editor_index = ptc_weekday_from_day_index(model.day_index);
+        model.current_week[model.editor_index] = (PtcDayRule){PTC_RULE_MODE_LIMIT, 120};
         for (int slot = 0; slot < 7; ++slot)
             if (ptc_ui_weekday_for_display_slot(slot) == model.editor_index)
                 model.weekly_grid_slot = model.weekly_last_day_slot = slot;
@@ -2553,12 +3013,65 @@ static int check_weekly_page_text(const PtcUiModel *baseline, bool dark, int sty
         if (state == 5) model.waiting = true;
         if (state == 6) snprintf(model.result_status, sizeof(model.result_status), "error");
         if (state == 7) model.draft_week[model.editor_index].mode = PTC_RULE_MODE_UNLIMITED;
-        model.selected_index = state % 6;
+        if (state == 8) {
+            model.current_week[3].minutes = 90;
+            model.draft_week[2].minutes = 135;
+            model.draft_week[3].minutes = 60;
+        }
+        if (state == 9 || state == 10) {
+            const int minutes[] = {120, 120, 90, 60, 60, 60, 120};
+            for (int i = 0; i < 7; ++i)
+                model.draft_week[i] = (PtcDayRule){state == 10 || i == 0 || i == 6
+                    ? PTC_RULE_MODE_UNLIMITED : PTC_RULE_MODE_LIMIT, minutes[i]};
+        }
+        if (state == 11) model.draft_week[2].minutes = 1440;
+        if (state == 12) model.played_minutes_available = false;
+        model.selected_index = state;
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
             (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
         ptc_ui_graphics_draw(&model, &theme);
         action_trace.enabled = false;
+        int before = failed;
+        PtcUiRect controls[] = {ptc_ui_weekly_day_rect(model.weekly_grid_slot), ptc_ui_weekly_page_mode_rect(),
+            ptc_ui_weekly_bulk_rect(), ptc_ui_weekly_discard_rect(), ptc_ui_weekly_save_rect(),
+            ptc_ui_weekly_page_minutes_rect(), ptc_ui_weekly_preset_rect(0), ptc_ui_weekly_preset_rect(1),
+            ptc_ui_weekly_preset_rect(2), ptc_ui_weekly_preset_rect(3), ptc_ui_weekly_preset_rect(4),
+            ptc_ui_weekly_step_rect(0), ptc_ui_weekly_step_rect(1)};
+        for (int i = 0; i < 13; ++i) failed += check_plan_focus(controls[i], model.selected_index == i);
+        for (int i = 0; i < 7; ++i) {
+            PtcUiRect card = ptc_ui_weekly_day_rect(i);
+            if (i != model.weekly_grid_slot) failed += check_plan_focus(card, false);
+            if (state == 8) {
+                bool dot = preview_pixels[(card.y + 12) * SCREEN_WIDTH + card.x + card.w - 12] == resolve_color(UI_WARNING);
+                if (dot != (i == 1 || i == 2)) ++failed;
+            }
+        }
+        char expected[160];
+        snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_WEEKLY_EDITING_DAY_FMT),
+                 ptc_ui_weekday_label(model.editor_index));
+        if (!action_trace_has_text(expected) || !action_trace_has_text(ptc_ui_text(PTC_UI_T_TODAY_4))) ++failed;
+        if (state == 8) {
+            char saved[32], draft[32];
+            snprintf(saved, sizeof(saved), ptc_ui_text(PTC_UI_T_U_MIN), 120u);
+            snprintf(draft, sizeof(draft), ptc_ui_text(PTC_UI_T_U_MIN), 135u);
+            snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_WEEKLY_DIFF_PILL_FMT), saved, draft);
+            if (!action_trace_has_text(expected)) ++failed;
+        }
+        if (state == 9 || state == 10) {
+            snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_MIX_FMT),
+                     state == 9 ? 5 : 0, state == 9 ? 2 : 7);
+            if (!action_trace_has_text(expected)) ++failed;
+            snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_TOTAL_FMT), 6, 30, 78);
+            if (action_trace_has_text(expected) != (state == 9) ||
+                action_trace_has_text(ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_ALL_UNLIMITED)) != (state == 10)) ++failed;
+        }
+        snprintf(expected, sizeof(expected), ptc_ui_text(PTC_UI_T_EST_REMAINING_D_MIN), 21);
+        if (state == 1 && !action_trace_has_text(expected)) ++failed;
+        if (state == 2 && (action_trace_has_text(expected) ||
+            !action_trace_has_text(ptc_ui_text(PTC_UI_T_TODAY_S_QUOTA_UNCHANGED)))) ++failed;
+        if (state == 12 && !action_trace_has_text(ptc_ui_text(PTC_UI_T_STATUS_PENDING_HOLD_A_TO_CONFIRM))) ++failed;
+        if (plan_contrast(resolve_color(UI_ON_ACCENT), resolve_color(UI_ACCENT)) < 4.5) ++failed;
         for (int slot = 0; slot < 7; ++slot) failed += check_action_text(to_uirect(ptc_ui_weekly_day_rect(slot)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_editor_rect()), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_page_mode_rect()), NULL);
@@ -2570,6 +3083,8 @@ static int check_weekly_page_text(const PtcUiModel *baseline, bool dark, int sty
         failed += check_action_text(to_uirect(ptc_ui_weekly_bulk_rect()), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_discard_rect()), NULL);
         failed += check_action_text(to_uirect(ptc_ui_weekly_save_rect()), NULL);
+        if (before != failed) fprintf(stderr, "FAIL weekly state=%d lang=%d dark=%d style=%d errors=%d\n",
+            state, ptc_ui_language_get_resolved(), dark, style, failed - before);
     }
     return failed;
 }
@@ -2756,6 +3271,34 @@ static int check_batch4_pages_text(const PtcUiModel *baseline, int dark, int sty
     return failed;
 }
 
+static int check_plan_scenes(const PtcUiModel *baseline)
+{
+    int failed = 0, combinations = 0;
+    PtcUiLanguagePreference saved = ptc_ui_language_get_resolved();
+    PtcUiThemeStyle saved_style = ptc_ui_theme_get_style();
+    for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
+        ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
+        ui_glyph_cache_clear();
+        for (int dark = 0; dark < 2; ++dark) {
+            for (int style = 0; style < PTC_UI_THEME_STYLE_COUNT; ++style) {
+                ptc_ui_theme_set_style((PtcUiThemeStyle)style);
+                failed += check_plan_root(baseline, dark, style);
+                failed += check_weekly_page_text(baseline, dark, style);
+                failed += check_batch3_pages_text(baseline, dark, style);
+                failed += check_batch4_pages_text(baseline, dark, style);
+                ++combinations;
+            }
+        }
+    }
+    ptc_ui_theme_set_style(saved_style);
+    ptc_ui_language_set_resolved(saved);
+    ui_glyph_cache_clear();
+    if (combinations != 24) ++failed;
+    fprintf(stderr, "%s plan P01-P04 / I01: %d combinations, %d errors\n",
+            failed ? "FAIL" : "PASS", combinations, failed);
+    return failed;
+}
+
 static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int style)
 {
     int failed = 0;
@@ -2769,13 +3312,34 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.parent_page = PTC_UI_PARENT_SETTINGS;
         model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_PIN;
         model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
-        snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_PARENT_PIN_VERIFICATION));
-        snprintf(model.pin_text, sizeof(model.pin_text), "1234");
+        snprintf(model.pin_title, sizeof(model.pin_title), "%s", ptc_ui_text(PTC_UI_T_PARENT_PIN_VERIFICATION));
+        memset(model.pin_text, '7', PTC_UI_PIN_MAX_DIGITS);
+        model.pin_text[PTC_UI_PIN_MAX_DIGITS] = '\0';
         ptc_ui_graphics_draw(&model, &theme);
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         draw_overlay(preview_pixels, 1280, &model);
         action_trace.enabled = false;
-        failed += check_action_text(to_uirect(ptc_ui_dialog_rect(1080, 620)), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_pin_dialog_rect()), NULL);
+        failed += check_plan_focus(ptc_ui_pin_confirm_rect(), true);
+        for (int digit = 0; digit < 10; ++digit) {
+            failed += check_plan_focus(ptc_ui_pin_key_rect(digit), false);
+        }
+        char mask[PTC_UI_PIN_MAX_DIGITS + 1];
+        ptc_ui_pin_format_mask(&model, mask, sizeof(mask));
+        if (!action_trace_has_text(mask) || action_trace_has_text(model.pin_text)) {
+            fprintf(stderr, "FAIL S01 64-digit PIN mask\n");
+            ++failed;
+        }
+        UiRect key = to_uirect(ptc_ui_pin_key_rect(7));
+        int sample = (key.y + 10) * SCREEN_WIDTH + key.x + key.width / 2;
+        uint32_t idle = preview_pixels[sample];
+        ptc_ui_note_touch(ptc_ui_pin_key_rect(7));
+        draw_overlay(preview_pixels, SCREEN_WIDTH, &model);
+        if (preview_pixels[sample] == idle) {
+            fprintf(stderr, "FAIL S01 PIN key press surface\n");
+            ++failed;
+        }
+        ptc_ui_note_touch((PtcUiRect){0});
     }
     for (int cd = 0; cd < 2; ++cd) {
         PtcUiModel model = *baseline;
@@ -2793,6 +3357,8 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         draw_overlay(preview_pixels, 1280, &model);
         action_trace.enabled = false;
         failed += check_action_text(to_uirect(ptc_ui_dialog_rect(820, 400)), NULL);
+        failed += check_plan_focus(ptc_ui_confirm_rect(model.overlay), !cd);
+        failed += check_plan_focus(ptc_ui_cancel_rect(model.overlay), cd != 0);
     }
 
     /* 2. Redeem 3-step closed loop: Input (1040x610), Confirm (860x476), Result (860x476) */
@@ -2805,12 +3371,19 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.numpad_max_digits = 8;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_REDEEM_STEP_1));
         snprintf(model.numpad_title, sizeof(model.numpad_title), "%s", ptc_ui_text(PTC_UI_T_REDEEM_STEP_1));
-        snprintf(model.numpad_text, sizeof(model.numpad_text), "123456");
+        snprintf(model.numpad_text, sizeof(model.numpad_text), "12345678");
+        snprintf(model.numpad_error, sizeof(model.numpad_error), "%s",
+                 ptc_ui_text(PTC_UI_T_THE_ADDITIONAL_TIME_CODE_MUST_BE_8));
         ptc_ui_graphics_draw(&model, &theme);
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         draw_overlay(preview_pixels, 1280, &model);
         action_trace.enabled = false;
         failed += check_action_text(to_uirect(ptc_ui_dialog_rect(1040, 610)), NULL);
+        for (int key = 0; key < 12; ++key) {
+            failed += check_plan_focus(ptc_ui_numpad_key_rect(key), key == model.numpad_cursor);
+        }
+        for (int digit = 0; digit < 8; ++digit)
+            failed += check_action_text(to_uirect(ptc_ui_code_slot_rect(digit)), NULL);
     }
     {
         PtcUiModel model = *baseline;
@@ -2832,7 +3405,7 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         action_trace.enabled = false;
         failed += check_action_text(to_uirect(ptc_ui_dialog_rect(860, 476)), NULL);
     }
-    for (int failed_case = 0; failed_case < 2; ++failed_case) {
+    for (int failed_case = 0; failed_case < 4; ++failed_case) {
         PtcUiModel model = *baseline;
         model.view = PTC_UI_CHILD;
         model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_CODE_RESULT;
@@ -2840,10 +3413,12 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         snprintf(model.pending_code, sizeof(model.pending_code), "12345678");
         model.code_grant_minutes = 30;
         model.code_effective_add_minutes = 30;
-        model.code_result_failed = failed_case != 0;
-        model.code_result_pending = false;
-        model.code_actual_add_available = !failed_case;
-        model.code_actual_add_minutes = 30;
+        model.code_result_failed = failed_case == 1 || failed_case == 2;
+        model.code_result_pending = failed_case == 3;
+        model.error_code = failed_case == 2 ? PTC_ERR_USED_TOKEN : PTC_ERR_STORAGE_WRITE_FAILED;
+        model.code_actual_add_available = failed_case == 0;
+        model.code_actual_add_minutes = 5;
+        model.code_completed_at = 1000;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s",
                  ptc_ui_text(failed_case ? PTC_UI_T_GRANT_FAILED : PTC_UI_T_GRANT_SUCCESSFUL));
         ptc_ui_graphics_draw(&model, &theme);
@@ -2851,6 +3426,12 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         draw_overlay(preview_pixels, 1280, &model);
         action_trace.enabled = false;
         failed += check_action_text(to_uirect(ptc_ui_dialog_rect(860, 476)), NULL);
+        const PtcUiTextId outcomes[] = {PTC_UI_T_REDEEM_SUCCESS_BADGE, PTC_UI_T_REDEEM_NOT_CONSUMED_BADGE,
+                                       PTC_UI_T_GRANT_FAILED, PTC_UI_T_REDEEM_PENDING_BADGE};
+        failed += !action_trace_has_text(ptc_ui_text(outcomes[failed_case]));
+        failed += action_trace_has_text(ptc_ui_text(PTC_UI_T_REDEEM_SUCCESS_BADGE)) != (failed_case == 0);
+        failed += action_trace_has_text(ptc_ui_text(PTC_UI_T_REDEEM_NOT_CONSUMED_BADGE)) != (failed_case == 1);
+        failed += action_trace_has_text(ptc_ui_text(PTC_UI_T_ACTUAL_INCREASE)) != (failed_case == 0);
     }
 
     /* 3. Grant Hub 3-in-1 Main Page: Mode 0 masked, Mode 1 file, Mode 2 local, Mode 0 QR revealed */
@@ -2862,7 +3443,11 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NONE;
         model.grant_hub_mode = (mode == 3) ? 0 : mode;
         model.selected_index = model.grant_hub_mode;
-        snprintf(model.pairing_base_url, sizeof(model.pairing_base_url), "https://selfuppen.github.io/NX-PlayWise/");
+        const char *base = "https://example.test/";
+        size_t prefix = strlen(base);
+        memcpy(model.pairing_base_url, base, prefix);
+        memset(model.pairing_base_url + prefix, 'W', PTC_PAIRING_BASE_URL_MAX_LEN - prefix);
+        model.pairing_base_url[PTC_PAIRING_BASE_URL_MAX_LEN] = '\0';
         snprintf(model.pairing_url, sizeof(model.pairing_url), "https://selfuppen.github.io/NX-PlayWise/#demo");
         memset(model.qr_code, 0, sizeof(model.qr_code));
         if (mode == 3) {
@@ -2883,11 +3468,58 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         for (int a = 0; a < 2; ++a)
             failed += check_action_text(to_uirect(ptc_ui_grant_aux_rect(a)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_qr_panel_rect(1)), NULL);
+        if (model.grant_hub_mode == 0) {
+            PtcUiRect qr = ptc_ui_qr_code_rect();
+            PtcUiRect address = ptc_ui_qr_address_rect();
+            char rendered_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1] = "";
+            size_t used = 0;
+            for (int i = 0; i < action_trace.count; ++i) {
+                UiRect b = action_trace.bounds[i];
+                if (b.x == address.x + 12 && b.y + b.height >= address.y + 24 &&
+                    b.y + b.height < address.y + address.h) {
+                    int n = snprintf(rendered_url + used, sizeof(rendered_url) - used, "%s", action_trace.text[i]);
+                    if (n < 0 || (size_t)n >= sizeof(rendered_url) - used) { ++failed; break; }
+                    used += (size_t)n;
+                }
+            }
+            if (strcmp(rendered_url, model.pairing_base_url) != 0) {
+                fprintf(stderr, "FAIL S03 URL drawn length=%zu expected=%zu\n", used, strlen(model.pairing_base_url));
+                ++failed;
+            }
+            uint32_t paper = preview_pixels[(qr.y + 10) * SCREEN_WIDTH + qr.x + 10];
+            failed += (paper == resolve_color(UI_QR_PAPER)) != (mode == 3);
+            if (mode == 3) {
+                int size = qrcodegen_getSize(model.qr_code);
+                int scale = qr.w / (size + 8);
+                int finder = (qr.w - (size + 8) * scale) / 2 + 4 * scale;
+                failed += preview_pixels[(qr.y + finder) * SCREEN_WIDTH + qr.x + finder] != resolve_color(UI_QR_MODULE);
+            }
+        }
         if (model.grant_hub_mode == 1) {
             failed += check_action_text(to_uirect(ptc_ui_grant_offline_qr_card_rect()), NULL);
             failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(0)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(1)), NULL);
         }
+    }
+
+    for (int state = 0; state < 3; ++state) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_GRANT;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_PARENT_EXPORT_RESULT;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        model.parent_export_succeeded = state != 0;
+        model.parent_export_html_written = state == 2;
+        snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(state
+            ? PTC_UI_T_CONFIGURATION_FILE_HAS_BEEN_EXPORTED : PTC_UI_T_FAILED_TO_WRITE_TO_THE_SD_CARD));
+        ptc_ui_graphics_draw(&model, &theme);
+        memset(&action_trace, 0, sizeof(action_trace));
+        action_trace.enabled = true;
+        draw_overlay(preview_pixels, SCREEN_WIDTH, &model);
+        action_trace.enabled = false;
+        failed += check_action_text(to_uirect(ptc_ui_dialog_rect(800, 420)), NULL);
+        failed += action_trace_has_text(ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_HAS_BEEN_WRITTEN_TO)) != (state == 2);
+        failed += action_trace_has_text(PLAYWISE_SD_ROOT "/playwise-offline.html") != (state != 0);
     }
 
     /* 4. Today Quota Editor (960x630) & Today Quota Confirm (860x476) */
@@ -3391,9 +4023,10 @@ static int check_lan_remote_scenes(const PtcUiModel *baseline)
     PtcUiLanguagePreference saved_lang = ptc_ui_language_get_resolved();
     for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
         ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
-        for (int dark = 0; dark <= 1; ++dark) {
+        for (int variant = 0; variant < 2 * PTC_UI_THEME_STYLE_COUNT; ++variant) {
+            int dark = variant % 2;
             PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
-                PTC_UI_THEME_STYLE_INDIGO, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+                (PtcUiThemeStyle)(variant / 2), PTC_UI_SYSTEM_THEME_UNAVAILABLE);
             PtcUiModel model = *baseline;
             model.view = PTC_UI_PARENT;
             model.parent_page = PTC_UI_PARENT_SETTINGS;
@@ -3464,6 +4097,143 @@ static int check_lan_remote_scenes(const PtcUiModel *baseline)
     return failed;
 }
 
+static void capture_stage5_scene(PtcUiModel *model, const PtcUiThemeView *theme, bool overlay_only)
+{
+    model->rendered_overlay = model->overlay;
+    model->overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+    memset(&action_trace, 0, sizeof(action_trace));
+    action_trace.enabled = !overlay_only;
+    ptc_ui_graphics_draw(model, theme);
+    if (overlay_only) {
+        action_trace.enabled = true;
+        draw_overlay(preview_pixels, SCREEN_WIDTH, model);
+    }
+    action_trace.enabled = false;
+}
+
+static int check_stage5_settings_and_support(const PtcUiModel *baseline, bool dark, int style)
+{
+    int failed = 0;
+    PtcUiThemeView theme = ptc_ui_theme_make_styled_view(dark ? PTC_UI_THEME_DARK : PTC_UI_THEME_LIGHT,
+        (PtcUiThemeStyle)style, PTC_UI_SYSTEM_THEME_UNAVAILABLE);
+    PtcUiModel model = *baseline;
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SETTINGS;
+    model.overlay = PTC_UI_OVERLAY_THEME;
+    model.overlay_selection = 4;
+    capture_stage5_scene(&model, &theme, true);
+    for (int i = 0; i < 3; ++i) failed += check_plan_focus(ptc_ui_theme_option_rect(i), false);
+    for (int i = 0; i < PTC_UI_THEME_STYLE_COUNT; ++i) {
+        PtcUiRect card = ptc_ui_theme_style_rect(i);
+        failed += check_plan_focus(card, i == 1);
+        failed += check_action_text(to_uirect(card), NULL);
+    }
+
+    model.overlay = PTC_UI_OVERLAY_LANGUAGE;
+    model.overlay_selection = PTC_UI_LANGUAGE_ENGLISH;
+    capture_stage5_scene(&model, &theme, true);
+    for (int i = 0; i < 4; ++i)
+        failed += check_plan_focus(ptc_ui_language_option_rect(i), i == model.overlay_selection);
+
+    model.view = PTC_UI_SETUP;
+    model.overlay = PTC_UI_OVERLAY_NONE;
+    model.setup_focus = 0;
+    for (int step = PTC_UI_SETUP_PREPARE; step <= PTC_UI_SETUP_CONFIRM; ++step) {
+        model.setup_step = (PtcUiSetupStep)step;
+        ptc_ui_setup_record_issue(&model, PTC_UI_SETUP_ISSUE_PROGRESS, PTC_ERR_STORAGE_WRITE_FAILED);
+        snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(PTC_UI_T_SETUP_SAVE_SESSION_ONLY));
+        capture_stage5_scene(&model, &theme, false);
+        failed += check_action_text(to_uirect(ptc_ui_setup_primary_rect()), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_setup_back_rect()), NULL);
+        failed += check_plan_focus(ptc_ui_setup_primary_rect(), true);
+    }
+    model.setup_step = PTC_UI_SETUP_PREPARE;
+    ptc_ui_open_setup_pctl_help(&model);
+    capture_stage5_scene(&model, &theme, true);
+    for (int i = 0; i < 6; ++i)
+        failed += check_plan_focus(ptc_ui_setup_pctl_step_rect(i), i == model.overlay_selection);
+    if (!action_trace_has_text(ptc_ui_text(PTC_UI_T_SETUP_PCTL_HELP_TITLE))) {
+        fprintf(stderr, "FAIL S04 parental controls help title\n");
+        ++failed;
+    }
+
+    model = *baseline;
+    model.view = PTC_UI_SETUP;
+    model.setup_options_loaded = model.setup_review_active = model.setup_wizard_completed = true;
+    model.setup_review_selection = 1;
+    snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(PTC_UI_T_SETUP_REVIEW_UNSAVED));
+    capture_stage5_scene(&model, &theme, false);
+    failed += check_action_text((UiRect){0, 0, SCREEN_WIDTH, SCREEN_HEIGHT}, ptc_ui_text(PTC_UI_T_SETUP_REVIEW_TITLE));
+    failed += check_plan_focus(ptc_ui_setup_review_rect(0), false);
+    failed += check_plan_focus(ptc_ui_setup_review_rect(1), true);
+
+    model = *baseline;
+    model.view = PTC_UI_ERROR;
+    snprintf(model.result_type, sizeof(model.result_type), "offline_code");
+    snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(PTC_UI_T_THE_REDEMPTION_WAS_UNSUCCESSFUL_AND_THE_GRANT));
+    snprintf(model.feedback_detail, sizeof(model.feedback_detail), "%s",
+             ptc_ui_text(PTC_UI_T_ENVIRONMENT_DETAILS_ARE_TEMPORARILY_UNAVAILABLE_DIAGNOSTICS_CA));
+    capture_stage5_scene(&model, &theme, false);
+    failed += check_action_text((UiRect){214, 148, 852, 444}, ptc_ui_text(PTC_UI_T_GRANT_CODE_PROCESSING_FAILED));
+
+    model = *baseline;
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SUPPORT;
+    model.recent_events_available = false;
+    model.recent_event_count = 0;
+    model.update_status = PTC_UPDATE_AVAILABLE;
+    snprintf(model.update_version, sizeof(model.update_version), "3.2.0-beta.10");
+    snprintf(model.result_type, sizeof(model.result_type), "status");
+    snprintf(model.result_status, sizeof(model.result_status), "error");
+    capture_stage5_scene(&model, &theme, false);
+    failed += check_action_text((UiRect){842, 176, 384, 452}, ptc_ui_text(PTC_UI_T_RECENT_EVENTS));
+    if (!action_trace_has_text(ptc_ui_text(PTC_UI_T_UPDATE_BADGE)) ||
+        !action_trace_has_text(ptc_ui_text(PTC_UI_T_SUPPORT_EVENTS_UNREAD_BADGE)) ||
+        !action_trace_has_text(ptc_ui_text(PTC_UI_T_REFRESH_FAILED))) {
+        fprintf(stderr, "FAIL S05 update badge or unread events\n");
+        ++failed;
+    }
+    PtcUiRect badge = ptc_ui_update_badge_rect(&model);
+    failed += check_action_text(to_uirect(badge), NULL);
+
+    if (plan_contrast(resolve_color(UI_FOCUS), resolve_color(UI_PAGE)) < 3.0 ||
+        plan_contrast(resolve_color(UI_DANGER), resolve_color(UI_DANGER_SOFT)) < 4.5 ||
+        plan_contrast(resolve_color(UI_WARNING_TEXT), resolve_color(UI_WARNING_SOFT)) < 4.5 ||
+        plan_contrast(resolve_color(UI_SUCCESS), resolve_color(UI_SUCCESS_SOFT)) < 4.5 ||
+        plan_contrast(resolve_color(UI_ON_ACCENT), resolve_color(UI_ACCENT)) < 4.5) {
+        fprintf(stderr, "FAIL I02 stage 5 semantic contrast\n");
+        ++failed;
+    }
+    return failed;
+}
+
+static int check_stage5_scenes(const PtcUiModel *baseline)
+{
+    int failed = check_lan_remote_scenes(baseline);
+    PtcUiLanguagePreference saved = ptc_ui_language_get_resolved();
+    int combinations = 0;
+    for (int lang = PTC_UI_LANGUAGE_SIMPLIFIED; lang <= PTC_UI_LANGUAGE_ENGLISH; ++lang) {
+        ptc_ui_language_set_resolved((PtcUiLanguagePreference)lang);
+        for (int dark = 0; dark < 2; ++dark) {
+            for (int style = 0; style < PTC_UI_THEME_STYLE_COUNT; ++style) {
+                int grant = check_batch5_pages_text(baseline, dark, style);
+                int support = check_batch6_pages_text(baseline, dark, style);
+                int settings = check_batch8_pages_text(baseline, dark, style);
+                int stage = check_stage5_settings_and_support(baseline, dark, style);
+                int errors = grant + support + settings + stage;
+                if (errors) fprintf(stderr, "FAIL stage 5 lang=%d dark=%d style=%d input/grant=%d support=%d settings=%d extra=%d\n",
+                                    lang, dark, style, grant, support, settings, stage);
+                failed += errors;
+                ++combinations;
+            }
+        }
+    }
+    ptc_ui_language_set_resolved(saved);
+    printf("%s stage 5 S01-S05 / I01-I02: %d combinations, %d errors\n",
+           failed ? "FAIL" : "PASS", combinations, failed);
+    return failed;
+}
+
 static int check_action_confirmations(const PtcUiModel *baseline, const char *directory)
 {
     int failed = 0;
@@ -3476,6 +4246,7 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
         for (int dark = 0; dark < 2; ++dark) {
             for (int style = 0; style < PTC_UI_THEME_STYLE_COUNT; ++style) {
                 ptc_ui_theme_set_style((PtcUiThemeStyle)style);
+                failed += check_today_quick_add(baseline, dark, style);
                 failed += check_weekly_page_text(baseline, dark, style);
                 failed += check_batch3_pages_text(baseline, dark, style);
                 failed += check_batch4_pages_text(baseline, dark, style);
@@ -3950,6 +4721,12 @@ int main(int argc, char **argv)
         failed = check_action_confirmations(&model, argc > 3 ? argv[3] : "build/host/ui-regression-previews");
         FT_Done_Face(g_ui.face); free(bytes); return failed;
     }
+    if (strcmp(argv[2], "--check-stage5") == 0) {
+        failed = check_stage5_scenes(&model);
+        FT_Done_Face(g_ui.face);
+        free(bytes);
+        return failed ? 1 : 0;
+    }
     if (strcmp(argv[2], "--check-lan-remote") == 0) {
         failed = check_lan_remote_scenes(&model);
         FT_Done_Face(g_ui.face);
@@ -3965,10 +4742,26 @@ int main(int argc, char **argv)
         free(bytes);
         return failed;
     }
-    if (argc == 3 && strcmp(argv[2], "--check-all-scenes") == 0) {
+    if (argc == 3 && (strcmp(argv[2], "--check-plan") == 0 || strcmp(argv[2], "--check-all-scenes") == 0)) {
+        g_palette = ptc_ui_theme_palette(PTC_UI_RESOLVED_LIGHT);
+        failed |= check_plan_scenes(&model) != 0;
+        if (strcmp(argv[2], "--check-plan") == 0) {
+            FT_Done_Face(g_ui.face);
+            free(bytes);
+            return failed;
+        }
+    }
+    if (argc == 3 && (strcmp(argv[2], "--check-child") == 0 || strcmp(argv[2], "--check-all-scenes") == 0)) {
+        g_palette = ptc_ui_theme_palette(PTC_UI_RESOLVED_LIGHT);
+        failed |= check_child_scenes(&model) != 0;
+        if (strcmp(argv[2], "--check-child") == 0) {
+            FT_Done_Face(g_ui.face);
+            free(bytes);
+            return failed;
+        }
         preview_no_write = true;
         preview_all_styles = true;
-        failed |= check_lan_remote_scenes(&model) != 0;
+        failed |= check_stage5_scenes(&model) != 0;
     }
 
     const char *out_root = preview_no_write ? "" : argv[2];

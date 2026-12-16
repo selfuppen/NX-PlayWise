@@ -59,6 +59,8 @@ void refresh_setup_activation(UiState *ui)
 
 static void enter_parent_area_unlocked(UiState *ui)
 {
+    clear_pending_today_action(ui);
+    ui->model.today_quick_add_option = 0;
     if (!ui) {
         return;
     }
@@ -543,6 +545,7 @@ void handle_setup_input(UiState *ui, u64 down, u64 held)
 static void open_confirm_overlay_internal(UiState *ui, PtcUiOperation operation,
                                          const char *title, const char *body, bool is_danger)
 {
+    clear_pending_today_action(ui);
     ui->quota_recheck_ready = false;
     ui->model.confirm_return_overlay = ui->model.overlay;
     snprintf(ui->model.confirm_return_title, sizeof(ui->model.confirm_return_title), "%s", ui->model.overlay_title);

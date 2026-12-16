@@ -353,13 +353,15 @@ class MainFlow:
 
     def buffer_journey(self) -> None:
         self.page(0)
-        self.action(target="card_1")
-        self.wait_ui(overlay=30)
-        self.action(button="A")  # 15-minute preset.
+        self.wait_ui(today_minutes=180)
         before = self.ids()
+        self.action(target="quick_add_0")
+        self.wait_ui(overlay=3, waiting=False, selected_index=1, today_quick_add_option=0)
         self.confirm()
         self.submitted("add_today_minutes", before)
         self.refresh(today_minutes=195)
+        grants = [read(path) for path in (self.app / "results").glob("*.json") if path.stem not in before]
+        require(sum(row.get("type") == "add_today_minutes" for row in grants) == 1, "expected exactly one +15 grant")
         self.plan(6, overlay=25)
         self.action(button="Right")
         before = self.ids()

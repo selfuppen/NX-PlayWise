@@ -156,6 +156,7 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
     int left_latched = -1;
     int right_latched = -1;
     int plus_samples = 0;
+    int touch_plus_samples = 0;
     bool plus_was_held = false;
     bool plus_keyboard = false;
     bool touch_was_active = false;
@@ -201,7 +202,7 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
             touch_active = touch_was_active = touch_plus_was_held = false;
             ignore_touch_until_release = true;
             left_latched = right_latched = -1;
-            plus_samples = 0;
+            plus_samples = touch_plus_samples = 0;
             plus_was_held = plus_keyboard = false;
         }
 #ifdef PLAYWISE_EDEN
@@ -253,6 +254,10 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
             if (plus_samples >= PIN_KEYBOARD_HOLD_TICKS && !plus_keyboard) {
                 plus_keyboard = true;
                 (void)pin_keyboard_fallback(ui);
+                /* The system keyboard may leave a finger down on the PIN workbench. */
+                ignore_touch_until_release = true;
+                touch_plus_was_held = false;
+                touch_plus_samples = 0;
             }
         } else {
             if (plus_was_held && !plus_keyboard) {
@@ -276,57 +281,52 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
         } else if (touch_active) {
             touch_x = (int)touch.touches[0].x;
             touch_y = (int)touch.touches[0].y;
-            if (ptc_ui_rect_contains(ptc_ui_pin_confirm_rect(), touch_x, touch_y)) {
-                if (!touch_plus_was_held) plus_samples = 0;
-                if (plus_samples < PIN_KEYBOARD_HOLD_TICKS) ++plus_samples;
-                if (plus_samples >= PIN_KEYBOARD_HOLD_TICKS && !plus_keyboard) {
-                    plus_keyboard = true;
-                    (void)pin_keyboard_fallback(ui);
-                }
+            PtcUiRect confirm = ptc_ui_pin_confirm_rect();
+            if ((touch_plus_was_held || !touch_was_active) &&
+                ptc_ui_rect_contains(confirm, touch_x, touch_y)) {
+                if (!touch_plus_was_held) ptc_ui_note_touch(confirm);
                 touch_plus_was_held = true;
+                if (++touch_plus_samples >= PIN_KEYBOARD_HOLD_TICKS) {
+                    (void)pin_keyboard_fallback(ui);
+                    touch_plus_samples = 0;
+                    touch_plus_was_held = false;
+                    ignore_touch_until_release = true;
+                }
             } else {
                 if (touch_plus_was_held) {
-                    /* Sliding away cancels the confirm hold instead of turning
-                     * the later release into an unintended short confirm. */
-                    plus_samples = 0;
-                    plus_keyboard = false;
+                    /* A drag out cancels this gesture, including a later drag back in. */
+                    touch_plus_samples = 0;
                     touch_plus_was_held = false;
                 } else if (!touch_was_active) {
                     PtcUiHit hit = ptc_ui_hit_test(&ui->model, touch_x, touch_y);
                     if (hit.kind == PTC_UI_HIT_PIN_KEY) {
                         ptc_audio_play(PTC_SE_KEYSTROKE);
                         ptc_ui_pin_append(&ui->model, hit.index);
+                        ptc_ui_note_touch(ptc_ui_pin_key_rect(hit.index));
                     } else if (hit.kind == PTC_UI_HIT_PIN_BACKSPACE) {
                         ptc_audio_play(PTC_SE_KEYSTROKE);
                         ptc_ui_pin_backspace(&ui->model);
-                    } else if (hit.kind == PTC_UI_HIT_PIN_CONFIRM) {
-                        if (ptc_ui_pin_validate(&ui->model)) {
-                            ptc_audio_play(PTC_SE_CONFIRM);
-                            snprintf(out, out_size, "%s", ui->model.pin_text);
-                            ptc_ui_pin_finish(&ui->model);
-                            return true;
-                        } else {
-                            ptc_audio_play(PTC_SE_ERROR);
-                        }
                     } else if (hit.kind == PTC_UI_HIT_PIN_CANCEL) {
                         ptc_audio_play(PTC_SE_CANCEL);
                         ptc_ui_pin_finish(&ui->model);
                         return false;
                     } else if (hit.kind == PTC_UI_HIT_PIN_KEYBOARD) {
+                        ptc_ui_note_touch(ptc_ui_pin_keyboard_rect());
                         ptc_audio_play(PTC_SE_POPUP);
                         (void)pin_keyboard_fallback(ui);
+                        ignore_touch_until_release = true;
                     }
                 }
             }
         } else if (touch_plus_was_held) {
-            if (!plus_keyboard && ptc_ui_pin_validate(&ui->model)) {
+            if (ptc_ui_pin_validate(&ui->model)) {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 snprintf(out, out_size, "%s", ui->model.pin_text);
                 ptc_ui_pin_finish(&ui->model);
                 return true;
             }
-            plus_samples = 0;
-            plus_keyboard = false;
+            ptc_audio_play(PTC_SE_ERROR);
+            touch_plus_samples = 0;
             touch_plus_was_held = false;
         }
         if (touch_allowed) touch_was_active = touch_active;

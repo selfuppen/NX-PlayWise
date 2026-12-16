@@ -39,7 +39,7 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
     const char *sub = model->disable_flag_present ? (ptc_ui_text(PTC_UI_T_CONTROL_DISABLED_PLAN_READ_ONLY)) :
         (model->waiting ? (ptc_ui_text(PTC_UI_T_SAVING_PLEASE_WAIT)) :
          (model->overlay == PTC_UI_OVERLAY_MINUTE_EDITOR ? (ptc_ui_text(PTC_UI_T_PRESS_TO_FINISH_THEN_SAVE)) :
-          (requires_hold ? (fresh ? (ptc_ui_text(PTC_UI_T_QUOTA_WILL_EXHAUST_HOLD_A_TO_CONFIRM))
+          (requires_hold ? (projection.state != PTC_UI_PLAN_IMPACT_UNKNOWN ? (ptc_ui_text(PTC_UI_T_QUOTA_WILL_EXHAUST_HOLD_A_TO_CONFIRM))
                                   : (ptc_ui_text(PTC_UI_T_STATUS_PENDING_HOLD_A_TO_CONFIRM))) :
            (dirty ? (ptc_ui_text(PTC_UI_T_PRESS_TO_SAVE_AND_APPLY_TO_CONSOLE))
                   : (ptc_ui_text(PTC_UI_T_SYNCHRONIZED_WITH_CONSOLE_POLICY))))));
@@ -59,7 +59,7 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
     } else if (model->overlay == PTC_UI_OVERLAY_MINUTE_EDITOR) {
         state_message = ptc_ui_text(PTC_UI_T_COMPLETE_MINUTE_INPUT_BEFORE_SAVING);
         state_color = UI_WARNING; state_background = UI_WARNING_SOFT;
-    } else if (!fresh && projection.quota_changes_today) {
+    } else if (projection.state == PTC_UI_PLAN_IMPACT_UNKNOWN) {
         state_message = requires_hold ? (ptc_ui_text(PTC_UI_T_STATUS_UNCONFIRMED_HOLD_A_TO_CONFIRM_TODAY)) :
             (ptc_ui_text(PTC_UI_T_STATUS_UNCONFIRMED_WILL_RECHECK_IMPACT_UPON_SAVING));
         state_color = UI_WARNING; state_background = UI_WARNING_SOFT;
@@ -182,9 +182,12 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
         return;
     }
 
-    draw_text(pixels, stride, panel.x + 20, panel.y + 34, title, 19,
+    char header[192];
+    fit_text(header, sizeof(header), title, 19, panel.width - 40);
+    draw_text(pixels, stride, panel.x + 20, panel.y + 34, header, 19,
               dirty ? (requires_hold ? UI_DANGER : UI_WARNING) : UI_SUCCESS);
-    draw_text(pixels, stride, panel.x + 20, panel.y + 58, sub, 13,
+    fit_text(header, sizeof(header), sub, 13, panel.width - 40);
+    draw_text(pixels, stride, panel.x + 20, panel.y + 58, header, 13,
               requires_hold ? UI_DANGER : UI_RGB(UI_BLENDED(text_secondary)));
 
     UiRect result = {panel.x + 20, panel.y + 74, panel.width - 40, 96};
@@ -195,6 +198,18 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
 
     if (projection.state == PTC_UI_PLAN_IMPACT_NO_TODAY_CHANGE) {
         ptc_ui_format_plan_impact(model, kind, ptc_ui_render_now(), impact, sizeof(impact));
+        if (kind == PTC_UI_PLAN_WEEKLY && fresh && !projection.source_changes_today) {
+            /* Name the edited weekdays when today's weekly baseline did not change. */
+            if (!ptc_ui_weekly_today_changed(model)) {
+                size_t used = 0;
+                for (int slot = 0; slot < 7; ++slot) {
+                    int day = ptc_ui_weekday_for_display_slot(slot);
+                    if (!ptc_ui_day_rule_effectively_changed(model->current_week[day], model->draft_week[day])) continue;
+                    snprintf(impact + used, sizeof(impact) - used, "%s%s", used ? " / " : "", ptc_ui_weekday_label(day));
+                    used = strlen(impact);
+                }
+            }
+        }
         draw_status_symbol(pixels, stride, result.x + 24, result.y + 48, UI_MUTED, 1);
         draw_text(pixels, stride, result.x + 44, result.y + 30, ptc_ui_text(PTC_UI_T_TODAY_S_QUOTA_UNCHANGED), 16, UI_INK);
         draw_wrapped_text(pixels, stride, result.x + 44, result.y + 54, impact,
@@ -285,7 +300,7 @@ void draw_plan_impact(uint32_t *pixels, uint32_t stride, const PtcUiModel *model
         snprintf(mix_txt, sizeof(mix_txt), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_MIX_FMT), limited_days, unlimited_days);
         int mw = measure_text(mix_txt, 11);
         fit_text(fitted_stat, sizeof(fitted_stat), ptc_ui_text(PTC_UI_T_WEEKLY_SUMMARY_TITLE), 12,
-                 stats_box.width - 24 - mw - 10);
+                 ui_leading_width(stats_box.width - 24, mw, 10));
         draw_text_bold(pixels, stride, stats_box.x + 12, stats_box.y + 21, fitted_stat, 12, UI_INK);
         draw_text_bold(pixels, stride, stats_box.x + stats_box.width - 12 - mw, stats_box.y + 21, mix_txt, 11,
                        unlimited_days == 7 ? UI_SUCCESS : UI_ACCENT);
@@ -398,13 +413,21 @@ void draw_plan_impact_compact(uint32_t *pixels, uint32_t stride, const PtcUiMode
     }
 }
 
+static void draw_plan_button(uint32_t *pixels, uint32_t stride, PtcUiRect rect, const char *label,
+                               uint32_t bg, uint32_t fg, bool focused, bool disabled)
+{
+    draw_candidate_button(pixels, stride, rect, label, bg, fg, focused, disabled);
+    if (focused && disabled) draw_focus_ring(pixels, stride, to_uirect(rect), 12);
+}
+
 static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     char text[192], fitted[192], saved[64], draft_str[64];
     uint8_t weekday = ptc_weekday_from_day_index(model->day_index);
     bool disabled = model->disable_flag_present || model->waiting;
     int selected_day = model->editor_index >= 0 && model->editor_index < 7 ? model->editor_index : 0;
-    bool focus_active = !model->parent_footer_focused;
+    bool focus_active = !model->parent_footer_focused && !model->header_language_focused &&
+        model->overlay == PTC_UI_OVERLAY_NONE;
 
     /* 1. 7-Day Horizontal Strip (Y=176..328, aligned flush with right impact card) */
     for (int slot = 0; slot < 7; ++slot) {
@@ -416,22 +439,16 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         bool limited = model->draft_week[day].mode == PTC_RULE_MODE_LIMIT;
         UiRect card = to_uirect(ptc_ui_weekly_day_rect(slot));
 
-        if (!card_focused) draw_card_shadow(pixels, stride, card, 14);
-        fill_round_rect(pixels, stride, card, 14,
-                        card_focused ? UI_ACCENT_SOFT : (!limited ? UI_SUCCESS_SOFT : UI_SURFACE));
-        if (card_focused) {
-            draw_focus_ring(pixels, stride, card, 14);
-        } else if (selected) {
-            draw_rect_outline(pixels, stride, card, 14, 2, UI_ACCENT);
-        } else {
-            draw_rect_outline(pixels, stride, card, 14, 1, !limited ? UI_SUCCESS_BORDER : UI_BORDER);
-        }
+        draw_control_surface(pixels, stride, card, 14,
+            card_focused ? UI_ACCENT_SOFT : (limited ? UI_SURFACE : UI_SUCCESS_SOFT),
+            limited ? UI_BORDER : UI_SUCCESS_BORDER, card_focused, false);
+        if (selected && !card_focused) draw_rect_outline(pixels, stride, card, 14, 2, UI_ACCENT);
 
         if (changed) {
-            fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 13, card.y + 9, 6, 6}, 3, UI_WARNING);
+            fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 16, card.y + 8, 8, 8}, 4, UI_WARNING);
         }
 
-        fit_text(fitted, sizeof(fitted), ptc_ui_weekday_label((unsigned)day), 17, card.width - 14);
+        fit_text(fitted, sizeof(fitted), ptc_ui_weekday_label((unsigned)day), 17, card.width - (changed ? 36 : 14));
         draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 10, card.width - 12, 24},
                          fitted, 17, selected ? UI_ACCENT : (limited ? UI_INK : UI_SUCCESS));
 
@@ -444,7 +461,7 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         else snprintf(text, sizeof(text), "%s", ptc_ui_text(PTC_UI_T_NO_LIMIT));
         fit_text(fitted, sizeof(fitted), text, limited ? 28 : 16, card.width - 12);
         draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 58, card.width - 12, 36},
-                         fitted, limited ? 28 : 16, disabled ? UI_DISABLED : (limited ? UI_ACCENT : UI_SUCCESS));
+                         fitted, limited ? 28 : 16, limited ? UI_ACCENT : UI_SUCCESS);
 
         if (limited) {
             draw_text_center(pixels, stride, (UiRect){card.x + 6, card.y + 96, card.width - 12, 18},
@@ -453,7 +470,7 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
         if (is_today) {
             UiRect tpill = {card.x + 12, card.y + card.height - 26, card.width - 24, 18};
-            fill_round_rect(pixels, stride, tpill, 9, limited ? UI_ACCENT : UI_SUCCESS);
+            fill_round_rect(pixels, stride, tpill, 9, UI_ACCENT);
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_TODAY_4), 10, tpill.width - 6);
             draw_text_center(pixels, stride, tpill, fitted, 10, UI_ON_ACCENT);
         } else {
@@ -484,16 +501,19 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
     /* Editor Header Row: Editing Day + Saved/Draft Pill + Bulk Button */
     UiRect bulk_btn = to_uirect(ptc_ui_weekly_bulk_rect());
-    snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_EDITING_DAY_FMT), ptc_ui_weekday_label((unsigned)selected_day));
-    int title_max = bulk_btn.x - (editor.x + 20) - 12;
-    fit_text(fitted, sizeof(fitted), text, 19, title_max);
-    draw_text_bold(pixels, stride, editor.x + 20, editor.y + 37, fitted, 19, UI_INK);
-    int pill_x = editor.x + 20 + measure_text(fitted, 19) + 12;
     if (day_changed) {
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_DIFF_PILL_FMT), saved, draft_str);
     } else {
         snprintf(text, sizeof(text), "%s: %s", ptc_ui_text(PTC_UI_T_SAVED), saved);
     }
+    char heading[96];
+    snprintf(heading, sizeof(heading), ptc_ui_text(PTC_UI_T_WEEKLY_EDITING_DAY_FMT),
+             ptc_ui_weekday_label((unsigned)selected_day));
+    int header_width = ui_leading_width(editor.width - 20, editor.x + editor.width - bulk_btn.x, 12);
+    int title_max = ui_leading_width(header_width, measure_text(text, 12) + 20, 12);
+    fit_text(fitted, sizeof(fitted), heading, 19, title_max);
+    draw_text_bold(pixels, stride, editor.x + 20, editor.y + 37, fitted, 19, UI_INK);
+    int pill_x = editor.x + 20 + measure_text(fitted, 19) + 12;
     int max_pill_w = bulk_btn.x - pill_x - 12;
     if (max_pill_w > 72) {
         fit_text(fitted, sizeof(fitted), text, 12, max_pill_w - 18);
@@ -504,17 +524,18 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         draw_rect_outline(pixels, stride, dpill, 13, 1, day_changed ? UI_WARNING_BORDER : UI_BORDER);
         draw_text_center(pixels, stride, dpill, fitted, 12, day_changed ? UI_WARNING_TEXT : UI_MUTED);
     }
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_bulk_rect(), ptc_ui_text(PTC_UI_T_BATCH_SETUP),
+    draw_plan_button(pixels, stride, ptc_ui_weekly_bulk_rect(), ptc_ui_text(PTC_UI_T_BATCH_SETUP),
                           UI_PAGE, UI_ACCENT, focus_active && model->selected_index == 2, disabled);
     draw_line(pixels, stride, editor.x + 20, editor.y + 58, editor.x + editor.width - 20, editor.y + 58, 1, UI_BORDER);
 
     /* Row 1: Segmented Quota Mode (Limit | Unlimited) */
     UiRect mode_track = to_uirect(ptc_ui_weekly_page_mode_rect());
     bool mode_focused = focus_active && model->selected_index == 1;
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_MODE_LABEL), 16, mode_track.x - (editor.x + 20) - 96);
+    const char *xhint = ptc_ui_text(PTC_UI_T_X_TOGGLE_MODE);
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_WEEKLY_MODE_LABEL), 16,
+             ui_leading_width(mode_track.x - editor.x - 32, measure_text(xhint, 12), 12));
     draw_text_bold(pixels, stride, editor.x + 20, mode_track.y + 25, fitted, 16, mode_focused ? UI_ACCENT : UI_INK);
     {
-        const char *xhint = ptc_ui_text(PTC_UI_T_X_TOGGLE_MODE);
         int hx = editor.x + 20 + measure_text(fitted, 16) + 12;
         int hw = mode_track.x - hx - 12;
         if (hw > 56) {
@@ -522,19 +543,17 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
             draw_text(pixels, stride, hx, mode_track.y + 24, fitted, 12, UI_MUTED);
         }
     }
-    fill_round_rect(pixels, stride, mode_track, 10, UI_PAGE);
-    if (mode_focused) draw_focus_ring(pixels, stride, mode_track, 10);
-    else draw_rect_outline(pixels, stride, mode_track, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, mode_track, 10, UI_PAGE, UI_BORDER, mode_focused, disabled);
     for (int s = 0; s < 2; ++s) {
         UiRect seg = to_uirect(ptc_ui_weekly_page_mode_segment_rect(s));
         bool seg_on = (s == 0) ? limited : !limited;
         if (seg_on) {
-            fill_round_rect(pixels, stride, seg, 7, disabled ? UI_MUTED : (s == 0 ? UI_ACCENT : UI_SUCCESS));
+            fill_round_rect(pixels, stride, seg, 7, disabled ? UI_PAGE : ui_control_fill(seg, UI_ACCENT, false));
         }
         fit_text(fitted, sizeof(fitted), ptc_ui_text(s == 0 ? PTC_UI_T_LIMIT : PTC_UI_T_BASIS_UNLIMITED),
                  13, seg.width - 10);
         draw_text_center(pixels, stride, seg, fitted, 13,
-                         disabled ? UI_DISABLED : (seg_on ? UI_ON_ACCENT : UI_MUTED));
+                         seg_on ? (disabled ? UI_INK : UI_ON_ACCENT) : UI_MUTED);
     }
 
     /* Row 2: Daily Quota Stepper (-15 / Value / +15) */
@@ -545,17 +564,17 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
                    (focus_active && (model->selected_index == 5 || model->selected_index == 11 || model->selected_index == 12))
                        ? UI_ACCENT : UI_INK);
     uint16_t cur_min = model->draft_week[selected_day].minutes;
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_step_rect(0), "-15", UI_PAGE, UI_ACCENT,
+    draw_plan_button(pixels, stride, ptc_ui_weekly_step_rect(0), "-15", UI_PAGE, UI_ACCENT,
                           focus_active && model->selected_index == 11, disabled || !limited || cur_min <= 1u);
     if (limited) {
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_FINE_TUNE_FMT), (unsigned)cur_min);
     } else {
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_WEEKLY_UNLIMITED_KEEP_FMT), (unsigned)cur_min);
     }
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_page_minutes_rect(), text,
+    draw_plan_button(pixels, stride, ptc_ui_weekly_page_minutes_rect(), text,
                           limited ? UI_ACCENT_SOFT : UI_RAISED, limited ? UI_ACCENT : UI_MUTED,
                           focus_active && model->selected_index == 5, disabled || !limited);
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_step_rect(1), "+15", UI_PAGE, UI_ACCENT,
+    draw_plan_button(pixels, stride, ptc_ui_weekly_step_rect(1), "+15", UI_PAGE, UI_ACCENT,
                           focus_active && model->selected_index == 12, disabled || !limited || cur_min >= 1440u);
 
     /* Row 3: 5 Quick Duration Presets (30 / 60 / 90 / 120 / 180 min) */
@@ -565,10 +584,9 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         bool active = limited && cur_min == preset;
         bool p_focused = focus_active && model->selected_index == 6 + p;
         snprintf(text, sizeof(text), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)preset);
-        fill_round_rect(pixels, stride, chip, 10,
-                        disabled ? UI_RAISED : (active ? UI_ACCENT : (p_focused ? UI_ACCENT_SOFT : UI_RAISED)));
-        if (p_focused) draw_focus_ring(pixels, stride, chip, 10);
-        else draw_rect_outline(pixels, stride, chip, 10, 1, active ? UI_ACCENT : UI_BORDER);
+        draw_control_surface(pixels, stride, chip, 10,
+            active ? UI_ACCENT : (p_focused ? UI_ACCENT_SOFT : UI_RAISED),
+            active ? UI_ACCENT : UI_BORDER, p_focused, disabled);
         fit_text(fitted, sizeof(fitted), text, 14, chip.width - 12);
         draw_text_center(pixels, stride, chip, fitted, 14,
                          disabled ? UI_DISABLED : (active ? UI_ON_ACCENT : (p_focused ? UI_ACCENT : UI_INK)));
@@ -580,10 +598,10 @@ static void draw_weekly_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
     /* 3. Right Column: Impact & Weekly Overview Card + Discard / Save */
     draw_plan_impact(pixels, stride, model, PTC_UI_PLAN_WEEKLY, model->weekly_dirty, (UiRect){838, 176, 388, 376});
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_discard_rect(), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_weekly_discard_rect(), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
                           UI_PAGE, UI_INK, focus_active && model->selected_index == 3, !model->weekly_dirty || model->waiting);
     bool hold = model->weekly_dirty && ptc_ui_plan_save_requires_hold(model, PTC_UI_PLAN_WEEKLY, ptc_ui_render_now());
-    draw_candidate_button(pixels, stride, ptc_ui_weekly_save_rect(), ptc_ui_text(model->disable_flag_present ? PTC_UI_T_READ_ONLY :
+    draw_plan_button(pixels, stride, ptc_ui_weekly_save_rect(), ptc_ui_text(model->disable_flag_present ? PTC_UI_T_READ_ONLY :
                           model->waiting ? PTC_UI_T_SAVING_2 : model->weekly_dirty ? (hold ? PTC_UI_T_SAVE_CONFIRM : PTC_UI_T_SAVE_DRAFT_2) : PTC_UI_T_SAVED),
                           hold ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT, focus_active && model->selected_index == 4, disabled || !model->weekly_dirty);
 }
@@ -596,15 +614,13 @@ static void draw_holiday_page(uint32_t *pixels, uint32_t stride, const PtcUiMode
     const char *descriptions[] = {ptc_ui_text(PTC_UI_T_VACATION_DATES_FOR_MAJOR_STATUTORY_HOLIDAYS),
                                   ptc_ui_text(PTC_UI_T_THE_MAKE_UP_DATE_DUE_TO_HOLIDAYS)};
     char line[160], fitted[160], minutes_str[64];
-    bool disabled = model->disable_flag_present;
+    bool disabled = model->disable_flag_present || model->waiting;
     bool enabled = model->draft_holiday_enabled;
     bool top_selected = model->selected_index == 0 && !model->parent_footer_focused;
 
     /* ================= Left Column: Master Switch + Calendar Preview + Priority ================= */
-    if (!top_selected) draw_card_shadow(pixels, stride, top_card, 14);
-    fill_round_rect(pixels, stride, top_card, 14, disabled ? UI_RAISED : (top_selected ? UI_ACCENT_SOFT : UI_SURFACE));
-    if (top_selected) draw_focus_ring(pixels, stride, top_card, 14);
-    else draw_rect_outline(pixels, stride, top_card, 14, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, top_card, 14, disabled ? UI_RAISED : (top_selected ? UI_ACCENT_SOFT : UI_SURFACE),
+                         UI_BORDER, top_selected, disabled);
 
     UiRect enable_rect = to_uirect(ptc_ui_holiday_enable_rect());
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAY_RULES), 19,
@@ -694,9 +710,8 @@ static void draw_holiday_page(uint32_t *pixels, uint32_t stride, const PtcUiMode
     /* Calendar Manager CTA Button inside bottom of Left Calendar Card */
     UiRect manage_btn = to_uirect(ptc_ui_holiday_manage_rect());
     bool manage_focused = (model->selected_index == 6 && !model->parent_footer_focused);
-    fill_round_rect(pixels, stride, manage_btn, 10, manage_focused ? UI_ACCENT_SOFT : UI_PAGE);
-    if (manage_focused) draw_focus_ring(pixels, stride, manage_btn, 10);
-    else draw_rect_outline(pixels, stride, manage_btn, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, manage_btn, 10, manage_focused ? UI_ACCENT_SOFT : UI_PAGE,
+                         UI_BORDER, manage_focused, model->waiting);
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_HOLIDAY_SCHEDULE_AND_CALENDAR), 15,
              manage_btn.width - 54);
     draw_text_bold(pixels, stride, manage_btn.x + 14, manage_btn.y + 30, fitted, 15,
@@ -734,9 +749,8 @@ static void draw_holiday_page(uint32_t *pixels, uint32_t stride, const PtcUiMode
         bool selected = model->selected_index == index + 1 && !model->parent_footer_focused;
         bool limited = rule.mode == PTC_RULE_MODE_LIMIT;
 
-        fill_round_rect(pixels, stride, row, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
-        if (selected) draw_focus_ring(pixels, stride, row, 12);
-        else draw_rect_outline(pixels, stride, row, 12, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, row, 12, selected ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, selected, disabled);
 
         int text_max = mode.x - (row.x + 16) - 12;
         fit_text(fitted, sizeof(fitted), titles[index], 18, text_max);
@@ -785,12 +799,12 @@ static void draw_holiday_page(uint32_t *pixels, uint32_t stride, const PtcUiMode
     /* Right Bottom: Shortcut hint + Discard + Save */
     fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_A_CLICK_TO_EDIT_QUOTA), 13, 250);
     draw_text(pixels, stride, 470, 615, fitted, 13, UI_MUTED);
-    draw_candidate_button(pixels, stride, ptc_ui_holiday_card_rect(4), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_holiday_card_rect(4), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
                           UI_PAGE, UI_INK, model->selected_index == 4 && !model->parent_footer_focused,
                           !model->holiday_dirty || model->waiting);
     bool holiday_hold = model->holiday_dirty && ptc_ui_plan_save_requires_hold(model, PTC_UI_PLAN_HOLIDAY, ptc_ui_render_now());
-    draw_candidate_button(pixels, stride, ptc_ui_holiday_card_rect(5),
-                          disabled ? ptc_ui_text(PTC_UI_T_READ_ONLY) : (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
+    draw_plan_button(pixels, stride, ptc_ui_holiday_card_rect(5),
+                          model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) : (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
                           (model->holiday_dirty ? (holiday_hold ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_SAVE_DRAFT_2)) : ptc_ui_text(PTC_UI_T_SAVED))),
                           holiday_hold ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT,
                           model->selected_index == 5 && !model->parent_footer_focused,
@@ -868,16 +882,12 @@ static void draw_bedtime_master_card(uint32_t *pixels, uint32_t stride, const Pt
     bool switch_dirty = draft->enabled != model->bedtime_policy.enabled;
     char fitted[96];
 
-    if (!master_focused) draw_card_shadow(pixels, stride, master_card, 14);
-    fill_round_rect(pixels, stride, master_card, 14, master_focused ? UI_NIGHT_SOFT : UI_RGB(UI_BLENDED(surface)));
-    if (master_focused) {
-        draw_focus_ring(pixels, stride, master_card, 14);
-    } else if (bedtime_enforcing) {
+    draw_control_surface(pixels, stride, master_card, 14, master_focused ? UI_NIGHT_SOFT : UI_SURFACE,
+                         UI_BORDER, master_focused, model->disable_flag_present || model->waiting);
+    if (!master_focused && bedtime_enforcing) {
         int phase = get_breathing_phase();
         draw_rect_outline(pixels, stride, master_card, 14, 2,
                           UI_RGB(ui_mix_rgb(UI_BLENDED(danger), 0xFF9A8A, phase * 4)));
-    } else {
-        draw_rect_outline(pixels, stride, master_card, 14, 1, UI_BORDER);
     }
 
     fill_round_rect(pixels, stride, (UiRect){master_card.x + 6, master_card.y + 10, 4, 28}, 2, UI_NIGHT);
@@ -908,10 +918,10 @@ static void draw_bedtime_manage_buttons(uint32_t *pixels, uint32_t stride, const
         ((model->bedtime_active && model->bedtime_window_instance_id != 0) ||
          model->bedtime_next_available);
     bool can_restore = fresh && ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_manage_rect(0),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_manage_rect(0),
         ptc_ui_text(PTC_UI_T_Y_SKIP_ONCE), UI_PAGE, UI_ACCENT, false,
         !can_skip || model->waiting || model->disable_flag_present);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_manage_rect(1),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_manage_rect(1),
         ptc_ui_text(PTC_UI_T_X_RESTORE_ONCE), UI_PAGE, can_restore ? UI_DANGER : UI_INK, false,
         !can_restore || model->waiting || model->disable_flag_present);
 }
@@ -1084,14 +1094,10 @@ static void draw_bedtime_weekly_section(uint32_t *pixels, uint32_t stride, const
 
         uint32_t bg = is_active_day ? UI_DANGER_SOFT :
             (is_selected_day ? UI_NIGHT_SOFT : UI_SURFACE);
-        if (!is_focused) draw_card_shadow(pixels, stride, card, 12);
-        fill_round_rect(pixels, stride, card, 12, bg);
-        if (is_focused) {
-            draw_focus_ring(pixels, stride, card, 12);
-        } else if (is_selected_day) {
+        draw_control_surface(pixels, stride, card, 12, bg, is_active_day ? UI_DANGER : UI_BORDER,
+                             is_focused, false);
+        if (!is_focused && is_selected_day) {
             draw_rect_outline(pixels, stride, card, 12, 2, is_active_day ? UI_DANGER : UI_NIGHT);
-        } else {
-            draw_rect_outline(pixels, stride, card, 12, 1, is_active_day ? UI_DANGER : UI_BORDER);
         }
         if (changed) fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 12, card.y + 8, 5, 5}, 2, UI_WARNING);
 
@@ -1150,13 +1156,13 @@ static void draw_bedtime_weekly_section(uint32_t *pixels, uint32_t stride, const
     draw_text(pixels, stride, editor.x + 16, editor.y + 49, fitted, 12, win->enabled ? UI_NIGHT : UI_MUTED);
 
     /* Field 11: Day On/Off Toggle + Field 7/8: Copy to Weekdays / Weekends */
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 11),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 11),
         win->enabled ? ptc_ui_text(PTC_UI_T_BEDTIME_DAY_ON) : ptc_ui_text(PTC_UI_T_BEDTIME_DAY_OFF),
         win->enabled ? UI_SUCCESS_SOFT : UI_RAISED, win->enabled ? UI_SUCCESS : UI_MUTED,
         focus_active && model->selected_index == 11, model->disable_flag_present);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 7), ptc_ui_text(PTC_UI_T_COPY_TO_WEEKDAYS),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 7), ptc_ui_text(PTC_UI_T_COPY_TO_WEEKDAYS),
         UI_PAGE, UI_NIGHT, focus_active && model->selected_index == 7, model->disable_flag_present);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 8), ptc_ui_text(PTC_UI_T_COPY_TO_WEEKENDS),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 8), ptc_ui_text(PTC_UI_T_COPY_TO_WEEKENDS),
         UI_PAGE, UI_NIGHT, focus_active && model->selected_index == 8, model->disable_flag_present);
 
     /* 24-Hour Overnight Timeline Bar + Ticks */
@@ -1200,9 +1206,9 @@ static void draw_bedtime_weekly_section(uint32_t *pixels, uint32_t stride, const
     draw_bedtime_preset_chip_row(pixels, stride, win, !model->disable_flag_present, preset_rects, preset_focus);
 
     /* Right-column Bottom Actions: Discard (9) & Save (10) */
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 9), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 9), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
         UI_PAGE, UI_INK, focus_active && model->selected_index == 9, !model->bedtime_dirty || model->waiting);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 10),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(0, 10),
         model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
         (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
          (model->bedtime_dirty ? (bedtime_save_danger ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_SAVE_PAGE))
@@ -1330,14 +1336,14 @@ static void draw_bedtime_calendar_section(uint32_t *pixels, uint32_t stride, con
     draw_wrapped_text(pixels, stride, text_x, cal_guide.y + 44, ptc_ui_text(draft->enabled ?
         PTC_UI_T_CALENDAR_BEDTIME_PRIORITY : PTC_UI_T_SETTINGS_ARE_SAVED_PRESS_OR_TURN_ON),
         12, text_width, 16, 2, UI_MUTED);
-    draw_candidate_button(pixels, stride, manage, ptc_ui_text(PTC_UI_T_CALENDAR_BEDTIME_MANAGE),
+    draw_plan_button(pixels, stride, manage, ptc_ui_text(PTC_UI_T_CALENDAR_BEDTIME_MANAGE),
         UI_ACCENT_SOFT, UI_ACCENT,
         focus_active && model->selected_index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD, model->waiting);
 
     /* Right-column Bottom Actions: Discard (3) & Save (4) */
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(1, 3), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(1, 3), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
         UI_PAGE, UI_INK, focus_active && model->selected_index == 3, !model->bedtime_dirty || model->waiting);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(1, 4),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(1, 4),
         model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
         (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
          (model->bedtime_dirty ? (bedtime_save_danger ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_SAVE_PAGE))
@@ -1369,9 +1375,8 @@ static void draw_bedtime_scheduled_section(uint32_t *pixels, uint32_t stride, co
     /* Field 0: Switch row */
     UiRect row0 = to_uirect(ptc_ui_bedtime_field_rect(2, 0));
     bool f0 = focus_active && model->selected_index == 0;
-    fill_round_rect(pixels, stride, row0, 10, f0 ? UI_NIGHT_SOFT : UI_RAISED);
-    if (f0) draw_focus_ring(pixels, stride, row0, 10);
-    else draw_rect_outline(pixels, stride, row0, 10, 1, UI_BORDER);
+    draw_control_surface(pixels, stride, row0, 10, f0 ? UI_NIGHT_SOFT : UI_RAISED,
+                         UI_BORDER, f0, model->disable_flag_present || model->waiting);
     UiRect sched_toggle = {row0.x + row0.width - 70, row0.y + (row0.height - 28) / 2, 56, 28};
     const char *st = !draft->enabled
         ? (scheduled->present ? ptc_ui_text(PTC_UI_T_ON_INACTIVE_2) : ptc_ui_text(PTC_UI_T_OFF))
@@ -1408,13 +1413,12 @@ static void draw_bedtime_scheduled_section(uint32_t *pixels, uint32_t stride, co
     for (int f = 0; f < 2; ++f) {
         UiRect cell = to_uirect(ptc_ui_bedtime_field_rect(2, 1 + f));
         bool focused = focus_active && model->selected_index == 1 + f;
-        fill_round_rect(pixels, stride, cell, 9, focused ? UI_NIGHT_SOFT : UI_RAISED);
-        if (focused) draw_focus_ring(pixels, stride, cell, 9);
-        else draw_rect_outline(pixels, stride, cell, 9, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, cell, 9, focused ? UI_NIGHT_SOFT : UI_RAISED,
+                             UI_BORDER, focused, model->disable_flag_present || model->waiting);
         const char *lbl = ptc_ui_text(f == 0 ? PTC_UI_T_START_DATE : PTC_UI_T_NUMBER_OF_DAYS_TO_LAST);
         const char *hint = "A | ZL/ZR +-7d";
         int hw = measure_text(hint, 11);
-        fit_text(fitted, sizeof(fitted), lbl, 12, cell.width - hw - 32);
+        fit_text(fitted, sizeof(fitted), lbl, 12, ui_leading_width(cell.width - 24, hw, 8));
         draw_text(pixels, stride, cell.x + 14, cell.y + 20, fitted, 12, UI_MUTED);
         draw_text(pixels, stride, cell.x + cell.width - 14 - hw, cell.y + 20, hint, 11, UI_MUTED);
         if (f == 0) {
@@ -1489,9 +1493,9 @@ static void draw_bedtime_scheduled_section(uint32_t *pixels, uint32_t stride, co
     }
 
     /* Right-column Bottom Actions: Discard (4) & Save (5) */
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(2, 4), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(2, 4), ptc_ui_text(PTC_UI_T_ZL_DISCARD),
         UI_PAGE, UI_INK, focus_active && model->selected_index == 4, !model->bedtime_dirty || model->waiting);
-    draw_candidate_button(pixels, stride, ptc_ui_bedtime_field_rect(2, 5),
+    draw_plan_button(pixels, stride, ptc_ui_bedtime_field_rect(2, 5),
         model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
         (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
          (model->bedtime_dirty ? (bedtime_save_danger ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_SAVE_PAGE))
@@ -1520,16 +1524,12 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
     {
         UiRect master_card = to_uirect(ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_ENABLE));
         bool focused = focus_active && model->selected_index == PTC_UI_SCHOOL_ENABLE;
-        if (!focused) draw_card_shadow(pixels, stride, master_card, 14);
-        fill_round_rect(pixels, stride, master_card, 14, focused ? UI_ACCENT_SOFT : UI_SURFACE);
-        if (focused) {
-            draw_focus_ring(pixels, stride, master_card, 14);
-        } else if (school_enforcing) {
+        draw_control_surface(pixels, stride, master_card, 14, focused ? UI_ACCENT_SOFT : UI_SURFACE,
+                             UI_BORDER, focused, model->disable_flag_present || model->waiting);
+        if (!focused && school_enforcing) {
             int phase = get_breathing_phase();
             draw_rect_outline(pixels, stride, master_card, 14, 2,
                               UI_RGB(ui_mix_rgb(UI_BLENDED(danger), 0xFF9A8A, phase * 4)));
-        } else {
-            draw_rect_outline(pixels, stride, master_card, 14, 1, UI_BORDER);
         }
 
         fill_round_rect(pixels, stride, (UiRect){master_card.x + 6, master_card.y + 10, 4, 28}, 2, UI_ACCENT);
@@ -1574,16 +1574,12 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
             (is_active_day ? UI_DANGER_SOFT :
              (is_copy_target ? UI_SUCCESS_SOFT :
               (is_selected ? UI_ACCENT_SOFT : UI_SURFACE)));
-        if (!is_focused && !model->school_edit_date) draw_card_shadow(pixels, stride, card, 12);
-        fill_round_rect(pixels, stride, card, 12, bg);
-        if (is_focused) {
-            draw_focus_ring(pixels, stride, card, 12);
-        } else if (is_copy_target) {
+        draw_control_surface(pixels, stride, card, 12, bg, is_active_day ? UI_DANGER : UI_BORDER,
+                             is_focused, false);
+        if (!is_focused && is_copy_target) {
             draw_rect_outline(pixels, stride, card, 12, 2, UI_SUCCESS);
-        } else if (is_selected) {
+        } else if (!is_focused && is_selected) {
             draw_rect_outline(pixels, stride, card, 12, 2, is_active_day ? UI_DANGER : UI_ACCENT);
-        } else {
-            draw_rect_outline(pixels, stride, card, 12, 1, is_active_day ? UI_DANGER : UI_BORDER);
         }
         if (changed) {
             fill_round_rect(pixels, stride, (UiRect){card.x + card.width - 12, card.y + 8, 5, 5}, 2, UI_WARNING);
@@ -1645,12 +1641,12 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         draw_text_bold(pixels, stride, editor.x + 16, editor.y + 36, fitted, 17,
                        model->school_edit_date ? UI_ACCENT : UI_INK);
 
-        draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_COPY),
+        draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_COPY),
             ptc_ui_text(model->school_copy_active ? PTC_UI_T_SCHOOL_COPY_APPLY_SHORT : PTC_UI_T_SCHOOL_COPY_SHORT),
             model->school_copy_active ? UI_ACCENT_SOFT : UI_PAGE, UI_ACCENT,
             focus_active && model->selected_index == PTC_UI_SCHOOL_COPY, disabled || model->school_edit_date);
         if (ptc_ui_school_field_visible(model, PTC_UI_SCHOOL_EDIT_DATE))
-            draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_EDIT_DATE),
+            draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_EDIT_DATE),
                 ptc_ui_text(model->school_edit_date ? PTC_UI_T_SCHOOL_EDIT_WEEK_SHORT : PTC_UI_T_SCHOOL_EDIT_DATES_SHORT),
                 model->school_edit_date ? UI_ACCENT_SOFT : UI_PAGE, UI_ACCENT,
                 focus_active && model->selected_index == PTC_UI_SCHOOL_EDIT_DATE, disabled);
@@ -1719,7 +1715,7 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         int field = PTC_UI_SCHOOL_TIME_FIRST + (int)i * 3;
         int row_y = 442 + (int)i * 58;
         if (i == day->count) {
-            draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, field),
+            draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, field),
                 ptc_ui_text(PTC_UI_T_SCHOOL_ADD), UI_ACCENT_SOFT, UI_ACCENT,
                 focus_active && model->selected_index == field, disabled);
             continue;
@@ -1751,7 +1747,7 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
                            disabled ? UI_DISABLED : (f_focus ? UI_ACCENT : UI_INK));
         }
         draw_line(pixels, stride, 382, row_y + 23, 394, row_y + 23, 2, UI_MUTED);
-        draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, field + 2),
+        draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, field + 2),
             ptc_ui_text(PTC_UI_T_SCHOOL_REMOVE_SHORT), UI_DANGER_SOFT, UI_DANGER,
             focus_active && model->selected_index == field + 2, disabled);
     }
@@ -1838,9 +1834,8 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
                 int fid = f == 0 ? PTC_UI_SCHOOL_DATE_START : PTC_UI_SCHOOL_DATE_LENGTH;
                 UiRect cell = to_uirect(ptc_ui_school_field_rect(model, fid));
                 bool cell_focus = focus_active && model->selected_index == fid;
-                fill_round_rect(pixels, stride, cell, 9, cell_focus ? UI_ACCENT_SOFT : UI_RAISED);
-                if (cell_focus) draw_focus_ring(pixels, stride, cell, 9);
-                else draw_rect_outline(pixels, stride, cell, 9, 1, UI_BORDER);
+                draw_control_surface(pixels, stride, cell, 9, cell_focus ? UI_ACCENT_SOFT : UI_RAISED,
+                                     UI_BORDER, cell_focus, model->disable_flag_present || model->waiting);
                 fit_text(fitted, sizeof(fitted),
                          ptc_ui_text(f == 0 ? PTC_UI_T_START_DATE : PTC_UI_T_NUMBER_OF_DAYS_TO_LAST),
                          10, cell.width - 20);
@@ -1932,10 +1927,10 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
         bool can_skip = !disabled && fresh &&
             (model->school_status.current.active || model->school_status.next.active);
         bool can_unskip = !disabled && fresh && model->school_status.skipped.active;
-        draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_SKIP),
+        draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_SKIP),
             ptc_ui_text(PTC_UI_T_SCHOOL_SKIP_SHORT), UI_PAGE, UI_ACCENT,
             focus_active && model->selected_index == PTC_UI_SCHOOL_SKIP, !can_skip);
-        draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_UNSKIP),
+        draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_UNSKIP),
             ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP_SHORT), UI_PAGE, can_unskip ? UI_DANGER : UI_INK,
             focus_active && model->selected_index == PTC_UI_SCHOOL_UNSKIP, !can_unskip);
     }
@@ -1956,10 +1951,10 @@ static void draw_school_page(uint32_t *pixels, uint32_t stride, const PtcUiModel
             school_save_danger = sched.school.active;
         }
     }
-    draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_DISCARD),
+    draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_DISCARD),
         ptc_ui_text(PTC_UI_T_ZL_DISCARD), UI_PAGE, UI_INK,
         focus_active && model->selected_index == PTC_UI_SCHOOL_DISCARD, !model->school_dirty || model->waiting);
-    draw_candidate_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_SAVE),
+    draw_plan_button(pixels, stride, ptc_ui_school_field_rect(model, PTC_UI_SCHOOL_SAVE),
         model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
         (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
          (model->school_dirty ? (school_save_danger ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_SAVE_PAGE))
@@ -2023,13 +2018,16 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
     int index;
     fill_round_rect(pixels, stride, panel, 16, UI_RAISED);
     draw_rect_outline(pixels, stride, panel, 16, 1, UI_BORDER);
-    draw_text(pixels, stride, panel.x + 16, panel.y + 26, ptc_ui_text(PTC_UI_T_7_DAY_PLAN_BEDTIME_FORECAST), 17, UI_INK);
+    char fitted[128];
 
     /* 右上角单日规则提示说明（原重复的规则按钮已由底栏常驻呈现） */
     const char *daily_hint = ptc_ui_text(PTC_UI_T_PRESS_A_OR_CLICK_TO_VIEW_DAILY);
     int hint_size = is_en ? 12 : 13;
     int hint_w = measure_text(daily_hint, hint_size);
     int hint_x = panel.x + panel.width - 16 - hint_w;
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_7_DAY_PLAN_BEDTIME_FORECAST), 17,
+             ui_leading_width(panel.width - 32, hint_w, 10));
+    draw_text(pixels, stride, panel.x + 16, panel.y + 26, fitted, 17, UI_INK);
     draw_text(pixels, stride, hint_x, panel.y + 26, daily_hint, hint_size, UI_MUTED);
 
     if (!model->forecast_available) {
@@ -2038,7 +2036,7 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
     }
 
     PtcRules rules;
-    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_WEEKLY, &rules);
+    ptc_ui_build_plan_rules(model, PTC_UI_PLAN_SAVED, &rules);
     for (index = 0; index < (int)PTC_RESULT_FORECAST_DAYS; ++index) {
         const PtcResultForecastDay *day = &model->forecast[index];
         PtcEffectiveBedtime bedtime = ptc_bedtime_resolve_start_day(
@@ -2050,18 +2048,9 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
 
         bool is_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == index + 7);
 
-        if (is_focused) {
-            fill_round_rect(pixels, stride, row, 8, UI_ACCENT_SOFT);
-            draw_focus_ring(pixels, stride, row, 8);
-        } else if (is_today) {
-            fill_round_rect(pixels, stride, row, 8, UI_ACCENT_SOFT);
-            draw_rect_outline(pixels, stride, row, 8, 1, UI_ACCENT);
-        } else {
-            fill_round_rect(pixels, stride, row, 8, UI_RGB(UI_BLENDED(surface)));
-            draw_rect_outline(pixels, stride, row, 8, 1, UI_BORDER);
-        }
+        draw_control_surface(pixels, stride, row, 8, is_focused || is_today ? UI_ACCENT_SOFT : UI_SURFACE,
+                             is_today ? UI_ACCENT : UI_BORDER, is_focused, false);
 
-        /* 1. 日期与星期 */
         char date_label[32];
         if (is_today) {
             snprintf(date_label, sizeof(date_label), ptc_ui_text(PTC_UI_T_TODAY_S), ptc_ui_weekday_label(weekday));
@@ -2070,11 +2059,12 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
         } else {
             snprintf(date_label, sizeof(date_label), "%s (D+%d)", ptc_ui_weekday_label(weekday), index);
         }
-        draw_text(pixels, stride, row.x + 10, row.y + 27, date_label, 14,
+        int quota_x = row.x + (is_en ? 104 : 100);
+        fit_text(fitted, sizeof(fitted), date_label, 14, quota_x - row.x - 16);
+        draw_text(pixels, stride, row.x + 10, row.y + 27, fitted, 14,
                   is_today ? UI_ACCENT : UI_INK);
 
         /* 2. 额度与微进度条 */
-        int quota_x = row.x + (is_en ? 104 : 100);
         if (day->mode == PTC_RULE_MODE_UNLIMITED) {
             draw_text(pixels, stride, quota_x, row.y + 20, ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED), 14, UI_SUCCESS);
             fill_round_rect(pixels, stride, (UiRect){quota_x, row.y + 28, 64, 4}, 2, UI_SUCCESS);
@@ -2115,7 +2105,8 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
             badge_color = UI_WARNING;
         }
         fill_round_rect(pixels, stride, badge, 4, badge_bg);
-        draw_text_center(pixels, stride, badge, badge_label, 11, badge_color);
+        fit_text(fitted, sizeof(fitted), badge_label, 11, badge.width - 6);
+        draw_text_center(pixels, stride, badge, fitted, 11, badge_color == UI_WARNING ? UI_WARNING_TEXT : badge_color);
 
         /* 4. 就寝窗口 */
         int bt_x = row.x + (is_en ? 240 : 246);
@@ -2129,7 +2120,8 @@ static void draw_time_plan_preview(uint32_t *pixels, uint32_t stride, const PtcU
                      (unsigned int)(bedtime.window.start_minute / 60),
                      (unsigned int)(bedtime.window.start_minute % 60),
                      bedtime_source_short(bedtime.source));
-            draw_text(pixels, stride, bt_x, bedtime_y, bt_buf, 13, UI_MUTED);
+            fit_text(fitted, sizeof(fitted), bt_buf, 13, row.x + row.width - 24 - bt_x);
+            draw_text(pixels, stride, bt_x, bedtime_y, fitted, 13, UI_MUTED);
         }
         if (school) {
             char label[64], fitted[64];
@@ -2225,7 +2217,7 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
                         : dirty ? UI_WARNING_TEXT : UI_SUCCESS;
         int title_w = measure_text(title, 19);
         int badge_w = measure_text(badge, 12) + 20;
-        int max_title_w = hint_x - (master_card.x + 18) - badge_w - 22;
+        int max_title_w = ui_leading_width(hint_x - master_card.x - 28, badge_w, 12);
         if (max_title_w < 90) max_title_w = 90;
         fit_text(fitted, sizeof(fitted), title, 19, max_title_w);
         draw_text_bold(pixels, stride, master_card.x + 18, master_card.y + 30, fitted, 19, UI_INK);
@@ -2254,9 +2246,8 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
         bool row_focus = (model->eye_care_field_focus == (r + 1) && !model->parent_footer_focused);
         uint16_t cur_val = r == 0 ? draft->play_minutes : draft->rest_minutes;
         const uint16_t *presets = r == 0 ? PLAY_PRESETS : REST_PRESETS;
-        fill_round_rect(pixels, stride, row, 10, row_focus ? UI_ACCENT_SOFT : UI_RAISED);
-        if (row_focus) draw_focus_ring(pixels, stride, row, 10);
-        else draw_rect_outline(pixels, stride, row, 10, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, row, 10, row_focus ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, row_focus, disabled);
 
         int label_max = 296 - (row.x + 14) - 10;
         fit_text(fitted, sizeof(fitted),
@@ -2322,9 +2313,8 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
             fit_text(fitted, sizeof(fitted), ratio_str, 12, rp.width - 8);
             draw_text_center(pixels, stride, rp, fitted, 12, draft->enabled ? UI_ACCENT : UI_MUTED);
         }
-        fill_round_rect(pixels, stride, rules_btn, 8, rules_focused ? UI_ACCENT_SOFT : UI_RAISED);
-        if (rules_focused) draw_focus_ring(pixels, stride, rules_btn, 8);
-        else draw_rect_outline(pixels, stride, rules_btn, 8, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, rules_btn, 8, rules_focused ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, rules_focused, model->waiting);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_EYE_CARE_RULES_BTN), 13, rules_btn.width - 14);
         draw_text_center(pixels, stride, rules_btn, fitted, 13, rules_focused ? UI_ACCENT : UI_INK);
     }
@@ -2497,7 +2487,7 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
         const char *ex_hint = ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP_ONLY_RESTING);
         int eh_w = measure_text(ex_hint, 11);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP_EXCEPTION), 14,
-                 ex_box.width - eh_w - 30);
+                 ui_leading_width(ex_box.width - 24, eh_w < ex_box.width / 2 ? eh_w : 0, 6));
         draw_text_bold(pixels, stride, ex_box.x + 12, ex_box.y + 26, fitted, 14, UI_INK);
         if (eh_w < ex_box.width / 2) {
             draw_text(pixels, stride, ex_box.x + ex_box.width - 12 - eh_w, ex_box.y + 25, ex_hint, 11, UI_MUTED);
@@ -2507,9 +2497,8 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
         bool skip_focused = (model->eye_care_field_focus == 4 && !model->parent_footer_focused && resting);
         char skip_label[96];
         snprintf(skip_label, sizeof(skip_label), "X  %s", ptc_ui_text(PTC_UI_T_EYE_CARE_SKIP));
-        fill_round_rect(pixels, stride, skip_btn, 10, resting ? UI_DANGER_SOFT : UI_SURFACE);
-        if (skip_focused) draw_focus_ring(pixels, stride, skip_btn, 10);
-        else draw_rect_outline(pixels, stride, skip_btn, 10, 1, resting ? UI_DANGER : UI_BORDER);
+        draw_control_surface(pixels, stride, skip_btn, 10, resting ? UI_DANGER_SOFT : UI_SURFACE,
+                             resting ? UI_DANGER : UI_BORDER, skip_focused, !resting || disabled);
         fit_text(fitted, sizeof(fitted), skip_label, 14, skip_btn.width - 16);
         draw_text_center(pixels, stride, skip_btn, fitted, 14, resting ? UI_DANGER : UI_DISABLED);
     }
@@ -2528,24 +2517,21 @@ static void draw_eye_care_page(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
     /* Right-column Discard & Save buttons */
     {
-        UiRect discard_btn = to_uirect(ptc_ui_eye_care_page_discard_rect());
         UiRect save_btn = to_uirect(ptc_ui_eye_care_page_save_rect());
         bool discard_focused = (model->eye_care_field_focus == 6 && !model->parent_footer_focused);
         bool save_focused = (model->eye_care_field_focus == 3 && !model->parent_footer_focused);
-        draw_candidate_button(pixels, stride, ptc_ui_eye_care_page_discard_rect(),
+        draw_plan_button(pixels, stride, ptc_ui_eye_care_page_discard_rect(),
                               ptc_ui_text(PTC_UI_T_ZL_DISCARD), UI_RAISED,
                               dirty ? UI_INK : UI_DISABLED, discard_focused, !dirty || disabled);
-        if (dirty && !save_focused) draw_card_shadow(pixels, stride, save_btn, 12);
-        fill_round_rect(pixels, stride, save_btn, 12,
-                        (dirty && !disabled) ? UI_ACCENT : (save_focused ? UI_ACCENT_SOFT : UI_RAISED));
-        if (save_focused) draw_focus_ring(pixels, stride, save_btn, 12);
-        else draw_rect_outline(pixels, stride, save_btn, 12, 1, (dirty && !disabled) ? UI_ACCENT : UI_BORDER);
+        draw_control_surface(pixels, stride, save_btn, 12,
+                             dirty ? UI_ACCENT : (save_focused ? UI_ACCENT_SOFT : UI_RAISED),
+                             dirty ? UI_ACCENT : UI_BORDER, save_focused, disabled);
         fit_text(fitted, sizeof(fitted),
+                 model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
                  dirty ? ptc_ui_text(PTC_UI_T_EYE_CARE_SAVE) : ptc_ui_text(PTC_UI_T_RULE_SAVED),
                  15, save_btn.width - 16);
         draw_text_center(pixels, stride, save_btn, fitted, 15,
                          (dirty && !disabled) ? UI_ON_ACCENT : (save_focused ? UI_ACCENT : UI_DISABLED));
-        (void)discard_btn;
     }
 }
 
@@ -2661,13 +2647,9 @@ static void draw_dock_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *
         bool row_disabled = model->disable_flag_present || (i == 1 && lite_unsupported);
         uint32_t title_color = row_disabled ? UI_DISABLED : (selected ? UI_ACCENT : UI_INK);
 
-        if (focus) {
-            fill_round_rect(pixels, stride, row, 10, UI_ACCENT_SOFT);
-            draw_focus_ring(pixels, stride, row, 10);
-        } else {
-            fill_round_rect(pixels, stride, row, 10, selected ? UI_RGB(UI_BLENDED(surface_raised)) : UI_RGB(UI_BLENDED(surface)));
-            draw_rect_outline(pixels, stride, row, 10, selected ? 2 : 1, selected ? UI_ACCENT : UI_BORDER);
-        }
+        draw_control_surface(pixels, stride, row, 10, focus ? UI_ACCENT_SOFT : (selected ? UI_RAISED : UI_SURFACE),
+                             selected ? UI_ACCENT : UI_BORDER, focus, row_disabled || model->waiting);
+        if (selected && !focus) draw_rect_outline(pixels, stride, row, 10, 2, UI_ACCENT);
 
         int upper_h = (i == 2) ? 74 : row.height;
         UiRect radio = {row.x + row.width - 40, row.y + (upper_h - 24) / 2, 24, 24};
@@ -2933,9 +2915,8 @@ static void draw_dock_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DOCK_TODAY_EXCEPTION), 15,
                  rules_btn.x - (ex_card.x + 16) - 10);
         draw_text_bold(pixels, stride, ex_card.x + 16, ex_card.y + 30, fitted, 15, UI_INK);
-        fill_round_rect(pixels, stride, rules_btn, 8, rules_focused ? UI_ACCENT_SOFT : UI_RAISED);
-        if (rules_focused) draw_focus_ring(pixels, stride, rules_btn, 8);
-        else draw_rect_outline(pixels, stride, rules_btn, 8, 1, UI_BORDER);
+        draw_control_surface(pixels, stride, rules_btn, 8, rules_focused ? UI_ACCENT_SOFT : UI_RAISED,
+                             UI_BORDER, rules_focused, model->waiting);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DOCK_RULES_EXPLAIN_BTN), 12, rules_btn.width - 12);
         draw_text_center(pixels, stride, rules_btn, fitted, 12, rules_focused ? UI_ACCENT : UI_INK);
 
@@ -2952,9 +2933,8 @@ static void draw_dock_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *
         char waive_lbl[128];
         snprintf(waive_lbl, sizeof(waive_lbl), "X  %s",
                  model->dock_waived_today ? ptc_ui_text(PTC_UI_T_DOCK_WAIVED) : ptc_ui_text(PTC_UI_T_DOCK_WAIVE));
-        fill_round_rect(pixels, stride, waive_btn, 10, can_waive ? UI_ACCENT_SOFT : UI_RAISED);
-        if (waive_focused) draw_focus_ring(pixels, stride, waive_btn, 10);
-        else draw_rect_outline(pixels, stride, waive_btn, 10, 1, can_waive ? UI_ACCENT : UI_BORDER);
+        draw_control_surface(pixels, stride, waive_btn, 10, can_waive ? UI_ACCENT_SOFT : UI_RAISED,
+                             can_waive ? UI_ACCENT : UI_BORDER, waive_focused, !can_waive);
         fit_text(fitted, sizeof(fitted), waive_lbl, 14, waive_btn.width - 16);
         draw_text_center(pixels, stride, waive_btn, fitted, 14,
                          can_waive ? UI_ACCENT : (model->dock_waived_today ? UI_SUCCESS : UI_DISABLED));
@@ -2973,7 +2953,7 @@ static void draw_dock_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *
     {
         bool discard_focused = (model->dock_field_focus == 9 && !model->parent_footer_focused);
         bool save_focused = (model->dock_field_focus == 3 && !model->parent_footer_focused);
-        draw_candidate_button(pixels, stride, ptc_ui_dock_field_rect(9),
+        draw_plan_button(pixels, stride, ptc_ui_dock_field_rect(9),
                               ptc_ui_text(PTC_UI_T_ZL_DISCARD), UI_RAISED,
                               model->dock_dirty ? UI_INK : UI_DISABLED,
                               discard_focused, disabled || !model->dock_dirty);
@@ -2981,11 +2961,10 @@ static void draw_dock_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *
         bool save_active = model->dock_dirty && !disabled;
         uint32_t save_bg = save_active ? (hold ? UI_DANGER : UI_ACCENT) : (save_focused ? UI_ACCENT_SOFT : UI_RAISED);
         uint32_t save_fg = save_active ? UI_ON_ACCENT : (save_focused ? UI_ACCENT : UI_DISABLED);
-        if (save_active && !save_focused) draw_card_shadow(pixels, stride, save_btn, 12);
-        fill_round_rect(pixels, stride, save_btn, 12, save_bg);
-        if (save_focused) draw_focus_ring(pixels, stride, save_btn, 12);
-        else draw_rect_outline(pixels, stride, save_btn, 12, 1, save_active ? save_bg : UI_BORDER);
+        draw_control_surface(pixels, stride, save_btn, 12, save_bg,
+                             save_active ? save_bg : UI_BORDER, save_focused, disabled);
         fit_text(fitted, sizeof(fitted),
+                 model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
                  model->dock_dirty ? (hold ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM) : ptc_ui_text(PTC_UI_T_DOCK_SAVE))
                                    : ptc_ui_text(PTC_UI_T_RULE_SAVED),
                  14, save_btn.width - 14);
