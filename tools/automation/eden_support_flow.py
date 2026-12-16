@@ -281,7 +281,7 @@ class SupportFlow(MainFlow):
         self.action(button="A")
         self.wait_ui(overlay=17, overlay_selection=len(events) - 1)
         self.capture("support-event")
-        self.action(target="overlay_back")
+        self.action(target="overlay_complete")  # The event dialog renders its only Close button here.
         self.wait_ui(overlay=0, selected_index=6)
         for index in range(7, 7 + len(events)):
             self.action(button="Down")

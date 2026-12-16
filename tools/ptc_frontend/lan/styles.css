@@ -1235,10 +1235,13 @@ dialog::backdrop {
   .usage-stats dt { font-size: .74rem; }
   .header-tools { display: contents; }
   .topbar-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
-  .brand { grid-column: 1 / 3; }
+  .brand { grid-column: 1 / 3; grid-row: 1; }
   #theme-switch { grid-column: 3; grid-row: 1; justify-self: end; }
-  .connection { justify-self: start; flex-wrap: wrap; }
+  /* Give the status badge its own row so long action labels cannot squeeze it. */
+  .connection { grid-column: 1 / -1; grid-row: 2; justify-self: start; flex-wrap: wrap; }
   .header-tools button { padding-inline: .55rem; }
+  #refresh { grid-column: 1; grid-row: 3; width: 100%; }
+  #settings { grid-column: 2 / 4; grid-row: 3; width: 100%; }
   .facts { gap: .35rem; }
   .hero dt { font-size: .72rem; }
   .policy .card-heading { gap: .35rem; }

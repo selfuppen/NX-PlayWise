@@ -1359,7 +1359,9 @@ static void test_quick_add_invalidation(void)
         snprintf(id, sizeof(id), "%s", ui.active_request_id);
         if (scenario == LEAVE) {
             handle_parent_page_input(&ui, HidNpadButton_B);
-            check(ui.model.view == PTC_UI_CHILD && !ui.model.quick_add_refresh_pending, "A03 leave detaches");
+            check(ui.model.view == PTC_UI_CHILD && !ui.waiting && !ui.model.quick_add_refresh_pending &&
+                !strcmp(ui.model.result_status, "ok") && pending_requests(&mem, "status") == 1,
+                "A03 B cancels the precheck and returns to the child page without refreshing again");
         } else if (scenario == TAB) {
             tap_rect(&ui, ptc_ui_parent_tab_rect(1));
             check(ui.model.parent_page == PTC_UI_PARENT_PLAN && !ui.model.quick_add_refresh_pending, "A03 tab detaches");
@@ -1376,6 +1378,50 @@ static void test_quick_add_invalidation(void)
         today_receipt(&ui, ui.active_request_id, "status", 120, 69, true);
         check(!ui.waiting && !ui.model.quick_add_refresh_pending && ui.model.overlay == PTC_UI_OVERLAY_NONE &&
             !pending_requests(&mem, "add_today_minutes"), "A03 later refresh cannot revive discarded selection");
+    }
+}
+
+static void test_quick_add_cancel_status_reuse(void)
+{
+    static UiState ui;
+    static PtcMemStorage mem;
+    const char *const previous_statuses[] = {"ok", "error", ""};
+    for (size_t i = 0; i < sizeof(previous_statuses) / sizeof(previous_statuses[0]); ++i) {
+        const char *previous_status = previous_statuses[i];
+        navigation_fixture(&ui, &mem);
+        strcpy(ui.model.result_status, previous_status);
+        int64_t captured = ui.model.status_updated_at;
+        tap_rect(&ui, ptc_ui_today_quick_add_rect(1));
+        check(ui.waiting && ui.model.quick_add_refresh_pending && ui.active_request_id[0] &&
+            !ui.model.result_status[0] && pending_requests(&mem, "status") == 1,
+            "quick add submits one precheck and temporarily clears the prior status");
+        ui.model.waiting = ui.waiting;
+        char canceled_id[sizeof(ui.active_request_id)];
+        snprintf(canceled_id, sizeof(canceled_id), "%s", ui.active_request_id);
+
+        cancel_today_precheck(&ui);
+        check(!ui.waiting && !ui.model.waiting && ui.transport.active == PTC_TRANSPORT_NONE &&
+            !ui.active_request_id[0] && !ui.model.quick_add_refresh_pending && ui.pending_today_action == -1 &&
+            ui.pending_quick_add_option == -1 && !ui.quick_add_status_id[0] && !ui.quick_add_prev_result_status[0],
+            "quick add cancellation clears the active request and pending intent");
+        check(!strcmp(ui.model.result_status, previous_status) && !ui.model.message[0],
+            "quick add cancellation restores the exact prior status and clears the waiting message");
+
+        today_receipt(&ui, canceled_id, "status", 120, 69, true);
+        poll_result(&ui, false);
+        check(!ui.waiting && ui.model.overlay == PTC_UI_OVERLAY_NONE &&
+            ui.model.operation == PTC_UI_OPERATION_NONE && ui.model.status_updated_at == captured &&
+            !strcmp(ui.model.result_status, previous_status) && pending_requests(&mem, "") == 1,
+            "late precheck receipt neither applies state nor opens confirmation or submits another request");
+
+        refresh_status_on_navigation(&ui);
+        if (!strcmp(previous_status, "ok")) {
+            check(!ui.waiting && !ui.active_request_id[0] && !strcmp(ui.model.result_status, "ok") &&
+                pending_requests(&mem, "status") == 1, "navigation reuses the restored fresh successful status");
+        } else {
+            check(ui.waiting && strcmp(ui.active_request_id, canceled_id) && pending_requests(&mem, "status") == 2,
+                "navigation requests fresh status after restoring an error or empty status");
+        }
     }
 }
 
@@ -2061,6 +2107,7 @@ int main(void)
     test_child_action_inputs();
     test_today_add_inputs();
     test_quick_add_invalidation();
+    test_quick_add_cancel_status_reuse();
     test_navigation_status_reuse();
     test_parent_pin_error();
     test_theme_draft_commit();

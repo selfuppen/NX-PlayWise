@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -16,6 +16,7 @@ from tools.automation.eden_runner import (
     GateError, ObservationPending, McpClient, SCENARIOS, Suite, decode, healthy_exit, healthy_launch,
     receipt, read, save, seal, validate_observation, verify, profile_settings, set_profile_timezone,
     open_shared_read, read_observation_file,
+    quick_add_wait,
     scenario_names,
     validate_native_environment,
     verify_input_evidence,
@@ -203,6 +204,56 @@ def test_pairing_export_requires_file_mode() -> None:
             wait.side_effect = [None, None, GateError("wrong focus")]
             rejected(flow.export_pairing)
             assert [item.kwargs["button"] for item in action.call_args_list] == ["Down", "Right"]
+
+
+def test_quota_recheck_duration_entry_boundary() -> None:
+    from tools.automation.eden_safeguard_flow import SafeguardFlow
+
+    for played, first_played, retry_hold in (
+        (31, 32, False),
+        (31, 31, None),
+        (31, 32, True),
+        (31, 1439, None),
+        (31, 32.0, None),
+        (0, True, None),
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            flow = Mock()
+            flow.app = Path(directory)
+            save(flow.app / "rules.json", {"unrestricted_today": True})
+            flow.observe.return_value = {"ui": {"played_minutes": played}}
+            flow.ids.return_value = set()
+            flow.quota_fixture.return_value = flow.app / "consumed-fixture"
+            observations = [{}, {}, {"ui": {"confirm_hold_required": True, "played_minutes": first_played}}]
+            entry_calls = [call.action(button="B"), call.wait_ui(view=0, overlay=0),
+                           call.today_action(2, "disable_today_limit"), call.refresh(unrestricted_today=1),
+                           call.observe(), call.action(target="card_0"), call.wait_ui(overlay=20),
+                           call.action(button="L"), call.duration(played + 1),
+                           call.wait_ui(overlay=3, quota_draft_minutes=played + 1)]
+            if retry_hold is not None:
+                retry_played = 33 if retry_hold else 32
+                observations += [{}, {"ui": {"confirm_hold_required": retry_hold, "played_minutes": retry_played}}]
+                entry_calls += [call.action(button="B"), call.wait_ui(overlay=20), call.action(button="L"),
+                                call.duration(33), call.wait_ui(overlay=3, quota_draft_minutes=33)]
+
+            if retry_hold is False:
+                observations += [{"ui": {"played_minutes": 33}}, {}, {"ui": {"overlay": 0}}, {}]
+                flow.wait_ui.side_effect = observations
+                flow.wait_receipt.side_effect = [{"status": "ok"}, {"status": "ok"},
+                                                 {"status": "ok", "request_id": "quota-write"}]
+                SafeguardFlow.quota_recheck(flow)
+                assert flow.mock_calls[:len(entry_calls)] == entry_calls
+                assert flow.quota_fixture.call_args_list == [call("advance"), call("fail")]
+                assert flow.wait_receipt.call_args_list == [call("status", set()), call("status", set()),
+                                                           call("set_today_limit", set())]
+                flow.checked.assert_called_once()
+                assert flow.checked.call_args.args[0] == "quota_recheck"
+                assert flow.checked.call_args.kwargs["draft_minutes"] == 33
+                assert flow.checked.call_args.kwargs["write_id"] == "quota-write"
+            else:
+                flow.wait_ui.side_effect = observations
+                rejected(lambda: SafeguardFlow.quota_recheck(flow))
+                assert flow.mock_calls == entry_calls
 
 
 def test_pin_cancel_requires_unchanged_storage() -> None:
@@ -561,6 +612,44 @@ def test_support_suite_evidence_gates() -> None:
         verify_support(root)
 
 
+def test_support_event_closes_through_visible_control() -> None:
+    from tools.automation.eden_support_flow import SupportFlow
+
+    class Flow(SupportFlow):
+        def __init__(self, missing_close: bool) -> None:
+            self.controls: list[str] = []
+            self.missing_close = missing_close
+
+        def export_diagnostic(self, name: str, disabled: bool) -> dict:
+            assert name == "active" and disabled is False
+            return {"request_id": "status", "recent_events": [{}, {}, {}]}
+
+        def action(self, button: str | None = None, target: str | None = None) -> None:
+            control = button or target
+            assert control is not None
+            self.controls.append(control)
+            if self.missing_close and control == "overlay_complete":
+                raise GateError("close control unavailable")
+
+        def wait_ui(self, **expected: object) -> None:
+            if expected.get("overlay") == 17:
+                assert expected["overlay_selection"] == 2
+
+        def capture(self, name: str) -> None:
+            pass
+
+        def checked(self, name: str, checks: list[str], **values: object) -> None:
+            assert name == "support_diagnostics" and values["navigation_status_id"] == "status"
+
+    flow = Flow(False)
+    flow.support_diagnostics()
+    assert flow.controls == ["Down", "A", "overlay_complete", "Down", "Down", "Down", "A", "B",
+                             "card_5", "Minus", "R", "B", "B"]
+    flow = Flow(True)
+    rejected(flow.support_diagnostics)
+    assert flow.controls == ["Down", "A", "overlay_complete"]
+
+
 def test_post_screenshot_neutral_progress() -> None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -885,6 +974,62 @@ def test_input_requires_presented_progress() -> None:
                     patch("tools.automation.eden_runner.time.sleep"):
                 rejected(lambda: suite.wait_action_ready())
             assert not (root / "input-readiness").exists()
+
+
+def test_quick_add_cancel_readiness() -> None:
+    pending = {"waiting": True, "quick_add_refresh_pending": True, "view": 1, "parent_page": 0,
+               "overlay": 0, "selected_index": 1, "today_quick_add_option": 1, "overlay_animating": False}
+    assert quick_add_wait(pending)
+    for key, value in (("waiting", False), ("quick_add_refresh_pending", False), ("view", 0), ("parent_page", 3),
+                       ("overlay", 3), ("selected_index", 0), ("today_quick_add_option", 0),
+                       ("today_quick_add_option", True)):
+        assert not quick_add_wait({**pending, key: value}), key
+        assert not quick_add_wait({k: v for k, v in pending.items() if k != key}), key
+
+    cases = [
+        ("refresh", "B", None, True, {}, True),
+        ("refresh", "R", None, True, {}, True),
+        ("refresh", "A", None, True, {}, False),
+        ("refresh", "B", "quick_add_1", True, {}, False),
+        ("refresh", None, "tab_1", True, {}, False),
+        ("input", "B", None, True, {}, False),
+        ("refresh", "B", None, False, {}, False),
+        ("refresh", "R", None, True, {"today_quick_add_option": 2}, False),
+        ("refresh", "B", None, True, {"overlay_animating": True}, False),
+        ("refresh", "B", None, True, {"waiting": False}, False),
+    ]
+    for suite_name, button, target, cancel, changes, allowed in cases:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            client = Mock()
+            with patch("tools.automation.eden_runner.time.monotonic", side_effect=iter(range(0, 80, 5))), \
+                    patch("tools.automation.eden_runner.time.sleep"):
+                tool = client.tool
+                tool.return_value = {"running": True, "backend": "eden-control", "pid": 1,
+                                     "launch": {"target_reached": True, "phase": "game_ready"}}
+                suite = Suite(client, root, root, {}, 60, suite_name)
+                frame = {"instance": "a", "presentation_version": 1, "input_sampling_version": 2,
+                         "input_active": False, "ui": {**pending, **changes}}
+                frames = [{**frame, "sequence": i, "input_sequence": i} for i in (2, 3, 4)]
+                ready = {**frame, "input_sequence": 1}
+                sampled = {**frame, "input_sequence": 5, "input_active": True}
+                with patch.object(suite, "observe", side_effect=frames), \
+                        patch.object(suite, "wait_input", side_effect=[ready, sampled, ready]) as wait_input:
+                    if allowed:
+                        suite.action(button, target, cancel_quick_add=cancel)
+                        assert [call.args[0] for call in wait_input.call_args_list] == [False, True, False]
+                    else:
+                        rejected(lambda: suite.action(button, target, cancel_quick_add=cancel))
+                inputs = [call.args for call in tool.call_args_list if call.args[0] != "eden_status"]
+                assert inputs == ([("eden_press_button", {"button": button, "action": edge})
+                                   for edge in ("down", "up")] if allowed else [])
+                assert suite.step == int(allowed)
+            if allowed:
+                save(root / "calls/001.json", {"params": {"name": inputs[0][0], "arguments": inputs[0][1]}})
+                verify_input_readiness(root, 1, refresh=True)
+                rejected(lambda: verify_input_readiness(root, 1))
+            else:
+                assert not (root / "input-readiness").exists()
 
 
 def test_input_readiness_waits_for_fresh_frames_after_guest_pause() -> None:
@@ -1353,6 +1498,7 @@ def main() -> None:
     test_reader_allows_emulator_delete_and_replace()
     test_observation_timestamp_boundaries()
     test_pairing_export_requires_file_mode()
+    test_quota_recheck_duration_entry_boundary()
     test_pin_cancel_requires_unchanged_storage()
     test_chinese_profile_preserved()
     test_actual_profile_paths_gate_input()
@@ -1360,6 +1506,7 @@ def main() -> None:
     test_main_suite_and_fail_closed()
     test_support_suite_evidence_gates()
     test_support_seed_enters_parent_after_setup()
+    test_support_event_closes_through_visible_control()
     test_post_screenshot_neutral_progress()
     test_observation_stream_partial_tail()
     test_state_observation_requires_original_stream()
@@ -1370,6 +1517,7 @@ def main() -> None:
     test_quota_hold_requires_guest_completion()
     test_quota_hold_failure_releases_once_without_replay()
     test_input_requires_presented_progress()
+    test_quick_add_cancel_readiness()
     test_input_readiness_waits_for_fresh_frames_after_guest_pause()
     test_first_neutral_sample_uses_the_action_readiness_window()
     test_failure_metrics_preserve_original_error()

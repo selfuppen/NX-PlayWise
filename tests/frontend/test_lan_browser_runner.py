@@ -44,6 +44,35 @@ class BrowserRunnerTests(unittest.TestCase):
         self.assertEqual(report["suites"][0]["exit_code"], 0)
         self.assertGreaterEqual(report["suites"][0]["duration_seconds"], 0)
 
+    def test_visual_suite_launches_preview_with_visual_driver_flag(self) -> None:
+        driver = Path(runner.__file__).with_name("lan_browser.mjs")
+        command = ["node", str(driver)]
+        with patch.object(runner, "check_browser", return_value=None), \
+             patch.object(runner, "run_preview", wraps=runner.run_preview) as preview, \
+             patch("tools.build.build_lan_web.build_bundle", return_value=(None, "")), \
+             patch("tools.build.lan_preview.Preview") as fixture, \
+             patch("tools.build.lan_preview.PreviewServer"), \
+             patch.object(runner, "Thread"), \
+             patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as process, \
+             redirect_stdout(io.StringIO()):
+            fixture.return_value.secret = "fixture-secret"
+            code = runner.main(["--suite", "visual"])
+        self.assertEqual(code, 0)
+        preview.assert_called_once_with(command, "visual")
+        process.assert_called_once()
+        self.assertEqual(process.call_args.args[0], [*command, "--visual"])
+        self.assertEqual(json.loads(process.call_args.kwargs["input"])["suite"], "visual")
+
+    def test_visual_driver_disables_partial_software_raster(self) -> None:
+        source = Path(runner.__file__).with_name("lan_browser.mjs").read_text(encoding="utf-8")
+        self.assertRegex(source, r'const\s+visualMode\s*=\s*args\.at\(-1\)\s*===\s*"--visual"')
+        self.assertRegex(
+            source,
+            r'chromium\.launch\(\{[^}]*\bargs:\s*visualMode\s*\?\s*'
+            r'\[\s*"--disable-gpu"\s*,\s*"--disable-partial-raster"\s*\]\s*:\s*\[\s*\]',
+            "Visual Chrome must disable GPU and partial raster while other suites use default launch args",
+        )
+
     def test_all_expands_once_with_first_occurrence_order(self) -> None:
         with patch.object(runner, "check_browser", return_value=None), \
              patch.object(runner, "run_preview", return_value=0) as preview, \

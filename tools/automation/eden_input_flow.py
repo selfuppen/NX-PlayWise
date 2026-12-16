@@ -45,15 +45,20 @@ def verify_input(output: Path, include_matrix: bool = True) -> None:
         # Sealed pre-inline matrices lack the quick-add observation fields.
         first = rows[0]
         page = read(output / f"checkpoints/{first['style']}-{first['theme']}-returned.json")["ui"]
-        if "quick_add_refresh_pending" in page:
-            quick = read(output / "input-evidence/quick-add.json")
-            require(quick["rules_before"] == quick["rules_after"] and quick["writes_before"] == quick["writes_after"],
+        quick_path = output / "input-evidence/quick-add.json"
+        if "quick_add_refresh_pending" in page or quick_path.is_file():
+            quick = read(quick_path)
+            require(isinstance(quick.get("rules_before"), dict) and isinstance(quick.get("writes_before"), list) and
+                    quick["rules_before"] == quick.get("rules_after") and
+                    quick["writes_before"] == quick.get("writes_after"),
                     "quick-add cancellation changed rules or submitted a control request")
             for option in range(4):
                 shown = read(output / f"checkpoints/quick-add-{option}.json")["ui"]
-                require(shown["view"] == 1 and shown["parent_page"] == 0 and shown["selected_index"] == 1 and
-                        shown["today_quick_add_option"] == option and shown["quick_add_refresh_pending"] is False and
-                        shown["waiting"] is False and shown["overlay"] == (20 if option == 3 else 3),
+                expected = {"view": 1, "parent_page": 0, "selected_index": 1, "today_quick_add_option": option,
+                            "overlay": 20 if option == 3 else 3}
+                require(all(type(shown.get(key)) is int and shown[key] == value for key, value in expected.items()) and
+                        all(shown.get(key) is False for key in ("quick_add_refresh_pending", "waiting",
+                                                               "header_language_focused")),
                         "quick-add touch opened the wrong dialog")
         for row in rows:
             for editor, overlay in (("weekly", 31), ("special", 32)):
@@ -201,10 +206,12 @@ class InputFlow(PlanFlow):
             self.action(button="B")
             focus(3)
         self.action(target="card_5")
-        self.wait_ui(view=1, parent_page=0, overlay=0, waiting=False, quick_add_refresh_pending=False)
+        focus(3, card=5)
         row = {"rules_before": before, "rules_after": read(self.app / "rules.json"),
                "writes_before": writes, "writes_after": self.write_ids()}
-        require(row["rules_before"] == row["rules_after"] and row["writes_before"] == row["writes_after"],
+        require(row["rules_before"] == row["rules_after"] and row["writes_before"] == row["writes_after"] and
+                not any(path.is_file() for folder in ("pending", "processing")
+                        for path in (self.app / "inbox" / folder).glob("*.json")),
                 "quick-add navigation, cancellation or parent buffer wrote business data")
         save(self.output / "input-evidence/quick-add.json", row)
 

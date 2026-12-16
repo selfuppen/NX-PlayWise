@@ -231,14 +231,28 @@ class SafeguardFlow(MainFlow):
         self.wait_ui(view=0, overlay=0)
         self.today_action(2, "disable_today_limit")
         self.refresh(unrestricted_today=1)
-        played = self.observe()["ui"]["played_minutes"]
-        require(0 <= played < 1439, "fresh simulated use is unavailable or too high for a risk boundary")
+        played = self.observe()["ui"].get("played_minutes")
+        require(type(played) is int and 0 <= played < 1439,
+                "fresh simulated use is unavailable or too high for a risk boundary")
         minutes = played + 1
         self.action(target="card_0")
         self.wait_ui(overlay=20)
-        self.action(button="L")
-        self.duration(minutes)
-        self.wait_ui(overlay=3, confirm_hold_required=False, quota_draft_minutes=minutes)
+        for attempt in range(2):
+            self.action(button="L")
+            self.duration(minutes)
+            confirm = self.wait_ui(overlay=3, quota_draft_minutes=minutes)
+            hold_required = confirm["ui"].get("confirm_hold_required")
+            if hold_required is False:
+                break
+            current_played = confirm["ui"].get("played_minutes")
+            require(hold_required is True and attempt == 0 and type(current_played) is int and
+                    played < current_played < 1439,
+                    f"unexpected quota confirmation during duration entry (attempt {attempt + 1}, "
+                    f"hold={hold_required!r}, played={played} -> {current_played!r})")
+            played = current_played
+            minutes = played + 1
+            self.action(button="B")
+            self.wait_ui(overlay=20)
         baseline = digest(self.app / "rules.json")
         self.capture("quota-before")
         before = self.ids()

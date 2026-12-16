@@ -150,6 +150,7 @@ typedef struct {
     int pending_quick_add_option;
     uint16_t quick_add_day;
     char quick_add_status_id[PTC_COMPANION_REQUEST_ID_SIZE];
+    char quick_add_prev_result_status[sizeof(((PtcUiModel *)0)->result_status)];
     bool quick_add_submitted;
     int quick_add_remaining;
     int quick_add_effective;

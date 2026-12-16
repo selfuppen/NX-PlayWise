@@ -46,8 +46,9 @@ async function runDriver() {
 
   let browser;
   try {
+    // Partial software raster can shift antialiased corner channels by ±1 between frames.
     browser = await chromium.launch({channel: "chrome", headless: true, timeout: 20000,
-      args: visualMode ? ["--disable-gpu"] : []});
+      args: visualMode ? ["--disable-gpu", "--disable-partial-raster"] : []});
   } catch {
     console.error("Headless Google Chrome could not be launched");
     return 3;

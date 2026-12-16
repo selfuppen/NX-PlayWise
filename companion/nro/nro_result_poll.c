@@ -101,6 +101,7 @@ void clear_pending_today_action(UiState *ui)
     ui->pending_today_action = -1;
     ui->pending_quick_add_option = -1;
     ui->quick_add_status_id[0] = 0;
+    ui->quick_add_prev_result_status[0] = '\0';
     ui->model.quick_add_refresh_pending = false;
 }
 
@@ -111,6 +112,9 @@ void cancel_today_precheck(UiState *ui)
     if (ui->waiting && !strcmp(ui->quick_add_status_id, ui->active_request_id)) {
         ptc_companion_transport_cancel(&ui->transport);
         ui->waiting = ui->model.waiting = false;
+        ui->active_request_id[0] = '\0';
+        memcpy(ui->model.result_status, ui->quick_add_prev_result_status, sizeof(ui->model.result_status));
+        ui->model.message[0] = '\0';
     }
     clear_pending_today_action(ui);
 }

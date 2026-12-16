@@ -123,12 +123,14 @@ bool quick_add_context_valid(const UiState *ui)
 
 static void request_today_action(UiState *ui, int index)
 {
+    char prev_result_status[sizeof(ui->model.result_status)];
     if (ui->waiting) return;
     clear_pending_today_action(ui);
     ui->pending_today_action = ptc_ui_today_operation(index);
     if (index == 1) {
         ui->quick_add_day = ui->model.day_index;
         ui->pending_quick_add_option = ui->model.today_quick_add_option;
+        memcpy(prev_result_status, ui->model.result_status, sizeof(prev_result_status));
     }
     submit_status(ui);
     if (!ui->waiting) {
@@ -138,6 +140,7 @@ static void request_today_action(UiState *ui, int index)
     if (index == 1) {
         ui->model.quick_add_refresh_pending = true;
         snprintf(ui->quick_add_status_id, sizeof(ui->quick_add_status_id), "%s", ui->active_request_id);
+        memcpy(ui->quick_add_prev_result_status, prev_result_status, sizeof(prev_result_status));
     }
     snprintf(ui->model.message, sizeof(ui->model.message), "%s",
         ptc_ui_text(PTC_UI_T_IS_REFRESHING_THE_CREDIT_CONSUMPTION_ESTIMATE_AND));

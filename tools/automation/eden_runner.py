@@ -595,9 +595,9 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
 
 
 def quick_add_wait(ui: dict) -> bool:
+    expected = {"view": 1, "parent_page": 0, "overlay": 0, "selected_index": 1, "today_quick_add_option": 1}
     return (ui.get("waiting") is True and ui.get("quick_add_refresh_pending") is True and
-            ui.get("view") == 1 and ui.get("parent_page") == 0 and ui.get("overlay") == 0 and
-            ui.get("selected_index") == 1 and ui.get("today_quick_add_option") == 1)
+            all(type(ui.get(key)) is int and ui[key] == value for key, value in expected.items()))
 
 
 class Suite:
