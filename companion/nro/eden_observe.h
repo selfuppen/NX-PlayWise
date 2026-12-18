@@ -288,6 +288,7 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         !ptc_eden_target(out, size, &used, "plan_back", ptc_ui_parent_subpage_footer_rect(0))) goto fail;
     if (!ptc_eden_target(out, size, &used, "setup_primary", ptc_ui_setup_primary_rect()) ||
         !ptc_eden_target(out, size, &used, "setup_notifications", ptc_ui_setup_notifications_rect()) ||
+        !ptc_eden_target(out, size, &used, "setup_lan_remote", ptc_ui_setup_lan_remote_rect()) ||
         !ptc_eden_target(out, size, &used, "header_language", ptc_ui_header_language_rect()) ||
         !ptc_eden_target(out, size, &used, "settings_language", ptc_ui_settings_language_rect()) ||
         !ptc_eden_target(out, size, &used, "settings_help_cta", ptc_ui_settings_help_cta_rect()) ||

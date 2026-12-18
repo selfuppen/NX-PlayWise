@@ -1599,13 +1599,30 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
         desc2 = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_DESC2);
         action_hint = ptc_ui_text(PTC_UI_T_SETTINGS_LANG_CTA);
         break;
-    case 7:
+    case 7: {
+        PtcUiTextId lan_state = lan_status_text(model);
+        tag = ptc_ui_text(PTC_UI_T_SETUP_REVIEW_CAT_EXPERIMENTAL);
         title = ptc_ui_text(PTC_UI_T_LAN_TITLE);
-        status_text = ptc_ui_text(lan_status_text(model));
+        status_text = ptc_ui_text(lan_state);
+        if (lan_state == PTC_UI_T_LAN_LISTENING) {
+            status_color = UI_SUCCESS;
+            status_bg = UI_SUCCESS_SOFT;
+            status_bd = UI_SUCCESS_BORDER;
+        } else if (lan_state == PTC_UI_T_LAN_OFF) {
+            status_color = UI_MUTED;
+            status_bg = UI_PAGE;
+            status_bd = UI_BORDER;
+        } else {
+            status_color = UI_WARNING_TEXT;
+            status_bg = UI_WARNING_SOFT;
+            status_bd = UI_WARNING_BORDER;
+        }
         icon = UI_ACTION_ICON_DEVICE;
         desc1 = ptc_ui_text(PTC_UI_T_LAN_SUBTITLE);
+        desc2 = ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_WARNING);
         action_hint = ptc_ui_text(PTC_UI_T_LAN_OPEN);
         break;
+    }
     case 5:
     default:
         tag = ptc_ui_text(PTC_UI_T_SYSTEM_PREFERENCES);
@@ -1649,8 +1666,9 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
                                    help.width - 40, 19, 2, UI_RGB(UI_BLENDED(text_secondary))) + 6;
     }
     if (desc2 && *desc2) {
-        draw_wrapped_text(pixels, stride, help.x + 20, desc_y, desc2, 14,
-                          help.width - 40, 19, 2, UI_RGB(UI_BLENDED(text_secondary)));
+        draw_wrapped_text(pixels, stride, help.x + 20, desc_y, desc2, sel == 7 ? 12 : 14,
+                          help.width - 40, sel == 7 ? 16 : 19, sel == 7 ? 3 : 2,
+                          sel == 7 ? UI_WARNING_TEXT : UI_RGB(UI_BLENDED(text_secondary)));
     }
 
     /* Dynamic visual preview module */

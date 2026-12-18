@@ -34,6 +34,7 @@
 - **Offline Grant Codes**: Generate 8-character grant codes on the Switch or via the parent web app; each code is invalidated after a single successful redemption. Daily hard limits may cap added minutes below the face value.
 - **In-Game Overlay (Tesla Overlay)**: When daily playtime runs out or a restriction takes effect, press your Ultrahand/Tesla shortcut to open the overlay, redeem grant codes, or claim a self-buffer. Parents can enter their PlayWise PIN in the overlay to grant one-time minutes, enable unlimited play for today, skip/restore restrictions, or revert to pre-installation settings.
 - **Play Restriction Reminders (Experimental)**: When daily time runs out, blocked hours (bedtime or school hours) begin, an eye-rest break is due, or TV mode rules prevent play, PlayWise can explain the reason automatically. **Detailed view** shows the current state and available actions first; **Brief notice** falls back to the upper-left corner with the reason, remaining time at the moment of the notice, and an entry to open details. Ongoing eye-rest, bedtime, and school-hour restrictions receive remaining-time brief notices at minute intervals, with built-in setup checks and test notices; see [setup steps](docs/使用/USER_GUIDE.md#hint-previews-and-setup).
+- **LAN Remote Control (Experimental, Off by Default)**: After installing the optional add-on `playwise-net-addon-<version>.zip` and enabling it explicitly, parents on the same LAN can use a phone or PC browser to view Today's Dashboard, 7/30-day usage trends, calendar & weekly schedule, and perform quick grants, limit changes, skips/waivers, and 8 rule editors (19 LAN actions total) via QR pairing or ≥4-digit PlayWise PIN 15-minute temporary sessions. **Disabled by default**; running the extra network sysmodule may impact console stability, memory headroom, or battery life, and all local/offline features work without it. See [LAN Remote Control (Experimental)](docs/使用/USER_GUIDE.md#lan-remote-control-experimental).
 
 ### Backup, Privacy & Local Experience
 
@@ -65,6 +66,7 @@ UI previews rendered from current code. See the User Guide for [normal use, brea
 | Feature | Status | Schedule / Progress |
 | :--- | :--- | :--- |
 | Play restriction reminders (Experimental) | Experimental; automatic detailed overlay and upper-left brief notices are available, while visibility over Nintendo's native lock dialog is still being refined | Ongoing |
+| LAN remote control (Experimental) | Experimental (off by default); optional add-on, web dashboard, rule editor, and QR/PIN login are available while long-term hardware stability and performance impact remain under evaluation | Ongoing |
 | Custom shortcut recording | In validation; presets available, recording entry unreleased | TBD |
 | Per-title playtime statistics | TODO; `pdm:qry` hardware verification gated, currently marked unavailable | TBD |
 
@@ -146,6 +148,15 @@ Enable **Show restriction reasons automatically** (off by default) in setup step
 Automatic details require PlayWise to stay loaded and hidden, and never interrupt PIN or code entry. When the overlay is not ready, PlayWise sends a compatible Ultrahand brief notice instead. If a test notice does not appear, reopen the overlay manager once—no console reboot is needed.
 
 This feature is experimental and tested on **Ultrahand 2.5.3 + nx-ovlloader 2.0.2** (brief notices require Ultrahand `v2.3.0+`, `2.5.3+` recommended; incompatible with original Tesla—see [Overlay manager compatibility and version requirements](docs/使用/USER_GUIDE.md#overlay-manager-compatibility-and-version-requirements)). Brief-notice visibility over Nintendo's native lock dialog is still being refined. See [Play restriction reminders](docs/使用/USER_GUIDE.md#play-restriction-reminders-experimental), [Hint previews and setup](docs/使用/USER_GUIDE.md#hint-previews-and-setup), and the [latest hardware test record](docs/开发/验收记录/2026-11/自动化与交互/驻留简要提示修复与远程续验-20261114.md).
+
+### LAN Remote Control (Experimental)
+
+> [!WARNING]
+> **Experimental risk warning (off by default)**: LAN Remote Control runs an extra network sysmodule (`4200000000BD2301`) listening on your local network. Because this feature is experimental, keeping it active may affect console stability, available memory headroom, or battery life. Use it only on a trusted home LAN—never expose it to the public internet. If you only need on-device schedules and offline grant codes, **keep it off**.
+
+1. **Install the matching optional add-on**: Download `playwise-net-addon-<version>.zip` from the same release and merge its `atmosphere` and `switch` folders into your SD card root. The add-on includes no autostart flag and stays inactive after extraction.
+2. **Enable on Switch**: Open the LAN management screen from step 2 of initial setup, the post-update **Review setup options** queue, or **Parent Zone → Security & Preferences → LAN control**. Turn on **LAN access** and choose a preset port (`8787 / 8788 / 8080 / 8888`) if needed. First-time activation creates a pairing secret and writes the sysmodule `boot2.flag`; **reboot the Switch normally** for listening to start.
+3. **Pair or sign in with Parent PIN**: Connect your phone or PC to the same LAN. Either select **Show pairing QR** on Switch and scan privately (never screenshot or forward the QR code), or open the non-secret address shown on screen and enter a PlayWise Parent PIN of at least 4 digits (default `110` is rejected) for a 15-minute session. Installation, backups, calendar import, and pre-install rollback remain console-only. See [LAN Remote Control (Experimental)](docs/使用/USER_GUIDE.md#lan-remote-control-experimental) for full instructions.
 
 ## Environment Requirements & Important Notes
 

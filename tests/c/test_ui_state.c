@@ -2054,10 +2054,15 @@ static void test_release_hit_targets(void)
     check_hit(hit_center(&model, ptc_ui_setup_eye_care_rect()), PTC_UI_HIT_SETUP_EYE_CARE, 0, "eye care toggle target");
     check_hit(hit_center(&model, ptc_ui_setup_bedtime_rect()), PTC_UI_HIT_SETUP_BEDTIME, 0, "bedtime toggle target");
     check_hit(hit_center(&model, ptc_ui_setup_notifications_rect()), PTC_UI_HIT_SETUP_NOTIFICATIONS, 0, "notifications card target");
+    check_hit(hit_center(&model, ptc_ui_setup_lan_remote_rect()), PTC_UI_HIT_SETUP_LAN_REMOTE, 0, "LAN remote card target");
     check_true(!rects_overlap(ptc_ui_setup_pin_rect(), ptc_ui_setup_shortcut_rect()), "left column controls do not overlap");
     check_true(!rects_overlap(ptc_ui_setup_pin_rect(), ptc_ui_setup_eye_care_rect()), "columns do not overlap");
     check_true(!rects_overlap(ptc_ui_setup_eye_care_rect(), ptc_ui_setup_bedtime_rect()), "switches do not overlap");
     check_true(!rects_overlap(ptc_ui_setup_bedtime_rect(), ptc_ui_setup_notifications_rect()), "bedtime and notifications do not overlap");
+    check_true(!rects_overlap(ptc_ui_setup_notifications_rect(), ptc_ui_setup_lan_remote_rect()), "notifications and LAN remote do not overlap");
+    check_true(ptc_ui_setup_lan_remote_rect().y + ptc_ui_setup_lan_remote_rect().h <= 632 &&
+               ptc_ui_setup_lan_remote_rect().y + ptc_ui_setup_lan_remote_rect().h < ptc_ui_setup_primary_rect().y,
+               "LAN remote card stays inside Step 2 right card above footer");
     model.setup_review_active = true;
     for (int i = 0; i < 4; ++i) {
         check_hit(hit_center(&model, ptc_ui_setup_review_rect(i)), PTC_UI_HIT_SETUP_PRIMARY, i,
@@ -4065,9 +4070,14 @@ static void test_reworked_settings_and_block_targets(void)
     check_int(model.overlay, 51, "LAN dialog ID");
     check_hit(hit_center(&model, ptc_ui_advanced_back_rect()), PTC_UI_HIT_OVERLAY_CANCEL, 0, "LAN header Back");
     check_hit(hit_center(&model, ptc_ui_cancel_rect(model.overlay)), PTC_UI_HIT_OVERLAY_CANCEL, 0, "LAN footer Back");
+    PtcUiRect lan_warn = ptc_ui_lan_remote_warning_rect();
+    check_true(!rects_overlap(lan_warn, ptc_ui_lan_remote_pairing_rect()) &&
+               !rects_overlap(lan_warn, ptc_ui_lan_remote_summary_rect()),
+               "LAN experimental warning banner clears pairing and summary panels");
     for (int i = 0; i <= PTC_UI_LAN_REMOTE_REFRESH; ++i) {
         PtcUiRect action = ptc_ui_lan_remote_action_rect(i);
         check_hit(hit_center(&model, action), PTC_UI_HIT_LAN_REMOTE_ACTION, i, "LAN button uses visible geometry");
+        check_true(!rects_overlap(action, lan_warn), "LAN actions clear the experimental warning banner");
         check_true(!rects_overlap(action, ptc_ui_lan_remote_pairing_rect()) &&
                    !rects_overlap(action, ptc_ui_lan_remote_summary_rect()), "LAN actions clear the information panels");
         for (int j = 0; j < i; ++j)

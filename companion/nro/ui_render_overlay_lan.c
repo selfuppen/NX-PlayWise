@@ -45,7 +45,7 @@ static void draw_lan_actions(uint32_t *pixels, uint32_t stride, const PtcUiModel
         bool focused = model->overlay == PTC_UI_OVERLAY_LAN_REMOTE && i == model->overlay_selection;
         draw_plan_card(pixels, stride, card, focused);
         draw_lan_row(pixels, stride, card, ptc_ui_text(titles[i]), values[i],
-                     i == PTC_UI_LAN_REMOTE_TOGGLE && model->lan_enabled ? UI_SUCCESS : UI_ACCENT, 18);
+                     i == PTC_UI_LAN_REMOTE_TOGGLE && model->lan_enabled ? UI_SUCCESS : UI_ACCENT, 16);
     }
 
     UiRect summary = to_uirect(ptc_ui_lan_remote_summary_rect());
@@ -81,8 +81,8 @@ static void draw_lan_pairing(uint32_t *pixels, uint32_t stride, const PtcUiModel
     char fitted[128];
     PtcUiTextId state = lan_status_text(model);
     draw_plan_card(pixels, stride, panel, false);
-    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAN_PAIRING), 22, panel.width - 2 * padding);
-    draw_text_bold(pixels, stride, panel.x + padding, panel.y + 38, fitted, 22, UI_INK);
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAN_PAIRING), 20, panel.width - 2 * padding);
+    draw_text_bold(pixels, stride, panel.x + padding, panel.y + 34, fitted, 20, UI_INK);
     if (model->overlay == PTC_UI_OVERLAY_LAN_REMOTE && model->lan_qr_visible && model->lan_display_url[0]) {
         draw_qr_matrix(pixels, stride, qr, model->lan_qr_matrix);
     } else {
@@ -92,33 +92,54 @@ static void draw_lan_pairing(uint32_t *pixels, uint32_t stride, const PtcUiModel
         else if (state == PTC_UI_T_LAN_OFF) mask = PTC_UI_T_LAN_PAIRING_OFF;
         else if (state == PTC_UI_T_LAN_LISTENING) mask = PTC_UI_T_LAN_PAIRING_MASKED;
         draw_control_surface(pixels, stride, qr, 12, UI_RAISED, UI_BORDER, false, false);
-        draw_card_action_icon(pixels, stride, qr.x + qr.width / 2, qr.y + 82, UI_ACTION_ICON_KEY, UI_ACCENT);
-        draw_wrapped_text_centered(pixels, stride, qr.x + qr.width / 2, qr.y + 135, ptc_ui_text(mask), 17,
-                                   qr.width - 36, 24, 4, UI_INK);
+        draw_card_action_icon(pixels, stride, qr.x + qr.width / 2, qr.y + 74, UI_ACTION_ICON_KEY, UI_ACCENT);
+        draw_wrapped_text_centered(pixels, stride, qr.x + qr.width / 2, qr.y + 124, ptc_ui_text(mask), 16,
+                                   qr.width - 32, 22, 4, UI_INK);
     }
 
     int x = qr.x + qr.width + 24;
     for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
-        UiRect step = {x, qr.y + (int)i * 96, right - x, 84};
+        UiRect step = {x, qr.y + (int)i * 88, right - x, 78};
         fill_round_rect(pixels, stride, step, 10, UI_PAGE);
         draw_rect_outline(pixels, stride, step, 10, 1, UI_BORDER);
-        draw_wrapped_text(pixels, stride, step.x + 14, step.y + 26, ptc_ui_text(steps[i]), 16,
-                          step.width - 28, 21, 3, UI_INK);
+        draw_wrapped_text(pixels, stride, step.x + 14, step.y + 24, ptc_ui_text(steps[i]), 15,
+                          step.width - 28, 19, 3, UI_INK);
     }
     if (model->lan_display_url[0]) {
-        fit_text(fitted, sizeof(fitted), model->lan_display_url, 15, panel.width - 2 * padding);
-        draw_text(pixels, stride, panel.x + padding, qr.y + qr.height + 25, fitted, 15, UI_ACCENT);
+        fit_text(fitted, sizeof(fitted), model->lan_display_url, 14, panel.width - 2 * padding);
+        draw_text(pixels, stride, panel.x + padding, qr.y + qr.height + 20, fitted, 14, UI_ACCENT);
     }
-    UiRect warning = {panel.x + padding, panel.y + panel.height - 64, panel.width - 2 * padding, 48};
+    UiRect warning = {panel.x + padding, panel.y + panel.height - 54, panel.width - 2 * padding, 44};
     draw_control_surface(pixels, stride, warning, 10, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
-    draw_wrapped_text(pixels, stride, warning.x + 14, warning.y + 20, ptc_ui_text(PTC_UI_T_LAN_QR_WARNING), 14,
-                      warning.width - 28, 18, 2, UI_WARNING_TEXT);
+    draw_wrapped_text(pixels, stride, warning.x + 14, warning.y + 18, ptc_ui_text(PTC_UI_T_LAN_QR_WARNING), 13,
+                      warning.width - 28, 17, 2, UI_WARNING_TEXT);
+}
+
+static void draw_lan_experimental_banner(uint32_t *pixels, uint32_t stride)
+{
+    UiRect warn = to_uirect(ptc_ui_lan_remote_warning_rect());
+    draw_control_surface(pixels, stride, warn, 10, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
+    fill_round_rect(pixels, stride, (UiRect){warn.x + 1, warn.y + 8, 4, warn.height - 16}, 2, UI_WARNING);
+    const char *badge_text = ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_BADGE);
+    int badge_w = measure_text(badge_text, 14) + 24;
+    if (badge_w > 190) badge_w = 190;
+    UiRect badge = {warn.x + 16, warn.y + 9, badge_w, 28};
+    fill_round_rect(pixels, stride, badge, 14, UI_SURFACE);
+    draw_rect_outline(pixels, stride, badge, 14, 1, UI_WARNING_BORDER);
+    draw_text_center(pixels, stride, badge, badge_text, 14, UI_WARNING_TEXT);
+    int text_x = badge.x + badge.width + 14;
+    int text_w = warn.x + warn.width - 16 - text_x;
+    const char *warn_text = ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_WARNING);
+    int lines = count_wrapped_lines(warn_text, 13, text_w, 2);
+    draw_wrapped_text(pixels, stride, text_x, lines <= 1 ? warn.y + 28 : warn.y + 19,
+                      warn_text, 13, text_w, 17, 2, UI_WARNING_TEXT);
 }
 
 void draw_lan_remote_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
     draw_settings_page_shell(pixels, stride, model, ptc_ui_text(PTC_UI_T_LAN_TITLE),
         ptc_ui_text(model->eden_mode_controls ? PTC_UI_T_LAN_EDEN_MODE : PTC_UI_T_LAN_SUBTITLE));
+    draw_lan_experimental_banner(pixels, stride);
     draw_lan_actions(pixels, stride, model);
     draw_lan_pairing(pixels, stride, model);
     draw_footer_button(pixels, stride, ptc_ui_lan_remote_action_rect(PTC_UI_LAN_REMOTE_REFRESH),

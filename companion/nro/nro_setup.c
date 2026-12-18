@@ -415,6 +415,15 @@ void setup_action(UiState *ui, int action, int index)
         ptc_audio_play(PTC_SE_POPUP);
         open_notification_preferences(ui);
         break;
+    case PTC_UI_HIT_SETUP_LAN_REMOTE:
+        if (ptc_companion_auth_state(&ui->auth) == PTC_AUTH_OK && !ui->setup_parent_authorized) {
+            if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_LAN_TITLE))) break;
+            ui->setup_parent_authorized = true;
+            ui->model.parent_support_only = false;
+        }
+        ptc_audio_play(PTC_SE_POPUP);
+        open_lan_remote_overlay(ui);
+        break;
     case PTC_UI_HIT_SETUP_PCTL_HELP:
         ptc_audio_play(PTC_SE_POPUP);
         ptc_ui_open_setup_pctl_help(&ui->model);
@@ -493,7 +502,7 @@ void handle_setup_input(UiState *ui, u64 down, u64 held)
     }
     if (down & HidNpadButton_B) { setup_previous(ui); return; }
     max_focus = ui->model.setup_step == PTC_UI_SETUP_PREPARE ? 3 :
-        ui->model.setup_step == PTC_UI_SETUP_CONFIRM ? 1 : 6;
+        ui->model.setup_step == PTC_UI_SETUP_CONFIRM ? 1 : 7;
     if (down & (HidNpadButton_Down | HidNpadButton_Up)) {
         int step = down & HidNpadButton_Down ? 1 : max_focus;
         ui->model.setup_focus = (ui->model.setup_focus + step) % (max_focus + 1);
@@ -518,6 +527,8 @@ void handle_setup_input(UiState *ui, u64 down, u64 held)
                 else if (next_theme >= 0) setup_action(ui, PTC_UI_HIT_SETUP_THEME_OPTION, next_theme);
             } else if (ui->model.setup_focus >= 1 && ui->model.setup_focus <= 3 && direction > 0) {
                 ui->model.setup_focus += 3;
+            } else if (ui->model.setup_focus == 7 && direction < 0) {
+                ui->model.setup_focus = 3;
             } else if (ui->model.setup_focus >= 4 && ui->model.setup_focus <= 6 && direction < 0) {
                 ui->model.setup_focus -= 3;
             }
@@ -538,6 +549,7 @@ void handle_setup_input(UiState *ui, u64 down, u64 held)
             else if (focus == 4) setup_action(ui, PTC_UI_HIT_SETUP_EYE_CARE, 0);
             else if (focus == 5) setup_action(ui, PTC_UI_HIT_SETUP_BEDTIME, 0);
             else if (focus == 6) setup_action(ui, PTC_UI_HIT_SETUP_NOTIFICATIONS, 0);
+            else if (focus == 7) setup_action(ui, PTC_UI_HIT_SETUP_LAN_REMOTE, 0);
         } else setup_action(ui, PTC_UI_HIT_SETUP_SKIP, 0);
     }
 }

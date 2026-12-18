@@ -980,7 +980,7 @@ class Suite:
             self.action(button="X")
             self.wait_ui(view=0, overlay=0, setup_review_active=False)
             guide = read(self.app / "setup-guide.json")["items"]
-            require(all(key in guide for key in ("language", "theme", "shortcut", "notifications", "eye_care", "bedtime")),
+            require(all(key in guide for key in ("language", "theme", "shortcut", "notifications", "eye_care", "bedtime", "lan_remote")),
                     "skip remaining setup options did not persist all items")
         else:
             self.wait_ui(view=1, overlay=0, waiting=False, setup_active=True)

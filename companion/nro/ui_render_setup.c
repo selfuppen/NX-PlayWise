@@ -135,6 +135,7 @@ static const char *setup_review_emoji(int item)
     case PTC_UI_SETUP_OPTION_NOTIFICATIONS: return "🔔";
     case PTC_UI_SETUP_OPTION_EYE_CARE: return "🌿";
     case PTC_UI_SETUP_OPTION_BEDTIME: return "🌙";
+    case PTC_UI_SETUP_OPTION_LAN_REMOTE: return "";
     default: return "✨";
     }
 }
@@ -148,6 +149,7 @@ static PtcUiTextId setup_review_category(int item)
     case PTC_UI_SETUP_OPTION_NOTIFICATIONS: return PTC_UI_T_SETUP_REVIEW_CAT_ALERTS;
     case PTC_UI_SETUP_OPTION_EYE_CARE: return PTC_UI_T_SETUP_REVIEW_CAT_HEALTH;
     case PTC_UI_SETUP_OPTION_BEDTIME: return PTC_UI_T_SETUP_REVIEW_CAT_SLEEP;
+    case PTC_UI_SETUP_OPTION_LAN_REMOTE: return PTC_UI_T_SETUP_REVIEW_CAT_EXPERIMENTAL;
     default: return PTC_UI_T_SETUP_REVIEW_CAT_DISPLAY;
     }
 }
@@ -161,6 +163,7 @@ static PtcUiTextId setup_review_desc(int item)
     case PTC_UI_SETUP_OPTION_NOTIFICATIONS: return PTC_UI_T_SETUP_REVIEW_DESC_NOTIF;
     case PTC_UI_SETUP_OPTION_EYE_CARE: return PTC_UI_T_SETUP_REVIEW_DESC_EYE;
     case PTC_UI_SETUP_OPTION_BEDTIME: return PTC_UI_T_SETUP_REVIEW_DESC_BEDTIME;
+    case PTC_UI_SETUP_OPTION_LAN_REMOTE: return PTC_UI_T_SETUP_REVIEW_DESC_LAN;
     default: return PTC_UI_T_SETUP_REVIEW_BODY;
     }
 }
@@ -169,6 +172,7 @@ static void setup_review_tone(int item, uint32_t *soft, uint32_t *border, uint32
 {
     switch (item) {
     case PTC_UI_SETUP_OPTION_NOTIFICATIONS:
+    case PTC_UI_SETUP_OPTION_LAN_REMOTE:
         *soft = UI_WARNING_SOFT; *border = UI_WARNING_BORDER; *accent = UI_WARNING_TEXT;
         break;
     case PTC_UI_SETUP_OPTION_EYE_CARE:
@@ -222,6 +226,9 @@ static void setup_review_format_current(const PtcUiModel *model, int item, char 
             ptc_ui_text(bed_on ? PTC_UI_T_ENABLED : PTC_UI_T_DISABLED));
         break;
     }
+    case PTC_UI_SETUP_OPTION_LAN_REMOTE:
+        snprintf(out, out_size, "%s", ptc_ui_text(lan_status_text(model)));
+        break;
     default:
         snprintf(out, out_size, "%s", ptc_ui_text(PTC_UI_T_DISABLED));
         break;
@@ -300,7 +307,11 @@ static void draw_setup_review(uint32_t *pixels, uint32_t stride, const PtcUiMode
     UiRect icon_box = {card.x + 26, card.y + 24, 56, 56};
     fill_round_rect(pixels, stride, icon_box, 14, UI_SURFACE);
     draw_rect_outline(pixels, stride, icon_box, 14, 1, tone_border);
-    draw_text_center(pixels, stride, icon_box, setup_review_emoji(item), 28, tone_accent);
+    if (item == PTC_UI_SETUP_OPTION_LAN_REMOTE)
+        draw_card_action_icon(pixels, stride, icon_box.x + icon_box.width / 2, icon_box.y + icon_box.height / 2,
+            UI_ACTION_ICON_DEVICE, tone_accent);
+    else
+        draw_text_center(pixels, stride, icon_box, setup_review_emoji(item), 28, tone_accent);
 
     (void)setup_draw_pill_right(pixels, stride, left_pane.x + left_pane.width - 24,
         card.y + 36, 28, ptc_ui_text(setup_review_category(item)), 13,
@@ -332,6 +343,8 @@ static void draw_setup_review(uint32_t *pixels, uint32_t stride, const PtcUiMode
         bool bed_on = model->bedtime_status_enabled || model->bedtime_policy.enabled ||
             model->draft_bedtime_policy.enabled;
         cur_val_col = bed_on ? UI_NIGHT : UI_WARNING_TEXT;
+    } else if (item == PTC_UI_SETUP_OPTION_LAN_REMOTE) {
+        cur_val_col = lan_status_text(model) == PTC_UI_T_LAN_LISTENING ? UI_SUCCESS : UI_WARNING_TEXT;
     }
     draw_text_bold(pixels, stride, cur_box.x + cur_box.width - 14 - val_w, cur_box.y + 31,
         cur_fitted, 14, cur_val_col);
@@ -345,11 +358,16 @@ static void draw_setup_review(uint32_t *pixels, uint32_t stride, const PtcUiMode
         ptc_ui_text(setup_review_desc(item)), 17, rw, 27, 3, UI_INK);
 
     UiRect guide_box = {rx, card.y + 174, rw, 64};
-    fill_round_rect(pixels, stride, guide_box, 10, UI_RAISED);
-    draw_rect_outline(pixels, stride, guide_box, 10, 1, UI_BORDER);
-    fill_round_rect(pixels, stride, (UiRect){guide_box.x + 1, guide_box.y + 8, 4, guide_box.height - 16}, 2, tone_accent);
-    draw_wrapped_text(pixels, stride, guide_box.x + 18, guide_box.y + 24,
-        ptc_ui_text(PTC_UI_T_SETUP_REVIEW_BODY), 13, guide_box.width - 34, 20, 2, UI_MUTED);
+    bool is_lan_warn = (item == PTC_UI_SETUP_OPTION_LAN_REMOTE);
+    fill_round_rect(pixels, stride, guide_box, 10, is_lan_warn ? UI_WARNING_SOFT : UI_RAISED);
+    draw_rect_outline(pixels, stride, guide_box, 10, 1, is_lan_warn ? UI_WARNING_BORDER : UI_BORDER);
+    fill_round_rect(pixels, stride, (UiRect){guide_box.x + 1, guide_box.y + 8, 4, guide_box.height - 16}, 2,
+        is_lan_warn ? UI_WARNING : tone_accent);
+    draw_wrapped_text(pixels, stride, guide_box.x + 18,
+        is_lan_warn ? guide_box.y + 20 : guide_box.y + 24,
+        ptc_ui_text(is_lan_warn ? PTC_UI_T_LAN_EXPERIMENTAL_WARNING : PTC_UI_T_SETUP_REVIEW_BODY),
+        is_lan_warn ? 12 : 13, guide_box.width - 34, is_lan_warn ? 17 : 20,
+        is_lan_warn ? 3 : 2, is_lan_warn ? UI_WARNING_TEXT : UI_MUTED);
 
     /* Primary & Secondary Large Action Cards (Actions 0 and 1, Y=462..548) */
     const PtcUiTextId primary_titles[2] = {
@@ -692,12 +710,12 @@ static void draw_setup_step2(uint32_t *pixels, uint32_t stride, const PtcUiModel
     /* Right Card: Protection & Alerts (X=648..1226, Y=178..632, W=578, H=454) */
     UiRect right_card = {648, 178, 578, 454};
     setup_draw_surface_card(pixels, stride, right_card, 16);
-    draw_text_bold(pixels, stride, right_card.x + 20, right_card.y + 38,
+    draw_text_bold(pixels, stride, right_card.x + 20, right_card.y + 34,
         ptc_ui_text(PTC_UI_T_SETUP_CARD_GUARDS), 18, UI_INK);
-    draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 66,
-        ptc_ui_text(PTC_UI_T_SETUP_GUARDS_INTRO), 13, 538, 19, 2, UI_MUTED);
+    draw_wrapped_text(pixels, stride, right_card.x + 20, right_card.y + 56,
+        ptc_ui_text(PTC_UI_T_SETUP_GUARDS_INTRO), 12, 538, 16, 2, UI_MUTED);
 
-    /* 1. Eye Care Card (Y=282..380) */
+    /* 1. Eye Care Card (Y=266..346, H=80) */
     bool eye_on = model->setup_eye_care_enabled || model->draft_eye_care_policy.enabled;
     UiRect eye_rect = to_uirect(ptc_ui_setup_eye_care_rect());
     bool eye_focused = (model->setup_focus == 4);
@@ -706,26 +724,26 @@ static void draw_setup_step2(uint32_t *pixels, uint32_t stride, const PtcUiModel
     if (eye_focused) draw_focus_ring(pixels, stride, eye_rect, 12);
     else draw_rect_outline(pixels, stride, eye_rect, 12, 1, eye_on ? UI_SUCCESS_BORDER : UI_BORDER);
     if (eye_on) fill_round_rect(pixels, stride, (UiRect){eye_rect.x + 1, eye_rect.y + 10, 4, eye_rect.height - 20}, 2, UI_SUCCESS);
-    UiRect eye_ico = {eye_rect.x + 14, eye_rect.y + 26, 44, 44};
+    UiRect eye_ico = {eye_rect.x + 14, eye_rect.y + 20, 40, 40};
     fill_round_rect(pixels, stride, eye_ico, 10, UI_SURFACE);
     draw_rect_outline(pixels, stride, eye_ico, 10, 1, eye_on ? UI_SUCCESS_BORDER : UI_BORDER);
-    draw_text_center(pixels, stride, eye_ico, "🌿", 22, UI_SUCCESS);
+    draw_text_center(pixels, stride, eye_ico, "🌿", 20, UI_SUCCESS);
     UiRect eye_sw = {eye_rect.x + eye_rect.width - 66, eye_rect.y + (eye_rect.height - 26) / 2, 50, 26};
     draw_toggle_switch(pixels, stride, eye_sw, eye_on, false, false, NULL, NULL);
-    int eye_tx = eye_ico.x + eye_ico.width + 14;
-    int eye_tw = eye_sw.x - eye_tx - 14;
+    int eye_tx = eye_ico.x + eye_ico.width + 12;
+    int eye_tw = eye_sw.x - eye_tx - 12;
     const char *eye_lbl = ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_LABEL);
-    draw_text_bold(pixels, stride, eye_tx, eye_rect.y + 34, eye_lbl, 16, UI_INK);
-    int eye_px = eye_tx + measure_text(eye_lbl, 16) + 10;
-    if (eye_sw.x - 14 - eye_px > 60) {
+    draw_text_bold(pixels, stride, eye_tx, eye_rect.y + 28, eye_lbl, 15, UI_INK);
+    int eye_px = eye_tx + measure_text(eye_lbl, 15) + 8;
+    if (eye_sw.x - 12 - eye_px > 60) {
         char ep[96];
-        fit_text(ep, sizeof(ep), ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_DEFAULT_PARAMS), 13, eye_sw.x - 14 - eye_px);
-        draw_text(pixels, stride, eye_px, eye_rect.y + 34, ep, 13, eye_on ? UI_SUCCESS : UI_MUTED);
+        fit_text(ep, sizeof(ep), ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_DEFAULT_PARAMS), 12, eye_sw.x - 12 - eye_px);
+        draw_text(pixels, stride, eye_px, eye_rect.y + 28, ep, 12, eye_on ? UI_SUCCESS : UI_MUTED);
     }
-    draw_wrapped_text(pixels, stride, eye_tx, eye_rect.y + 58,
-        ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_HINT), 12, eye_tw, 17, 2, UI_MUTED);
+    draw_wrapped_text(pixels, stride, eye_tx, eye_rect.y + 49,
+        ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_HINT), 12, eye_tw, 16, 2, UI_MUTED);
 
-    /* 2. Bedtime Card (Y=394..492) */
+    /* 2. Bedtime Card (Y=356..436, H=80) */
     bool bed_on = model->setup_bedtime_enabled || model->draft_bedtime_policy.enabled;
     UiRect bed_rect = to_uirect(ptc_ui_setup_bedtime_rect());
     bool bed_focused = (model->setup_focus == 5);
@@ -734,26 +752,26 @@ static void draw_setup_step2(uint32_t *pixels, uint32_t stride, const PtcUiModel
     if (bed_focused) draw_focus_ring(pixels, stride, bed_rect, 12);
     else draw_rect_outline(pixels, stride, bed_rect, 12, 1, bed_on ? UI_NIGHT_BORDER : UI_BORDER);
     if (bed_on) fill_round_rect(pixels, stride, (UiRect){bed_rect.x + 1, bed_rect.y + 10, 4, bed_rect.height - 20}, 2, UI_NIGHT);
-    UiRect bed_ico = {bed_rect.x + 14, bed_rect.y + 26, 44, 44};
+    UiRect bed_ico = {bed_rect.x + 14, bed_rect.y + 20, 40, 40};
     fill_round_rect(pixels, stride, bed_ico, 10, UI_SURFACE);
     draw_rect_outline(pixels, stride, bed_ico, 10, 1, bed_on ? UI_NIGHT_BORDER : UI_BORDER);
-    draw_text_center(pixels, stride, bed_ico, "🌙", 22, UI_NIGHT);
+    draw_text_center(pixels, stride, bed_ico, "🌙", 20, UI_NIGHT);
     UiRect bed_sw = {bed_rect.x + bed_rect.width - 66, bed_rect.y + (bed_rect.height - 26) / 2, 50, 26};
     draw_toggle_switch(pixels, stride, bed_sw, bed_on, false, false, NULL, NULL);
-    int bed_tx = bed_ico.x + bed_ico.width + 14;
-    int bed_tw = bed_sw.x - bed_tx - 14;
+    int bed_tx = bed_ico.x + bed_ico.width + 12;
+    int bed_tw = bed_sw.x - bed_tx - 12;
     const char *bed_lbl = ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_LABEL);
-    draw_text_bold(pixels, stride, bed_tx, bed_rect.y + 34, bed_lbl, 16, UI_INK);
-    int bed_px = bed_tx + measure_text(bed_lbl, 16) + 10;
-    if (bed_sw.x - 14 - bed_px > 60) {
+    draw_text_bold(pixels, stride, bed_tx, bed_rect.y + 28, bed_lbl, 15, UI_INK);
+    int bed_px = bed_tx + measure_text(bed_lbl, 15) + 8;
+    if (bed_sw.x - 12 - bed_px > 60) {
         char bp[96];
-        fit_text(bp, sizeof(bp), ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_DEFAULT_PARAMS), 13, bed_sw.x - 14 - bed_px);
-        draw_text(pixels, stride, bed_px, bed_rect.y + 34, bp, 13, bed_on ? UI_NIGHT : UI_MUTED);
+        fit_text(bp, sizeof(bp), ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_DEFAULT_PARAMS), 12, bed_sw.x - 12 - bed_px);
+        draw_text(pixels, stride, bed_px, bed_rect.y + 28, bp, 12, bed_on ? UI_NIGHT : UI_MUTED);
     }
-    draw_wrapped_text(pixels, stride, bed_tx, bed_rect.y + 58,
-        ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_HINT), 12, bed_tw, 17, 2, UI_MUTED);
+    draw_wrapped_text(pixels, stride, bed_tx, bed_rect.y + 49,
+        ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_HINT), 12, bed_tw, 16, 2, UI_MUTED);
 
-    /* 3. Restriction Notifications Card (Y=506..604) */
+    /* 3. Restriction Notifications Card (Y=446..526, H=80) */
     UiRect notif_rect = to_uirect(ptc_ui_setup_notifications_rect());
     bool notif_focused = (model->setup_focus == 6);
     bool notif_on = model->reason_notifications_enabled;
@@ -762,25 +780,57 @@ static void draw_setup_step2(uint32_t *pixels, uint32_t stride, const PtcUiModel
     if (notif_focused) draw_focus_ring(pixels, stride, notif_rect, 12);
     else draw_rect_outline(pixels, stride, notif_rect, 12, 1, notif_on ? UI_ACCENT : UI_BORDER);
     if (notif_on) fill_round_rect(pixels, stride, (UiRect){notif_rect.x + 1, notif_rect.y + 10, 4, notif_rect.height - 20}, 2, UI_ACCENT);
-    UiRect notif_ico = {notif_rect.x + 14, notif_rect.y + 26, 44, 44};
+    UiRect notif_ico = {notif_rect.x + 14, notif_rect.y + 20, 40, 40};
     fill_round_rect(pixels, stride, notif_ico, 10, UI_SURFACE);
     draw_rect_outline(pixels, stride, notif_ico, 10, 1, notif_on ? UI_ACCENT : UI_BORDER);
-    draw_text_center(pixels, stride, notif_ico, "🔔", 22, UI_WARNING);
+    draw_text_center(pixels, stride, notif_ico, "🔔", 20, UI_WARNING);
     char notif_pill[48];
     snprintf(notif_pill, sizeof(notif_pill), "%s >",
         ptc_ui_text(notif_on ? PTC_UI_T_ENABLED : PTC_UI_T_DISABLED_2));
     int pill_left = setup_draw_pill_right(pixels, stride, notif_rect.x + notif_rect.width - 14,
-        notif_rect.y + 35, 28, notif_pill, 13,
+        notif_rect.y + 26, 28, notif_pill, 13,
         notif_on ? UI_SUCCESS_SOFT : UI_SURFACE,
         notif_on ? UI_SUCCESS_BORDER : UI_BORDER,
         notif_on ? UI_SUCCESS : UI_ACCENT);
-    int notif_tx = notif_ico.x + notif_ico.width + 14;
-    int notif_tw = pill_left - notif_tx - 12;
+    int notif_tx = notif_ico.x + notif_ico.width + 12;
+    int notif_tw = pill_left - notif_tx - 10;
     char fitted_nt[96];
-    fit_text(fitted_nt, sizeof(fitted_nt), ptc_ui_text(PTC_UI_T_ALERT_PREFERENCES), 16, notif_tw);
-    draw_text_bold(pixels, stride, notif_tx, notif_rect.y + 34, fitted_nt, 16, UI_INK);
-    draw_wrapped_text(pixels, stride, notif_tx, notif_rect.y + 58,
-        ptc_ui_text(PTC_UI_T_SETUP_NOTIF_HINT), 12, notif_tw, 17, 2, UI_MUTED);
+    fit_text(fitted_nt, sizeof(fitted_nt), ptc_ui_text(PTC_UI_T_ALERT_PREFERENCES), 15, notif_tw);
+    draw_text_bold(pixels, stride, notif_tx, notif_rect.y + 28, fitted_nt, 15, UI_INK);
+    draw_wrapped_text(pixels, stride, notif_tx, notif_rect.y + 49,
+        ptc_ui_text(PTC_UI_T_SETUP_NOTIF_HINT), 12, notif_tw, 16, 2, UI_MUTED);
+
+    /* 4. LAN Remote Control Card (Experimental, Default Off, Y=536..620, H=84) */
+    UiRect lan_rect = to_uirect(ptc_ui_setup_lan_remote_rect());
+    bool lan_focused = (model->setup_focus == 7);
+    PtcUiTextId lan_state = lan_status_text(model);
+    bool lan_listening = (lan_state == PTC_UI_T_LAN_LISTENING);
+    fill_round_rect(pixels, stride, lan_rect, 12,
+        lan_focused ? UI_ACCENT_SOFT : (lan_listening ? UI_SUCCESS_SOFT : UI_WARNING_SOFT));
+    if (lan_focused) draw_focus_ring(pixels, stride, lan_rect, 12);
+    else draw_rect_outline(pixels, stride, lan_rect, 12, 1,
+        lan_listening ? UI_SUCCESS_BORDER : UI_WARNING_BORDER);
+    fill_round_rect(pixels, stride, (UiRect){lan_rect.x + 1, lan_rect.y + 10, 4, lan_rect.height - 20}, 2,
+        lan_listening ? UI_SUCCESS : UI_WARNING);
+    UiRect lan_ico = {lan_rect.x + 14, lan_rect.y + 22, 40, 40};
+    fill_round_rect(pixels, stride, lan_ico, 10, UI_SURFACE);
+    draw_rect_outline(pixels, stride, lan_ico, 10, 1, lan_listening ? UI_SUCCESS_BORDER : UI_WARNING_BORDER);
+    draw_card_action_icon(pixels, stride, lan_ico.x + lan_ico.width / 2, lan_ico.y + lan_ico.height / 2,
+        UI_ACTION_ICON_DEVICE, lan_listening ? UI_SUCCESS : UI_WARNING);
+    char lan_pill[64];
+    snprintf(lan_pill, sizeof(lan_pill), "%s >", ptc_ui_text(lan_state));
+    int lan_pill_left = setup_draw_pill_right(pixels, stride, lan_rect.x + lan_rect.width - 14,
+        lan_rect.y + 28, 28, lan_pill, 12,
+        lan_listening ? UI_SUCCESS_SOFT : UI_SURFACE,
+        lan_listening ? UI_SUCCESS_BORDER : UI_WARNING_BORDER,
+        lan_listening ? UI_SUCCESS : UI_WARNING_TEXT);
+    int lan_tx = lan_ico.x + lan_ico.width + 12;
+    int lan_tw = lan_pill_left - lan_tx - 10;
+    char fitted_lan_title[96];
+    fit_text(fitted_lan_title, sizeof(fitted_lan_title), ptc_ui_text(PTC_UI_T_SETUP_LAN_TITLE), 15, lan_tw);
+    draw_text_bold(pixels, stride, lan_tx, lan_rect.y + 29, fitted_lan_title, 15, UI_INK);
+    draw_wrapped_text(pixels, stride, lan_tx, lan_rect.y + 50,
+        ptc_ui_text(PTC_UI_T_SETUP_LAN_HINT), 12, lan_tw, 16, 2, UI_WARNING_TEXT);
 }
 
 typedef struct {

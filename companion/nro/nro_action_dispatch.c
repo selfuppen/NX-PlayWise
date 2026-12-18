@@ -748,7 +748,9 @@ void confirm_operation(UiState *ui)
     PtcUiOperation operation = ptc_ui_take_confirmed_operation(&ui->model);
     switch (operation) {
     case PTC_UI_OPERATION_ROTATE_LAN_SECRET:
-        if (return_overlay == PTC_UI_OVERLAY_LAN_REMOTE && ui->model.view == PTC_UI_PARENT)
+        if (return_overlay == PTC_UI_OVERLAY_LAN_REMOTE &&
+            ((ui->model.view == PTC_UI_PARENT && !ui->model.parent_support_only) ||
+             (ui->model.view == PTC_UI_SETUP && ui->setup_parent_authorized)))
             confirm_lan_remote_rotation(ui);
         break;
     case PTC_UI_OPERATION_ONLINE_UPDATE:

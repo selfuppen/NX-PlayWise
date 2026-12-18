@@ -4010,6 +4010,25 @@ static int check_school_details(const PtcUiModel *baseline, int dark, int style)
     return failed;
 }
 
+static int check_wrapped_paragraph_rendered(const char *paragraph, const char *context)
+{
+    char all[8192] = "";
+    char compact[1024] = "";
+    size_t used = 0, cu = 0;
+    for (int i = 0; i < action_trace.count; ++i)
+        for (const char *p = action_trace.text[i]; *p && used + 1 < sizeof(all); ++p)
+            if (*p != ' ' && *p != '\n' && *p != '\t') all[used++] = *p;
+    all[used] = '\0';
+    for (const char *p = paragraph; *p && cu + 1 < sizeof(compact); ++p)
+        if (*p != ' ' && *p != '\n' && *p != '\t') compact[cu++] = *p;
+    compact[cu] = '\0';
+    if (!strstr(all, compact)) {
+        fprintf(stderr, "FAIL: wrapped paragraph missing/clipped (%s): %s\n", context, paragraph);
+        return 1;
+    }
+    return 0;
+}
+
 static int check_lan_remote_scenes(const PtcUiModel *baseline)
 {
     static const PtcUiTextId states[] = {PTC_UI_T_LAN_OFF, PTC_UI_T_LAN_INSTALL_MISSING,
@@ -4064,6 +4083,10 @@ static int check_lan_remote_scenes(const PtcUiModel *baseline)
                 action_trace.enabled = false;
                 PtcUiTextId titles[] = {PTC_UI_T_LAN_TOGGLE, PTC_UI_T_LAN_PORT,
                     model.lan_qr_visible ? PTC_UI_T_LAN_QR_HIDE : PTC_UI_T_LAN_QR_SHOW, PTC_UI_T_LAN_ROTATE};
+                failed += check_action_text(to_uirect(ptc_ui_lan_remote_warning_rect()),
+                                            ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_BADGE));
+                failed += check_wrapped_paragraph_rendered(
+                    ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_WARNING), "LAN overlay banner");
                 for (int i = 0; i < PTC_UI_LAN_REMOTE_ACTION_COUNT; ++i)
                     failed += check_action_text(to_uirect(ptc_ui_lan_remote_action_rect(i)), ptc_ui_text(titles[i]));
                 failed += check_action_text(to_uirect(ptc_ui_lan_remote_summary_rect()), NULL);
@@ -4146,6 +4169,18 @@ static int check_stage5_settings_and_support(const PtcUiModel *baseline, bool da
         failed += check_action_text(to_uirect(ptc_ui_setup_primary_rect()), NULL);
         failed += check_action_text(to_uirect(ptc_ui_setup_back_rect()), NULL);
         failed += check_plan_focus(ptc_ui_setup_primary_rect(), true);
+        if (step == PTC_UI_SETUP_PARENT) {
+            failed += check_action_text(to_uirect(ptc_ui_setup_eye_care_rect()),
+                ptc_ui_text(PTC_UI_T_SETUP_EYE_CARE_LABEL));
+            failed += check_action_text(to_uirect(ptc_ui_setup_bedtime_rect()),
+                ptc_ui_text(PTC_UI_T_SETUP_BEDTIME_LABEL));
+            failed += check_action_text(to_uirect(ptc_ui_setup_notifications_rect()),
+                ptc_ui_text(PTC_UI_T_ALERT_PREFERENCES));
+            failed += check_action_text(to_uirect(ptc_ui_setup_lan_remote_rect()),
+                ptc_ui_text(PTC_UI_T_SETUP_LAN_TITLE));
+            failed += check_wrapped_paragraph_rendered(
+                ptc_ui_text(PTC_UI_T_SETUP_LAN_HINT), "Setup step 2 LAN card");
+        }
     }
     model.setup_step = PTC_UI_SETUP_PREPARE;
     ptc_ui_open_setup_pctl_help(&model);
@@ -4341,6 +4376,9 @@ static int check_action_confirmations(const PtcUiModel *baseline, const char *di
                     draw_setup(preview_pixels, 1280, &review);
                     action_trace.enabled = false;
                     failed += check_action_text((UiRect){0, 0, 1280, 720}, ptc_ui_text(PTC_UI_T_SETUP_REVIEW_TITLE));
+                    if (option == PTC_UI_SETUP_OPTION_LAN_REMOTE)
+                        failed += check_wrapped_paragraph_rendered(
+                            ptc_ui_text(PTC_UI_T_LAN_EXPERIMENTAL_WARNING), "Setup review LAN warning");
                     if (style == 0 && option == PTC_UI_SETUP_OPTION_NOTIFICATIONS)
                         failed |= save_preview(folder, "setup", "setup-review", &review, dark);
                 }
@@ -4713,6 +4751,9 @@ int main(int argc, char **argv)
     model.usage_summary_available = true;
     model.usage_known_days_7 = 5; model.usage_consumed_minutes_7 = 350;
     model.usage_known_days_30 = 20; model.usage_consumed_minutes_30 = 1420;
+    model.lan_config_valid = true;
+    model.lan_port = 8787;
+    model.lan_nsp_installed = model.lan_web_ready = true;
     snprintf(model.setup_phase, sizeof(model.setup_phase), "active");
     snprintf(model.rule_source, sizeof(model.rule_source), "weekly");
     snprintf(model.result_status, sizeof(model.result_status), "ok");

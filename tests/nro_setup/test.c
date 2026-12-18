@@ -658,6 +658,41 @@ static void test_incremental_setup_options(void)
     check(apply_language_preference(&ui, PTC_UI_LANGUAGE_ENGLISH), "real language choice saves");
     check(ui.model.setup_option_versions[PTC_UI_SETUP_OPTION_LANGUAGE] == 1,
         "first wizard successful configuration prevents duplicate supplemental language prompt");
+
+    /* Incremental upgrade prompts only for newly added LAN remote option (default off). */
+    init(&reopened, &mem);
+    for (int i = 0; i < PTC_UI_SETUP_OPTION_LAN_REMOTE; ++i)
+        reopened.model.setup_option_versions[i] = ptc_ui_setup_option_revision(i);
+    reopened.model.setup_option_versions[PTC_UI_SETUP_OPTION_LAN_REMOTE] = 0;
+    reopened.model.setup_wizard_completed = reopened.model.setup_completion_known = true;
+    reopened.model.setup_options_loaded = true;
+    reopened.model.view = PTC_UI_CHILD;
+    snprintf(reopened.model.setup_phase, sizeof(reopened.model.setup_phase), "active");
+    ptc_ui_setup_sync(&reopened.model);
+    check(ptc_ui_setup_next_option(&reopened.model) == PTC_UI_SETUP_OPTION_LAN_REMOTE &&
+          reopened.model.setup_review_active && reopened.model.view == PTC_UI_SETUP,
+          "new LAN remote option prompts independently when older options are resolved");
+    reopened.setup_parent_authorized = false;
+    reopened.model.setup_pin_ready = true;
+    pin_values[0] = NULL; pin_cursor = 0;
+    setup_review_action(&reopened, 0);
+    check(reopened.model.overlay == PTC_UI_OVERLAY_NONE &&
+          ptc_ui_setup_next_option(&reopened.model) == PTC_UI_SETUP_OPTION_LAN_REMOTE,
+          "supplemental LAN remote edit requires parent PIN authorization");
+    reopened.setup_parent_authorized = true;
+    setup_review_action(&reopened, 0);
+    check(reopened.model.overlay == PTC_UI_OVERLAY_LAN_REMOTE &&
+          ptc_ui_setup_next_option(&reopened.model) == PTC_UI_SETUP_OPTION_LAN_REMOTE &&
+          !reopened.model.lan_enabled && !reopened.model.lan_boot2_enabled,
+          "opening LAN overlay from review keeps default off and waits for explicit save or keep");
+    handle_lan_remote_input(&reopened, HidNpadButton_B);
+    check(reopened.model.overlay == PTC_UI_OVERLAY_NONE && reopened.model.view == PTC_UI_SETUP &&
+          ptc_ui_setup_next_option(&reopened.model) == PTC_UI_SETUP_OPTION_LAN_REMOTE,
+          "closing LAN overlay returns to supplemental review queue");
+    setup_review_action(&reopened, 1);
+    check(ptc_ui_setup_next_option(&reopened.model) < 0 && !reopened.model.setup_review_active &&
+          !reopened.model.lan_enabled && !reopened.model.lan_boot2_enabled,
+          "keeping default off completes LAN supplemental review without enabling autostart");
 }
 
 static void test_block_section_navigation(void)
@@ -1871,6 +1906,42 @@ static void test_lan_remote_preferences(void)
     handle_lan_remote_input(&ui, HidNpadButton_B);
     check(ui.model.overlay == PTC_UI_OVERLAY_NONE && ui.model.selected_index == 7,
           "LAN Back returns to the LAN shortcut");
+
+    /* First-time setup step 2 LAN remote card (default off + PIN boundary + save marks option resolved). */
+    init(&ui, &mem);
+    check(ptc_companion_auth_set_pin(&ui.auth, "1234", fixed_time, switch_random, NULL) == PTC_AUTH_OK,
+          "Step 2 LAN PIN fixture");
+    ui.model.eden_mode_controls = true;
+    ui.model.view = PTC_UI_SETUP;
+    ui.model.setup_step = PTC_UI_SETUP_PARENT;
+    ui.model.setup_focus = 6;
+    check(!ui.model.lan_enabled && !ui.model.lan_boot2_enabled, "first-time setup defaults LAN remote to off");
+    PtcUiRect lan_card = ptc_ui_setup_lan_remote_rect();
+    check(ptc_ui_hit_test(&ui.model, lan_card.x + lan_card.w / 2, lan_card.y + lan_card.h / 2).kind ==
+          PTC_UI_HIT_SETUP_LAN_REMOTE, "Step 2 LAN remote card resolves hit target");
+    handle_setup_input(&ui, HidNpadButton_Down, 0);
+    check(ui.model.setup_focus == 7, "Down from notifications reaches Step 2 LAN remote focus");
+    handle_setup_input(&ui, HidNpadButton_Left, 0);
+    check(ui.model.setup_focus == 3, "Left from LAN remote returns to shortcut focus");
+    ui.model.setup_focus = 7;
+    ui.setup_parent_authorized = false;
+    pin_values[0] = NULL; pin_cursor = 0;
+    handle_setup_input(&ui, HidNpadButton_A, 0);
+    check(ui.model.overlay == PTC_UI_OVERLAY_NONE, "canceled PIN blocks Step 2 LAN remote entry");
+    ui.setup_parent_authorized = true;
+    handle_setup_input(&ui, HidNpadButton_A, 0);
+    check(ui.model.overlay == PTC_UI_OVERLAY_LAN_REMOTE && ui.model.view == PTC_UI_SETUP,
+          "authorized parent opens LAN overlay from Step 2");
+    handle_lan_remote_input(&ui, HidNpadButton_Down);
+    handle_lan_remote_input(&ui, HidNpadButton_A);
+    check(ui.model.lan_port == 8788 &&
+          ui.model.setup_option_versions[PTC_UI_SETUP_OPTION_LAN_REMOTE] ==
+          ptc_ui_setup_option_revision(PTC_UI_SETUP_OPTION_LAN_REMOTE),
+          "saving LAN settings in Step 2 marks setup option completed");
+    handle_lan_remote_input(&ui, HidNpadButton_B);
+    check(ui.model.overlay == PTC_UI_OVERLAY_NONE && ui.model.view == PTC_UI_SETUP &&
+          ui.model.setup_step == PTC_UI_SETUP_PARENT && !ui.model.lan_enabled && !ui.model.lan_boot2_enabled,
+          "closing LAN overlay returns to Step 2 with default off preserved");
 }
 
 int main(void)

@@ -189,7 +189,8 @@ PtcUiRect ptc_ui_setup_review_rect(int index)
 }
 PtcUiRect ptc_ui_setup_pin_rect(void) { return (PtcUiRect){74, 274, 538, 86}; }
 PtcUiRect ptc_ui_setup_more_rect(void) { return (PtcUiRect){0, 0, 0, 0}; }
-PtcUiRect ptc_ui_setup_notifications_rect(void) { return (PtcUiRect){668, 506, 538, 98}; }
+PtcUiRect ptc_ui_setup_notifications_rect(void) { return (PtcUiRect){668, 446, 538, 80}; }
+PtcUiRect ptc_ui_setup_lan_remote_rect(void) { return (PtcUiRect){668, 536, 538, 84}; }
 PtcUiRect ptc_ui_setup_shortcut_rect(void) { return (PtcUiRect){74, 514, 538, 54}; }
 PtcUiRect ptc_ui_setup_time_help_rect(void) { return (PtcUiRect){74, 508, 644, 104}; }
 PtcUiRect ptc_ui_setup_pctl_help_rect(void) { return (PtcUiRect){482, 418, 220, 44}; }
@@ -201,12 +202,12 @@ PtcUiRect ptc_ui_setup_theme_rect(int index)
 
 PtcUiRect ptc_ui_setup_eye_care_rect(void)
 {
-    return (PtcUiRect){668, 282, 538, 98};
+    return (PtcUiRect){668, 266, 538, 80};
 }
 
 PtcUiRect ptc_ui_setup_bedtime_rect(void)
 {
-    return (PtcUiRect){668, 394, 538, 98};
+    return (PtcUiRect){668, 356, 538, 80};
 }
 
 PtcUiRect ptc_ui_notice_rect(void)
@@ -406,27 +407,32 @@ PtcUiRect ptc_ui_settings_lan_rect(void)
     return (PtcUiRect){444, 568, 378, 60};
 }
 
+PtcUiRect ptc_ui_lan_remote_warning_rect(void)
+{
+    return (PtcUiRect){54, 168, 1172, 46};
+}
+
 PtcUiRect ptc_ui_lan_remote_action_rect(int index)
 {
     if (index == PTC_UI_LAN_REMOTE_REFRESH) return ptc_ui_settings_page_footer_rect(1);
     if (index < 0 || index >= PTC_UI_LAN_REMOTE_ACTION_COUNT) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){54, 174 + index * 78, 440, 68};
+    return (PtcUiRect){54, 224 + index * 66, 440, 58};
 }
 
 PtcUiRect ptc_ui_lan_remote_summary_rect(void)
 {
-    return (PtcUiRect){54, 486, 440, 148};
+    return (PtcUiRect){54, 488, 440, 148};
 }
 
 PtcUiRect ptc_ui_lan_remote_pairing_rect(void)
 {
-    return (PtcUiRect){510, 174, 716, 460};
+    return (PtcUiRect){510, 224, 716, 412};
 }
 
 PtcUiRect ptc_ui_lan_remote_qr_rect(void)
 {
     PtcUiRect panel = ptc_ui_lan_remote_pairing_rect();
-    return (PtcUiRect){panel.x + 20, panel.y + 64, 276, 276};
+    return (PtcUiRect){panel.x + 20, panel.y + 52, 256, 256};
 }
 
 PtcUiRect ptc_ui_settings_help_cta_rect(void)

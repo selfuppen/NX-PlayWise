@@ -85,7 +85,8 @@ static const struct { const char *key; PtcUiTextId title; unsigned revision; } s
     {"shortcut", PTC_UI_T_SETUP_SHORTCUT_LABEL, 1},
     {"notifications", PTC_UI_T_ALERT_PREFERENCES, 1},
     {"eye_care", PTC_UI_T_SETUP_EYE_CARE_LABEL, 1},
-    {"bedtime", PTC_UI_T_SETUP_BEDTIME_LABEL, 1}
+    {"bedtime", PTC_UI_T_SETUP_BEDTIME_LABEL, 1},
+    {"lan_remote", PTC_UI_T_SETUP_LAN_TITLE, 1}
 };
 const char *ptc_ui_setup_option_key(int i) { return i >= 0 && i < PTC_UI_SETUP_OPTION_COUNT ? setup_options[i].key : ""; }
 PtcUiTextId ptc_ui_setup_option_title(int i) { return setup_options[i].title; }

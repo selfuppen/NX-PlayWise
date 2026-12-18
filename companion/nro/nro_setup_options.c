@@ -111,6 +111,7 @@ void setup_review_action(UiState *ui, int action)
         case PTC_UI_SETUP_OPTION_THEME: open_theme_overlay(ui); break;
         case PTC_UI_SETUP_OPTION_SHORTCUT: open_shortcut_manager(ui); break;
         case PTC_UI_SETUP_OPTION_NOTIFICATIONS: open_notification_preferences(ui); break;
+        case PTC_UI_SETUP_OPTION_LAN_REMOTE: open_lan_remote_overlay(ui); break;
         default:
             if (ui->model.parent_support_only || !ui->model.status_loaded) {
                 snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_SETUP_REVIEW_NEEDS_STATUS));

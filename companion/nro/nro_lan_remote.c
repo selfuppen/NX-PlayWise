@@ -90,6 +90,7 @@ static void toggle_lan_remote(UiState *ui)
                                         enabled, key_seed, allow_uninstalled);
     ptc_lan_remote_clear(random, sizeof(random));
     refresh_lan_remote_state(ui);
+    if (ok) complete_setup_option(ui, PTC_UI_SETUP_OPTION_LAN_REMOTE);
     if (!ok) lan_feedback(ui, PTC_UI_T_LAN_SAVE_FAILED, false);
     else if (!enabled) lan_feedback(ui, PTC_UI_T_LAN_DISABLED_SAVED, true);
     else if (allow_uninstalled) lan_feedback(ui, PTC_UI_T_LAN_EDEN_SAVED, true);
@@ -109,6 +110,7 @@ static void cycle_lan_port(UiState *ui)
     ptc_ui_clear_pairing_qr(&ui->model);
     bool ok = ptc_lan_remote_set_port(ui->client.storage, APP_ROOT, ptc_lan_remote_presets[preset]);
     refresh_lan_remote_state(ui);
+    if (ok) complete_setup_option(ui, PTC_UI_SETUP_OPTION_LAN_REMOTE);
     lan_feedback(ui, ok ? PTC_UI_T_LAN_PORT_SAVED : PTC_UI_T_LAN_SAVE_FAILED, ok);
 }
 
@@ -179,7 +181,9 @@ void handle_lan_remote_input(UiState *ui, u64 down)
         ++model->overlay_selection;
         ptc_audio_play(PTC_SE_FOCUS);
     } else if (down & HidNpadButton_A) {
-        if (model->view != PTC_UI_PARENT || model->parent_support_only || ui->waiting) return;
+        bool allowed = (model->view == PTC_UI_PARENT && !model->parent_support_only) ||
+            (model->view == PTC_UI_SETUP && ui->setup_parent_authorized);
+        if (!allowed || ui->waiting) return;
         model->lan_feedback[0] = '\0';
         refresh_lan_remote_state(ui);
         if (!model->lan_config_valid) {

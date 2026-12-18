@@ -39,7 +39,7 @@ See the [minimum HOS and Atmosphère version dependency analysis (Chinese)](../�
 > [!TIP]
 > Make sure to boot into a system running **Atmosphère** (we recommend disabling the boot-time OS selection menu so the console boots into Atmosphère emuMMC by default). Whenever you boot into pure official firmware (Stock / OFW), PlayWise's background service, automatic rules, 8-digit offline code redemption, and in-game overlay will not run; see [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq).
 
-The standard installation package does not place PINs, encryption keys, or operating rules in the root `switch/playwise/` directory. Existing installations should follow the [Upgrades](#upgrades) section to preserve user data; do not use full-clean options during standard upgrades.
+The standard installation package does not place PINs, encryption keys, or operating rules in the root `switch/playwise/` directory. Existing installations should follow the [Upgrades](#upgrades) section to preserve user data; do not use full-clean options during standard upgrades. If you need the experimental [LAN Remote Control (Experimental)](#lan-remote-control-experimental) feature, also download the matching `playwise-net-addon-<version>.zip` and merge it into your SD root (disabled by default; all local and offline features work without it).
 
 ### Qualification Status
 
@@ -49,14 +49,14 @@ The reference test environment is **Nintendo Switch OLED, HOS 22.5.0, and Atmosp
 
 The wizard has three steps. Check or save issues appear inline without blocking navigation; playtime management activates once you choose **Enable & enter parent area** in step three. Saved progress resumes if you exit partway through.
 
-Step two includes an optional **Play restriction reminders** entry (off by default); tap or press `A` to open it and `B` to return. See [Hint previews and setup](#hint-previews-and-setup) for details.
+On the right side of step two, both **Play restriction reminders** and **LAN remote control (Experimental)** are **off by default**. Play restriction reminders lets you optionally enable automatic restriction notices (tap or press `A` to open and `B` to return; see [Hint previews and setup](#hint-previews-and-setup)). LAN remote control displays a prominent experimental stability and performance risk warning and requires the optional `playwise-net-addon-<version>.zip` to be installed and enabled (see [LAN Remote Control (Experimental)](#lan-remote-control-experimental)).
 
-After core setup—or when an update adds new options—**Review setup options** walks through language, theme, shortcut, play restriction reminders, eye rest, and bedtime. For each item you can configure it, keep current settings, press `B` to skip it, or press `X` to skip the rest (touch works too). Confirmed or skipped items will not prompt again, and you can adjust any setting later in Parent Zone.
+After core setup—or when an update adds new options—**Review setup options** walks through language, theme, shortcut, play restriction reminders, eye rest, bedtime, and LAN remote control (experimental). For each item you can configure it, keep current settings, press `B` to skip it, or press `X` to skip the rest (touch works too). Confirmed or skipped items will not prompt again; to keep LAN remote control off, simply choose **Keep current settings and continue** or skip it. You can adjust any setting later in Parent Zone.
 
-Editing uses the standard setting screens and PIN checks; after editing eye rest or bedtime in Time Plans, return to the child page to continue. Skipping leaves a feature unchanged; if saving progress fails, you can continue this session and review again next time.
+Editing uses the standard setting screens and PIN checks; after editing eye rest or bedtime in Time Plans, return to the child page to continue. Skipping or keeping defaults off never enables extra features; if saving progress fails, you can continue this session and review again next time.
 
 1. **Environment & preparation**: Choose Follow System (default), 简体中文, 繁體中文, or English. The language selector title and help remain bilingual Chinese/English; the rest of the wizard changes immediately. Compare your console with the reference environment (OLED, HOS 22.5.0, Atmosphère 1.11.2), check that Nintendo Parental Controls is enabled, and test the overlay. Disabled or unreadable controls offer “Enable Controls Help” with the system settings steps and allow continuing. The card directly displays console date, time and time zone alongside DBI / QuickNTP time sync guidance without requiring network or manual toggle.
-2. **Parent settings**: Fresh installs use PlayWise PIN `110`; change it if possible. Existing PINs stay unchanged. Uses a dual-column card layout: the left card manages parent PIN security and status; the right card provides theme selection, overlay shortcut configuration, and switches for Eye Care Rest and Bedtime Schedule. Both Eye Care and Bedtime switches default to "Disabled" and can be explicitly toggled on by parents during setup (preset to 40m play / 10m rest, and 21:00 weekdays / 22:00 weekends respectively, and can be customized further in Parent Zone).
+2. **Parent settings**: Fresh installs use PlayWise PIN `110`; change it if possible. Existing PINs stay unchanged. Uses a dual-column card layout: the left card manages parent PIN security, appearance theme, and overlay shortcut; the right card provides switches for Eye Care Rest and Bedtime Schedule plus entries for Play restriction reminders and LAN remote control (experimental). All four right-column options default to **Off**; toggling Eye Care or Bedtime on presets 40m play / 10m rest or 21:00 weekdays / 22:00 weekends respectively (fully customizable later in Parent Zone), while the LAN card stays off by default with an inline experimental risk warning.
 3. **Confirm & enter parent area**: The summary board provides an overview of environment, quota, PIN, eye care, and bedtime status. Choose “Enable & enter parent area” or “Enter parent area without enabling”. Enabling saves pre-install settings and safely preserves today’s total and remaining allowance. Confirmed success enters Today's Schedule. Skipping, failure or an unconfirmed result enters Support & Recovery with Export diagnostics focused. You can enter Support while activation is pending; the original request keeps being checked without resubmission.
 
 If you run into a problem, select **Support & Recovery → Export diagnostics** and attach the saved file to your issue report. Even without a configured PIN or after a failed PIN attempt, you can open read-only Support to view help and export diagnostics (PINs and keys are excluded); changing controls still requires the parent PIN.
@@ -128,7 +128,7 @@ When troubleshooting counting or expiry restrictions, retest with a non-critical
 For the standard release, use these four steps to discard old PINs, plans, and records and start again. No configuration backup or import is required.
 
 1. **Power off completely:** Hold POWER, choose Power Options → Turn Off, then remove the SD card and connect it to your computer. Sleep is insufficient.
-2. **Delete three paths:** Remove the entire `switch/playwise/` directory, the `switch/.overlays/playwise.ovl` file, and the entire `atmosphere/contents/4200000000BD2300/` directory from the SD card. Keep all other files.
+2. **Delete three paths:** Remove the entire `switch/playwise/` directory, the `switch/.overlays/playwise.ovl` file, and the entire `atmosphere/contents/4200000000BD2300/` directory from the SD card (plus `atmosphere/contents/4200000000BD2301/` if you previously installed the LAN add-on). Keep all other files.
 3. **Copy the new package:** Extract `playwise-<version>.zip` and merge its `atmosphere` and `switch` directories into the SD root. If using the complete bundle, extract the standard package inside it first.
 4. **Start and configure again:** Safely eject and reinstall the SD card, boot Atmosphère, open PlayWise, complete initial setup, and change the parent PIN. Pair the parent phone/computer again and discard old grant codes. Check that the PlayWise overlay opens.
 
@@ -152,6 +152,7 @@ This procedure deletes PlayWise PINs, pairing secrets, plans, claim and redempti
    | Entire `switch/playwise/` directory | Console app, runtime data, backups, logs, and recovery material |
    | `switch/.overlays/playwise.ovl` | PlayWise overlay |
    | Entire `atmosphere/contents/4200000000BD2300/` directory | Standard backend and its startup flag |
+   | Entire `atmosphere/contents/4200000000BD2301/` directory (if LAN add-on was installed) | LAN companion sysmodule and its startup flag |
 
    Keep the parent `switch/`, `.overlays/`, `atmosphere/`, and `atmosphere/contents/` directories, Ultrahand/Tesla, other plugins, and Nintendo data. This list covers the standard release only. Device Lab has separate paths and a separate backend; restore any existing Lab installation through its own workflow first. To uninstall without reinstalling, safely eject and reinstall the SD card, then power on after this step.
 6. **Reinstall the complete standard package:** Keep Switch powered off. Merge the package's `atmosphere` and `switch` directories into the SD root, including the app, overlay, backend, `boot2.flag`, and default templates. Safely eject and reinstall the card, boot Atmosphère, open PlayWise from Homebrew Menu, and follow [Initial Setup](#initial-setup) to set a parent PIN and authorize control. If setup does not appear or old PINs and plans remain, check that the actual SD data directory was removed.
@@ -623,6 +624,54 @@ High-risk grant redemptions and parental actions requiring a 1-second hold on co
 
 Refer to the buttons and prompts shown in your installed version. If both the overlay and background service are unavailable, temporarily unlock with your official Nintendo PIN or recover via PC and SD card; removing the overlay file alone does not stop background rules.
 
+## LAN Remote Control (Experimental)
+
+> [!WARNING]
+> **Experimental risk warning (off by default)**: LAN Remote Control runs an extra resident network sysmodule (Title ID `4200000000BD2301`) that listens for HTTP connections on your Switch. Because this feature is **experimental**, enabling it may affect console stability, available memory headroom, or battery life. It is **off by default** on fresh installs and updates—if you only use on-device schedules and offline grant codes, you do not need to install the add-on or enable this feature.
+
+### 1. Install the Optional Add-on
+
+1. Download `playwise-net-addon-<version>.zip` matching your installed PlayWise version (do not mix files across builds).
+2. Merge its `atmosphere` and `switch` folders into your SD card root, adding `atmosphere/contents/4200000000BD2301/exefs.nsp`, `switch/playwise/web/index.html.gz`, and `switch/playwise/net-addon-manifest.json`.
+3. The add-on does not include `boot2.flag` and stays inactive after extraction; before these files are installed, Switch shows Installation as **Files missing**.
+
+### 2. Enable and Configure on Switch
+
+You can open the **LAN remote control** screen from any of three places (existing PlayWise PIN authorization is required):
+- Step 2 of initial setup (bottom card in the right column);
+- The post-update **Review setup options** queue;
+- **Parent Zone → Security & Preferences → LAN control** shortcut card (press `A`).
+
+A prominent experimental warning banner stays pinned at the top of the screen. The left column provides 4 actions above an Installation / Autostart / Service status summary, while the right column handles browser QR pairing:
+
+1. **LAN access**: Enabling verifies that `exefs.nsp` and `web/index.html.gz` are present, saves `switch/playwise/remote.json`, generates `remote_secret` in `credentials.json`, and writes the sysmodule autostart flag `atmosphere/contents/4200000000BD2301/flags/boot2.flag`. If the sysmodule is not yet running, the screen instructs you to **reboot the Switch** normally for listening to begin.
+2. **Change port**: Cycles through four preset ports (`8787`, `8788`, `8080`, `8888`) to avoid LAN conflicts; rescan the pairing QR code after the service syncs a new port.
+3. **Show pairing QR**: Once the status shows **Listening** with a valid LAN IP, reveal the pairing QR code containing the device ID and remote secret. The QR matrix remains masked by default and clears automatically when refreshing, closing, changing ports, or opening key rotation; only the non-secret base URL (such as `http://192.168.1.25:8787/`) is shown as plain text.
+4. **Rotate remote key**: After confirmation, generates a fresh secret and increments `key_epoch`, immediately invalidating all previously paired browser sessions.
+
+### 3. Browser Sign-In and Web Features
+
+Connect your parent phone or PC browser to the **same home LAN** as the Switch and sign in using either method:
+
+- **Method A — QR pairing (persistent convenience)**: Select **Show pairing QR** on Switch, scan with your phone camera, and confirm pairing in the browser. **The QR code contains your remote secret—scan privately and never screenshot or share it.** Paired browsers use challenge-response handshakes and signed HTTP/action requests with 15-minute (900-second) renewable sessions (up to 4 concurrent sessions).
+- **Method B — PIN temporary login (no QR needed)**: Open the non-secret LAN URL displayed on Switch directly in your browser and enter a **PlayWise Parent PIN of at least 4 digits** to start a 15-minute temporary session stored only in the current tab's `sessionStorage` (cleared when the tab closes). To avoid weak-credential exposure, **the default PIN `110` is rejected**, and consecutive wrong attempts trigger independent escalating lockouts (`60 / 300 / 900 / 1800` seconds on failures 3 / 4 / 5 / 6+) without locking the Switch's local PIN.
+
+The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetable**, and **Rules**:
+- **Dashboard**: View remaining playtime, active restrictions, recent family activity, a 7-day bar chart, and a 30-day usage heatmap; perform quick grants (`+15 / +30 / +60` or custom `1–240` min), set today's limit, enable unlimited play today, reset today's adjustments, skip/restore bedtime or school slots, skip an eye-rest break, or waive TV mode for today.
+- **Calendar & Timetable**: Inspect the console-date monthly calendar (7-day quota forecasts and recorded past usage) alongside the 24-hour weekly bedtime/school timetable.
+- **Rules**: Edit 8 rule categories (weekly limits, holiday policy, date override, self-buffer, bedtime, school hours, eye care, and TV mode) with live today-impact previews and dual-layer SHA-256 conflict protection (if rules were changed on Switch meanwhile, the browser preserves your unsaved draft and prompts you to refresh and review before resubmitting).
+
+> [!NOTE]
+> **Scope & Security Boundaries**:
+> - High-sensitivity actions remain **console-only**: offline grant code generation/redemption, changing the PlayWise PIN, configuration backup/import, calendar import/activation, Photo Album redirect, online updates, and **restoring pre-installation settings**.
+> - LAN traffic uses plain HTTP over your local network with per-request HMAC-SHA256 anti-tamper and anti-replay signatures; it does not defend against passive sniffing on the same Wi-Fi, so **never forward ports or expose the Switch to the public internet**.
+> - Sleep mode pauses the LAN listener; upon waking, the sysmodule re-checks network connectivity and settings automatically.
+
+### 4. Disabling or Removing
+
+- **Disable**: Toggle **LAN access** off in **Security & Preferences → LAN control**. PlayWise disables `remote.json` and removes `boot2.flag`; reboot Switch normally to stop the currently running sysmodule immediately.
+- **Uninstall**: Power off Switch completely, remove the SD card, and delete `atmosphere/contents/4200000000BD2301/`, `switch/playwise/web/`, `switch/playwise/net-addon-manifest.json`, and (if no longer needed) `switch/playwise/remote.json`.
+
 ## Security & Preferences
 
 "Security & Preferences" safeguards management authority on the console, customizes interaction preferences, and provides audit tracking:
@@ -631,6 +680,7 @@ Refer to the buttons and prompts shown in your installed version. If both the ov
 - **Theme** lets you choose Follow System, Light, or Dark and select Graphite, Paper & Ink, Mist Teal, or Dusk. In Light mode, the default Graphite pairs cool white with clear blue. Paper & Ink pairs warm paper with ink blue, Mist Teal pairs mist green with teal, and Dusk pairs soft lavender with iris purple. Moving the selection previews it. Press `A` or Confirm Save to keep both choices, or `B` to return to your saved appearance.
 - **Interface Language**: Switch between Follow System, Simplified Chinese (简体中文), Traditional Chinese (繁體中文), and English;
 - **Play restriction reminders**: Optionally show restriction reasons automatically, check reminder setup, and send a test brief notice (off by default). A loaded, hidden PlayWise overlay shows detailed explanations first, falling back to a compatible Ultrahand brief notice; see [setup steps and previews](#hint-previews-and-setup);
+- **LAN control (Experimental)**: Manage the optional LAN companion toggle (off by default), preset ports, pairing QR reveal, and key rotation—also accessible during initial setup and supplemental review with experimental risk warnings; see [LAN Remote Control (Experimental)](#lan-remote-control-experimental);
 - **Parent Zone Entry**: Customize the shortcut held in Child Zone to enter Parent Zone directly (default `-` Minus button);
 - **Album & Capture Restrictions**: Restrict children from directly injecting or launching unrestricted homebrew via the Photo Album applet;
 - **Family Activity History**: Audit the most recent 200 playtime adjustments, offline grants, and protection events on this console;
@@ -779,6 +829,7 @@ Do not use `-Clean`, `-Full`, or `-CleanAll` flags during standard upgrades. FTP
 - **Set daily limit shows "Limit Reached" and 0 min remaining, but games still launch**: Verify that Nintendo official Parental Controls is enabled and not temporarily unlocked. Next, sync your Switch clock online using DBI (**Tools → NTP Time Sync**) or [QuickNTP](https://github.com/ppkantorski/QuickNTP), refresh PlayWise status, and retest with a non-critical game (see [Issue #1](https://github.com/selfuppen/NX-PlayWise/issues/1)). If games still launch, proceed to the next item and export diagnostics under **Support & Recovery**.
 - **Official countdown or time restrictions not functioning**: Temporarily pause PlayWise, check whether Nintendo official Parental Controls is enabled, and re-verify on a non-critical game. PlayWise relies on native Parental Controls for timing and enforcement.
 - **Parent webpage cannot save configuration**: Open the standalone file in a standard mobile system browser; if the browser restricts local storage, re-import next time. For QR code pairing and desktop installation, use a trusted HTTPS site.
+- **LAN Remote Control shows "Files missing", "Waiting for service", or cannot connect**: Confirm you extracted the matching `playwise-net-addon-<version>.zip` to the SD root, toggled **LAN access** on, and **rebooted the Switch normally** after first enabling it. Verify that your phone/PC and Switch are on the same Wi-Fi network without router AP isolation (switching among the 4 preset ports and rescanning can also resolve port conflicts). Browser PIN sign-in requires a PIN of at least 4 digits and rejects the default `110`. To stop the feature completely, turn **LAN access** off under **Security & Preferences → LAN control** and reboot.
 
 ## Documentation & Screenshot Maintenance
 
