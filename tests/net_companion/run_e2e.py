@@ -737,7 +737,9 @@ def test_stage2_rules_and_conflicts(client: Client) -> None:
     h0 = view["rules_sha256"]
     nro_week = [limit(80 + i) for i in range(7)]
     nro_id = "00-nro-weekly"
-    replace_bytes(client.root / "inbox" / "pending" / f"{nro_id}.json", json_bytes({
+    inbox = client.root / "inbox"
+    nro_pending = inbox / "pending" / f"{nro_id}.json"
+    replace_bytes(nro_pending, json_bytes({
         "version": 1, "request_id": nro_id, "type": "set_weekly_template", "created_at": client.now,
         "payload": {"days": nro_week},
     }))
@@ -746,11 +748,19 @@ def test_stage2_rules_and_conflicts(client: Client) -> None:
     (client.root / ".test-defer-once").touch()
     client.action(lan_id, kind, {"daily_buffer_minutes": 5}, rules_hash=h0).json(202)
     assert rules_path.read_bytes() == current
-    assert all((client.root / "inbox" / "pending" / f"{request_id}.json").is_file()
-               for request_id in (nro_id, lan_id))
+    lan_pending = inbox / "pending" / f"{lan_id}.json"
+    assert nro_pending.is_file() and lan_pending.is_file()
+
+    # Pause the claimed LAN edit while the NRO edit runs, independent of directory order.
+    lan_processing = inbox / "processing" / lan_pending.name
+    lan_pending.replace(lan_processing)
+    client.result(lan_id).json(202)
+    assert client.result(nro_id).json(200)["receipt"]["status"] == "ok"
+    lan_processing.replace(lan_pending)
+    receipt(client.action("resume-lan-edit", "status"), "resume-lan-edit", "status")
+
     result = receipt(client.result(lan_id), lan_id, kind, error=True)
     assert (result["error"]["code"], result["error"]["reason"]) == (606, "remote_rules_conflict"), result
-    assert client.result(nro_id).json(200)["receipt"]["status"] == "ok"
     assert client.result(lan_id).json(200)["receipt"] == result
     saved = json.loads(rules_path.read_bytes())
     assert saved["week"] == nro_week and saved["daily_buffer_minutes"] == 15
