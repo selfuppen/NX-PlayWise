@@ -683,7 +683,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 - **LAN control (Experimental)**: Manage the optional LAN companion toggle (off by default), preset ports, pairing QR reveal, and key rotation—also accessible during initial setup and supplemental review with experimental risk warnings; see [LAN Remote Control (Experimental)](#lan-remote-control-experimental);
 - **Parent Zone Entry**: Customize the shortcut held in Child Zone to enter Parent Zone directly (default `-` Minus button);
 - **Album & Capture Restrictions**: Restrict children from directly injecting or launching unrestricted homebrew via the Photo Album applet;
-- **Family Activity History**: Dual-tab dialog—**Usage Statistics** displays a 7/30-day daily play bar chart, average line, and a 24-hour play timeline (30-minute slots distinguishing night hours and active spans; unplaced time across sleep/restarts is labeled separately); **Activity Log** audits the most recent 500 playtime adjustments, offline grants, and protection events on this console. Use `ZL / ZR` to switch tabs; on Usage Statistics use `L / R` or Left/Right to change days and `Y` to toggle 7/30 days; on Activity Log use `Y` to cycle filters;
+- **Family Activity History**: Dual-tab dialog—**Usage Statistics** displays a 7/30-day daily play bar chart, average line, and a 24-hour play timeline (30-minute slots distinguishing night hours and active spans; unplaced time across sleep/restarts is labeled separately); **Activity Log** audits the most recent 500 playtime adjustments, offline grants, and protection events on this console. Use `L / R` to switch tabs; on Usage Statistics use `ZL / ZR` or Left/Right to change days and `Y` to toggle 7/30 days; on Activity Log use `ZL / ZR` or Left/Right to page and `Y` to cycle filters;
 - **Offline Grant Redemption History**: View the most recent 300 offline grant redemption records on this console;
 - **Offline Grant Generation Settings**: Manage console device ID, signing secret, and pairing QR code target URL.
 
@@ -713,7 +713,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 > **If an error occurs, check that Nintendo Parental Controls is enabled and the Switch clock is synchronized.** Complete system setup or sync time online with DBI / QuickNTP, then return to PlayWise, press `Y` to refresh, and retry. For counting or expiry issues, retest with a non-critical game.
 > Steps: [Enable Nintendo Parental Controls](#enable-nintendo-parental-controls) · [Synchronize the Switch Clock](#synchronize-the-switch-clock).
 
-Open **Support & recovery → Troubleshooting & FAQ** in Parent Zone (use `L/R` or Left/Right to flip pages, `A/B` to close; touch supported). It remains readable even when the backend is unavailable, emergency disable is active, or Support is in read-only mode.
+Open **Support & recovery → Troubleshooting & FAQ** in Parent Zone (use `ZL/ZR` or Left/Right to flip pages, `A/B` to close; touch supported). It remains readable even when the backend is unavailable, emergency disable is active, or Support is in read-only mode.
 
 | Item to check | What to do |
 | --- | --- |
@@ -865,7 +865,7 @@ When a release requires a full Switch console reboot for all features, or when t
 
 Pre-update backups reuse selective restoration. Restoring pairing information rotates its key and requires pairing the phone again; restoration does not refund usage. If a backup receipt is unknown, wait for the original receipt rather than submitting again. Preserve the update directory after interrupted installation and follow Support and recovery. Restored files and a restored running process are separate outcomes. [Implementation and recovery contract (Chinese)](../设计/在线更新.md).
 
-Press `X` or tap release notes to read the complete bounded description; use `L/R` or footer controls to page and `B` to return. Pre-update backups show verification, date and source, with touch paging and deletion controls.
+Press `X` or tap release notes to read the complete bounded description; use `ZL/ZR` or footer controls to page and `B` to return. Pre-update backups show verification, date and source, with `ZL/ZR` and touch paging and deletion controls.
 
 When an eligible newer version is found, a quiet Update hint appears in the upper-right status card. Tap it to open update details; children must pass the existing parent PIN first. Offline checks and failures show no update hint. Pending work and unsaved edits keep their current page.
 

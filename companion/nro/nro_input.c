@@ -52,10 +52,10 @@ void handle_overlay_input(UiState *ui, u64 down)
         if (down & (HidNpadButton_B | HidNpadButton_A)) {
             ptc_audio_play(PTC_SE_CANCEL);
             ptc_ui_cancel_overlay(&ui->model);
-        } else if (down & (HidNpadButton_L | HidNpadButton_Left)) {
+        } else if (down & (HidNpadButton_ZL | HidNpadButton_Left)) {
             ptc_audio_play(PTC_SE_STEP);
             ptc_ui_support_guide_change_page(&ui->model, -1);
-        } else if (down & (HidNpadButton_R | HidNpadButton_Right)) {
+        } else if (down & (HidNpadButton_ZR | HidNpadButton_Right)) {
             ptc_audio_play(PTC_SE_STEP);
             ptc_ui_support_guide_change_page(&ui->model, 1);
         } else if (down & HidNpadButton_Y) {
@@ -156,13 +156,13 @@ void handle_overlay_input(UiState *ui, u64 down)
             ui->model.rules_dialog_open = true;
             return;
         }
-        if (down & (HidNpadButton_Left | HidNpadButton_L | HidNpadButton_ZL)) {
+        if (down & (HidNpadButton_Left | HidNpadButton_ZL)) {
             if (ui->model.forecast_detail_day_offset > 0) {
                 ui->model.forecast_detail_day_offset--;
                 ui->model.overlay_selection = ui->model.forecast_detail_day_offset;
                 ptc_audio_play(PTC_SE_POPUP);
             }
-        } else if (down & (HidNpadButton_Right | HidNpadButton_R | HidNpadButton_ZR)) {
+        } else if (down & (HidNpadButton_Right | HidNpadButton_ZR)) {
             if (ui->model.forecast_detail_day_offset < (int)PTC_RESULT_FORECAST_DAYS - 1) {
                 ui->model.forecast_detail_day_offset++;
                 ui->model.overlay_selection = ui->model.forecast_detail_day_offset;

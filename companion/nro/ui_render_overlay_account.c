@@ -507,18 +507,23 @@ static void draw_activity_history_shell_and_tabs(uint32_t *pixels, uint32_t stri
 
     (void)ptc_ui_text_format(PTC_UI_T_SECURITY_PREFS_S, path, sizeof(path), pargs, 1);
     home_button(pixels, stride, ptc_ui_advanced_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS), false, false, false);
-    fit_text(fitted_path, sizeof(fitted_path), path, 20, 540);
+    fit_text(fitted_path, sizeof(fitted_path), path, 20, 500);
     draw_text(pixels, stride, 266, 146, fitted_path, 20, UI_MUTED);
 
-    UiRect tab_track = {830, 116, 400, 46};
-    fill_round_rect(pixels, stride, tab_track, 23, UI_SURFACE);
-    draw_rect_outline(pixels, stride, tab_track, 23, 1, UI_BORDER);
+    UiRect tab_track = {786, 116, 444, 46};
+    fill_round_rect(pixels, stride, tab_track, 14, UI_SURFACE);
+    draw_rect_outline(pixels, stride, tab_track, 14, 1, UI_BORDER);
+    for (int t = 0; t < 2; ++t) {
+        UiRect key = to_uirect(ptc_ui_activity_shoulder_rect(t));
+        draw_shoulder_key_glyph(pixels, stride, key.x, key.y, key.width, key.height,
+                                t == 0 ? "L" : "R", false);
+    }
     for (int t = 0; t < 2; ++t) {
         UiRect tr = to_uirect(ptc_ui_activity_tab_rect(t));
         bool active = (model->activity_overlay_tab == t);
         const char *label = ptc_ui_text(t == 0 ? PTC_UI_T_USAGE_TAB_STATS : PTC_UI_T_USAGE_TAB_LOG);
         char fitted[64];
-        fill_round_rect(pixels, stride, tr, 19, active ? UI_ACCENT : UI_SURFACE);
+        fill_round_rect(pixels, stride, tr, 10, active ? UI_ACCENT : UI_SURFACE);
         fit_text(fitted, sizeof(fitted), label, 15, tr.width - 16);
         draw_text_center(pixels, stride, tr, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
     }
@@ -623,21 +628,88 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
         } else {
             int baseline_y = 386;
             int max_bar_h = count == 7 ? 72 : 80;
+            int bar_h[30] = {0};
+            char label_txt[7][16];
+            int label_y[7] = {0};
+            int label_x0[7] = {0};
+            int label_x1[7] = {0};
+            int label_y0[7] = {0};
+            int label_y1[7] = {0};
+
+            for (int i = 0; i < count; ++i) {
+                int off = count - 1 - i;
+                bool known = model->usage_days[off].total_known;
+                uint16_t mins = model->usage_days[off].total_minutes;
+                UiRect slot = to_uirect(ptc_ui_usage_day_bar_rect(model->usage_history_range, i));
+                if (known) {
+                    int h = mins == 0 ? 4 : (int)((uint32_t)mins * (uint32_t)max_bar_h / max_minutes);
+                    if (h < 4) h = 4;
+                    if (h > max_bar_h) h = max_bar_h;
+                    bar_h[i] = h;
+                } else {
+                    bar_h[i] = 4;
+                }
+                if (count == 7) {
+                    if (known) {
+                        char raw[16];
+                        snprintf(raw, sizeof(raw), "%u", (unsigned)mins);
+                        fit_text(label_txt[i], sizeof(label_txt[i]), raw, 12, slot.width - 4);
+                        label_y[i] = baseline_y - bar_h[i] - 19;
+                    } else {
+                        snprintf(label_txt[i], sizeof(label_txt[i]), "-");
+                        label_y[i] = baseline_y - 23;
+                    }
+                    int tw = measure_text(label_txt[i], 12);
+                    int cx = slot.x + slot.width / 2;
+                    label_x0[i] = cx - tw / 2 - 6;
+                    label_x1[i] = cx + (tw + 1) / 2 + 6;
+                    label_y0[i] = label_y[i] - 2;
+                    label_y1[i] = label_y[i] + 18;
+                }
+            }
+
+            /* Layer 1: Baseline */
             draw_line(pixels, stride, 76, baseline_y, 1204, baseline_y, 1, UI_BORDER);
+
+            /* Layer 2: Daily average dashed reference line (breaks cleanly around 7-day bar-top labels) */
             if (known_days > 0 && avg_minutes > 0) {
                 int avg_y = baseline_y - (int)((avg_minutes * (uint32_t)max_bar_h) / max_minutes);
                 if (avg_y >= 298 && avg_y < baseline_y) {
                     for (int dx = 76; dx < 1204; dx += 12) {
                         int seg_end = dx + 6 < 1204 ? dx + 6 : 1204;
-                        draw_line(pixels, stride, dx, avg_y, seg_end, avg_y, 1, UI_SUCCESS);
+                        if (count == 7) {
+                            int run_start = -1;
+                            for (int px = dx; px <= seg_end; ++px) {
+                                bool blocked = false;
+                                for (int i = 0; i < 7; ++i) {
+                                    if (avg_y >= label_y0[i] && avg_y <= label_y1[i] &&
+                                        px >= label_x0[i] && px <= label_x1[i]) {
+                                        blocked = true;
+                                        break;
+                                    }
+                                }
+                                if (!blocked) {
+                                    if (run_start < 0) run_start = px;
+                                } else if (run_start >= 0) {
+                                    draw_line(pixels, stride, run_start, avg_y, px - 1, avg_y, 1, UI_SUCCESS);
+                                    run_start = -1;
+                                }
+                            }
+                            if (run_start >= 0) {
+                                draw_line(pixels, stride, run_start, avg_y, seg_end, avg_y, 1, UI_SUCCESS);
+                            }
+                        } else {
+                            draw_line(pixels, stride, dx, avg_y, seg_end, avg_y, 1, UI_SUCCESS);
+                        }
                     }
                 }
             }
+
+            /* Layer 3: Selected slot highlight box and bars */
             for (int i = 0; i < count; ++i) {
                 int off = count - 1 - i;
                 bool is_sel = (off == sel_offset);
                 bool known = model->usage_days[off].total_known;
-                uint16_t mins = model->usage_days[off].total_minutes;
                 UiRect slot = to_uirect(ptc_ui_usage_day_bar_rect(model->usage_history_range, i));
                 if (is_sel) {
                     fill_round_rect(pixels, stride, (UiRect){slot.x - 1, slot.y, slot.width + 2, slot.height},
@@ -649,29 +721,29 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
                 if (bar_w < 8) bar_w = 8;
                 int bar_x = slot.x + (slot.width - bar_w) / 2;
                 if (known) {
-                    int bar_h = mins == 0 ? 4 : (int)((uint32_t)mins * (uint32_t)max_bar_h / max_minutes);
-                    if (bar_h < 4) bar_h = 4;
-                    if (bar_h > max_bar_h) bar_h = max_bar_h;
                     uint32_t bar_col = is_sel ? UI_ACCENT
                         : (model->usage_days[off].direct_source ? UI_ACCENT_SOFT : UI_WARNING);
-                    fill_round_rect(pixels, stride, (UiRect){bar_x, baseline_y - bar_h, bar_w, bar_h},
+                    fill_round_rect(pixels, stride, (UiRect){bar_x, baseline_y - bar_h[i], bar_w, bar_h[i]},
                                     count == 7 ? 6 : 3, bar_col);
                     if (!is_sel && model->usage_days[off].direct_source) {
-                        draw_rect_outline(pixels, stride, (UiRect){bar_x, baseline_y - bar_h, bar_w, bar_h},
+                        draw_rect_outline(pixels, stride, (UiRect){bar_x, baseline_y - bar_h[i], bar_w, bar_h[i]},
                                           count == 7 ? 6 : 3, 1, UI_ACCENT);
-                    }
-                    if (count == 7) {
-                        snprintf(line, sizeof(line), "%u", (unsigned)mins);
-                        fit_text(fitted, sizeof(fitted), line, 12, slot.width - 4);
-                        draw_text_center(pixels, stride, (UiRect){slot.x, baseline_y - bar_h - 19, slot.width, 16},
-                                         fitted, 12, is_sel ? UI_ACCENT : UI_INK);
                     }
                 } else {
                     fill_round_rect(pixels, stride, (UiRect){bar_x, baseline_y - 4, bar_w, 4}, 2, UI_BORDER);
-                    if (count == 7) {
-                        draw_text_center(pixels, stride, (UiRect){slot.x, baseline_y - 23, slot.width, 16},
-                                         "-", 12, UI_MUTED);
-                    }
+                }
+            }
+
+            /* Layer 4: Foreground bar-top labels and X-axis date labels */
+            for (int i = 0; i < count; ++i) {
+                int off = count - 1 - i;
+                bool is_sel = (off == sel_offset);
+                bool known = model->usage_days[off].total_known;
+                UiRect slot = to_uirect(ptc_ui_usage_day_bar_rect(model->usage_history_range, i));
+                if (count == 7) {
+                    uint32_t fg = known ? (is_sel ? UI_ACCENT : UI_INK) : UI_MUTED;
+                    draw_text_center(pixels, stride, (UiRect){slot.x, label_y[i], slot.width, 16},
+                                     label_txt[i], 12, fg);
                 }
                 if (count == 7 || i == 0 || i == count - 1 || i % 5 == 0) {
                     char dstr[16];

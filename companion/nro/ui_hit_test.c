@@ -123,6 +123,10 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
     if (model->overlay == PTC_UI_OVERLAY_CONFIG_BACKUP) {
         if (control_contains(ptc_ui_advanced_back_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_CONFIG_BACKUP_FIELD, 15);
+        for (int i = 0; i < 2; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_config_backup_shoulder_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_CONFIG_BACKUP_FIELD, 16 + i);
+        }
         for (int i = 0; i <= 20; ++i) {
             if (model->config_backup_tab == 0) {
                 if (i != 16 && i != 17 && i != 13 && i != 15 && i != 18) continue;
@@ -224,7 +228,8 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
             control_contains(ptc_ui_settings_page_back_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
         for (i = 0; i < 2; ++i)
-            if (ptc_ui_rect_contains(ptc_ui_activity_tab_rect(i), x, y))
+            if (ptc_ui_rect_contains(ptc_ui_activity_tab_rect(i), x, y) ||
+                ptc_ui_rect_contains(ptc_ui_activity_shoulder_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_ACTIVITY_TAB, i);
         if (model->activity_overlay_tab == 0) {
             int count = model->usage_history_range == 1 ? 30 : 7;

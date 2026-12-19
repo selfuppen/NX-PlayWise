@@ -1479,10 +1479,16 @@ PtcUiRect ptc_ui_activity_filter_rect(int index)
     return (PtcUiRect){54 + index * 132, 246, 122, 34};
 }
 
+PtcUiRect ptc_ui_activity_shoulder_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){index == 0 ? 794 : 1192, 125, 32, 28};
+}
+
 PtcUiRect ptc_ui_activity_tab_rect(int index)
 {
     if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){834 + index * 198, 120, 194, 38};
+    return (PtcUiRect){832 + index * 180, 120, 174, 38};
 }
 
 PtcUiRect ptc_ui_usage_range_rect(int index)
@@ -2169,10 +2175,16 @@ PtcUiRect ptc_ui_today_status_rect(int index)
     return (PtcUiRect){box.x + 18, box.y + 212 + (index - 8) * 62, box.w - 36, index == 10 ? 70 : 54};
 }
 
+PtcUiRect ptc_ui_config_backup_shoulder_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){index == 0 ? 794 : 1192, 125, 32, 28};
+}
+
 PtcUiRect ptc_ui_config_backup_field_rect(int index)
 {
-    if (index == 16) return (PtcUiRect){834, 120, 190, 38};
-    if (index == 17) return (PtcUiRect){1036, 120, 190, 38};
+    if (index == 16) return (PtcUiRect){832, 120, 174, 38};
+    if (index == 17) return (PtcUiRect){1012, 120, 174, 38};
     if (index == 18) return (PtcUiRect){840, 548, 370, 52};
     if (index >= 0 && index < 4) return (PtcUiRect){70 + (index % 2) * 364, 210 + (index / 2) * 44, 348, 38};
     if (index >= 4 && index < 9) return (PtcUiRect){70 + ((index - 4) % 2) * 364, 354 + ((index - 4) / 2) * 44, 348, 38};

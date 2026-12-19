@@ -62,23 +62,28 @@ static void draw_config_backup(uint32_t *pixels, uint32_t stride, const PtcUiMod
         PtcUiTextArg pargs[] = {PTC_UI_TEXT_STRING("name", ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_TITLE))};
         (void)ptc_ui_text_format(PTC_UI_T_SECURITY_PREFS_S, path, sizeof(path), pargs, 1);
         home_button(pixels, stride, ptc_ui_advanced_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS), false, false, false);
-        fit_text(fitted_path, sizeof(fitted_path), path, 20, 540);
+        fit_text(fitted_path, sizeof(fitted_path), path, 20, 500);
         draw_text(pixels, stride, 266, 146, fitted_path, 20, UI_MUTED);
     }
 
-    /* 2. 右上分段切换轨道 (Tabs: 16 创建备份 / 17 从备份恢复, X=830..1230, Y=116, H=46) */
+    /* 2. 右上分段切换轨道 (Tabs: 16 创建备份 / 17 从备份恢复, X=786..1230, Y=116, H=46) */
     {
-        UiRect tab_track = {830, 116, 400, 46};
-        fill_round_rect(pixels, stride, tab_track, 23, UI_SURFACE);
-        draw_rect_outline(pixels, stride, tab_track, 23, 1, UI_BORDER);
+        UiRect tab_track = {786, 116, 444, 46};
+        fill_round_rect(pixels, stride, tab_track, 14, UI_SURFACE);
+        draw_rect_outline(pixels, stride, tab_track, 14, 1, UI_BORDER);
+    }
+    for (int t = 0; t < 2; ++t) {
+        UiRect key = to_uirect(ptc_ui_config_backup_shoulder_rect(t));
+        draw_shoulder_key_glyph(pixels, stride, key.x, key.y, key.width, key.height,
+                                t == 0 ? "L" : "R", false);
     }
     for (int t = 0; t < 2; ++t) {
         int idx = 16 + t;
         UiRect rect = to_uirect(ptc_ui_config_backup_field_rect(idx));
         bool active = (model->config_backup_tab == t);
         bool focused = (model->overlay_selection == idx);
-        fill_round_rect(pixels, stride, rect, 19, active ? UI_ACCENT : UI_SURFACE);
-        if (focused) draw_focus_ring(pixels, stride, rect, 19);
+        fill_round_rect(pixels, stride, rect, 10, active ? UI_ACCENT : UI_SURFACE);
+        if (focused) draw_focus_ring(pixels, stride, rect, 10);
         draw_text_center(pixels, stride, rect,
             ptc_ui_text(t == 0 ? PTC_UI_T_CONFIG_BACKUP_TAB_CREATE : PTC_UI_T_CONFIG_BACKUP_TAB_RESTORE),
             15, active ? UI_ON_ACCENT : UI_INK);

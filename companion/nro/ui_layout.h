@@ -332,6 +332,7 @@ PtcUiRect ptc_ui_support_guide_refresh_rect(void);
 PtcUiRect ptc_ui_shortcut_prefix_rect(int index);
 #define PTC_UI_ACTIVITY_FILTER_COUNT 5
 PtcUiRect ptc_ui_activity_filter_rect(int index);
+PtcUiRect ptc_ui_activity_shoulder_rect(int index);
 PtcUiRect ptc_ui_activity_tab_rect(int index);
 PtcUiRect ptc_ui_usage_range_rect(int index);
 PtcUiRect ptc_ui_usage_day_bar_rect(int range, int index);
@@ -444,6 +445,7 @@ void ptc_ui_note_touch(PtcUiRect target);
 PtcUiHit ptc_ui_hit_test_at(const PtcUiModel *model, int x, int y, int64_t now);
 
 
+PtcUiRect ptc_ui_config_backup_shoulder_rect(int index);
 PtcUiRect ptc_ui_config_backup_field_rect(int index);
 PtcUiRect ptc_ui_update_action_rect(int index);
 PtcUiRect ptc_ui_update_backup_rect(int index);

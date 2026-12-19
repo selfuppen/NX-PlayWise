@@ -12,9 +12,6 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
     } else if (down & HidNpadButton_B) {
         ptc_audio_play(PTC_SE_CANCEL);
         request_parent_navigation(ui, -1, true);
-    } else if (down & (HidNpadButton_L | HidNpadButton_R)) {
-        ptc_audio_play(PTC_SE_TAB);
-        request_parent_navigation(ui, -1, true);
     } else if (down & HidNpadButton_Left) {
         ptc_audio_play(PTC_SE_FOCUS);
         ptc_ui_move_weekly_focus(&ui->model, -1, 0);
@@ -463,14 +460,6 @@ static void handle_eye_care_page_input(UiState *ui, u64 down)
                      "%s", ptc_ui_text(PTC_UI_T_PLEASE_WAIT_UNTIL_THE_CURRENT_OPERATION_IS));
         }
     } else if (down & HidNpadButton_B) {
-        ptc_audio_play(PTC_SE_CANCEL);
-        ui->model.draft_eye_care_policy = ui->model.eye_care_policy;
-        ui->model.eye_care_dirty = false;
-        if (!ptc_ui_return_today_settings(&ui->model)) {
-            ui->model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
-            ui->model.selected_index = 4;
-        }
-    } else if (down & (HidNpadButton_L | HidNpadButton_R)) {
         ptc_audio_play(PTC_SE_CANCEL);
         ui->model.draft_eye_care_policy = ui->model.eye_care_policy;
         ui->model.eye_care_dirty = false;

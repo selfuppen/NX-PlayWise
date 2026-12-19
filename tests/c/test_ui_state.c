@@ -5530,6 +5530,12 @@ static void test_config_backup_layout(void)
     PtcUiModel model = {0}; model.view = PTC_UI_PARENT; model.overlay = PTC_UI_OVERLAY_CONFIG_BACKUP;
     model.config_backup_ready = model.config_today_available = model.config_pin_available = true;
     model.config_backup_tab = 1;
+    for (int i = 0; i < 2; ++i) {
+        PtcUiRect key = ptc_ui_config_backup_shoulder_rect(i);
+        check_hit(hit_center(&model, key), PTC_UI_HIT_CONFIG_BACKUP_FIELD, 16 + i, "tab 1 backup shoulder key is touchable");
+        check_true(!rects_overlap(key, ptc_ui_config_backup_field_rect(16)), "backup shoulder does not overlap tab 0");
+        check_true(!rects_overlap(key, ptc_ui_config_backup_field_rect(17)), "backup shoulder does not overlap tab 1");
+    }
     int tab1_indices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19};
     int n_tab1 = sizeof(tab1_indices) / sizeof(tab1_indices[0]);
     for (int idx = 0; idx < n_tab1; ++idx) {
@@ -6767,6 +6773,12 @@ static void test_usage_history_and_dual_tab_state(void)
     r = ptc_ui_activity_tab_rect(1);
     hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
     check_true(hit.kind == PTC_UI_HIT_ACTIVITY_TAB && hit.index == 1, "hit test activity log tab");
+    for (int i = 0; i < 2; ++i) {
+        PtcUiRect key = ptc_ui_activity_shoulder_rect(i);
+        check_hit(hit_center(&model, key), PTC_UI_HIT_ACTIVITY_TAB, i, "hit test activity tab shoulder key");
+        check_true(!rects_overlap(key, ptc_ui_activity_tab_rect(0)), "activity shoulder does not overlap tab 0");
+        check_true(!rects_overlap(key, ptc_ui_activity_tab_rect(1)), "activity shoulder does not overlap tab 1");
+    }
     r = ptc_ui_usage_range_rect(1);
     hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
     check_true(hit.kind == PTC_UI_HIT_USAGE_RANGE && hit.index == 1, "hit test 30-day range toggle");

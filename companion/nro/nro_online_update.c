@@ -371,10 +371,10 @@ void handle_online_update_input(UiState *ui, u64 down)
         if (down & (HidNpadButton_B | HidNpadButton_X)) {
             ptc_audio_play(PTC_SE_CANCEL);
             ui->model.update_notes_open = false;
-        } else if (down & (HidNpadButton_L | HidNpadButton_Left | HidNpadButton_Up)) {
+        } else if (down & (HidNpadButton_ZL | HidNpadButton_Left | HidNpadButton_Up)) {
             ptc_audio_play(PTC_SE_STEP);
             ui->model.update_notes_page = ui->model.update_notes_page > -32768 ? ui->model.update_notes_page - 1 : 0;
-        } else if (down & (HidNpadButton_R | HidNpadButton_Right | HidNpadButton_Down | HidNpadButton_A)) {
+        } else if (down & (HidNpadButton_ZR | HidNpadButton_Right | HidNpadButton_Down | HidNpadButton_A)) {
             ptc_audio_play(PTC_SE_STEP);
             ui->model.update_notes_page = ui->model.update_notes_page < 32768 ? ui->model.update_notes_page + 1 : 0;
         }
@@ -395,9 +395,9 @@ void handle_online_update_input(UiState *ui, u64 down)
         int selected = ui->model.update_backup_index + ui->model.overlay_selection;
         int previous_selected = selected;
         int previous_page = ui->model.update_backup_index;
-        if (down & (HidNpadButton_L | HidNpadButton_R)) {
+        if (down & (HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Left | HidNpadButton_Right)) {
             int first = ui->model.update_backup_index;
-            if (down & HidNpadButton_L) first = first >= 4 ? first - 4 : 0;
+            if (down & (HidNpadButton_ZL | HidNpadButton_Left)) first = first >= 4 ? first - 4 : 0;
             else if (first + 4 < ui->model.update_backup_count) first += 4;
             ui->model.update_backup_index = first; selected = first;
         }
