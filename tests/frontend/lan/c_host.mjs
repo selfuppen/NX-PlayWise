@@ -43,7 +43,7 @@ async function saveWeeklyRule(page, armPending) {
 }
 
 export async function runCBackend(browser, links, errors, device, armPending) {
-  const paths = new Set(["/", "/api/v1/challenge", "/api/v1/session", "/api/v1/dashboard"]);
+  const paths = new Set(["/", "/api/v1/challenge", "/api/v1/session", "/api/v1/dashboard", "/api/v1/usage-timeline"]);
   const requests = [];
   const page = await pairedPage(browser, links.host, device, errors, 390, page => {
     page.on("response", response => {
@@ -64,6 +64,10 @@ export async function runCBackend(browser, links, errors, device, armPending) {
   const initialHistory = await activity.count();
   assert.equal(await balance.innerText(), "待确认");
   assert.equal(await availability.innerText(), "当前受限");
+  await page.locator(".usage-timeline").waitFor();
+  assert.equal(await page.locator(".usage-timeline .timeline-slot").count(), 48);
+  assert.match(await page.locator(".usage-timeline .timeline-detail").innerText(), /16:00–16:30 · 15 分钟/);
+  assert.match(await page.locator(".usage-timeline .card-heading .badge").innerText(), /未分时段 1 分钟/);
 
   await armPending();
   const denied = await submit(page, add, "add_today_minutes", {errorCode: 324});

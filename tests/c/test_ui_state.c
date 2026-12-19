@@ -6776,6 +6776,30 @@ static void test_usage_history_and_dual_tab_state(void)
     r = ptc_ui_usage_day_bar_rect(0, 0);
     hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
     check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 6, "hit test leftmost bar selects oldest day");
+    r = ptc_ui_activity_tab_rect(0);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_ACTIVITY_TAB && hit.index == 0, "hit test usage stats tab");
+    r = ptc_ui_settings_page_back_rect();
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_OVERLAY_CANCEL, "hit test usage stats back button");
+    r = ptc_ui_settings_page_footer_rect(1);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_HISTORY_PREV, "hit test usage stats prev day button");
+    r = ptc_ui_settings_page_footer_rect(2);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_HISTORY_NEXT, "hit test usage stats next day button");
+    r = ptc_ui_settings_page_primary_rect();
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_RANGE && hit.index == 1, "hit test primary range toggle switches to 30d");
+    model.usage_history_range = 1;
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_RANGE && hit.index == 0, "hit test primary range toggle switches back to 7d");
+    r = ptc_ui_usage_day_bar_rect(1, 0);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 29, "hit test 30d leftmost bar selects day 29");
+    r = ptc_ui_usage_day_bar_rect(1, 29);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 0, "hit test 30d rightmost bar selects today");
 }
 
 int main(void)

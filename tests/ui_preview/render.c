@@ -2167,6 +2167,32 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
 
             settings_dlg = model;
             settings_dlg.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+            settings_dlg.activity_overlay_tab = 0;
+            settings_dlg.usage_history_range = 0;
+            settings_dlg.usage_history_selected_offset = 0;
+            settings_dlg.usage_history_today = 2380;
+            settings_dlg.usage_history_available = true;
+            {
+                static const uint16_t sample_mins[7] = {65, 45, 80, 0, 50, 95, 70};
+                for (int age = 0; age < 7; ++age) {
+                    settings_dlg.usage_days[age].day_index = (uint16_t)(2380 - age);
+                    settings_dlg.usage_days[age].total_known = (age != 3);
+                    settings_dlg.usage_days[age].direct_source = true;
+                    settings_dlg.usage_days[age].total_minutes = sample_mins[age];
+                }
+                settings_dlg.usage_days[0].timeline_available = true;
+                settings_dlg.usage_days[0].unattributed_seconds = 180;
+                settings_dlg.usage_days[0].slot_seconds[20] = 900;
+                settings_dlg.usage_days[0].slot_seconds[21] = 1500;
+                settings_dlg.usage_days[0].slot_seconds[32] = 1200;
+                settings_dlg.usage_days[0].slot_seconds[33] = 1800;
+                settings_dlg.usage_days[0].slot_seconds[45] = 600;
+            }
+            snprintf(settings_dlg.overlay_title, sizeof(settings_dlg.overlay_title), "%s", ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORD));
+            failed |= save_preview(directory, "settings", "settings-usage", &settings_dlg, dark);
+
+            settings_dlg = model;
+            settings_dlg.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
             settings_dlg.activity_overlay_tab = 1;
             settings_dlg.activity_history_available = true;
             settings_dlg.activity_history_count = 3;

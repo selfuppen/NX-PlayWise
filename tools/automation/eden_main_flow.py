@@ -135,6 +135,24 @@ def verify_main(output: Path) -> None:
                 digest(output / "app-final/stats/daily-summaries.jsonl") == expected_sha and
                 reopen.get("summary_history_sha256") == expected_sha,
                 "same-day updates rewrote archived daily-summaries.jsonl")
+    prefs = read(output / "assertions/preferences_journey.json")
+    if prefs.get("usage_overlay_checked") is True:
+        for name, expected in (
+            ("usage-stats-7d", {"overlay": 26, "activity_overlay_tab": 0, "usage_history_range": 0, "usage_history_available": True}),
+            ("usage-stats-30d", {"overlay": 26, "activity_overlay_tab": 0, "usage_history_range": 1}),
+            ("activity-log-tab", {"overlay": 26, "activity_overlay_tab": 1}),
+        ):
+            cp = read(output / f"checkpoints/{name}.json")
+            ui = cp.get("ui", {})
+            number = cp.get("screenshot_call")
+            require(all(ui.get(k) == v for k, v in expected.items()) and type(number) is int and number > 0,
+                    f"usage overlay checkpoint invalid: {name}")
+            call = read(output / f"calls/{number:04d}.json")
+            blocks = call.get("result", {}).get("content", [])
+            require(call.get("params", {}).get("name") == "eden_take_screenshot" and any(
+                block.get("type") == "image" and block.get("path") == f"screens/{number:04d}-{index}.png"
+                and digest(output / block["path"]) == block.get("sha256") for index, block in enumerate(blocks)
+            ), f"usage overlay screenshot missing or modified: {name}")
 
 
 class MainFlow:
@@ -674,6 +692,30 @@ class MainFlow:
         self.action(button="B")
         self.wait_ui(overlay=0)
         require(read(config)["theme"] == "dark", "discarded theme draft reached config")
+        # Exercise the dual-tab Family Activity / Usage Statistics dialog with timeline data.
+        self.action(target="card_3")
+        self.wait_ui(overlay=26, activity_overlay_tab=0, usage_history_available=True,
+                     usage_history_range=0, usage_history_selected_offset=0)
+        self.capture("usage-stats-7d")
+        self.action(button="L")
+        self.wait_ui(overlay=26, activity_overlay_tab=0, usage_history_selected_offset=1)
+        self.capture("usage-stats-day1")
+        self.action(button="R")
+        self.wait_ui(overlay=26, activity_overlay_tab=0, usage_history_selected_offset=0)
+        self.action(button="Y")
+        self.wait_ui(overlay=26, activity_overlay_tab=0, usage_history_range=1)
+        self.capture("usage-stats-30d")
+        self.action(button="Y")
+        self.wait_ui(overlay=26, activity_overlay_tab=0, usage_history_range=0)
+        self.action(button="ZR")
+        self.wait_ui(overlay=26, activity_overlay_tab=1)
+        self.capture("activity-log-tab")
+        self.action(button="Y")
+        self.wait_ui(overlay=26, activity_overlay_tab=1)
+        self.action(button="ZL")
+        self.wait_ui(overlay=26, activity_overlay_tab=0)
+        self.action(button="B")
+        self.wait_ui(overlay=0, parent_page=3)
         # TV-mode / controller navigation to UI Language from Security & Preferences bottom bar.
         self.action(button="Down")
         self.wait_ui(parent_page=3, selected_index=6, overlay=0)
@@ -713,5 +755,7 @@ class MainFlow:
         self.capture("preference-english")
         self.checked("preferences_journey", ["theme mode and style preview without writing config",
                                             "A saves both radio groups together and B discards the draft",
+                                            "usage statistics and activity log dual-tab overlay switches ranges, days, tabs and filters",
                                             "controller navigation opens UI language from settings bar, today header, and child header",
-                                            "language switch persists and keeps navigation usable"])
+                                            "language switch persists and keeps navigation usable"],
+                     usage_overlay_checked=True)

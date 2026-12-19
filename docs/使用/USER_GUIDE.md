@@ -683,7 +683,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 - **LAN control (Experimental)**: Manage the optional LAN companion toggle (off by default), preset ports, pairing QR reveal, and key rotation—also accessible during initial setup and supplemental review with experimental risk warnings; see [LAN Remote Control (Experimental)](#lan-remote-control-experimental);
 - **Parent Zone Entry**: Customize the shortcut held in Child Zone to enter Parent Zone directly (default `-` Minus button);
 - **Album & Capture Restrictions**: Restrict children from directly injecting or launching unrestricted homebrew via the Photo Album applet;
-- **Family Activity History**: Audit the most recent 500 playtime adjustments, offline grants, and protection events on this console;
+- **Family Activity History**: Dual-tab dialog—**Usage Statistics** displays a 7/30-day daily play bar chart, average line, and a 24-hour play timeline (30-minute slots distinguishing night hours and active spans; unplaced time across sleep/restarts is labeled separately); **Activity Log** audits the most recent 500 playtime adjustments, offline grants, and protection events on this console. Use `ZL / ZR` to switch tabs; on Usage Statistics use `L / R` or Left/Right to change days and `Y` to toggle 7/30 days; on Activity Log use `Y` to cycle filters;
 - **Offline Grant Redemption History**: View the most recent 300 offline grant redemption records on this console;
 - **Offline Grant Generation Settings**: Manage console device ID, signing secret, and pairing QR code target URL.
 
@@ -696,6 +696,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 ![Language preferences preview](../images/usage-en/settings/settings-language-dark.png)
 ![Parent Zone entry and shortcut settings preview](../images/usage-en/settings/settings-shortcut-dark.png)
 ![Album and capture restriction preview](../images/usage-en/settings/settings-album-dark.png)
+![Usage statistics and 24-hour play timeline preview](../images/usage-en/settings/settings-usage-dark.png)
 ![Family activity history preview](../images/usage-en/settings/settings-activity-dark.png)
 ![Offline grant redemption history preview](../images/usage-en/settings/settings-redemption-dark.png)
 ![Offline grant generation manager preview](../images/usage-en/grant/grant-manager-dark.png)

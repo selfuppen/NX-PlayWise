@@ -130,7 +130,9 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         "\"disable_flag_present\":%s,\"recovery_active\":%s,\"diagnostic_status\":%d,"
         "\"temporary_unlocked\":%s,\"parent_footer_status_visible\":%s,"
         "\"update_hub_tab\":%d,\"software_info_qr_tab\":%d,\"software_info_repo_source\":%d,"
-        "\"update_repo_qr_open\":%s,",
+        "\"update_repo_qr_open\":%s,\"activity_overlay_tab\":%d,"
+        "\"usage_history_available\":%s,\"usage_history_range\":%d,"
+        "\"usage_history_selected_offset\":%d,",
         (int)m->view, (int)m->parent_page, (int)m->overlay, m->setup_step,
         strcmp(m->setup_phase, "active") == 0 ? "true" : "false",
         m->waiting ? "true" : "false", m->status_loaded ? "true" : "false",
@@ -154,7 +156,9 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
         (m->temporary_unlocked_available && m->temporary_unlocked) ? "true" : "false",
         ptc_ui_parent_footer_status_visible(m) ? "true" : "false",
         m->update_hub_tab, m->software_info_qr_tab, m->software_info_repo_source,
-        m->update_repo_qr_open ? "true" : "false");
+        m->update_repo_qr_open ? "true" : "false", m->activity_overlay_tab,
+        m->usage_history_available ? "true" : "false", m->usage_history_range,
+        m->usage_history_selected_offset);
     if (n < 0 || (size_t)n >= size) { out[0] = '\0'; return false; }
     used = (size_t)n;
     n = snprintf(out + used, size - used,
@@ -352,6 +356,15 @@ static inline bool ptc_eden_format_ui(const PtcUiModel *m, char *out, size_t siz
     }
     if (!ptc_eden_target(out, size, &used, "eye_master", ptc_ui_eye_care_page_master_rect()) ||
         !ptc_eden_target(out, size, &used, "bedtime_master", ptc_ui_bedtime_master_switch_rect())) goto fail;
+    if (m->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
+        for (int i = 0; i < 2; ++i) {
+            char key[24];
+            snprintf(key, sizeof(key), "activity_tab_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_activity_tab_rect(i))) goto fail;
+            snprintf(key, sizeof(key), "usage_range_%d", i);
+            if (!ptc_eden_target(out, size, &used, key, ptc_ui_usage_range_rect(i))) goto fail;
+        }
+    }
     if (m->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE || m->overlay == PTC_UI_OVERLAY_SOFTWARE_INFO) {
         if (!ptc_eden_target(out, size, &used, "update_repo_qr_btn", ptc_ui_update_repo_qr_button_rect())) goto fail;
     }

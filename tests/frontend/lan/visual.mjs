@@ -38,7 +38,7 @@ async function checkPreferences(page, language, mode, labels) {
 const layoutGroups = [
   ".topbar-inner", ".header-tools", ".view-switch", "#today-view", ".hero", ".facts > div",
   ".policies", ".card-heading", ".quick", ".action-grid", ".input-row", ".activity-filters", ".activity li",
-  "#planner-view", "#month-grid", ".month-nav", ".schedule-row", ".usage-stats", ".copy-schedule",
+  "#planner-view", "#month-grid", ".month-nav", ".schedule-row", ".usage-stats", ".usage-timeline", ".timeline-spans", ".copy-schedule",
   "#rule-picker", "#rule-picker button", ".rule-workspace", ".quota-comparison", ".rule-row",
   ".rule-slot", ".rule-pair", ".rule-check", ".rule-field", ".rule-footer",
 ].join(", ");
@@ -101,6 +101,8 @@ async function showToday(page, labels) {
   assert.equal(await page.locator('[data-add="15"]').getAttribute("aria-pressed"), "true");
   assert.match(await page.locator("#add-preview").innerText(), /55.*70/);
   assert.ok(await page.locator("#quota-meter").isVisible());
+  assert.ok(await page.locator(".usage-timeline").isVisible());
+  assert.equal(await page.locator(".usage-timeline .timeline-slot").count(), 48);
   const apply = await page.locator("#apply-add").boundingBox();
   assert.ok(apply.y + apply.height <= 844, "quick extension must fit on the first screen");
 }

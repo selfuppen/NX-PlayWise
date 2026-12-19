@@ -459,6 +459,15 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         (app / "stats").mkdir(parents=True, exist_ok=True)
         (app / "stats/daily-summaries.jsonl").write_bytes((history_seed_line + "\n").encode("utf-8"))
         (app / "stats/daily-summaries-current.jsonl").write_bytes((current_seed_line + "\n").encode("utf-8"))
+        timeline_rows = [
+            json.dumps({"version": 1, "day_index": archived_day, "total_s": 1500, "unattributed_s": 0,
+                        "captured_at": captured_at, "updated_at": captured_at,
+                        "slots": [[20, 600], [21, 900]]}, ensure_ascii=False, separators=(",", ":")),
+            json.dumps({"version": 1, "day_index": rollover_day, "total_s": 2400, "unattributed_s": 180,
+                        "captured_at": captured_at, "updated_at": captured_at,
+                        "slots": [[32, 1200], [33, 1020]]}, ensure_ascii=False, separators=(",", ":")),
+        ]
+        (app / "stats/daily-timeline.jsonl").write_bytes(("\n".join(timeline_rows) + "\n").encode("utf-8"))
         save(output / "fixtures/daily-summary-seed.json", {
             "archived_day": archived_day,
             "archived_minutes": 25,

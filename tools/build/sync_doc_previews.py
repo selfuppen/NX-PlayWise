@@ -98,6 +98,7 @@ PREVIEW_FILES = (
     "settings/settings-language-dark.png",
     "settings/settings-shortcut-dark.png",
     "settings/settings-album-dark.png",
+    "settings/settings-usage-dark.png",
     "settings/settings-activity-dark.png",
     "settings/settings-redemption-dark.png",
     "grant/grant-manager-dark.png",
