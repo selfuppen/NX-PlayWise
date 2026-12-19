@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 简体中文\n\n- 扩展 `activity/history.jsonl` v1 动作白名单，在主机后台补齐护眼休息、就寝／上课禁玩、电视模式限制、每日额度耗尽的生效与解除记录，以及今日不限时、跳过护眼、电视模式更新／豁免、紧急停用、恢复管控与恢复安装前设置等操作记录。状态迁移去重记录，保持空闲轮次存储预算不变。\n- 主机应用（NRO）「家庭活动记录」与局域网网页（LAN）「近期家庭活动」同步升级为 5 类筛选（全部 / 管控生效 / 加时缓冲 / 规则调整 / 停用保护），补齐三语文案与彩色语义徽标；修正设置页最近记录速览为倒序展示最新 2 条。\n- 同步更新中英文文档中的家庭活动记录预览图（`settings-activity-dark.png`）。\n- 首次安装可下载 `playwise-complete-3.5.1-beta.1.zip`。只需主机组件可下载 `playwise-3.5.1-beta.1.zip`。家长离线网页 `playwise-offline.html` 可单独下载。要体验实验性局域网管控，请下载同版本的 `playwise-net-addon-3.5.1-beta.1.zip`。请用 `SHA256SUMS.txt` 校验附件。\n\n- 冻结提交 `2b4a31eb` 的 Host C/C++、66 项 Python、2 项 Node、三语四风格 UI 校验、274 张文档预览校验、发布包组校验和 6 套局域网浏览器回归（`smoke`、`rules`、`visual`、`faults`、`concurrency`、`c-host`）均通过。Eden NRO 已通过产物校验，5 套受影响模拟器场景（`main` 17/17、`dock` 5/5、`support` 7/7、`input` 4/4、`input-hold` 3/3，共 36/36 项）通过并完成双次离线核验与清理；Switch 真机资格待验。\n\n## English\n\n- Expanded the `activity/history.jsonl` v1 action allowlist and recorded eye-care rest, bedtime/school blocks, dock-limit restrictions, and daily-quota exhaustion start/end transitions in the background service, along with missing entries for today-unlimited, skip eye-care, dock updates/waivers, emergency disable, restore control, and restore pre-install settings. Transition logging is deduplicated while k",
+      "notes": "## 简体中文\n\n- 安全扩展记录与日志保留量：家庭活动记录（`activity/history.jsonl`）上限由 200 条扩展至 500 条；离线加时码兑换记录（`ledger/redemption-history.jsonl`）上限由 100 条扩展至 300 条；按日技术日志（`logs/YYYY-MM-DD/`）保留周期由 30 天扩展至 90 天，并与 `results/`、`inbox/done/` 的 30 天清理周期解耦。`support/recent-events.jsonl`（20 条 / 4096 B）与 `stats/daily-summaries.jsonl`（30 天 / 60 行）保持不变。\n- 消除大栈缓冲并改用流式处理：`PtcStorageVTable` 新增 4 KiB 缓冲的 `copy_file_atomic` 流式原子拷贝，移除 sysmodule recovery 备份／恢复的大栈数组；`save_activity_history` 与 `save_redemption_history` 改为流式 `read_lines` + 堆缓冲重写；`compact_nonce_ledger` 拆分独立 64 KiB 容量常量；NRO 的 `UiState` 移至静态存储，`nro_history.c` 加载缓冲改为堆分配。\n- 同步更新三语 UI 文案、中英文协议与使用文档，并更新 12 张受影响的中英文文档预览图（提交 `fd9e5ca8`）。\n- 首次安装可下载 `playwise-complete-3.5.2-beta.1.zip`。只需主机组件可下载 `playwise-3.5.2-beta.1.zip`。家长离线网页 `playwise-offline.html` 可单独下载。要体验实验性局域网管控，请下载同版本的 `playwise-net-addon-3.5.2-beta.1.zip`。请用 `SHA256SUMS.txt` 校验附件。\n\n- 冻结提交 `6983ced2`（`playwise-3.5.2-beta.1+6983ced2e8c2.3236f9b424ea2ba8`，`source_dirty=false`）的 `package_remote.py --release --clean --with-net-companion`（431.62s）与本机 Node 补验（2/2，0.98s）全部通过，覆盖 Host C/C++、66 项 Python、三语四风格 UI 校验、274 张文档预览校验、全部发布包组与 Eden NRO 产物校验。Eden 模拟器（`shared` 模式，绑定 `pctc-eden.nro` SHA-256 `1092231d...`）：`main-r2` 17/17 与 `support` 7/7（含 90 天日志留存夹具、诊断导出与完整安装恢复）全部通过，5/5 进程健康退出，均通过连续两次 `eden_runner.py",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.5.1-beta.1/playwise-3.5.1-beta.1.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.5.1-beta.1/playwise-3.5.1-beta.1.zip",
-        "md5": "13f53245f29c852dea7badabeb354a48",
-        "name": "playwise-3.5.1-beta.1.zip",
-        "sha256": "62a5762cea6ec7645e94e0d9daf5e2b7effa380fa3fccaf56fa13c89426dfa2d",
-        "size": 4007117
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.5.2-beta.1/playwise-3.5.2-beta.1.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.5.2-beta.1/playwise-3.5.2-beta.1.zip",
+        "md5": "db7058e52e39b75482d8ded1f696e4fb",
+        "name": "playwise-3.5.2-beta.1.zip",
+        "sha256": "96d87bced6960da5fc4c0faf151cf48b847592da1279f7db8e9a929a2cdd7c34",
+        "size": 4008958
       },
       "prerelease": true,
-      "tag": "v3.5.1-beta.1",
-      "version": "3.5.1-beta.1"
+      "tag": "v3.5.2-beta.1",
+      "version": "3.5.2-beta.1"
     },
     {
       "notes": "## 简体中文\n\n- 地区日历管理改为「放假日程」「地区日历库」「更新与导入」三个页签。手柄可分别切换页签、年份和分页，触控可直接操作。地区库会预览应用后的今日额度、就寝状态和未来七天日历属性。\n- 在线检查、启动时自动检查和 SD 卡导入各有独立入口。SD 卡列表每页四个文件，`Y` 用于刷新和扫描，`X` 打开格式说明。\n- 节假日就寝与上课时段都可直接打开地区日历管理，返回时保留编辑草稿。\n- 游戏内浮窗切换 PIN 输入方式时会恢复合适的焦点，避免把已偏离中心的摇杆误判为数字输入。浮窗首开复用有效回执，主机应用减少静置时的重复绘制。\n- 首次安装可下载 `playwise-complete-3.4.6.zip`，只需 Switch 端可下载 `playwise-3.4.6.zip`。家长离线网页可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 校验下载文件。\n\n- Host 回归、UI 布局和发布包校验通过。Eden 主流程 17 项、计划专项 7 项通过。Switch 真机资格待验。\n\n## English\n\n- Region calendars now has three tabs for the holiday schedule, the regional library, and updates and import. Controller inputs separately change tabs, years, and pages. The same controls are available by touch. The library previews today's allowance, current bedtime status, and calendar classifications for the next seven days.\n- Online checks, automatic startup checks, and SD card import have independent controls. The SD card list shows four files per page. `Y` refreshes and scans, and `X` opens the format guide.\n- Holiday bedtime and school hours both link directly to Region calendars. Your draft remains in place when you return.\n- Switching PIN input modes in the in-game overlay resets focus and prevents an already tilted stick from entering a digit. The overlay reuses a valid receipt on open, and the console app draws fewer redundant frames while idle.\n- For a first-time installation, download `playwise-complete-3.4.6.zip`.",

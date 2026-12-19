@@ -954,6 +954,56 @@
         }
       },
       "id": 1477300
+    },
+    "v3.5.2-beta.1": {
+      "assets": {
+        "SHA256SUMS.txt": {
+          "digest": "sha256:33ed009a411c1cb74ca168bab3ec2a3a9ab6b46cb5904223fba0ec56065467e5",
+          "gitee_id": 4232925,
+          "github_id": 904727190,
+          "md5": "e4127a78e81c3473db48d490b4dec229",
+          "sha256": "33ed009a411c1cb74ca168bab3ec2a3a9ab6b46cb5904223fba0ec56065467e5",
+          "size": 383,
+          "updated_at": "2026-12-19T06:26:21Z"
+        },
+        "playwise-3.5.2-beta.1.zip": {
+          "digest": "sha256:96d87bced6960da5fc4c0faf151cf48b847592da1279f7db8e9a929a2cdd7c34",
+          "gitee_id": 4232789,
+          "github_id": 904727191,
+          "md5": "db7058e52e39b75482d8ded1f696e4fb",
+          "sha256": "96d87bced6960da5fc4c0faf151cf48b847592da1279f7db8e9a929a2cdd7c34",
+          "size": 4008958,
+          "updated_at": "2026-12-19T06:26:35Z"
+        },
+        "playwise-complete-3.5.2-beta.1.zip": {
+          "digest": "sha256:1e2eb498ffa8c42b7b86502d46570cdb72db50cc1d7ba964769294d527c11384",
+          "gitee_id": 4232896,
+          "github_id": 904727192,
+          "md5": "ef44ae9b025eadbcd06d9f8b625f0d1a",
+          "sha256": "1e2eb498ffa8c42b7b86502d46570cdb72db50cc1d7ba964769294d527c11384",
+          "size": 4026711,
+          "updated_at": "2026-12-19T06:26:35Z"
+        },
+        "playwise-net-addon-3.5.2-beta.1.zip": {
+          "digest": "sha256:0349edd110ec73715c0d1f01c1975ed50b61077944fe081bb2d35ee010252528",
+          "gitee_id": 4232912,
+          "github_id": 904727195,
+          "md5": "77a978bdcfbcb1132c086c7edf511dcb",
+          "sha256": "0349edd110ec73715c0d1f01c1975ed50b61077944fe081bb2d35ee010252528",
+          "size": 230443,
+          "updated_at": "2026-12-19T06:26:29Z"
+        },
+        "playwise-offline.html": {
+          "digest": "sha256:b7c2402e620b47d83ccbfa12e42e0ab96dfae748eb63fd7a7a322ec4f7d63789",
+          "gitee_id": 4232922,
+          "github_id": 904727198,
+          "md5": "7c36364ff570de082405da237480fcae",
+          "sha256": "b7c2402e620b47d83ccbfa12e42e0ab96dfae748eb63fd7a7a322ec4f7d63789",
+          "size": 97805,
+          "updated_at": "2026-12-19T06:26:26Z"
+        }
+      },
+      "id": 1478191
     }
   },
   "schema_version": 1,
@@ -995,6 +1045,7 @@
     470066222,
     471129772,
     487427486,
-    488727084
+    488727084,
+    488839464
   ]
 }
