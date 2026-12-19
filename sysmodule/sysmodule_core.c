@@ -1089,11 +1089,15 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     if (reload || (sysmodule->summary_dirty && sysmodule->summary_latest.day_index != now.day_index)) {
         if (ptc_sysmodule_flush_summary(sysmodule)) sysmodule->summary_saved_at = 0;
     }
+    if (reload || (sysmodule->timeline_dirty && sysmodule->timeline_current.day_index != now.day_index)) {
+        if (ptc_sysmodule_flush_timeline(sysmodule)) sysmodule->timeline_saved_at = 0;
+    }
 #endif
     if (reload) {
         /* 重载会丢弃缓存：写入失败时保留采样及标记，下一轮重试；不能继续控制
            或确认已重载，否则后续事务前像会退回旧用量。 */
         if (!ptc_sysmodule_flush_state(sysmodule)) return actions;
+        sysmodule->timeline_loaded = false;
         invalidate_all_caches(sysmodule);
         (void)ptc_sysmodule_refresh_caches(sysmodule);
     }

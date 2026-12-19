@@ -220,8 +220,28 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
-        if (control_contains(ptc_ui_advanced_back_rect(), x, y, target))
+        if (control_contains(ptc_ui_advanced_back_rect(), x, y, target) ||
+            control_contains(ptc_ui_settings_page_back_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
+        for (i = 0; i < 2; ++i)
+            if (ptc_ui_rect_contains(ptc_ui_activity_tab_rect(i), x, y))
+                return make_hit(PTC_UI_HIT_ACTIVITY_TAB, i);
+        if (model->activity_overlay_tab == 0) {
+            int count = model->usage_history_range == 1 ? 30 : 7;
+            for (i = 0; i < 2; ++i)
+                if (ptc_ui_rect_contains(ptc_ui_usage_range_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_USAGE_RANGE, i);
+            for (i = 0; i < count; ++i)
+                if (ptc_ui_rect_contains(ptc_ui_usage_day_bar_rect(model->usage_history_range, i), x, y))
+                    return make_hit(PTC_UI_HIT_USAGE_DAY, count - 1 - i);
+            if (control_contains(ptc_ui_settings_page_footer_rect(1), x, y, target))
+                return make_hit(PTC_UI_HIT_HISTORY_PREV, 0);
+            if (control_contains(ptc_ui_settings_page_footer_rect(2), x, y, target))
+                return make_hit(PTC_UI_HIT_HISTORY_NEXT, 0);
+            if (control_contains(ptc_ui_settings_page_primary_rect(), x, y, target))
+                return make_hit(PTC_UI_HIT_USAGE_RANGE, model->usage_history_range == 1 ? 0 : 1);
+            return make_hit(PTC_UI_HIT_NONE, 0);
+        }
         for (i = 0; i < PTC_UI_ACTIVITY_FILTER_COUNT; ++i)
             if (ptc_ui_rect_contains(ptc_ui_activity_filter_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_ACTIVITY_FILTER, i);
@@ -231,6 +251,7 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
             return make_hit(PTC_UI_HIT_HISTORY_NEXT, 0);
         if (control_contains(ptc_ui_settings_page_primary_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
+        return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_CONFIRM &&
         (model->operation == PTC_UI_OPERATION_SET_TODAY_LIMIT ||

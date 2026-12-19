@@ -632,6 +632,12 @@ static void fuzz_local_data(void)
         for (i = 0; i < COUNT(secrets); ++i) CHECK(!strstr(small, secrets[i]));
         canary(guarded, 16);
         canary(small + capacity, sizeof(guarded) - 16u - capacity);
+
+        memset(guarded, CANARY, sizeof(guarded));
+        (void)ptc_net_build_usage_timeline_json(fs, "app", 2380u, &scratch, small, capacity);
+        if (capacity >= 128u) CHECK(memchr(small, '\0', capacity));
+        canary(guarded, 16);
+        canary(small + capacity, sizeof(guarded) - 16u - capacity);
     }
 }
 

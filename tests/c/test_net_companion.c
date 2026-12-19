@@ -908,12 +908,38 @@ static void test_pin_login(void)
     expect(200, "\"session_id\":");
 }
 
+static void test_usage_timeline_api(void)
+{
+    fixture();
+    /* 未鉴权 401，错误方法 405 */
+    route("GET", "/api/v1/usage-timeline", "", NULL, false);
+    expect(401, "\"error_code\":600");
+    route("POST", "/api/v1/usage-timeline", "{}", NULL, false);
+    expect(405, "\"error_code\":101");
+
+    handshake(SECRET, true, 200);
+    seed("app/stats/daily-timeline.jsonl",
+        "{\"version\":1,\"day_index\":2379,\"total_s\":1800,\"unattributed_s\":120,"
+        "\"captured_at\":1000,\"updated_at\":1000,\"slots\":[[20,600],[21,1080]]}\n"
+        "not-valid-json\n");
+    seed("app/stats/daily-timeline-current.jsonl",
+        "{\"version\":1,\"day_index\":2380,\"total_s\":960,\"unattributed_s\":60,"
+        "\"captured_at\":2000,\"updated_at\":2000,\"slots\":[[32,900]]}\n");
+    signed_get("/api/v1/usage-timeline");
+    expect(200, "\"slot_minutes\":30");
+    CHECK(strstr(response.body, "\"day_index\":2380") != NULL);
+    CHECK(strstr(response.body, "[32,900]") != NULL);
+    CHECK(strstr(response.body, "\"day_index\":2379") != NULL);
+    CHECK(strstr(response.body, "[21,1080]") != NULL);
+}
+
 int main(void)
 {
     test_parser();
     test_config();
     test_api();
     test_snapshot_usage();
+    test_usage_timeline_api();
     test_snapshot_activity_capacity();
     test_signed_rule_edits();
     test_pool();

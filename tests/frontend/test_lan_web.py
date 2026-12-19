@@ -776,6 +776,9 @@ def test_preview(html: bytes, compressed: bytes) -> None:
         assert client.receipt("unlimited", "disable_today_limit")["status"] == "ok"
         view = client.get(DASH)
         assert view["state"]["unrestricted_today"] and view["state"]["restriction_reasons"]["bedtime"]
+        timeline = client.get(API + "/usage-timeline")
+        assert timeline["ok"] is True and timeline["slot_minutes"] == 30 and timeline["days"], timeline
+        assert all(isinstance(row["slots"], list) for row in timeline["days"])
         client.action(view, "restore", "restore_today_policy", {})
         assert client.receipt("restore", "restore_today_policy")["status"] == "ok"
         assert client.get(DASH)["state"]["remaining_minutes"] == initial["state"]["remaining_minutes"]

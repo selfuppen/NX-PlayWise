@@ -27,6 +27,8 @@
 #include "../../third_party/cjson/cJSON.h"
 #include "../../common/support/support_export.h"
 #include "../../common/time/ptc_time.h"
+#include "../../common/usage/daily_summary.h"
+#include "../../common/usage/usage_timeline.h"
 #include "../../common/rules/holiday_calendar.h"
 #include "../../common/security/credential_policy.h"
 #include "../../common/crypto/sha256.h"
@@ -55,6 +57,10 @@
 #define LEDGER_PATH APP_ROOT "/ledger/used_nonces.jsonl"
 #define REDEMPTION_HISTORY_PATH APP_ROOT "/ledger/redemption-history.jsonl"
 #define ACTIVITY_HISTORY_PATH APP_ROOT "/activity/history.jsonl"
+#define DAILY_SUMMARY_HISTORY_PATH APP_ROOT "/stats/daily-summaries.jsonl"
+#define DAILY_SUMMARY_CURRENT_PATH APP_ROOT "/stats/daily-summaries-current.jsonl"
+#define DAILY_TIMELINE_HISTORY_PATH APP_ROOT "/stats/daily-timeline.jsonl"
+#define DAILY_TIMELINE_CURRENT_PATH APP_ROOT "/stats/daily-timeline-current.jsonl"
 #ifndef PLAYWISE_EDEN
 #define STANDARD_BOOT_FLAG_PATH "sdmc:/atmosphere/contents/4200000000BD2300/flags/boot2.flag"
 #endif

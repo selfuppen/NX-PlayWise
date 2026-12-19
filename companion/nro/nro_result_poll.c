@@ -434,6 +434,7 @@ void poll_result(UiState *ui, bool force)
         if (strcmp(ui->model.result_type, "clear_activity_history") == 0) {
             bool cleared = strcmp(ui->model.result_status, "ok") == 0;
             open_activity_history(ui);
+            ui->model.activity_overlay_tab = 1;
             snprintf(ui->model.message, sizeof(ui->model.message), "%s",
                 cleared ? ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORDS_HAVE_BEEN_CLEARED_RULES)
                         : ptc_ui_text(PTC_UI_T_FAILED_TO_CLEAR_FAMILY_ACTIVITY_RECORDS_THE));

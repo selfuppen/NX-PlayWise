@@ -847,12 +847,63 @@ fieldset { display: grid; gap: .75rem; padding: 0; border: 0; margin: .65rem 0 0
   background: var(--bg-raised);
   justify-self: center;
 }
+.usage-timeline {
+  display: grid;
+  gap: .5rem;
+  padding: .75rem .85rem;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+.usage-timeline h4 { margin: 0; font-size: .9rem; color: var(--text-primary); }
+.timeline-grid {
+  display: grid;
+  grid-template-columns: repeat(48, minmax(0, 1fr));
+  gap: 2px;
+  height: 68px;
+  align-items: end;
+}
+.timeline-slot {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--bg-raised);
+  display: flex;
+  align-items: end;
+  cursor: pointer;
+}
+.timeline-slot[data-night="true"] { background: var(--night-bg); }
+.timeline-slot[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.timeline-fill {
+  display: block;
+  width: 100%;
+  height: var(--amount, 0%);
+  border-radius: 3px;
+  background: var(--accent);
+}
+.timeline-slot[data-night="true"] .timeline-fill { background: var(--night); }
+.timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: .72rem;
+  color: var(--muted);
+}
+.timeline-detail, .timeline-empty { font-size: .8rem; margin: 0; }
+.timeline-spans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  align-items: center;
+}
 
 @media (max-width: 679px) {
   .usage-month { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .usage-week { gap: .14rem; }
   .usage-week button { font-size: .78rem; padding: .35rem .05rem; }
   .usage-week small { font-size: .64rem; }
+  .timeline-grid { gap: 1px; height: 54px; }
 }
 
 /* Planner view */

@@ -2167,6 +2167,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
 
             settings_dlg = model;
             settings_dlg.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+            settings_dlg.activity_overlay_tab = 1;
             settings_dlg.activity_history_available = true;
             settings_dlg.activity_history_count = 3;
             settings_dlg.activity_history[0] = (PtcActivityHistoryRecord){.occurred_at = 998, .day_index = 2380, .action = "today_limit", .minutes = 120, .effective_minutes = 120};
@@ -3654,6 +3655,7 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_SETTINGS;
         model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+        model.activity_overlay_tab = 1;
         model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
         model.activity_history_available = true;
         model.activity_history_count = 6;
@@ -3673,6 +3675,37 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         draw_account_overlay_surface(preview_pixels, 1280, &model);
         action_trace.enabled = false;
+        failed += check_action_text((UiRect){54, 172, 1172, 468}, NULL);
+    }
+    /* 4b. Usage Statistics tab (7-day and 30-day ranges + 48-slot timeline) */
+    for (int range = 0; range < 2; ++range) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_SETTINGS;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+        model.activity_overlay_tab = 0;
+        model.usage_history_range = range;
+        model.usage_history_selected_offset = 0;
+        model.usage_history_today = 2380;
+        model.usage_history_available = true;
+        for (int age = 0; age < 30; ++age) {
+            model.usage_days[age].day_index = (uint16_t)(2380 - age);
+            model.usage_days[age].total_known = (age % 5 != 3);
+            model.usage_days[age].direct_source = (age < 15);
+            model.usage_days[age].total_minutes = (uint16_t)(25 + (age * 13) % 75);
+        }
+        model.usage_days[0].timeline_available = true;
+        model.usage_days[0].unattributed_seconds = 180;
+        model.usage_days[0].slot_seconds[20] = 900;
+        model.usage_days[0].slot_seconds[21] = 1500;
+        model.usage_days[0].slot_seconds[32] = 1200;
+        model.usage_days[0].slot_seconds[33] = 1800;
+        model.usage_days[0].slot_seconds[45] = 600;
+        ptc_ui_graphics_draw(&model, &theme);
+        memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
+        draw_account_overlay_surface(preview_pixels, 1280, &model);
+        action_trace.enabled = false;
+        failed += check_action_text((UiRect){54, 116, 1172, 46}, NULL);
         failed += check_action_text((UiRect){54, 172, 1172, 468}, NULL);
     }
     {

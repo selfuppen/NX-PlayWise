@@ -1548,7 +1548,7 @@ static void draw_parent_settings_help(uint32_t *pixels, uint32_t stride, const P
         status_bg = UI_PAGE;
         status_bd = UI_BORDER;
         icon = UI_ACTION_ICON_ACTIVITY;
-        desc1 = ptc_ui_text(PTC_UI_T_RECORDS_CREDIT_ADJUSTMENT_OFFLINE_GRANT_BEDTIME_SKIP);
+        desc1 = ptc_ui_text(PTC_UI_T_USAGE_SUBTITLE);
         desc2 = ptc_ui_text(PTC_UI_T_ONLY_SAVE_LOCAL_SECURITY_AUDIT_LOGS_AND);
         action_hint = ptc_ui_text(PTC_UI_T_PRESS_A_TO_SEE_FULL_ACTIVITY_LOG);
         break;

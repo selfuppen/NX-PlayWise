@@ -195,7 +195,10 @@ static bool handoff_tick(PtcSysmodule *sysmodule, PtcIpcServer *ipc_server,
     if (!sysmodule->quiescing && !ptc_sysmodule_flush_state(sysmodule)) return false;
 #ifndef PLAYWISE_DEVICE_LAB
     /* A damaged statistics file must not prevent a controlled handoff. */
-    if (!sysmodule->quiescing) (void)ptc_sysmodule_flush_summary(sysmodule);
+    if (!sysmodule->quiescing) {
+        (void)ptc_sysmodule_flush_summary(sysmodule);
+        (void)ptc_sysmodule_flush_timeline(sysmodule);
+    }
 #endif
     /* The current serial transaction has finished. Freeze both SD consumption
        and autonomous writes until this handoff exits or its intent is removed. */
@@ -453,6 +456,7 @@ int main(int argc, char **argv)
     (void)ptc_sysmodule_flush_state(&sysmodule);
 #ifndef PLAYWISE_DEVICE_LAB
     (void)ptc_sysmodule_flush_summary(&sysmodule);
+    (void)ptc_sysmodule_flush_timeline(&sysmodule);
 #endif
     if (ipc_available) ptc_ipc_server_unlock_storage(&ipc_server);
 #ifndef PLAYWISE_DEVICE_LAB

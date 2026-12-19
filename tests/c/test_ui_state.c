@@ -2834,6 +2834,7 @@ static void test_balanced_feature_state(void)
     free(text);
     model.view = PTC_UI_PARENT;
     model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+    model.activity_overlay_tab = 1;
     check_hit(hit_center(&model, ptc_ui_settings_page_footer_rect(2)),
         PTC_UI_HIT_HISTORY_NEXT, 0, "family activity next-page button is touchable");
     for (int f = 0; f < PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
@@ -2866,6 +2867,7 @@ static void test_balanced_feature_state(void)
     }
     check_hit(hit_center(&model, ptc_ui_support_guide_refresh_rect()), PTC_UI_HIT_PARENT_REFRESH, 0, "support guide refresh button is touchable");
     model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+    model.activity_overlay_tab = 1;
     check_hit(hit_center(&model, ptc_ui_settings_page_primary_rect()),
         PTC_UI_HIT_OVERLAY_CONFIRM, 0, "family activity clear button is touchable");
     check_hit(hit_center(&model, ptc_ui_settings_page_back_rect()),
@@ -6721,6 +6723,61 @@ static void test_stage5_modal_geometry(void)
                "S05 release resets charge and the next full hold confirms once");
 }
 
+static void test_usage_history_and_dual_tab_state(void)
+{
+    PtcUiModel model;
+    PtcUiHit hit;
+    PtcUiRect r;
+    const char *summary_archive =
+        "{\"version\":1,\"day_index\":2379,\"captured_at\":1000,\"rule_source\":\"weekly\","
+        "\"limited\":true,\"configured_minutes\":60,\"remaining_available\":true,\"remaining_minutes\":20,"
+        "\"consumed_available\":true,\"consumed_minutes\":40,\"granted_minutes\":0}\n";
+    const char *timeline_current =
+        "{\"version\":1,\"day_index\":2380,\"total_s\":1860,\"unattributed_s\":60,"
+        "\"captured_at\":2000,\"updated_at\":2000,\"slots\":[[32,900],[33,900]]}\n";
+    memset(&model, 0, sizeof(model));
+    check_true(ptc_ui_apply_usage_history_text(&model, 2380,
+        summary_archive, NULL, NULL, timeline_current),
+        "apply usage history merges summary and timeline");
+    check_true(model.usage_history_available, "usage history marked available");
+    check_true(model.usage_days[0].total_known && model.usage_days[0].timeline_available &&
+        model.usage_days[0].total_minutes == 31 && model.usage_days[0].slot_seconds[32] == 900,
+        "today uses timeline total and slots");
+    check_true(model.usage_days[1].total_known && !model.usage_days[1].direct_source &&
+        !model.usage_days[1].timeline_available && model.usage_days[1].total_minutes == 40,
+        "yesterday falls back to legacy summary total");
+    check_true(!model.usage_days[2].total_known, "missing day remains unknown");
+    ptc_ui_step_usage_day(&model, 3);
+    check_true(model.usage_history_selected_offset == 3, "step usage day forward");
+    ptc_ui_step_usage_day(&model, 10);
+    check_true(model.usage_history_selected_offset == 6, "step usage day clamps to 7-day range");
+    ptc_ui_toggle_usage_range(&model);
+    check_true(model.usage_history_range == 1, "toggle switches to 30-day range");
+    ptc_ui_select_usage_day(&model, 29);
+    check_true(model.usage_history_selected_offset == 29, "select day 29 allowed in 30-day range");
+    ptc_ui_toggle_usage_range(&model);
+    check_true(model.usage_history_selected_offset == 6, "toggling back to 7d clamps selection");
+
+    /* 双页签与使用统计触摸命中校验 */
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SETTINGS;
+    model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+    model.activity_overlay_tab = 0;
+    model.usage_history_range = 0;
+    r = ptc_ui_activity_tab_rect(1);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_ACTIVITY_TAB && hit.index == 1, "hit test activity log tab");
+    r = ptc_ui_usage_range_rect(1);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_RANGE && hit.index == 1, "hit test 30-day range toggle");
+    r = ptc_ui_usage_day_bar_rect(0, 6);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 0, "hit test rightmost bar selects today");
+    r = ptc_ui_usage_day_bar_rect(0, 0);
+    hit = ptc_ui_hit_test(&model, r.x + r.w / 2, r.y + r.h / 2);
+    check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 6, "hit test leftmost bar selects oldest day");
+}
+
 int main(void)
 {
     test_stage5_modal_geometry();
@@ -6776,6 +6833,7 @@ int main(void)
     test_redemption_history_state();
     test_balanced_feature_state();
     test_typed_usage_history();
+    test_usage_history_and_dual_tab_state();
     test_forecast_day_decision_and_navigation();
     if (failures) return 1;
     puts("PTC release UI state tests passed");

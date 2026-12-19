@@ -148,6 +148,9 @@ typedef enum {
     PTC_UI_HIT_TODAY_QUOTA_PRESET,
     PTC_UI_HIT_SUPPORT_GUIDE_STEP,
     PTC_UI_HIT_ACTIVITY_FILTER,
+    PTC_UI_HIT_ACTIVITY_TAB,
+    PTC_UI_HIT_USAGE_RANGE,
+    PTC_UI_HIT_USAGE_DAY,
     PTC_UI_HIT_SHORTCUT_PREFIX,
     PTC_UI_HIT_SOFTWARE_INFO_QR_TAB,
     PTC_UI_HIT_SOFTWARE_INFO_REPO_SOURCE,
@@ -329,6 +332,9 @@ PtcUiRect ptc_ui_support_guide_refresh_rect(void);
 PtcUiRect ptc_ui_shortcut_prefix_rect(int index);
 #define PTC_UI_ACTIVITY_FILTER_COUNT 5
 PtcUiRect ptc_ui_activity_filter_rect(int index);
+PtcUiRect ptc_ui_activity_tab_rect(int index);
+PtcUiRect ptc_ui_usage_range_rect(int index);
+PtcUiRect ptc_ui_usage_day_bar_rect(int range, int index);
 PtcUiRect ptc_ui_redemption_history_prev_rect(void);
 PtcUiRect ptc_ui_redemption_history_next_rect(void);
 PtcUiRect ptc_ui_scheduled_field_rect(int index);

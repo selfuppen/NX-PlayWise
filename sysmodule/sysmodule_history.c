@@ -769,6 +769,267 @@ bool ptc_sysmodule_flush_summary(PtcSysmodule *sysmodule)
     return true;
 }
 
+static bool parse_usage_timeline_buffer(const char *text, PtcUsageTimelineDay *records,
+    size_t capacity, size_t *count)
+{
+    const char *cursor = text;
+    *count = 0;
+    while (*cursor) {
+        const char *newline = strchr(cursor, '\n');
+        size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
+        char line[PTC_USAGE_TIMELINE_LINE_SIZE];
+        PtcUsageTimelineDay parsed;
+        size_t index;
+        if (length == 0) {
+            cursor = newline ? newline + 1 : cursor + length;
+            continue;
+        }
+        if (length >= sizeof(line)) return false;
+        memcpy(line, cursor, length);
+        line[length] = '\0';
+        if (!ptc_usage_timeline_parse_line(line, &parsed)) return false;
+        for (index = 0; index < *count; ++index)
+            if (records[index].day_index == parsed.day_index) break;
+        if (index < *count) ptc_usage_timeline_merge(&records[index], &parsed);
+        else {
+            if (*count == capacity) return false;
+            records[(*count)++] = parsed;
+        }
+        if (!newline) break;
+        cursor = newline + 1;
+    }
+    return true;
+}
+
+static bool format_usage_timeline_buffer(const PtcUsageTimelineDay *records, size_t count,
+    char *out, size_t out_size)
+{
+    char formatted[PTC_USAGE_TIMELINE_LINE_SIZE];
+    size_t used = 0;
+    size_t index;
+    for (index = 0; index < count; ++index) {
+        size_t length;
+        if (!ptc_usage_timeline_format_line(formatted, sizeof(formatted), &records[index])) return false;
+        length = strlen(formatted);
+        if (used + length + 2u > out_size) return false;
+        memcpy(out + used, formatted, length);
+        used += length;
+        out[used++] = '\n';
+    }
+    out[used] = '\0';
+    return true;
+}
+
+static bool load_usage_timeline_day_from_file(PtcSysmodule *sysmodule, const char *rel_path,
+    size_t max_file_size, uint16_t day_index, PtcUsageTimelineDay *out, bool *found)
+{
+    char path[320];
+    char *text = NULL;
+    PtcUsageTimelineDay *records = NULL;
+    size_t max_records = max_file_size == PTC_USAGE_TIMELINE_CURRENT_FILE_SIZE
+        ? 2u : PTC_USAGE_TIMELINE_MAX_DAYS;
+    size_t count = 0;
+    size_t i;
+    bool ok = false;
+    *found = false;
+    join_path(path, sizeof(path), sysmodule->app_root, rel_path);
+    if (!sysmodule->storage->vtable->exists(sysmodule->storage, path)) return true;
+    text = (char *)calloc(1, max_file_size);
+    records = (PtcUsageTimelineDay *)calloc(max_records, sizeof(*records));
+    if (!text || !records) goto done;
+    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, max_file_size) ||
+        !parse_usage_timeline_buffer(text, records, max_records, &count)) goto done;
+    for (i = 0; i < count; ++i) {
+        if (records[i].day_index != day_index) continue;
+        *out = records[i];
+        *found = true;
+        break;
+    }
+    ok = true;
+done:
+    free(records);
+    free(text);
+    return ok;
+}
+
+static bool archive_usage_timeline(PtcSysmodule *sysmodule,
+    const PtcUsageTimelineDay *incoming, size_t incoming_count)
+{
+    char path[320];
+    char *existing = NULL;
+    char *output = NULL;
+    PtcUsageTimelineDay *records = NULL;
+    size_t count = 0;
+    size_t k;
+    bool modified = false;
+    bool ok = false;
+    if (incoming_count == 0) return true;
+    existing = (char *)calloc(1, PTC_USAGE_TIMELINE_FILE_SIZE);
+    output = (char *)calloc(1, PTC_USAGE_TIMELINE_FILE_SIZE);
+    records = (PtcUsageTimelineDay *)calloc(PTC_USAGE_TIMELINE_MAX_DAYS, sizeof(*records));
+    if (!existing || !output || !records) goto done;
+    join_path(path, sizeof(path), sysmodule->app_root, "stats/daily-timeline.jsonl");
+    if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
+        if (!sysmodule->storage->vtable->read_text(
+                sysmodule->storage, path, existing, PTC_USAGE_TIMELINE_FILE_SIZE)) goto done;
+    } else {
+        existing[0] = '\0';
+    }
+    if (!parse_usage_timeline_buffer(existing, records, PTC_USAGE_TIMELINE_MAX_DAYS, &count)) goto done;
+    for (k = 0; k < incoming_count; ++k) {
+        const PtcUsageTimelineDay *record = &incoming[k];
+        size_t i;
+        bool merged = false;
+        for (i = 0; i < count; ++i) {
+            if (records[i].day_index == record->day_index) {
+                ptc_usage_timeline_merge(&records[i], record);
+                merged = true;
+                modified = true;
+                break;
+            }
+        }
+        if (!merged) {
+            if (count >= PTC_USAGE_TIMELINE_MAX_DAYS) {
+                uint16_t oldest = UINT16_MAX;
+                size_t kept = 0;
+                for (i = 0; i < count; ++i) {
+                    if (records[i].day_index < oldest) oldest = records[i].day_index;
+                }
+                if (record->day_index <= oldest) continue;
+                for (i = 0; i < count; ++i) {
+                    if (records[i].day_index != oldest) records[kept++] = records[i];
+                }
+                count = kept;
+            }
+            if (count >= PTC_USAGE_TIMELINE_MAX_DAYS) goto done;
+            records[count++] = *record;
+            modified = true;
+        }
+    }
+    if (!modified) { ok = true; goto done; }
+    if (!format_usage_timeline_buffer(records, count, output, PTC_USAGE_TIMELINE_FILE_SIZE)) goto done;
+    ok = sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, output);
+done:
+    free(records);
+    free(output);
+    free(existing);
+    return ok;
+}
+
+static bool save_usage_timeline(PtcSysmodule *sysmodule, const PtcUsageTimelineDay *record)
+{
+    char current_path[320];
+    char current_text[PTC_USAGE_TIMELINE_CURRENT_FILE_SIZE];
+    char output[PTC_USAGE_TIMELINE_CURRENT_FILE_SIZE];
+    PtcUsageTimelineDay current_rows[2];
+    size_t current_count = 0;
+    bool current_existed;
+    bool merged = false;
+    size_t i;
+    join_path(current_path, sizeof(current_path), sysmodule->app_root, "stats/daily-timeline-current.jsonl");
+    current_existed = sysmodule->storage->vtable->exists(sysmodule->storage, current_path);
+    if (current_existed) {
+        if (!sysmodule->storage->vtable->read_text(
+                sysmodule->storage, current_path, current_text, sizeof(current_text))) return false;
+        if (!parse_usage_timeline_buffer(current_text, current_rows, 2u, &current_count)) return false;
+        if (current_count > 1u && current_rows[1].day_index != current_rows[0].day_index) return false;
+    } else {
+        current_text[0] = '\0';
+    }
+    if (current_count > 0 && current_rows[0].day_index != record->day_index) {
+        if (!archive_usage_timeline(sysmodule, current_rows, current_count)) return false;
+        current_count = 0;
+    }
+    if (current_count == 0) {
+        PtcUsageTimelineDay archived;
+        bool found = false;
+        if (!load_usage_timeline_day_from_file(sysmodule, "stats/daily-timeline.jsonl",
+                PTC_USAGE_TIMELINE_FILE_SIZE, record->day_index, &archived, &found)) return false;
+        if (found) current_rows[current_count++] = archived;
+    }
+    for (i = 0; i < current_count; ++i) {
+        if (current_rows[i].day_index == record->day_index) {
+            ptc_usage_timeline_merge(&current_rows[i], record);
+            merged = true;
+            break;
+        }
+    }
+    if (!merged) {
+        if (current_count >= 2u) return false;
+        current_rows[current_count++] = *record;
+    }
+    if (!format_usage_timeline_buffer(current_rows, current_count, output, sizeof(output))) return false;
+    if (current_existed && strcmp(current_text, output) == 0) return true;
+    return sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, current_path, output);
+}
+
+bool ptc_sysmodule_flush_timeline(PtcSysmodule *sysmodule)
+{
+    if (!sysmodule->timeline_dirty) return true;
+    if (!save_usage_timeline(sysmodule, &sysmodule->timeline_current)) {
+        sysmodule->timeline_retry = true;
+        return false;
+    }
+    sysmodule->timeline_saved_at = sysmodule->timeline_current.updated_at;
+    sysmodule->timeline_saved_total_s = sysmodule->timeline_current.total_seconds;
+    sysmodule->timeline_dirty = sysmodule->timeline_retry = false;
+    return true;
+}
+
+static bool record_usage_timeline_sample(PtcSysmodule *sysmodule, PtcClockSnapshot observed,
+    uint64_t total_ns, int64_t captured_at)
+{
+    bool changed;
+    bool fresh_baseline = false;
+    if (!sysmodule->timeline_loaded || sysmodule->timeline_current.day_index != observed.day_index) {
+        PtcUsageTimelineDay loaded;
+        bool found_current = false;
+        bool found_archive = false;
+        if (sysmodule->timeline_dirty && sysmodule->timeline_current.day_index != observed.day_index) {
+            if (!ptc_sysmodule_flush_timeline(sysmodule)) return false;
+            sysmodule->timeline_saved_at = 0;
+            sysmodule->timeline_saved_total_s = 0;
+        }
+        memset(&loaded, 0, sizeof(loaded));
+        loaded.day_index = observed.day_index;
+        if (load_usage_timeline_day_from_file(sysmodule, "stats/daily-timeline-current.jsonl",
+                PTC_USAGE_TIMELINE_CURRENT_FILE_SIZE, observed.day_index, &loaded, &found_current)) {
+            if (!found_current) {
+                (void)load_usage_timeline_day_from_file(sysmodule, "stats/daily-timeline.jsonl",
+                    PTC_USAGE_TIMELINE_FILE_SIZE, observed.day_index, &loaded, &found_archive);
+            }
+        }
+        sysmodule->timeline_current = loaded;
+        sysmodule->timeline_loaded = true;
+        sysmodule->timeline_dirty = false;
+        sysmodule->timeline_retry = false;
+        sysmodule->timeline_saved_total_s = (found_current || found_archive) ? loaded.total_seconds : 0u;
+        sysmodule->timeline_saved_at = (found_current || found_archive) ? loaded.updated_at : 0;
+        fresh_baseline = !found_current && !found_archive;
+    }
+    changed = ptc_usage_timeline_apply_sample(&sysmodule->timeline_tracker,
+        &sysmodule->timeline_current, observed.day_index, observed.minute_of_day,
+        observed.second_of_minute, total_ns, captured_at, observed.unix_seconds);
+    if (sysmodule->coalesce_summary && fresh_baseline) {
+        /* 首次建立当天基线时不触发多余 SD 写入，保证 1 小时静止预算不变；
+           仅在后续观测到消费增长时才置脏并按 300s 合并落盘。 */
+        sysmodule->timeline_saved_at = observed.unix_seconds;
+        sysmodule->timeline_saved_total_s = sysmodule->timeline_current.total_seconds;
+        return true;
+    }
+    if (!changed && !sysmodule->timeline_retry) return true;
+    if (sysmodule->coalesce_summary && !sysmodule->timeline_retry &&
+        sysmodule->timeline_current.total_seconds <= sysmodule->timeline_saved_total_s) {
+        return true;
+    }
+    sysmodule->timeline_dirty = true;
+    if (!sysmodule->coalesce_summary || sysmodule->timeline_retry || sysmodule->timeline_saved_at <= 0 ||
+        observed.unix_seconds - sysmodule->timeline_saved_at >= 300) {
+        return ptc_sysmodule_flush_timeline(sysmodule);
+    }
+    return true;
+}
+
 static bool store_sample(PtcSysmodule *sysmodule, const PtcDailySummaryRecord *record, bool read_failed)
 {
     const PtcDailySummaryRecord *last = &sysmodule->summary_latest;
@@ -852,6 +1113,9 @@ int usage_summary_for_tick(PtcSysmodule *sysmodule, PtcClockSnapshot now,
         record.captured_at = record.consumed_available ? sample.captured_at : 0;
         record.consumed_minutes = (uint16_t)(record.total_ns / PTC_USAGE_MINUTE_NS);
         if (record.observed_at <= 0) return 0;
+        if (record.consumed_available) {
+            (void)record_usage_timeline_sample(sysmodule, observed, sample.total_ns, sample.captured_at);
+        }
     }
     return store_sample(sysmodule, &record, read_failed) ? 1 : 0;
 }

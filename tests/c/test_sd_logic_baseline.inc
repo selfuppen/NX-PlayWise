@@ -5,7 +5,7 @@ typedef struct {
     const PtcStorageVTable *base;
     size_t write_atomic_count, write_transient_count, append_count;
     size_t rename_count, remove_count, bytes_written;
-    size_t current_summary_writes, recovery_begin_count, recovery_clear_count;
+    size_t current_summary_writes, current_timeline_writes, recovery_begin_count, recovery_clear_count;
 } SdLogicCounter;
 
 static bool count_sd_atomic(PtcStorage *s, const char *path, const char *text)
@@ -15,6 +15,7 @@ static bool count_sd_atomic(PtcStorage *s, const char *path, const char *text)
     ++counter->write_atomic_count;
     counter->bytes_written += strlen(text);
     counter->current_summary_writes += strcmp(path, "app/stats/daily-summaries-current.jsonl") == 0;
+    counter->current_timeline_writes += strcmp(path, "app/stats/daily-timeline-current.jsonl") == 0;
     counter->recovery_begin_count += strcmp(path, "app/recovery/active/meta.json") == 0;
     return true;
 }
@@ -122,7 +123,11 @@ static void test_sd_logical_usage(bool growing)
         expect(usage_summary_tick(&f.core, f.clock.snapshot, NULL) == 1, "baseline minute stores current summary");
     }
     size_t budget = growing ? 12u : 4u;
-    expect(counter.current_summary_writes == budget && counter.write_atomic_count == budget && counter.bytes_written > 0 &&
+    expect(counter.current_summary_writes == budget &&
+        (growing ? (counter.current_timeline_writes >= 10u && counter.current_timeline_writes <= 12u)
+                 : counter.current_timeline_writes == 0u) &&
+        counter.write_atomic_count == counter.current_summary_writes + counter.current_timeline_writes &&
+        counter.bytes_written > 0 &&
         counter.append_count == 0 && !f.mem->storage.vtable->exists(&f.mem->storage, "app/stats/daily-summaries.jsonl"),
         "one hour of direct usage respects the active/idle write budget");
     print_sd_baseline(growing ? "usage_60m_increasing" : "usage_60m_constant", &counter);

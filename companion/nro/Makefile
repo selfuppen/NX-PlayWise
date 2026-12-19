@@ -121,6 +121,7 @@ OBJS := \
 	$(BUILD)/activity_history.o \
 	$(BUILD)/redemption_history.o \
 	$(BUILD)/daily_summary.o \
+	$(BUILD)/usage_timeline.o \
 	$(BUILD)/error_code.o \
 	$(BUILD)/request_schema.o \
 	$(BUILD)/remote_auth.o \
@@ -437,6 +438,9 @@ $(BUILD)/activity_history.o: ../../common/protocol/activity_history.c ../../comm
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/daily_summary.o: ../../common/usage/daily_summary.c ../../common/usage/daily_summary.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/usage_timeline.o: ../../common/usage/usage_timeline.c ../../common/usage/usage_timeline.h ../../common/usage/daily_summary.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/error_code.o: ../../common/protocol/error_code.c | $(BUILD)

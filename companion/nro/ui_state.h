@@ -240,6 +240,12 @@ PtcUiOperation ptc_ui_take_confirmed_operation(PtcUiModel *model);
 bool ptc_ui_apply_result_json(PtcUiModel *model, const char *text);
 bool ptc_ui_apply_redemption_history_text(PtcUiModel *model, const char *text);
 bool ptc_ui_apply_activity_history_text(PtcUiModel *model, const char *text);
+bool ptc_ui_apply_usage_history_text(PtcUiModel *model, uint16_t today_day_index,
+    const char *summary_archive, const char *summary_current,
+    const char *timeline_archive, const char *timeline_current);
+void ptc_ui_select_usage_day(PtcUiModel *model, int offset);
+void ptc_ui_step_usage_day(PtcUiModel *model, int delta);
+void ptc_ui_toggle_usage_range(PtcUiModel *model);
 int ptc_ui_redemption_history_page_count(const PtcUiModel *model);
 void ptc_ui_change_redemption_history_page(PtcUiModel *model, int direction);
 int ptc_ui_activity_history_page_count(const PtcUiModel *model);

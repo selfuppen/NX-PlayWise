@@ -13,6 +13,7 @@
 #include "runtime_state.h"
 #include "../common/notification/reason_event.h"
 #include "../common/usage/daily_summary.h"
+#include "../common/usage/usage_timeline.h"
 
 typedef struct {
     char app_root[96];
@@ -81,6 +82,13 @@ typedef struct {
     int64_t summary_saved_at;
     uint64_t summary_saved_ns;
     PtcDailySummaryRecord summary_latest;
+    PtcUsageTimelineTracker timeline_tracker;
+    PtcUsageTimelineDay timeline_current;
+    bool timeline_loaded;
+    bool timeline_dirty;
+    bool timeline_retry;
+    int64_t timeline_saved_at;
+    uint32_t timeline_saved_total_s;
     PtcCalendarRuntime calendar_runtime;
     /* Pending enforcement activity records waiting for apply confirmation. */
     uint8_t pending_activity_mask;
@@ -115,6 +123,7 @@ bool ptc_sysmodule_refresh_caches(PtcSysmodule *sysmodule);
    返回 false 并保留待写内容，下次调用重试。交接静默前与进程退出前必须调用。 */
 bool ptc_sysmodule_flush_state(PtcSysmodule *sysmodule);
 bool ptc_sysmodule_flush_summary(PtcSysmodule *sysmodule);
+bool ptc_sysmodule_flush_timeline(PtcSysmodule *sysmodule);
 #ifdef PLAYWISE_EDEN
 /* Emulator-only synchronous bridge. Eden's host-backed SD filesystem cannot
    reliably rename open queue files across directories. */

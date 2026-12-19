@@ -411,6 +411,7 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     bool session_path = strcmp(req->path, "/api/v1/session") == 0;
     bool pin_session_path = strcmp(req->path, "/api/v1/pin-session") == 0;
     bool dashboard_path = strcmp(req->path, "/api/v1/dashboard") == 0;
+    bool timeline_path = strcmp(req->path, "/api/v1/usage-timeline") == 0;
     bool action_path = strcmp(req->path, "/api/v1/actions") == 0;
     bool lookup = strncmp(req->path, prefix, sizeof(prefix) - 1u) == 0;
     bool post = strcmp(req->method, "POST") == 0;
@@ -426,7 +427,7 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     r->allow_post = session_path || pin_session_path || action_path;
 
     if (!(page || health || challenge_path || session_path || pin_session_path ||
-          dashboard_path || action_path || lookup)) {
+          dashboard_path || timeline_path || action_path || lookup)) {
         server_error(r, 404, "not_found");
         return;
     }
@@ -474,6 +475,12 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
         return;
     }
     if (dashboard_path) dashboard(api, r, now);
+    else if (timeline_path) {
+        uint16_t today = api->ops->current_day_index(api->backend);
+        if (!ptc_net_build_usage_timeline_json(api->storage, api->app_root, today,
+                &api->snapshot, r->body, sizeof(r->body)))
+            ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
+    }
     else if (action_path) action(api, req, r, now);
     else {
         const char *id = req->path + sizeof(prefix) - 1u;

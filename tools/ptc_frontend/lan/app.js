@@ -78,6 +78,8 @@
   let renderedRule;
   let ruleViewState;
   let usagePeriod = 7;
+  let usageTimeline = new Map();
+  let selectedUsageDay = null;
   const expandedDays = new Map();
 
   function load(key) {
@@ -341,6 +343,28 @@
     return key;
   }
 
+  async function readUsageTimeline() {
+    try {
+      const {data} = await signedRequest("GET", API + "/usage-timeline");
+      if (!data?.ok || !Array.isArray(data.days)) return;
+      const map = new Map();
+      for (const row of data.days) {
+        if (!Number.isInteger(row?.day_index) || !Array.isArray(row.slots)) continue;
+        map.set(row.day_index, {
+          day_index: row.day_index,
+          total_s: Number.isFinite(row.total_s) ? row.total_s : 0,
+          unattributed_s: Number.isFinite(row.unattributed_s) ? row.unattributed_s : 0,
+          slots: row.slots.filter(pair => Array.isArray(pair) && pair.length === 2 &&
+            Number.isInteger(pair[0]) && pair[0] >= 0 && pair[0] < 48 &&
+            Number.isFinite(pair[1]) && pair[1] > 0 && pair[1] <= 1800)
+        });
+      }
+      usageTimeline = map;
+    } catch {
+      // Keep the dashboard usable if timeline data is unavailable on older addons.
+    }
+  }
+
   async function readDashboard() {
     const {data} = await signedRequest("GET", API + "/dashboard");
     if (!data.ok || !data.state || data.remote?.device_id !== activeDeviceId()) {
@@ -353,6 +377,7 @@
     syncRuleDrafts();
     connection = "connected";
     maintenance = false;
+    await readUsageTimeline();
   }
 
   async function refresh() {
@@ -542,6 +567,87 @@
     }
   }
 
+  function slotTimeLabel(slotIndex) {
+    const mins = slotIndex * 30;
+    return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+  }
+
+  function extractTimelineSpans(slotMap) {
+    const spans = [];
+    let i = 0;
+    while (i < 48) {
+      if (!slotMap.get(i)) { i++; continue; }
+      const start = i;
+      let active = 0;
+      while (i < 48 && slotMap.get(i)) {
+        active += slotMap.get(i);
+        i++;
+      }
+      spans.push({start, end: i, minutes: Math.max(1, Math.round(active / 60))});
+    }
+    return spans;
+  }
+
+  function renderDayTimeline(container, day) {
+    container.replaceChildren();
+    const date = dayIndexToDateStr(day);
+    const entry = usageTimeline.get(day);
+    const heading = element("div", "card-heading", [
+      element("h4", "", `${date ? date + " · " : ""}${t("timelineTitle")}`)
+    ]);
+    if (entry && entry.unattributed_s >= 60) {
+      heading.append(element("span", "badge", t("timelineUnattributed", {value: Math.floor(entry.unattributed_s / 60)})));
+    }
+    container.append(heading);
+    if (!entry || !entry.slots.length) {
+      container.append(element("p", "quiet timeline-empty", t("timelineNoData")));
+      return;
+    }
+    const slotMap = new Map(entry.slots);
+    const detail = element("p", "timeline-detail quiet");
+    detail.setAttribute("aria-live", "polite");
+    const grid = element("div", "timeline-grid");
+    let firstActive = null;
+    for (let s = 0; s < 48; s++) {
+      const sec = slotMap.get(s) ?? 0;
+      const mins = Math.round(sec / 60);
+      const start = slotTimeLabel(s);
+      const end = slotTimeLabel(s + 1);
+      const night = s < 12 || s >= 44;
+      const desc = t("timelineSlotDetail", {start, end, value: mins});
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "timeline-slot";
+      cell.dataset.night = String(night);
+      cell.dataset.active = String(sec > 0);
+      cell.setAttribute("aria-label", desc);
+      cell.title = desc;
+      const fill = document.createElement("span");
+      fill.className = "timeline-fill";
+      fill.style.setProperty("--amount", `${sec > 0 ? Math.max(8, Math.round(100 * sec / 1800)) : 0}%`);
+      cell.append(fill);
+      cell.addEventListener("click", () => {
+        for (const child of grid.children) child.setAttribute("aria-pressed", String(child === cell));
+        detail.textContent = desc;
+      });
+      grid.append(cell);
+      if (sec > 0 && !firstActive) firstActive = {cell, desc};
+    }
+    const axis = element("div", "timeline-axis", ["00:00", "06:00", "12:00", "18:00", "24:00"]
+      .map(label => element("small", "", label)));
+    const spans = extractTimelineSpans(slotMap);
+    const spanList = element("div", "timeline-spans", [
+      element("small", "quiet", t("timelineSpans") + "："),
+      ...spans.map(sp => element("span", "badge",
+        `${slotTimeLabel(sp.start)}–${slotTimeLabel(sp.end)} · ${minutes(sp.minutes)}`))
+    ]);
+    if (firstActive) {
+      firstActive.cell.setAttribute("aria-pressed", "true");
+      detail.textContent = firstActive.desc;
+    }
+    container.append(grid, axis, detail, spanList);
+  }
+
   function renderUsage() {
     const root = $("trends");
     const today = snapshot.state.day_index;
@@ -553,6 +659,9 @@
       root.append(element("p", "quiet", t("usageUnavailable")));
       return;
     }
+    const targetDay = Number.isInteger(selectedUsageDay) &&
+      selectedUsageDay <= today && today - selectedUsageDay < usagePeriod ? selectedUsageDay : today;
+    let renderedTimeline = false;
     for (const source of ["direct", "estimate"]) {
       const values = data[source].slice(-usagePeriod);
       const known = values.filter(n => n !== null);
@@ -569,14 +678,18 @@
       ].map(([label, value]) => element("div", "", [element("dt", "", t(label)), element("dd", "", minutes(value))])));
       const detail = element("p", "usage-detail");
       detail.setAttribute("aria-live", "polite");
+      const timelineBox = !renderedTimeline ? element("section", "usage-timeline") : null;
+      if (timelineBox) renderedTimeline = true;
       for (const [index, value] of values.entries()) {
         const day = today - usagePeriod + index + 1;
         const date = dayIndexToDateStr(day);
         if (!date) continue;
         const description = date + " · " + (value === null ? t("missingDay") : minutes(value));
         const show = () => {
+          selectedUsageDay = day;
           for (const child of chart.children) child.setAttribute("aria-pressed", String(child === button));
           detail.textContent = description;
+          if (timelineBox) renderDayTimeline(timelineBox, day);
         };
         const button = ruleButton("", show);
         button.setAttribute("aria-label", description);
@@ -591,9 +704,11 @@
         const label = usagePeriod === 7 ? date.slice(5).replace("-", "/") : date.slice(-2);
         button.append(element("strong", "", value === null ? "—" : String(value)), bar, element("small", "", label));
         chart.append(button);
-        if (day === today) show();
+        if (day === targetDay) show();
       }
-      root.append(element("section", "series", [heading, stats, chart, detail]));
+      const children = [heading, stats, chart, detail];
+      if (timelineBox) children.push(timelineBox);
+      root.append(element("section", "series", children));
     }
     if (!root.childElementCount) root.append(element("p", "quiet", t("noUsage")));
     else root.append(element("p", "quiet usage-note", t("usageNote")));

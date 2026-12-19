@@ -156,6 +156,11 @@ def seed(root: Path) -> None:
             "minutes": 5, "effective_minutes": 5, name: secret,
         }))
     (root / "activity" / "history.jsonl").write_bytes(b"\n".join(activity) + b"\n")
+    (root / "stats").mkdir(exist_ok=True)
+    (root / "stats" / "daily-timeline-current.jsonl").write_bytes(
+        json_bytes({"version": 1, "day_index": DAY, "total_s": 960, "unattributed_s": 60,
+                    "captured_at": NOW, "updated_at": NOW, "slots": [[32, 900]]}) + b"\n"
+    )
 
 
 def seed_active_eye_care_rest(root: Path) -> None:
@@ -505,6 +510,10 @@ def test_dashboard_and_actions(client: Client) -> None:
         (NOW - 60 + index, 5) for index in range(4)
     ], dashboard["activity"]
     assert dashboard["state"]["remaining_minutes"] == 60
+    timeline = client.request("GET", f"{API}/usage-timeline", signed=True).json(200)
+    assert timeline["ok"] is True and timeline["slot_minutes"] == 30, timeline
+    assert any(row["day_index"] == DAY and row["total_s"] == 960 and row["slots"] == [[32, 900]]
+               for row in timeline["days"]), timeline
 
     assert receipt(client.action("status", "status"), "status", "status")["state"]["remaining_minutes"] == 60
     set_limit = client.action("set-90", "set_today_limit", {"minutes": 90}, rules_hash=dashboard["rules_sha256"])

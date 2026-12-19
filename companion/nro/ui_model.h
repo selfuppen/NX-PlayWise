@@ -9,6 +9,7 @@
 #include "../../common/protocol/activity_history.h"
 #include "../../common/protocol/result_builder.h"
 #include "../../common/rules/rules.h"
+#include "../../common/usage/usage_timeline.h"
 #include "ui_theme.h"
 #include "../ui_language.h"
 #include "../../common/security/credential_policy.h"
@@ -660,6 +661,20 @@ typedef struct {
     uint32_t usage_direct_minutes_7;
     uint32_t usage_direct_minutes_30;
     bool usage_latest_available;
+    int activity_overlay_tab;
+    bool usage_history_available;
+    int usage_history_range;
+    int usage_history_selected_offset;
+    uint16_t usage_history_today;
+    struct {
+        uint16_t day_index;
+        bool total_known;
+        bool direct_source;
+        uint16_t total_minutes;
+        bool timeline_available;
+        uint32_t unattributed_seconds;
+        uint16_t slot_seconds[PTC_USAGE_TIMELINE_SLOTS];
+    } usage_days[PTC_USAGE_TIMELINE_MAX_DAYS];
     uint16_t day_index;
     char mode[24];
     char request_id[80];

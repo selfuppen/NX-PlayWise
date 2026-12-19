@@ -606,6 +606,26 @@ class Preview:
         return {"enabled": self.rule_model["school"]["enabled"], "forecast": [len(day) for day in days[:7]],
                 "current": current, "next": upcoming, "skipped": skipped}
 
+    def usage_timeline(self, now: int) -> Json:
+        del now
+        today = self.day
+        days = []
+        for age in range(7):
+            day = today - age
+            if age == 0:
+                slots = [[20, 600], [21, 1500], [32, 900], [33, 1800], [34, 420]]
+                total_s = sum(sec for _, sec in slots)
+                days.append({"day_index": day, "total_s": total_s, "unattributed_s": 0, "slots": slots})
+            elif age % 2 == 1:
+                slots = [[34, 1200], [35, 1620], [42, 780]]
+                total_s = sum(sec for _, sec in slots) + 180
+                days.append({"day_index": day, "total_s": total_s, "unattributed_s": 180, "slots": slots})
+            else:
+                slots = [[28, 960], [29, 1380], [39, 1080]]
+                total_s = sum(sec for _, sec in slots)
+                days.append({"day_index": day, "total_s": total_s, "unattributed_s": 0, "slots": slots})
+        return {"ok": True, "today": today, "slot_minutes": 30, "days": days}
+
     def dashboard(self, now: int) -> Json:
         forecast = [self.allowance(day) for day in range(self.day, self.day + 7)]
         today = forecast[0]
@@ -921,7 +941,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.preview
         page = path in {"/", "/index.html"}
         post = path in {API + "/actions", API + "/session", API + "/pin-session"}
-        known_get = path in {API + "/health", API + "/challenge", API + "/dashboard"} or path.startswith(RESULTS)
+        known_get = path in {API + "/health", API + "/challenge", API + "/dashboard", API + "/usage-timeline"} or path.startswith(RESULTS)
         if not (page or post or known_get):
             self.reply(404, encode({"ok": False, "reason": "not_found"}))
             return
@@ -978,6 +998,8 @@ class Handler(BaseHTTPRequestHandler):
         session = app.authenticate(self.command, path, self.headers, body, now)
         if path == API + "/dashboard":
             return 200, app.dashboard(now)
+        if path == API + "/usage-timeline":
+            return 200, app.usage_timeline(now)
         if path == API + "/actions":
             return app.action(session, body, now)
         request_id = path[len(RESULTS):]

@@ -1479,6 +1479,42 @@ PtcUiRect ptc_ui_activity_filter_rect(int index)
     return (PtcUiRect){54 + index * 132, 246, 122, 34};
 }
 
+PtcUiRect ptc_ui_activity_tab_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){834 + index * 198, 120, 194, 38};
+}
+
+PtcUiRect ptc_ui_usage_range_rect(int index)
+{
+    if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){1022 + index * 94, 258, 90, 28};
+}
+
+PtcUiRect ptc_ui_usage_day_bar_rect(int range, int index)
+{
+    int count = range == 1 ? 30 : 7;
+    int chart_x = 76;
+    int chart_w = 1128;
+    int chart_y = 294;
+    int chart_h = 114;
+    int gap;
+    int slot_w;
+    int total_w;
+    int start_x;
+    if (index < 0 || index >= count) return (PtcUiRect){0, 0, 0, 0};
+    if (count == 7) {
+        gap = 18;
+        slot_w = (chart_w - gap * (count - 1)) / count;
+    } else {
+        gap = 4;
+        slot_w = (chart_w - gap * (count - 1)) / count;
+    }
+    total_w = slot_w * count + gap * (count - 1);
+    start_x = chart_x + (chart_w - total_w) / 2;
+    return (PtcUiRect){start_x + index * (slot_w + gap), chart_y, slot_w, chart_h};
+}
+
 PtcUiRect ptc_ui_scheduled_field_rect(int index)
 {
     switch (index) {

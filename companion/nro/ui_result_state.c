@@ -7,6 +7,7 @@
 
 #include "../file_protocol.h"
 #include "../../common/protocol/error_code.h"
+#include "../../common/usage/daily_summary.h"
 #include "../../third_party/cjson/cJSON.h"
 
 static int json_int(const cJSON *object, const char *name, int fallback)
@@ -263,6 +264,158 @@ bool ptc_ui_apply_activity_history_text(PtcUiModel *model, const char *text)
     }
     model->activity_history_available = true;
     return true;
+}
+
+static void apply_summary_lines_to_usage_days(PtcUiModel *model, uint16_t today,
+    PtcDailySummaryRecord merged[2][PTC_USAGE_TIMELINE_MAX_DAYS],
+    bool seen[2][PTC_USAGE_TIMELINE_MAX_DAYS], const char *text)
+{
+    const char *cursor = text;
+    if (!model || !text) return;
+    while (*cursor) {
+        const char *newline = strchr(cursor, '\n');
+        size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
+        char line[PTC_DAILY_SUMMARY_LINE_SIZE];
+        PtcDailySummaryRecord parsed;
+        if (length == 0) { cursor = newline ? newline + 1 : cursor + length; continue; }
+        if (length >= sizeof(line)) break;
+        memcpy(line, cursor, length);
+        line[length] = '\0';
+        if (ptc_daily_summary_parse_line(line, &parsed) &&
+            parsed.day_index <= today && (unsigned int)(today - parsed.day_index) < PTC_USAGE_TIMELINE_MAX_DAYS) {
+            size_t age = (size_t)(today - parsed.day_index);
+            size_t src = parsed.direct_source ? 1u : 0u;
+            if (!seen[src][age]) {
+                merged[src][age] = parsed;
+                seen[src][age] = true;
+            } else {
+                ptc_daily_summary_merge(&merged[src][age], &parsed);
+            }
+        }
+        if (!newline) break;
+        cursor = newline + 1;
+    }
+}
+
+static void apply_timeline_lines_to_usage_days(PtcUsageTimelineDay merged[PTC_USAGE_TIMELINE_MAX_DAYS],
+    bool seen[PTC_USAGE_TIMELINE_MAX_DAYS], uint16_t today, const char *text)
+{
+    const char *cursor = text;
+    if (!text) return;
+    while (*cursor) {
+        const char *newline = strchr(cursor, '\n');
+        size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
+        char line[PTC_USAGE_TIMELINE_LINE_SIZE];
+        PtcUsageTimelineDay parsed;
+        if (length == 0) { cursor = newline ? newline + 1 : cursor + length; continue; }
+        if (length >= sizeof(line)) break;
+        memcpy(line, cursor, length);
+        line[length] = '\0';
+        if (ptc_usage_timeline_parse_line(line, &parsed) &&
+            parsed.day_index <= today && (unsigned int)(today - parsed.day_index) < PTC_USAGE_TIMELINE_MAX_DAYS) {
+            size_t age = (size_t)(today - parsed.day_index);
+            if (!seen[age]) {
+                merged[age] = parsed;
+                seen[age] = true;
+            } else {
+                ptc_usage_timeline_merge(&merged[age], &parsed);
+            }
+        }
+        if (!newline) break;
+        cursor = newline + 1;
+    }
+}
+
+bool ptc_ui_apply_usage_history_text(PtcUiModel *model, uint16_t today_day_index,
+    const char *summary_archive, const char *summary_current,
+    const char *timeline_archive, const char *timeline_current)
+{
+    PtcDailySummaryRecord summaries[2][PTC_USAGE_TIMELINE_MAX_DAYS];
+    bool summary_seen[2][PTC_USAGE_TIMELINE_MAX_DAYS];
+    PtcUsageTimelineDay timelines[PTC_USAGE_TIMELINE_MAX_DAYS];
+    bool timeline_seen[PTC_USAGE_TIMELINE_MAX_DAYS];
+    bool any_data = false;
+    size_t age;
+    if (!model) return false;
+    memset(summaries, 0, sizeof(summaries));
+    memset(summary_seen, 0, sizeof(summary_seen));
+    memset(timelines, 0, sizeof(timelines));
+    memset(timeline_seen, 0, sizeof(timeline_seen));
+    memset(model->usage_days, 0, sizeof(model->usage_days));
+    model->usage_history_today = today_day_index;
+    model->usage_history_available = false;
+    if (today_day_index == 0) return false;
+
+    apply_summary_lines_to_usage_days(model, today_day_index, summaries, summary_seen, summary_archive);
+    apply_summary_lines_to_usage_days(model, today_day_index, summaries, summary_seen, summary_current);
+    apply_timeline_lines_to_usage_days(timelines, timeline_seen, today_day_index, timeline_archive);
+    apply_timeline_lines_to_usage_days(timelines, timeline_seen, today_day_index, timeline_current);
+
+    for (age = 0; age < PTC_USAGE_TIMELINE_MAX_DAYS; ++age) {
+        model->usage_days[age].day_index = (uint16_t)(today_day_index - age);
+        if (timeline_seen[age]) {
+            uint16_t mins = (uint16_t)(timelines[age].total_seconds / 60u);
+            model->usage_days[age].total_known = true;
+            model->usage_days[age].direct_source = true;
+            model->usage_days[age].total_minutes = mins;
+            model->usage_days[age].timeline_available = true;
+            model->usage_days[age].unattributed_seconds = timelines[age].unattributed_seconds;
+            memcpy(model->usage_days[age].slot_seconds, timelines[age].slot_seconds,
+                   sizeof(timelines[age].slot_seconds));
+            any_data = true;
+        }
+        if (summary_seen[1][age] && summaries[1][age].consumed_available) {
+            uint16_t mins = summaries[1][age].consumed_minutes;
+            if (!model->usage_days[age].total_known || mins > model->usage_days[age].total_minutes) {
+                model->usage_days[age].total_known = true;
+                model->usage_days[age].direct_source = true;
+                model->usage_days[age].total_minutes = mins;
+            }
+            any_data = true;
+        } else if (!model->usage_days[age].total_known &&
+                   summary_seen[0][age] && summaries[0][age].consumed_available) {
+            model->usage_days[age].total_known = true;
+            model->usage_days[age].direct_source = false;
+            model->usage_days[age].total_minutes = summaries[0][age].consumed_minutes;
+            any_data = true;
+        }
+    }
+    if (model->played_minutes_available && model->played_minutes >= 0 &&
+        model->day_index == today_day_index) {
+        uint16_t today_mins = model->played_minutes > 1440 ? 1440u : (uint16_t)model->played_minutes;
+        if (!model->usage_days[0].total_known || today_mins > model->usage_days[0].total_minutes) {
+            model->usage_days[0].total_known = true;
+            model->usage_days[0].direct_source = model->usage_present;
+            model->usage_days[0].total_minutes = today_mins;
+            any_data = true;
+        }
+    }
+    model->usage_history_available = any_data;
+    ptc_ui_select_usage_day(model, model->usage_history_selected_offset);
+    return true;
+}
+
+void ptc_ui_select_usage_day(PtcUiModel *model, int offset)
+{
+    int max_offset;
+    if (!model) return;
+    max_offset = model->usage_history_range == 1 ? 29 : 6;
+    if (offset < 0) offset = 0;
+    if (offset > max_offset) offset = max_offset;
+    model->usage_history_selected_offset = offset;
+}
+
+void ptc_ui_step_usage_day(PtcUiModel *model, int delta)
+{
+    if (!model || delta == 0) return;
+    ptc_ui_select_usage_day(model, model->usage_history_selected_offset + delta);
+}
+
+void ptc_ui_toggle_usage_range(PtcUiModel *model)
+{
+    if (!model) return;
+    model->usage_history_range = model->usage_history_range == 1 ? 0 : 1;
+    ptc_ui_select_usage_day(model, model->usage_history_selected_offset);
 }
 
 int ptc_ui_redemption_history_page_count(const PtcUiModel *model)

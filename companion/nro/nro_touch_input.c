@@ -1169,6 +1169,23 @@ void handle_touch(UiState *ui, int x, int y)
             ui->model.activity_history_page = 0;
         }
         break;
+    case PTC_UI_HIT_ACTIVITY_TAB:
+        if (hit.index == 0 || hit.index == 1) {
+            ptc_audio_play(PTC_SE_TAB);
+            ui->model.activity_overlay_tab = hit.index;
+        }
+        break;
+    case PTC_UI_HIT_USAGE_RANGE:
+        if ((hit.index == 0 || hit.index == 1) && ui->model.usage_history_range != hit.index) {
+            ptc_audio_play(PTC_SE_TAB);
+            ui->model.usage_history_range = hit.index;
+            ptc_ui_select_usage_day(&ui->model, ui->model.usage_history_selected_offset);
+        }
+        break;
+    case PTC_UI_HIT_USAGE_DAY:
+        ptc_audio_play(PTC_SE_FOCUS);
+        ptc_ui_select_usage_day(&ui->model, hit.index);
+        break;
     case PTC_UI_HIT_THEME_OPTION:
         /* 点选只更新草稿并即时预览；保存仍走底栏主按钮或 A。 */
         ptc_audio_play(PTC_SE_FOCUS);

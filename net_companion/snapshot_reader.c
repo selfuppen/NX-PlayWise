@@ -315,3 +315,88 @@ fail:
     if (size) *out = '\0';
     return false;
 }
+
+static bool read_timeline_file(PtcStorage *storage, const char *root, const char *file,
+    size_t max_rows, uint16_t today, PtcNetSnapshotScratch *scratch)
+{
+    char path[320], line[PTC_USAGE_TIMELINE_LINE_SIZE];
+    size_t offset = 0, used = 0, count, rows = 0;
+    if (!net_path(path, root, file)) return false;
+    if (!storage->vtable->exists(storage, path)) return true;
+    if (!storage->vtable->read_range) return false;
+    do {
+        if (!storage->vtable->read_range(storage, path, offset, scratch->chunk, sizeof(scratch->chunk), &count) ||
+            count > sizeof(scratch->chunk) || offset + count > max_rows * sizeof(line)) return false;
+        for (size_t i = 0; i < count; ++i) {
+            char c = scratch->chunk[i];
+            if (c != '\n') {
+                if (!c || used >= sizeof(line) - 1u) return false;
+                line[used++] = c;
+                continue;
+            }
+            if (!used) continue;
+            PtcUsageTimelineDay sample;
+            line[used] = '\0';
+            used = 0;
+            if (++rows > max_rows) return false;
+            if (!ptc_usage_timeline_parse_line(line, &sample)) continue;
+            if (sample.day_index > today || (unsigned int)(today - sample.day_index) >= PTC_USAGE_TIMELINE_MAX_DAYS) continue;
+            PtcUsageTimelineDay *slot = &scratch->workspace.timeline[today - sample.day_index];
+            if (slot->day_index == 0 && slot->updated_at == 0) *slot = sample;
+            else ptc_usage_timeline_merge(slot, &sample);
+        }
+        offset += count;
+    } while (count == sizeof(scratch->chunk));
+    if (used > 0) {
+        PtcUsageTimelineDay sample;
+        line[used] = '\0';
+        if (rows < max_rows && ptc_usage_timeline_parse_line(line, &sample) &&
+            sample.day_index <= today && (unsigned int)(today - sample.day_index) < PTC_USAGE_TIMELINE_MAX_DAYS) {
+            PtcUsageTimelineDay *slot = &scratch->workspace.timeline[today - sample.day_index];
+            if (slot->day_index == 0 && slot->updated_at == 0) *slot = sample;
+            else ptc_usage_timeline_merge(slot, &sample);
+        }
+    }
+    return true;
+}
+
+bool ptc_net_build_usage_timeline_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size)
+{
+    PtcNetJson json = net_json_output(out, size);
+    char entry[PTC_USAGE_TIMELINE_LINE_SIZE];
+    bool first_day = true;
+    if (!storage || !app_root || !scratch || !out || size < 128u) return false;
+    memset(scratch->workspace.timeline, 0, sizeof(scratch->workspace.timeline));
+    if (today > 0) {
+        if (!read_timeline_file(storage, app_root, "stats/daily-timeline.jsonl",
+                PTC_USAGE_TIMELINE_MAX_DAYS, today, scratch) ||
+            !read_timeline_file(storage, app_root, "stats/daily-timeline-current.jsonl",
+                2u, today, scratch)) {
+            if (size) *out = '\0';
+            return false;
+        }
+    }
+    net_json_format(&json, "{\"ok\":true,\"today\":%u,\"slot_minutes\":%u,\"days\":[",
+        (unsigned)today, (unsigned)PTC_USAGE_TIMELINE_SLOT_MINUTES);
+    for (size_t age = 0; age < PTC_USAGE_TIMELINE_MAX_DAYS && today > 0; ++age) {
+        const PtcUsageTimelineDay *day = &scratch->workspace.timeline[age];
+        PtcNetJson row;
+        bool first_slot = true;
+        if (day->day_index == 0 && day->updated_at == 0) continue;
+        row = net_json_output(entry, sizeof(entry));
+        net_json_format(&row, "%s{\"day_index\":%u,\"total_s\":%" PRIu32 ",\"unattributed_s\":%" PRIu32 ",\"slots\":[",
+            first_day ? "" : ",", (unsigned)day->day_index, day->total_seconds, day->unattributed_seconds);
+        for (size_t s = 0; s < PTC_USAGE_TIMELINE_SLOTS; ++s) {
+            if (day->slot_seconds[s] == 0) continue;
+            net_json_format(&row, "%s[%u,%u]", first_slot ? "" : ",", (unsigned)s, (unsigned)day->slot_seconds[s]);
+            first_slot = false;
+        }
+        net_json_put(&row, "]}");
+        if (!row.ok || json.length + row.length + 3u >= json.capacity) break;
+        net_json_text(&json, entry, row.length);
+        first_day = false;
+    }
+    net_json_put(&json, "]}");
+    return json.ok;
+}

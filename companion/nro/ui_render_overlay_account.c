@@ -494,8 +494,336 @@ const char *activity_label(const char *action)
     return ptc_ui_text(PTC_UI_T_ACTIVITY_RECORD);
 }
 
+static void draw_activity_history_shell_and_tabs(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    char path[128];
+    char fitted_path[128];
+    const char *page_name = ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORD);
+    PtcUiTextArg pargs[] = {PTC_UI_TEXT_STRING("name", page_name)};
+    fill_rect_packed(pixels, stride, (UiRect){0, 0, SCREEN_WIDTH, SCREEN_HEIGHT}, pack_rgb(UI_BLENDED(page_bg)));
+    ui_background_draw_frame(pixels, stride);
+    draw_header(pixels, stride, page_name, ptc_ui_text(PTC_UI_T_USAGE_SUBTITLE));
+    draw_time_status_bar(pixels, stride, model);
+
+    (void)ptc_ui_text_format(PTC_UI_T_SECURITY_PREFS_S, path, sizeof(path), pargs, 1);
+    home_button(pixels, stride, ptc_ui_advanced_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS), false, false, false);
+    fit_text(fitted_path, sizeof(fitted_path), path, 20, 540);
+    draw_text(pixels, stride, 266, 146, fitted_path, 20, UI_MUTED);
+
+    UiRect tab_track = {830, 116, 400, 46};
+    fill_round_rect(pixels, stride, tab_track, 23, UI_SURFACE);
+    draw_rect_outline(pixels, stride, tab_track, 23, 1, UI_BORDER);
+    for (int t = 0; t < 2; ++t) {
+        UiRect tr = to_uirect(ptc_ui_activity_tab_rect(t));
+        bool active = (model->activity_overlay_tab == t);
+        const char *label = ptc_ui_text(t == 0 ? PTC_UI_T_USAGE_TAB_STATS : PTC_UI_T_USAGE_TAB_LOG);
+        char fitted[64];
+        fill_round_rect(pixels, stride, tr, 19, active ? UI_ACCENT : UI_SURFACE);
+        fit_text(fitted, sizeof(fitted), label, 15, tr.width - 16);
+        draw_text_center(pixels, stride, tr, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
+    }
+
+    draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS));
+    if (model->message[0]) {
+        char fitted_msg[192];
+        fit_text(fitted_msg, sizeof(fitted_msg), model->message, 14, 330);
+        draw_text(pixels, stride, 640, 692, fitted_msg, 14, UI_WARNING_TEXT);
+    }
+}
+
+static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    int count = model->usage_history_range == 1 ? 30 : 7;
+    int sel_offset = model->usage_history_selected_offset;
+    if (sel_offset < 0) sel_offset = 0;
+    if (sel_offset >= count) sel_offset = count - 1;
+    uint32_t total_minutes = 0;
+    int known_days = 0;
+    uint32_t max_minutes = 60;
+    char line[192];
+    char fitted[192];
+    char date_a[16] = "";
+    char date_b[16] = "";
+    char sel_date[16] = "";
+
+    for (int i = 0; i < count; ++i) {
+        if (model->usage_days[i].total_known) {
+            total_minutes += model->usage_days[i].total_minutes;
+            ++known_days;
+            if (model->usage_days[i].total_minutes > max_minutes)
+                max_minutes = model->usage_days[i].total_minutes;
+        }
+    }
+    uint32_t avg_minutes = known_days > 0 ? (total_minutes + (uint32_t)known_days / 2u) / (uint32_t)known_days : 0;
+    const uint16_t sel_day_idx = model->usage_days[sel_offset].day_index;
+    const bool sel_known = model->usage_days[sel_offset].total_known;
+    const bool sel_direct = model->usage_days[sel_offset].direct_source;
+    const uint16_t sel_minutes = model->usage_days[sel_offset].total_minutes;
+
+    /* 1. Top 3 Summary Cards (Y=172, H=64) */
+    {
+        int sw = (1172 - 32) / 3;
+        if (known_days > 0) {
+            snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_DAYS_KNOWN_FMT),
+                     (unsigned)total_minutes, (unsigned)known_days, (unsigned)count);
+        } else {
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_UNKNOWN));
+        }
+        draw_history_stat_card(pixels, stride, (UiRect){54, 172, sw, 64},
+            ptc_ui_text(count == 30 ? PTC_UI_T_USAGE_STAT_TOTAL_30D : PTC_UI_T_USAGE_STAT_TOTAL_7D),
+            line, UI_ACCENT);
+
+        if (known_days > 0) {
+            snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_MINUTES_FMT), (unsigned)avg_minutes);
+        } else {
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_UNKNOWN));
+        }
+        draw_history_stat_card(pixels, stride, (UiRect){54 + sw + 16, 172, sw, 64},
+            ptc_ui_text(PTC_UI_T_USAGE_STAT_AVERAGE), line, UI_SUCCESS);
+
+        if (sel_known) {
+            snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_MINUTES_FMT), (unsigned)sel_minutes);
+        } else {
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_UNKNOWN));
+        }
+        draw_history_stat_card(pixels, stride, (UiRect){54 + (sw + 16) * 2, 172, sw, 64},
+            ptc_ui_text(PTC_UI_T_USAGE_STAT_SELECTED), line, sel_known ? UI_INK : UI_MUTED);
+    }
+
+    /* 2. Daily Bar Chart Card (Y=248, H=172) */
+    {
+        UiRect card = {54, 248, 1172, 172};
+        draw_plan_card(pixels, stride, card, false);
+
+        if (model->usage_history_today > 0) {
+            (void)ptc_format_date(model->usage_days[count - 1].day_index, date_a);
+            (void)ptc_format_date(model->usage_days[0].day_index, date_b);
+            snprintf(line, sizeof(line), "%s   %s - %s",
+                     ptc_ui_text(PTC_UI_T_USAGE_DAILY_TITLE), date_a, date_b);
+        } else {
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_DAILY_TITLE));
+        }
+        fit_text(fitted, sizeof(fitted), line, 15, 860);
+        draw_text_bold(pixels, stride, card.x + 18, card.y + 29, fitted, 15, UI_INK);
+
+        for (int r = 0; r < 2; ++r) {
+            UiRect rr = to_uirect(ptc_ui_usage_range_rect(r));
+            bool active = (model->usage_history_range == r);
+            fill_round_rect(pixels, stride, rr, 14, active ? UI_ACCENT : UI_PAGE);
+            draw_rect_outline(pixels, stride, rr, 14, 1, active ? UI_ACCENT : UI_BORDER);
+            fit_text(fitted, sizeof(fitted),
+                     ptc_ui_text(r == 0 ? PTC_UI_T_USAGE_RANGE_7D : PTC_UI_T_USAGE_RANGE_30D),
+                     12, rr.width - 10);
+            draw_text_center(pixels, stride, rr, fitted, 12, active ? UI_ON_ACCENT : UI_INK);
+        }
+
+        if (!model->usage_history_available) {
+            draw_text_center(pixels, stride, (UiRect){card.x + 20, card.y + 62, card.width - 40, 80},
+                             ptc_ui_text(PTC_UI_T_USAGE_NO_DATA), 16, UI_MUTED);
+        } else {
+            int baseline_y = 386;
+            int max_bar_h = count == 7 ? 72 : 80;
+            draw_line(pixels, stride, 76, baseline_y, 1204, baseline_y, 1, UI_BORDER);
+            if (known_days > 0 && avg_minutes > 0) {
+                int avg_y = baseline_y - (int)((avg_minutes * (uint32_t)max_bar_h) / max_minutes);
+                if (avg_y >= 298 && avg_y < baseline_y) {
+                    for (int dx = 76; dx < 1204; dx += 12) {
+                        int seg_end = dx + 6 < 1204 ? dx + 6 : 1204;
+                        draw_line(pixels, stride, dx, avg_y, seg_end, avg_y, 1, UI_SUCCESS);
+                    }
+                }
+            }
+            for (int i = 0; i < count; ++i) {
+                int off = count - 1 - i;
+                bool is_sel = (off == sel_offset);
+                bool known = model->usage_days[off].total_known;
+                uint16_t mins = model->usage_days[off].total_minutes;
+                UiRect slot = to_uirect(ptc_ui_usage_day_bar_rect(model->usage_history_range, i));
+                if (is_sel) {
+                    fill_round_rect(pixels, stride, (UiRect){slot.x - 1, slot.y, slot.width + 2, slot.height},
+                                    count == 7 ? 10 : 6, UI_ACCENT_SOFT);
+                    draw_rect_outline(pixels, stride, (UiRect){slot.x - 1, slot.y, slot.width + 2, slot.height},
+                                      count == 7 ? 10 : 6, 1, UI_ACCENT);
+                }
+                int bar_w = count == 7 ? (slot.width - 28) : (slot.width - 6);
+                if (bar_w < 8) bar_w = 8;
+                int bar_x = slot.x + (slot.width - bar_w) / 2;
+                if (known) {
+                    int bar_h = mins == 0 ? 4 : (int)((uint32_t)mins * (uint32_t)max_bar_h / max_minutes);
+                    if (bar_h < 4) bar_h = 4;
+                    if (bar_h > max_bar_h) bar_h = max_bar_h;
+                    uint32_t bar_col = is_sel ? UI_ACCENT
+                        : (model->usage_days[off].direct_source ? UI_ACCENT_SOFT : UI_WARNING);
+                    fill_round_rect(pixels, stride, (UiRect){bar_x, baseline_y - bar_h, bar_w, bar_h},
+                                    count == 7 ? 6 : 3, bar_col);
+                    if (!is_sel && model->usage_days[off].direct_source) {
+                        draw_rect_outline(pixels, stride, (UiRect){bar_x, baseline_y - bar_h, bar_w, bar_h},
+                                          count == 7 ? 6 : 3, 1, UI_ACCENT);
+                    }
+                    if (count == 7) {
+                        snprintf(line, sizeof(line), "%u", (unsigned)mins);
+                        fit_text(fitted, sizeof(fitted), line, 12, slot.width - 4);
+                        draw_text_center(pixels, stride, (UiRect){slot.x, baseline_y - bar_h - 19, slot.width, 16},
+                                         fitted, 12, is_sel ? UI_ACCENT : UI_INK);
+                    }
+                } else {
+                    fill_round_rect(pixels, stride, (UiRect){bar_x, baseline_y - 4, bar_w, 4}, 2, UI_BORDER);
+                    if (count == 7) {
+                        draw_text_center(pixels, stride, (UiRect){slot.x, baseline_y - 23, slot.width, 16},
+                                         "-", 12, UI_MUTED);
+                    }
+                }
+                if (count == 7 || i == 0 || i == count - 1 || i % 5 == 0) {
+                    char dstr[16];
+                    if (ptc_format_date(model->usage_days[off].day_index, dstr) && strlen(dstr) >= 10) {
+                        const char *lbl = count == 7 ? dstr + 5 : dstr + 8;
+                        draw_text_center(pixels, stride, (UiRect){slot.x - (count == 30 ? 4 : 0), baseline_y + 3,
+                                         slot.width + (count == 30 ? 8 : 0), 17},
+                                         lbl, count == 7 ? 12 : 10, is_sel ? UI_ACCENT : UI_MUTED);
+                    }
+                }
+            }
+        }
+    }
+
+    /* 3. Selected Day 24h Timeline Card (Y=432, H=208) */
+    {
+        UiRect card = {54, 432, 1172, 208};
+        draw_plan_card(pixels, stride, card, false);
+
+        if (sel_day_idx > 0 && ptc_format_date(sel_day_idx, sel_date)) {
+            uint8_t wd = ptc_weekday_from_day_index(sel_day_idx);
+            if (sel_known) {
+                snprintf(line, sizeof(line), "%s  %s  |  %u min",
+                         sel_date, ptc_ui_weekday_label(wd), (unsigned)sel_minutes);
+            } else {
+                snprintf(line, sizeof(line), "%s  %s  |  %s",
+                         sel_date, ptc_ui_weekday_label(wd), ptc_ui_text(PTC_UI_T_USAGE_UNKNOWN));
+            }
+        } else {
+            snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_TIMELINE_TITLE));
+        }
+
+        int right_edge = card.x + card.width - 18;
+        if (model->usage_days[sel_offset].timeline_available &&
+            model->usage_days[sel_offset].unattributed_seconds >= 60u) {
+            char tag[64];
+            unsigned umin = model->usage_days[sel_offset].unattributed_seconds / 60u;
+            snprintf(tag, sizeof(tag), ptc_ui_text(PTC_UI_T_USAGE_UNATTRIBUTED_FMT), umin);
+            int tw = measure_text(tag, 12) + 18;
+            if (tw > 210) tw = 210;
+            UiRect pill = {right_edge - tw, card.y + 12, tw, 24};
+            fill_round_rect(pixels, stride, pill, 12, UI_WARNING_SOFT);
+            draw_rect_outline(pixels, stride, pill, 12, 1, UI_WARNING_BORDER);
+            fit_text(fitted, sizeof(fitted), tag, 12, pill.width - 10);
+            draw_text_center(pixels, stride, pill, fitted, 12, UI_WARNING_TEXT);
+            right_edge = pill.x - 10;
+        } else if (sel_known && !sel_direct) {
+            const char *tag = ptc_ui_text(PTC_UI_T_USAGE_ESTIMATE_TAG);
+            int tw = measure_text(tag, 12) + 18;
+            if (tw > 160) tw = 160;
+            UiRect pill = {right_edge - tw, card.y + 12, tw, 24};
+            fill_round_rect(pixels, stride, pill, 12, UI_WARNING_SOFT);
+            draw_rect_outline(pixels, stride, pill, 12, 1, UI_WARNING_BORDER);
+            fit_text(fitted, sizeof(fitted), tag, 12, pill.width - 10);
+            draw_text_center(pixels, stride, pill, fitted, 12, UI_WARNING_TEXT);
+            right_edge = pill.x - 10;
+        }
+        int title_max = right_edge - (card.x + 18);
+        if (title_max < 120) title_max = 120;
+        fit_text(fitted, sizeof(fitted), line, 15, title_max);
+        draw_text_bold(pixels, stride, card.x + 18, card.y + 29, fitted, 15, UI_INK);
+
+        draw_text(pixels, stride, card.x + 18, card.y + 52,
+                  ptc_ui_text(PTC_UI_T_USAGE_TIMELINE_TITLE), 12, UI_MUTED);
+
+        int grid_x = card.x + 24;
+        int grid_w = card.width - 48;
+        int slot_gap = 3;
+        int slot_w = (grid_w - slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u)) / (int)PTC_USAGE_TIMELINE_SLOTS;
+        int actual_w = slot_w * (int)PTC_USAGE_TIMELINE_SLOTS + slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u);
+        int start_x = grid_x + (grid_w - actual_w) / 2;
+        int base_y = card.y + 148;
+        int max_h = 80;
+
+        if (!model->usage_days[sel_offset].timeline_available) {
+            fill_round_rect(pixels, stride, (UiRect){start_x, card.y + 68, actual_w, 82}, 10, UI_PAGE);
+            draw_rect_outline(pixels, stride, (UiRect){start_x, card.y + 68, actual_w, 82}, 10, 1, UI_BORDER);
+            draw_text_center(pixels, stride, (UiRect){start_x + 16, card.y + 68, actual_w - 32, 82},
+                             ptc_ui_text(PTC_UI_T_USAGE_NO_TIMELINE), 15, UI_MUTED);
+        } else {
+            draw_line(pixels, stride, start_x, base_y, start_x + actual_w, base_y, 1, UI_BORDER);
+            for (size_t s = 0; s < PTC_USAGE_TIMELINE_SLOTS; ++s) {
+                uint16_t sec = model->usage_days[sel_offset].slot_seconds[s];
+                int sx = start_x + (int)s * (slot_w + slot_gap);
+                bool night = (s < 12u || s >= 44u);
+                fill_round_rect(pixels, stride, (UiRect){sx, base_y - max_h, slot_w, max_h}, 3,
+                                night ? UI_NIGHT_SOFT : UI_PAGE);
+                if (sec > 0) {
+                    int h = (int)(((uint32_t)sec * (uint32_t)max_h) / PTC_USAGE_TIMELINE_SLOT_MAX_SECONDS);
+                    if (h < 5) h = 5;
+                    if (h > max_h) h = max_h;
+                    fill_round_rect(pixels, stride, (UiRect){sx, base_y - h, slot_w, h}, 3,
+                                    night ? UI_NIGHT : UI_ACCENT);
+                }
+            }
+            for (int hr = 0; hr <= 24; hr += 3) {
+                char tick[8];
+                int tx = start_x + (hr * actual_w) / 24;
+                int tw;
+                snprintf(tick, sizeof(tick), "%02d:00", hr);
+                tw = measure_text(tick, 11);
+                if (hr == 0) draw_text(pixels, stride, tx, base_y + 16, tick, 11, UI_MUTED);
+                else if (hr == 24) draw_text(pixels, stride, tx - tw, base_y + 16, tick, 11, UI_MUTED);
+                else draw_text(pixels, stride, tx - tw / 2, base_y + 16, tick, 11, UI_MUTED);
+            }
+
+            PtcUsageTimelineDay tday;
+            PtcUsageTimelineSpan spans[8];
+            size_t span_count;
+            memset(&tday, 0, sizeof(tday));
+            tday.day_index = sel_day_idx;
+            memcpy(tday.slot_seconds, model->usage_days[sel_offset].slot_seconds, sizeof(tday.slot_seconds));
+            span_count = ptc_usage_timeline_extract_spans(&tday, spans, 8u);
+            if (span_count > 0) {
+                size_t used = (size_t)snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_SPANS_PREFIX));
+                for (size_t k = 0; k < span_count && used + 28u < sizeof(line); ++k) {
+                    unsigned sm = spans[k].start_minute;
+                    unsigned em = spans[k].end_minute;
+                    unsigned amin = (spans[k].active_seconds + 30u) / 60u;
+                    if (amin == 0 && spans[k].active_seconds > 0) amin = 1;
+                    int n = snprintf(line + used, sizeof(line) - used, "%s%02u:%02u-%02u:%02u (%u m)",
+                                     k == 0 ? "" : "  |  ",
+                                     sm / 60u, sm % 60u, em / 60u, em % 60u, amin);
+                    if (n < 0 || (size_t)n >= sizeof(line) - used) break;
+                    used += (size_t)n;
+                }
+                fit_text(fitted, sizeof(fitted), line, 13, card.width - 36);
+                draw_text(pixels, stride, card.x + 18, card.y + 190, fitted, 13, UI_INK);
+            } else {
+                draw_text(pixels, stride, card.x + 18, card.y + 190,
+                          ptc_ui_text(PTC_UI_T_USAGE_NO_TIMELINE), 13, UI_MUTED);
+            }
+        }
+    }
+
+    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
+                ptc_ui_text(PTC_UI_T_USAGE_PREV_DAY), false, false, sel_offset + 1 >= count);
+    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
+                ptc_ui_text(PTC_UI_T_USAGE_NEXT_DAY), false, false, sel_offset <= 0);
+    home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
+                ptc_ui_text(count == 7 ? PTC_UI_T_USAGE_RANGE_30D : PTC_UI_T_USAGE_RANGE_7D),
+                false, false, false);
+}
+
 static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
+    draw_activity_history_shell_and_tabs(pixels, stride, model);
+    if (model->activity_overlay_tab == 0) {
+        draw_usage_stats_tab(pixels, stride, model);
+        return;
+    }
+
     static const PtcUiTextId FILTER_LABELS[PTC_UI_ACTIVITY_FILTER_COUNT] = {
         PTC_UI_T_HISTORY_FILTER_ALL,
         PTC_UI_T_HISTORY_FILTER_CONTROL,
@@ -527,9 +855,6 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
         }
     }
 
-    draw_settings_page_shell(pixels, stride, model, ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORD),
-                             ptc_ui_text(PTC_UI_T_RETAINS_UP_TO_200_RULES_GRANT_AUTONOMOUS));
-
     /* Top 3 Summary Cards */
     {
         int sw = (1172 - 32) / 3;
@@ -555,7 +880,7 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
         fit_text(fitted, sizeof(fitted), ptc_ui_text(FILTER_LABELS[f]), 13, fr.width - 14);
         draw_text_center(pixels, stride, fr, fitted, 13, active ? UI_ON_ACCENT : UI_INK);
     }
-    snprintf(line, sizeof(line), "%s  |  ", ptc_ui_text(PTC_UI_T_HISTORY_FILTER_HINT));
+    snprintf(line, sizeof(line), "%s  |  ", ptc_ui_text(PTC_UI_T_USAGE_LOG_HINT));
     size_t pref_len = strlen(line);
     snprintf(line + pref_len, sizeof(line) - pref_len,
              ptc_ui_text(PTC_UI_T_NEWEST_FIRST_PAGE_D_D_D_ENTRIES_2),

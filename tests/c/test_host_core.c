@@ -20,6 +20,7 @@
 #include "../../common/time/ptc_time.h"
 #include "../../common/rules/holiday_calendar.h"
 #include "../../common/usage/daily_summary.h"
+#include "../../common/usage/usage_timeline.h"
 #include "../../common/token/token_v1.h"
 #include "../../common/token/token_v2.h"
 #include "../../companion/auth.h"
@@ -2285,6 +2286,92 @@ static void test_daily_buffer_failure_rollbacks(void)
     check_true(mem.storage.vtable->read_text(&mem.storage, "app/rules.json", text, sizeof(text)) &&
         strstr(text, "\"today_override_present\":false") && pctl.restore_called,
         "failed activation restores rules and the exact PCTL snapshot");
+}
+
+static void test_usage_timeline(void)
+{
+    PtcUsageTimelineDay day, parsed, other;
+    PtcUsageTimelineTracker tracker;
+    PtcUsageTimelineSpan spans[8];
+    char line[PTC_USAGE_TIMELINE_LINE_SIZE];
+    memset(&day, 0, sizeof(day));
+    memset(&tracker, 0, sizeof(tracker));
+
+    /* 首次采样已有 120s：无法归因到具体槽，计入 unattributed_seconds */
+    check_true(ptc_usage_timeline_apply_sample(&tracker, &day, 2380, 960, 0,
+        UINT64_C(120) * UINT64_C(1000000000), 1000, 1000),
+        "timeline records initial baseline");
+    check_int((long)day.total_seconds, 120, "timeline initial total");
+    check_int((long)day.unattributed_seconds, 120, "timeline initial unattributed");
+
+    /* 连续同槽 +60s (16:00 -> 16:01, slot 32) */
+    check_true(ptc_usage_timeline_apply_sample(&tracker, &day, 2380, 961, 0,
+        UINT64_C(180) * UINT64_C(1000000000), 1060, 1060),
+        "timeline records same-slot delta");
+    check_int((long)day.slot_seconds[32], 60, "timeline slot 32 updated");
+
+    /* 跨半小时边界 (16:29:30 -> 16:30:30, +60s) */
+    check_true(ptc_usage_timeline_apply_sample(&tracker, &day, 2380, 989, 30,
+        UINT64_C(180) * UINT64_C(1000000000), 2770, 2770),
+        "timeline records gap without delta");
+    check_true(ptc_usage_timeline_apply_sample(&tracker, &day, 2380, 990, 30,
+        UINT64_C(240) * UINT64_C(1000000000), 2830, 2830),
+        "timeline splits cross-slot delta");
+    check_int((long)day.slot_seconds[32], 90, "timeline slot 32 gets half");
+    check_int((long)day.slot_seconds[33], 30, "timeline slot 33 gets half");
+
+    /* 超过 180s 间隔 (如休眠/重启) +60s 计入未分时段 */
+    check_true(ptc_usage_timeline_apply_sample(&tracker, &day, 2380, 1000, 30,
+        UINT64_C(300) * UINT64_C(1000000000), 3430, 3430),
+        "timeline treats >180s gap as unattributed");
+    check_int((long)day.slot_seconds[33], 30, "timeline gap does not pollute slot 33");
+    check_int((long)day.unattributed_seconds, 180, "timeline gap increments unattributed");
+
+    /* JSONL 格式化与严格解析往返 */
+    check_true(ptc_usage_timeline_format_line(line, sizeof(line), &day), "timeline formats line");
+    check_true(ptc_usage_timeline_parse_line(line, &parsed) &&
+        parsed.day_index == 2380 && parsed.total_seconds == 300 &&
+        parsed.unattributed_seconds == 180 &&
+        parsed.slot_seconds[32] == 90 && parsed.slot_seconds[33] == 30,
+        "timeline parses formatted line");
+
+    /* 拒绝重复键、非法槽、越界秒数和尾随字符 */
+    check_true(!ptc_usage_timeline_parse_line(
+        "{\"version\":1,\"version\":1,\"day_index\":2380,\"total_s\":0,\"unattributed_s\":0,"
+        "\"captured_at\":1,\"updated_at\":1,\"slots\":[]}", &other),
+        "timeline rejects duplicate keys");
+    check_true(!ptc_usage_timeline_parse_line(
+        "{\"version\":1,\"day_index\":2380,\"total_s\":10,\"unattributed_s\":0,"
+        "\"captured_at\":1,\"updated_at\":1,\"slots\":[[48,10]]}", &other),
+        "timeline rejects out-of-range slot");
+    check_true(!ptc_usage_timeline_parse_line(
+        "{\"version\":1,\"day_index\":2380,\"total_s\":2000,\"unattributed_s\":0,"
+        "\"captured_at\":1,\"updated_at\":1,\"slots\":[[0,1801]]}", &other),
+        "timeline rejects slot exceeding 1800s");
+    check_true(!ptc_usage_timeline_parse_line(
+        "{\"version\":1,\"day_index\":2380,\"total_s\":10,\"unattributed_s\":0,"
+        "\"captured_at\":1,\"updated_at\":1,\"slots\":[]} garbage", &other),
+        "timeline rejects trailing junk");
+
+    /* 连续时段提取 */
+    check_int((long)ptc_usage_timeline_extract_spans(&day, spans, 8), 1, "timeline extracts merged span");
+    check_int((long)spans[0].start_minute, 960, "span starts at 16:00");
+    check_int((long)spans[0].end_minute, 1020, "span ends at 17:00");
+    check_int((long)spans[0].active_seconds, 120, "span active seconds");
+
+    /* 合并逻辑 */
+    memset(&other, 0, sizeof(other));
+    other.day_index = 2380;
+    other.total_seconds = 360;
+    other.slot_seconds[32] = 120;
+    other.slot_seconds[35] = 60;
+    other.last_captured_at = 4000;
+    other.updated_at = 4000;
+    ptc_usage_timeline_merge(&parsed, &other);
+    check_int((long)parsed.slot_seconds[32], 120, "merge takes max slot 32");
+    check_int((long)parsed.slot_seconds[33], 30, "merge keeps slot 33");
+    check_int((long)parsed.slot_seconds[35], 60, "merge keeps slot 35");
+    check_int((long)parsed.total_seconds, 360, "merge takes max total");
 }
 
 static void test_activity_history_retention_and_clear_rollback(void)
@@ -5179,6 +5266,7 @@ int main(void)
     test_setup_preflight_and_recovery();
     test_daily_buffer_transactions();
     test_daily_buffer_failure_rollbacks();
+    test_usage_timeline();
     test_activity_history_retention_and_clear_rollback();
     test_control_enforcement_activity_records();
     test_serial_rules_cas();
