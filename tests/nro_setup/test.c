@@ -2401,7 +2401,7 @@ int main(void)
             online_update_action(notes, 8);
             check(sound_count == 1 && last_sound == PTC_SE_POPUP, "update notes play one opening sound");
             check(notes->model.update_notes_open, "read-only parent may read complete update notes");
-            handle_online_update_input(notes, HidNpadButton_R);
+            handle_online_update_input(notes, HidNpadButton_ZR);
             check(sound_count == 2 && last_sound == PTC_SE_STEP, "update notes play one page sound");
             check(notes->model.update_notes_page == 1 && !notes->exit_requested, "reading next page does not execute an install action");
             handle_online_update_input(notes, HidNpadButton_B);
