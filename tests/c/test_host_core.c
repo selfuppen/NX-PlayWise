@@ -2342,6 +2342,120 @@ static void test_activity_history_retention_and_clear_rollback(void)
         strcmp(history, before) == 0, "unconfirmed activity clear restores every row");
 }
 
+static void test_control_enforcement_activity_records(void)
+{
+    static const char *const NEW_ACTIONS[] = {
+        "eye_care_rest_start", "eye_care_rest_end",
+        "bedtime_start", "bedtime_end",
+        "school_start", "school_end",
+        "dock_limit_start", "dock_limit_end",
+        "daily_limit_reached", "daily_limit_cleared",
+        "dock_update", "dock_waive",
+        "emergency_disabled", "control_resumed", "install_restored"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(NEW_ACTIONS) / sizeof(NEW_ACTIONS[0]); ++i) {
+        PtcActivityHistoryRecord src = {0}, dst = {0};
+        char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+        src.occurred_at = 1700000000 + (int64_t)i;
+        src.day_index = 2380;
+        snprintf(src.action, sizeof(src.action), "%s", NEW_ACTIONS[i]);
+        src.minutes = (i == 0 || i == 6 || i == 8 || i == 10) ? 10 : 0;
+        src.effective_minutes = src.minutes;
+        check_true(ptc_activity_history_format_line(line, sizeof(line), &src) &&
+            ptc_activity_history_parse_line(line, &dst) &&
+            strcmp(dst.action, NEW_ACTIONS[i]) == 0,
+            "new control activity action round-trips cleanly");
+    }
+    {
+        PtcActivityHistoryRecord bad = {0};
+        check_true(!ptc_activity_history_parse_line(
+            "{\"version\":1,\"occurred_at\":1,\"day_index\":2380,\"action\":\"unknown_ctrl\",\"minutes\":0,\"effective_minutes\":0}",
+            &bad), "unknown activity action is rejected");
+    }
+    {
+        PtcMemStorage mem;
+        PtcPctlStub pctl;
+        PtcFakeTime fake_time;
+        PtcSysmodule sysmodule;
+        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        char first_pass[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
+        pctl.status.remaining_available = true;
+        pctl.status.remaining_minutes = 0;
+        pctl.status.remaining_ns_available = true;
+        pctl.status.remaining_ns = 0;
+        pctl.played_minutes_today = 60;
+        check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "daily limit exhaustion enforce succeeds");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strstr(history, "\"action\":\"daily_limit_reached\""),
+            "daily limit exhaustion writes activity record");
+        snprintf(first_pass, sizeof(first_pass), "%s", history);
+        (void)ptc_sysmodule_enforce_tick(&sysmodule);
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strcmp(history, first_pass) == 0,
+            "repeated ticks in exhausted state do not duplicate daily_limit_reached");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/unl.json",
+            "{\"version\":1,\"request_id\":\"unl\",\"type\":\"disable_today_limit\",\"created_at\":2,\"payload\":{}}"),
+            "queue disable_today_limit");
+        check_int(ptc_sysmodule_process_all(&sysmodule), 1, "disable_today_limit succeeds");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strstr(history, "\"action\":\"today_unlimited\""),
+            "disable_today_limit records today_unlimited");
+        (void)ptc_sysmodule_enforce_tick(&sysmodule);
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strstr(history, "\"action\":\"daily_limit_cleared\""),
+            "lifting exhausted limit records daily_limit_cleared");
+    }
+    {
+        PtcMemStorage mem;
+        PtcPctlStub pctl;
+        PtcFakeTime fake_time;
+        PtcSysmodule sysmodule;
+        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/compatibility.json",
+            "{\"version\":1,\"status\":\"verified\",\"release_id\":\"playwise-" PLAYWISE_VERSION "+test\","
+            "\"environment\":{\"hos\":\"22.5.0\",\"firmware_hash\":\"test-hash\",\"model\":\"mariko-oled\","
+            "\"atmosphere\":true,\"atmosphere_version\":\"1.11.2\"},\"accepted_at\":1783526401}"),
+            "seed verified compatibility for disable.flag transition test");
+        (void)ptc_sysmodule_scheduler_tick(&sysmodule, false);
+        check_true(!mem.storage.vtable->exists(&mem.storage, "app/flags/disable.flag"),
+            "healthy tick leaves disable.flag absent");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/flags/disable.flag", "manual\n"),
+            "create external disable.flag");
+        (void)ptc_sysmodule_scheduler_tick(&sysmodule, false);
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strstr(history, "\"action\":\"emergency_disabled\""),
+            "external disable.flag records emergency_disabled");
+        check_true(mem.storage.vtable->remove_path(&mem.storage, "app/flags/disable.flag"),
+            "remove external disable.flag");
+        (void)ptc_sysmodule_scheduler_tick(&sysmodule, false);
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+            strstr(history, "\"action\":\"control_resumed\""),
+            "removing external disable.flag records control_resumed");
+    }
+    {
+        PtcMemStorage mem;
+        PtcPctlStub pctl;
+        PtcFakeTime fake_time;
+        PtcSysmodule sysmodule;
+        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
+        pctl.status.remaining_available = true;
+        pctl.status.remaining_minutes = 0;
+        pctl.status.remaining_ns_available = true;
+        pctl.status.remaining_ns = 0;
+        pctl.played_minutes_today = 60;
+        mem.fail_write_path_contains_once = "activity/history.jsonl";
+        (void)ptc_sysmodule_enforce_tick(&sysmodule);
+        mem.fail_write_path_contains_once = NULL;
+        check_true(!mem.storage.vtable->exists(&mem.storage, "app/flags/disable.flag"),
+            "best-effort auto activity failure never triggers disable.flag");
+        (void)history;
+    }
+}
+
 static void test_setup_preflight_and_recovery(void)
 {
     PtcMemStorage mem;
@@ -4985,6 +5099,7 @@ int main(void)
     test_daily_buffer_transactions();
     test_daily_buffer_failure_rollbacks();
     test_activity_history_retention_and_clear_rollback();
+    test_control_enforcement_activity_records();
     test_serial_rules_cas();
     test_setup_direct_takeover_recovers_exhausted_failed_release();
     test_setup_direct_takeover_zero_with_temporary_unlock();

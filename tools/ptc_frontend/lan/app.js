@@ -14,7 +14,20 @@
     today_unlimited: "disable_today_limit", today_restore: "restore_today_policy",
     bedtime_skip: "skip_bedtime", bedtime_skip_cleared: "clear_bedtime_skip",
     school_skip: "skip_school", school_skip_cleared: "clear_school_skip",
-    eye_care_skip: "skip_eye_care_break"};
+    eye_care_skip: "skip_eye_care_break", dock_waive: "waive_dock_policy_today"};
+  const GRANT_ACTIONS = new Set(["offline_grant", "daily_buffer", "today_add"]);
+  const SAFETY_ACTIONS = new Set(["protection", "emergency_disabled", "control_resumed", "install_restored"]);
+  const CONTROL_ACTIONS = new Set([
+    "eye_care_rest_start", "eye_care_rest_end", "eye_care_skip",
+    "bedtime_start", "bedtime_end", "bedtime_skip", "bedtime_skip_cleared", "bedtime_disable",
+    "school_start", "school_end", "school_skip", "school_skip_cleared",
+    "dock_limit_start", "dock_limit_end", "dock_waive",
+    "daily_limit_reached", "daily_limit_cleared",
+    "today_limit", "today_unlimited", "today_restore",
+  ]);
+  const activityCategory = action => GRANT_ACTIONS.has(action) ? "grant" :
+    SAFETY_ACTIONS.has(action) ? "safety" :
+    CONTROL_ACTIONS.has(action) ? "control" : "rule";
   const ruleLabels = {weekly: "weekly", scheduled: "scheduled_override", holiday: "holidayPlan",
     autonomy: "autonomy", bedtime: "bedtime", school: "schoolPlan", eye_care: "eye_care", dock: "dock"};
   const ruleActionLabels = {set_weekly_template: "weekly", set_scheduled_override: "scheduled_override",
@@ -30,10 +43,14 @@
   const setText = (id, text) => { $(id).textContent = text; };
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const activityKind = action => action === "today_add" ? "add" :
-    ["today_limit", "today_unlimited", "today_restore"].includes(action) ? "limit" :
-    ["bedtime_skip", "bedtime_skip_cleared", "school_skip", "school_skip_cleared", "eye_care_skip",
-      "daily_buffer", "offline_grant", "protection"].includes(action) ? "policy" : "rule";
+  const activityKind = action =>
+    ["protection", "emergency_disabled", "install_restored", "daily_limit_reached"].includes(action) ? "danger" :
+    ["today_add", "daily_buffer", "offline_grant", "control_resumed",
+      "eye_care_rest_end", "eye_care_skip", "bedtime_end", "school_end",
+      "dock_limit_end", "dock_waive", "daily_limit_cleared", "today_restore"].includes(action) ? "add" :
+    ["today_limit", "today_unlimited", "eye_care_rest_start", "dock_limit_start"].includes(action) ? "limit" :
+    ["bedtime_start", "bedtime_skip", "bedtime_skip_cleared", "bedtime_disable",
+      "school_start", "school_skip", "school_skip_cleared"].includes(action) ? "policy" : "rule";
   const wallTime = () => Date.now() / 1000;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let storageUnavailable = false;
@@ -56,6 +73,7 @@
   let ruleEntries = {};
   let selectedRule = "weekly";
   let activeView = "today";
+  let activityFilter = "all";
   let selectedDate = null;
   let renderedRule;
   let ruleViewState;
@@ -632,9 +650,21 @@
     setText("updated", formatDate(snapshot.remote.server_time, {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
     renderPolicies(state);
     renderUsage();
-    const activity = Array.isArray(snapshot.activity) ? snapshot.activity : [];
-    $("no-activity").hidden = activity.length > 0;
-    $("activity-list").replaceChildren(...activity.slice().reverse().map(record => {
+    renderActivity();
+  }
+
+  function renderActivity() {
+    for (const button of $("activity-filters").querySelectorAll("button[data-activity-filter]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.activityFilter === activityFilter));
+    }
+    const all = Array.isArray(snapshot?.activity) ? snapshot.activity : [];
+    const filtered = activityFilter === "all" ? all : all.filter(record => activityCategory(record.action) === activityFilter);
+    const empty = $("no-activity");
+    empty.hidden = filtered.length > 0;
+    if (filtered.length === 0) {
+      empty.textContent = t(all.length === 0 ? "noActivity" : "noActivityInFilter");
+    }
+    $("activity-list").replaceChildren(...filtered.slice().reverse().map(record => {
       const row = document.createElement("li");
       row.dataset.kind = activityKind(record.action);
       const name = document.createElement("strong");
@@ -1602,6 +1632,12 @@
       renderUsage();
     });
   }
+  $("activity-filters").addEventListener("click", event => {
+    const button = event.target.closest("button[data-activity-filter]");
+    if (!button) return;
+    activityFilter = button.dataset.activityFilter;
+    renderActivity();
+  });
   $("theme-switch").addEventListener("click", () => {
     prefs.mode = document.documentElement.dataset.colorMode === "dark" ? "light" : "dark";
     save(PREFS_KEY, prefs);

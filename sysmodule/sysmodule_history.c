@@ -507,22 +507,25 @@ static const char *activity_action_for_request(PtcRequestType type)
     case PTC_REQUEST_CLEAR_SCHOOL_SKIP: return "school_skip_cleared";
     case PTC_REQUEST_SET_EYE_CARE_POLICY: return "eye_care_update";
     case PTC_REQUEST_SKIP_EYE_CARE_BREAK: return "eye_care_skip";
+    case PTC_REQUEST_SET_DOCK_POLICY: return "dock_update";
+    case PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY: return "dock_waive";
     case PTC_REQUEST_CONFIRM_BEDTIME_REQUIREMENTS: return "bedtime_confirm";
     case PTC_REQUEST_SKIP_BEDTIME: return "bedtime_skip";
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP: return "bedtime_skip_cleared";
     case PTC_REQUEST_DISABLE_BEDTIME: return "bedtime_disable";
+    case PTC_REQUEST_RETRY_SETUP_RELEASE: return "control_resumed";
+    case PTC_REQUEST_RESTORE_INSTALL_SNAPSHOT: return "install_restored";
     case PTC_REQUEST_OFFLINE_CODE: return "offline_grant";
     case PTC_REQUEST_CLAIM_DAILY_BUFFER: return "daily_buffer";
     default: return NULL;
     }
 }
 
-bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,
-    PtcClockSnapshot now, uint16_t minutes, uint16_t effective_minutes)
+bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const char *action, uint16_t minutes, uint16_t effective_minutes)
 {
     PtcActivityHistoryRecord record;
-    const char *action = activity_action_for_request(request ? request->type : PTC_REQUEST_UNKNOWN);
-    if (!action) return true;
+    if (!action || action[0] == '\0') return true;
     memset(&record, 0, sizeof(record));
     record.occurred_at = now.unix_seconds;
     record.day_index = now.day_index;
@@ -530,6 +533,14 @@ bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,
     record.minutes = minutes;
     record.effective_minutes = effective_minutes;
     return save_activity_history(sysmodule, &record);
+}
+
+bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,
+    PtcClockSnapshot now, uint16_t minutes, uint16_t effective_minutes)
+{
+    const char *action = activity_action_for_request(request ? request->type : PTC_REQUEST_UNKNOWN);
+    if (!action) return true;
+    return record_activity_action(sysmodule, now, action, minutes, effective_minutes);
 }
 
 #ifndef PLAYWISE_DEVICE_LAB

@@ -801,6 +801,8 @@ def test_preview(html: bytes, compressed: bytes) -> None:
             client.action(view, "scenario", kind, {field: value(view["state"])})
             assert client.receipt("scenario", kind)["status"] == "ok"
             assert not client.get(DASH)["state"]["restriction_reasons"][scenario]
+            if kind == "waive_dock_policy_today":
+                assert client.get(DASH)["activity"][-1]["action"] == "dock_waive"
     test_pin_login()
     test_preview_rules()
 

@@ -123,11 +123,13 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
     if (down & HidNpadButton_B) ptc_ui_cancel_overlay(&ui->model);
     else if (down & HidNpadButton_ZL) {
         ptc_audio_play(PTC_SE_FOCUS);
-        ui->model.activity_history_filter = (ui->model.activity_history_filter + 3) % 4;
+        ui->model.activity_history_filter =
+            (ui->model.activity_history_filter + PTC_UI_ACTIVITY_FILTER_COUNT - 1) % PTC_UI_ACTIVITY_FILTER_COUNT;
         ui->model.activity_history_page = 0;
     } else if (down & HidNpadButton_ZR) {
         ptc_audio_play(PTC_SE_FOCUS);
-        ui->model.activity_history_filter = (ui->model.activity_history_filter + 1) % 4;
+        ui->model.activity_history_filter =
+            (ui->model.activity_history_filter + 1) % PTC_UI_ACTIVITY_FILTER_COUNT;
         ui->model.activity_history_page = 0;
     } else if (down & (HidNpadButton_L | HidNpadButton_Left)) {
         ptc_audio_play(PTC_SE_TAB);

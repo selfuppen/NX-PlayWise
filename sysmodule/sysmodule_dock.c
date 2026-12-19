@@ -391,6 +391,13 @@ bool process_dock_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             if (!save_state(sysmodule, &state, now.unix_seconds)) err = PTC_ERR_STORAGE_WRITE_FAILED;
         }
     }
+    if (err == PTC_ERR_OK) {
+        uint16_t dock_minutes = (!waive && request->dock_policy.undocked_limit_enabled &&
+            !request->dock_policy.force_docked)
+            ? request->dock_policy.undocked_daily_minutes : 0u;
+        if (!record_activity(sysmodule, request, now, dock_minutes, dock_minutes))
+            err = PTC_ERR_STORAGE_WRITE_FAILED;
+    }
     if (err != PTC_ERR_OK) {
         (void)finish_with_error(sysmodule, request, "release", false, err, now.day_index);
     } else if (write_current_status_result(sysmodule, request, "release", false, now, true)) {

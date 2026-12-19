@@ -327,6 +327,7 @@ PtcUiRect ptc_ui_support_guide_nav_rect(int index);
 PtcUiRect ptc_ui_support_guide_step_rect(int index);
 PtcUiRect ptc_ui_support_guide_refresh_rect(void);
 PtcUiRect ptc_ui_shortcut_prefix_rect(int index);
+#define PTC_UI_ACTIVITY_FILTER_COUNT 5
 PtcUiRect ptc_ui_activity_filter_rect(int index);
 PtcUiRect ptc_ui_redemption_history_prev_rect(void);
 PtcUiRect ptc_ui_redemption_history_next_rect(void);

@@ -192,6 +192,13 @@
       </section>
       <section class="card activity" aria-labelledby="activity-title">
         <h2 id="activity-title" data-i18n="activity">近期家庭活动</h2>
+        <div class="activity-filters" id="activity-filters" role="group" data-label="activityFilter">
+          <button type="button" data-activity-filter="all" aria-pressed="true" data-i18n="activityFilterAll"></button>
+          <button type="button" data-activity-filter="control" aria-pressed="false" data-i18n="activityFilterControl"></button>
+          <button type="button" data-activity-filter="grant" aria-pressed="false" data-i18n="activityFilterGrant"></button>
+          <button type="button" data-activity-filter="rule" aria-pressed="false" data-i18n="activityFilterRule"></button>
+          <button type="button" data-activity-filter="safety" aria-pressed="false" data-i18n="activityFilterSafety"></button>
+        </div>
         <p class="quiet" id="no-activity" data-i18n="noActivity">暂无活动记录</p>
         <ul id="activity-list"></ul>
       </section>

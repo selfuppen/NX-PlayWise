@@ -702,6 +702,13 @@ fieldset { display: grid; gap: .75rem; padding: 0; border: 0; margin: .65rem 0 0
 #dashboard { grid-template-columns: minmax(0, 1fr); }
 #dashboard > .receipt { margin-top: 0; }
 
+.activity-filters { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .65rem; }
+.activity-filters button { min-height: 44px; padding: .5rem .8rem; font-size: .88rem; }
+.activity-filters button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
 .activity ul { list-style: none; padding: 0; margin-top: .5rem; max-height: 15.5rem; overflow: auto; }
 .activity li {
   position: relative;
@@ -725,6 +732,7 @@ fieldset { display: grid; gap: .75rem; padding: 0; border: 0; margin: .65rem 0 0
 .activity li[data-kind="add"]::before { background: var(--success); box-shadow: 0 0 0 4px var(--success-bg); }
 .activity li[data-kind="limit"]::before { background: var(--warning); box-shadow: 0 0 0 4px var(--warning-bg); }
 .activity li[data-kind="policy"]::before { background: var(--night); box-shadow: 0 0 0 4px var(--night-bg); }
+.activity li[data-kind="danger"]::before { background: var(--danger); box-shadow: 0 0 0 4px var(--danger-bg); }
 .activity li:not(:last-child)::after {
   content: "";
   position: absolute;

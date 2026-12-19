@@ -2829,19 +2829,26 @@ static void test_balanced_feature_state(void)
     model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
     check_hit(hit_center(&model, ptc_ui_settings_page_footer_rect(2)),
         PTC_UI_HIT_HISTORY_NEXT, 0, "family activity next-page button is touchable");
-    for (int f = 0; f < 4; ++f) {
+    for (int f = 0; f < PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
         check_hit(hit_center(&model, ptc_ui_activity_filter_rect(f)),
             PTC_UI_HIT_ACTIVITY_FILTER, f, "family activity filter pill is touchable");
     }
-    model.activity_history_count = 4;
-    snprintf(model.activity_history[0].action, sizeof(model.activity_history[0].action), "offline_grant");
-    snprintf(model.activity_history[1].action, sizeof(model.activity_history[1].action), "daily_buffer");
-    snprintf(model.activity_history[2].action, sizeof(model.activity_history[2].action), "weekly_update");
-    snprintf(model.activity_history[3].action, sizeof(model.activity_history[3].action), "protection");
-    model.activity_history_filter = 0; check_int(ptc_ui_activity_filtered_count(&model), 4, "filter 0 shows all");
-    model.activity_history_filter = 1; check_int(ptc_ui_activity_filtered_count(&model), 2, "filter 1 shows grants & buffer");
-    model.activity_history_filter = 2; check_int(ptc_ui_activity_filtered_count(&model), 1, "filter 2 shows rules");
-    model.activity_history_filter = 3; check_int(ptc_ui_activity_filtered_count(&model), 1, "filter 3 shows protection");
+    model.activity_history_count = 10;
+    snprintf(model.activity_history[0].action, sizeof(model.activity_history[0].action), "eye_care_rest_start");
+    snprintf(model.activity_history[1].action, sizeof(model.activity_history[1].action), "bedtime_start");
+    snprintf(model.activity_history[2].action, sizeof(model.activity_history[2].action), "school_start");
+    snprintf(model.activity_history[3].action, sizeof(model.activity_history[3].action), "dock_limit_start");
+    snprintf(model.activity_history[4].action, sizeof(model.activity_history[4].action), "daily_limit_reached");
+    snprintf(model.activity_history[5].action, sizeof(model.activity_history[5].action), "offline_grant");
+    snprintf(model.activity_history[6].action, sizeof(model.activity_history[6].action), "daily_buffer");
+    snprintf(model.activity_history[7].action, sizeof(model.activity_history[7].action), "weekly_update");
+    snprintf(model.activity_history[8].action, sizeof(model.activity_history[8].action), "emergency_disabled");
+    snprintf(model.activity_history[9].action, sizeof(model.activity_history[9].action), "control_resumed");
+    model.activity_history_filter = 0; check_int(ptc_ui_activity_filtered_count(&model), 10, "filter 0 shows all");
+    model.activity_history_filter = 1; check_int(ptc_ui_activity_filtered_count(&model), 5, "filter 1 shows control enforcement");
+    model.activity_history_filter = 2; check_int(ptc_ui_activity_filtered_count(&model), 2, "filter 2 shows grants & buffer");
+    model.activity_history_filter = 3; check_int(ptc_ui_activity_filtered_count(&model), 1, "filter 3 shows rule edits");
+    model.activity_history_filter = 4; check_int(ptc_ui_activity_filtered_count(&model), 2, "filter 4 shows safety & protection");
     model.overlay = PTC_UI_OVERLAY_SHORTCUT_MANAGER;
     check_hit(hit_center(&model, ptc_ui_shortcut_prefix_rect(0)), PTC_UI_HIT_SHORTCUT_DISABLE, 0, "shortcut prefix 0 disables custom");
     check_hit(hit_center(&model, ptc_ui_shortcut_prefix_rect(1)), PTC_UI_HIT_SHORTCUT_PREFIX, 1, "shortcut prefix 1 selects L+R");

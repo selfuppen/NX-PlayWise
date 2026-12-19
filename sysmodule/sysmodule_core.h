@@ -82,6 +82,10 @@ typedef struct {
     uint64_t summary_saved_ns;
     PtcDailySummaryRecord summary_latest;
     PtcCalendarRuntime calendar_runtime;
+    /* Pending enforcement activity records waiting for apply confirmation. */
+    uint8_t pending_activity_mask;
+    uint16_t pending_eye_minutes;
+    uint16_t pending_dock_minutes;
 } PtcSysmodule;
 
 void ptc_sysmodule_init(

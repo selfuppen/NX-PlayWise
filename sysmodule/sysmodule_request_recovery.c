@@ -87,6 +87,7 @@ static bool process_disable_today_limit(
     rules_persisted = true;
     append_event(sysmodule, request, "state_persisted", PTC_ERR_OK, "disable_today_limit");
     if (write_current_status_result(sysmodule, request, "release", false, now, true)) {
+        (void)record_activity(sysmodule, request, now, 0, 0);
         recovery_clear(sysmodule);
         return true;
     }

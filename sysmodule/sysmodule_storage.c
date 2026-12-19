@@ -1346,6 +1346,12 @@ static bool parse_state_text(const char *text, PtcRuntimeState *state)
             state->last_enforced_mode = (PtcPctlTargetMode)mode;
         }
     }
+    if (find_key(text, "daily_limit_enforced")) {
+        (void)json_bool_value(text, "daily_limit_enforced", &state->daily_limit_enforced);
+    }
+    if (find_key(text, "daily_limit_day_index")) {
+        (void)json_u16(text, "daily_limit_day_index", &state->daily_limit_day_index);
+    }
     return true;
 }
 
@@ -1403,7 +1409,8 @@ bool save_state(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t u
         "\"dock_waived\":%s,\"dock_enforced\":%s,"
         "\"dock_counter_source\":%u,\"dock_counter_known\":%s,\"dock_counter_day_index\":%u,"
         "\"dock_counter_total_ns\":%llu,\"dock_counter_captured_at\":%lld,"
-        "\"dock_usage_incomplete\":%s,\"updated_at\":%lld,\"schedule_recompose\":%s",
+        "\"dock_usage_incomplete\":%s,\"daily_limit_enforced\":%s,\"daily_limit_day_index\":%u,"
+        "\"updated_at\":%lld,\"schedule_recompose\":%s",
         state->last_enforced_day_index,
         (unsigned int)state->last_enforced_mode,
         state->last_enforced_minutes,
@@ -1446,6 +1453,8 @@ bool save_state(PtcSysmodule *sysmodule, const PtcRuntimeState *state, int64_t u
         state->dock_usage_counter.source, state->dock_usage_counter.known ? "true" : "false",
         state->dock_usage_counter.day_index, (unsigned long long)state->dock_usage_counter.total_ns,
         (long long)state->dock_usage_counter.captured_at, state->dock_usage_incomplete ? "true" : "false",
+        state->daily_limit_enforced ? "true" : "false",
+        (unsigned int)state->daily_limit_day_index,
         (long long)updated_at, state->schedule_recompose ? "true" : "false");
     if (written < 0 || (size_t)written >= sizeof(text)) return false;
     size_t used = (size_t)written;

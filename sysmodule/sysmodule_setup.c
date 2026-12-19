@@ -372,6 +372,9 @@ bool process_retry_setup_release(PtcSysmodule *sysmodule, const PtcRequest *requ
         return finish_with_error(sysmodule, request, "release", false,
             PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
     }
+    sysmodule->disable_present = false;
+    sysmodule->disable_initialized = true;
+    (void)record_activity(sysmodule, request, now, 0, 0);
     return write_current_status_result(sysmodule, request, "release", false, now, false);
 }
 
@@ -392,19 +395,22 @@ bool process_restore_install_snapshot(PtcSysmodule *sysmodule, const PtcRequest 
     return write_current_status_result(sysmodule, request, "release", false, now, false);
 }
 
-void write_disable_flag(PtcSysmodule *sysmodule, const char *reason)
+void write_disable_flag_with_action(PtcSysmodule *sysmodule, const char *reason, const char *activity_action)
 {
     char path[320];
-    PtcActivityHistoryRecord record;
     PtcClockSnapshot now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
     join_path(path, sizeof(path), sysmodule->app_root, "flags/disable.flag");
     if (!sysmodule->storage->vtable->write_text_atomic(
             sysmodule->storage, path, reason ? reason : "disabled\n")) return;
-    memset(&record, 0, sizeof(record));
-    record.occurred_at = now.unix_seconds;
-    record.day_index = now.day_index;
-    snprintf(record.action, sizeof(record.action), "protection");
-    (void)save_activity_history(sysmodule, &record);
+    sysmodule->disable_present = true;
+    sysmodule->disable_initialized = true;
+    (void)record_activity_action(sysmodule, now,
+        (activity_action && activity_action[0] != '\0') ? activity_action : "protection", 0, 0);
+}
+
+void write_disable_flag(PtcSysmodule *sysmodule, const char *reason)
+{
+    write_disable_flag_with_action(sysmodule, reason, "protection");
 }
 
 static PtcErrorCode restore_install_snapshot_now(PtcSysmodule *sysmodule, PtcSetupState *setup, PtcClockSnapshot now)
@@ -459,6 +465,8 @@ static PtcErrorCode restore_install_snapshot_now(PtcSysmodule *sysmodule, PtcSet
     runtime_state.apply_confirmation_deadline = 0;
     runtime_state.pending_mode = 0;
     runtime_state.pending_minutes = 0;
+    runtime_state.daily_limit_enforced = false;
+    runtime_state.daily_limit_day_index = 0;
     if (!save_rules(sysmodule, &rules) ||
         !save_state(sysmodule, &runtime_state, now.unix_seconds)) {
         write_disable_flag(sysmodule, "recovery_state_failed\n");
@@ -476,7 +484,7 @@ static PtcErrorCode restore_install_snapshot_now(PtcSysmodule *sysmodule, PtcSet
         write_disable_flag(sysmodule, "recovery_state_failed\n");
         return PTC_ERR_STORAGE_WRITE_FAILED;
     }
-    write_disable_flag(sysmodule, "install_snapshot_restored\n");
+    write_disable_flag_with_action(sysmodule, "install_snapshot_restored\n", "install_restored");
     return PTC_ERR_OK;
 }
 

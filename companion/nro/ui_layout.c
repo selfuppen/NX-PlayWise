@@ -1475,8 +1475,8 @@ PtcUiRect ptc_ui_redemption_history_next_rect(void)
 
 PtcUiRect ptc_ui_activity_filter_rect(int index)
 {
-    if (index < 0 || index >= 4) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){54 + index * 144, 246, 134, 34};
+    if (index < 0 || index >= PTC_UI_ACTIVITY_FILTER_COUNT) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54 + index * 132, 246, 122, 34};
 }
 
 PtcUiRect ptc_ui_scheduled_field_rect(int index)

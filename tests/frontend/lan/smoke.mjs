@@ -100,6 +100,10 @@ async function checkRecovery(page) {
   assert.equal(posts.length, 1);
   assert.deepEqual(queries, [posts[0], posts[0]]);
   assert.equal(await page.locator("#activity-list li").count(), history + 1);
+  await page.locator('#activity-filters button[data-activity-filter="control"]').click();
+  assert.equal(await page.locator('#activity-filters button[data-activity-filter="control"]').getAttribute("aria-pressed"), "true");
+  await page.locator('#activity-filters button[data-activity-filter="all"]').click();
+  assert.equal(await page.locator("#activity-list li").count(), history + 1);
   await page.reload();
   await page.locator("#dashboard").waitFor();
   assert.equal(await page.locator("#balance").innerText(), String(balance + 15));

@@ -52,6 +52,8 @@ typedef struct {
     bool dock_enforced;
     PtcUsageCounter dock_usage_counter;
     bool dock_usage_incomplete;
+    bool daily_limit_enforced;
+    uint16_t daily_limit_day_index;
 } PtcRuntimeState;
 
 #endif

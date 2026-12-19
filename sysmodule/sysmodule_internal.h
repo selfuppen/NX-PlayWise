@@ -162,6 +162,8 @@ void result_state_from_pctl(
     uint16_t day_index,
     const PtcPctlStatus *status);
 bool write_result(PtcSysmodule *sysmodule, const char *request_id, const char *json);
+bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const char *action, uint16_t minutes, uint16_t effective_minutes);
 bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,
     PtcClockSnapshot now, uint16_t minutes, uint16_t effective_minutes);
 bool bedtime_overlay_verified(PtcSysmodule *sysmodule);
@@ -262,6 +264,7 @@ bool process_retry_setup_release(PtcSysmodule *sysmodule, const PtcRequest *requ
 bool process_restore_install_snapshot(PtcSysmodule *sysmodule, const PtcRequest *request,
     PtcClockSnapshot now);
 void write_disable_flag(PtcSysmodule *sysmodule, const char *reason);
+void write_disable_flag_with_action(PtcSysmodule *sysmodule, const char *reason, const char *activity_action);
 PtcErrorCode restore_bedtime_base(PtcSysmodule *sysmodule, const PtcRequest *request,
     const PtcRules *rules,
     PtcRuntimeState *runtime_state, PtcClockSnapshot now, bool *rolled_back_out);

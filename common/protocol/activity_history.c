@@ -46,10 +46,14 @@ static bool action_is_valid(const char *action)
     static const char *const ACTIONS[] = {
         "today_limit", "today_add", "today_unlimited", "today_restore",
         "weekly_update", "holiday_update", "calendar_activate", "scheduled_update", "autonomy_update",
-        "eye_care_update", "eye_care_skip",
+        "eye_care_update", "eye_care_skip", "eye_care_rest_start", "eye_care_rest_end",
         "bedtime_update", "bedtime_confirm", "bedtime_skip", "bedtime_skip_cleared", "bedtime_disable",
-        "school_update", "school_skip", "school_skip_cleared",
-        "offline_grant", "daily_buffer", "protection", "activity_cleared"
+        "bedtime_start", "bedtime_end",
+        "school_update", "school_skip", "school_skip_cleared", "school_start", "school_end",
+        "dock_update", "dock_waive", "dock_limit_start", "dock_limit_end",
+        "daily_limit_reached", "daily_limit_cleared",
+        "offline_grant", "daily_buffer", "protection", "emergency_disabled", "control_resumed",
+        "install_restored", "activity_cleared"
     };
     size_t i;
     for (i = 0; i < sizeof(ACTIONS) / sizeof(ACTIONS[0]); ++i) {

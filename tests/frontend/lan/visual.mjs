@@ -37,7 +37,7 @@ async function checkPreferences(page, language, mode, labels) {
 
 const layoutGroups = [
   ".topbar-inner", ".header-tools", ".view-switch", "#today-view", ".hero", ".facts > div",
-  ".policies", ".card-heading", ".quick", ".action-grid", ".input-row", ".activity li",
+  ".policies", ".card-heading", ".quick", ".action-grid", ".input-row", ".activity-filters", ".activity li",
   "#planner-view", "#month-grid", ".month-nav", ".schedule-row", ".usage-stats", ".copy-schedule",
   "#rule-picker", "#rule-picker button", ".rule-workspace", ".quota-comparison", ".rule-row",
   ".rule-slot", ".rule-pair", ".rule-check", ".rule-field", ".rule-footer",

@@ -222,7 +222,7 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
     if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
         if (control_contains(ptc_ui_advanced_back_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
-        for (i = 0; i < 4; ++i)
+        for (i = 0; i < PTC_UI_ACTIVITY_FILTER_COUNT; ++i)
             if (ptc_ui_rect_contains(ptc_ui_activity_filter_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_ACTIVITY_FILTER, i);
         if (control_contains(ptc_ui_settings_page_footer_rect(1), x, y, target))

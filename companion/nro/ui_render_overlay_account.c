@@ -452,9 +452,34 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
 
 const char *activity_label(const char *action)
 {
-    if (action && !strcmp(action, "school_update")) return ptc_ui_text(PTC_UI_T_SCHOOL_TITLE);
-    if (action && !strcmp(action, "school_skip")) return ptc_ui_text(PTC_UI_T_SCHOOL_SKIP);
-    if (action && !strcmp(action, "school_skip_cleared")) return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP);
+    if (!action) return ptc_ui_text(PTC_UI_T_ACTIVITY_RECORD);
+    if (strcmp(action, "eye_care_rest_start") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_EYE_CARE_REST_START);
+    if (strcmp(action, "eye_care_rest_end") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_EYE_CARE_REST_END);
+    if (strcmp(action, "eye_care_skip") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_EYE_CARE_SKIP);
+    if (strcmp(action, "eye_care_update") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_EYE_CARE_UPDATE);
+    if (strcmp(action, "bedtime_start") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_START);
+    if (strcmp(action, "bedtime_end") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_END);
+    if (strcmp(action, "bedtime_skip") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_SKIP);
+    if (strcmp(action, "bedtime_skip_cleared") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_SKIP_CLEARED);
+    if (strcmp(action, "bedtime_disable") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_DISABLE);
+    if (strcmp(action, "bedtime_update") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_UPDATE);
+    if (strcmp(action, "bedtime_confirm") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_BEDTIME_CONFIRM);
+    if (strcmp(action, "school_start") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_SCHOOL_START);
+    if (strcmp(action, "school_end") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_SCHOOL_END);
+    if (strcmp(action, "school_update") == 0) return ptc_ui_text(PTC_UI_T_SCHOOL_TITLE);
+    if (strcmp(action, "school_skip") == 0) return ptc_ui_text(PTC_UI_T_SCHOOL_SKIP);
+    if (strcmp(action, "school_skip_cleared") == 0) return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP);
+    if (strcmp(action, "dock_limit_start") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DOCK_LIMIT_START);
+    if (strcmp(action, "dock_limit_end") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DOCK_LIMIT_END);
+    if (strcmp(action, "dock_update") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DOCK_UPDATE);
+    if (strcmp(action, "dock_waive") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DOCK_WAIVE);
+    if (strcmp(action, "daily_limit_reached") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DAILY_LIMIT_REACHED);
+    if (strcmp(action, "daily_limit_cleared") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_DAILY_LIMIT_CLEARED);
+    if (strcmp(action, "emergency_disabled") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_EMERGENCY_DISABLED);
+    if (strcmp(action, "control_resumed") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_CONTROL_RESUMED);
+    if (strcmp(action, "install_restored") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_INSTALL_RESTORED);
+    if (strcmp(action, "calendar_activate") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_CALENDAR_ACTIVATE);
+    if (strcmp(action, "activity_cleared") == 0) return ptc_ui_text(PTC_UI_T_ACTIVITY_CLEARED);
     if (strcmp(action, "today_limit") == 0) return ptc_ui_text(PTC_UI_T_MODIFY_TODAY_S_TOTAL_QUOTA);
     if (strcmp(action, "today_add") == 0) return ptc_ui_text(PTC_UI_T_TEMPORARY_EXTRA_TIME_FOR_PARENTS);
     if (strcmp(action, "today_unlimited") == 0) return ptc_ui_text(PTC_UI_T_CHANGED_TO_UNLIMITED_TIME_TODAY);
@@ -471,13 +496,14 @@ const char *activity_label(const char *action)
 
 static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    static const PtcUiTextId FILTER_LABELS[4] = {
+    static const PtcUiTextId FILTER_LABELS[PTC_UI_ACTIVITY_FILTER_COUNT] = {
         PTC_UI_T_HISTORY_FILTER_ALL,
+        PTC_UI_T_HISTORY_FILTER_CONTROL,
         PTC_UI_T_HISTORY_FILTER_GRANT,
         PTC_UI_T_HISTORY_FILTER_RULES,
         PTC_UI_T_HISTORY_FILTER_PROTECT
     };
-    int filter = (model->activity_history_filter >= 0 && model->activity_history_filter < 4)
+    int filter = (model->activity_history_filter >= 0 && model->activity_history_filter < PTC_UI_ACTIVITY_FILTER_COUNT)
         ? model->activity_history_filter : 0;
     int filtered_total = ptc_ui_activity_filtered_count(model);
     int pages = ptc_ui_activity_history_page_count(model);
@@ -488,16 +514,16 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
     char line[192];
     char fitted[192];
 
-    unsigned grant_count = 0, grant_mins = 0, rule_count = 0, protect_count = 0;
+    unsigned grant_count = 0, grant_mins = 0, control_count = 0, protect_count = 0;
     for (int i = 0; i < model->activity_history_count; ++i) {
         const PtcActivityHistoryRecord *r = &model->activity_history[i];
-        if (ptc_ui_activity_matches_filter(r, 1)) {
+        if (ptc_ui_activity_matches_filter(r, 2)) {
             ++grant_count;
             grant_mins += r->effective_minutes;
-        } else if (ptc_ui_activity_matches_filter(r, 3)) {
+        } else if (ptc_ui_activity_matches_filter(r, 1)) {
+            ++control_count;
+        } else if (ptc_ui_activity_matches_filter(r, 4)) {
             ++protect_count;
-        } else {
-            ++rule_count;
         }
     }
 
@@ -514,14 +540,14 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
         snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_HISTORY_TODAY_FMT), grant_count, grant_mins);
         draw_history_stat_card(pixels, stride, (UiRect){54 + sw + 16, 172, sw, 64},
                                ptc_ui_text(PTC_UI_T_HISTORY_STAT_TODAY_GRANT), line, UI_SUCCESS);
-        snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_HISTORY_RULES_FMT), rule_count, protect_count);
+        snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_HISTORY_RULES_FMT), control_count, protect_count);
         draw_history_stat_card(pixels, stride, (UiRect){54 + (sw + 16) * 2, 172, sw, 64},
                                ptc_ui_text(PTC_UI_T_HISTORY_STAT_RULES_PROTECT), line,
                                protect_count > 0 ? UI_DANGER : UI_INK);
     }
 
     /* Category Filter Pills + Right-aligned Page & Filter Hint */
-    for (int f = 0; f < 4; ++f) {
+    for (int f = 0; f < PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
         UiRect fr = to_uirect(ptc_ui_activity_filter_rect(f));
         bool active = (f == filter);
         fill_round_rect(pixels, stride, fr, 17, active ? UI_ACCENT : UI_SURFACE);
@@ -534,7 +560,7 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
     snprintf(line + pref_len, sizeof(line) - pref_len,
              ptc_ui_text(PTC_UI_T_NEWEST_FIRST_PAGE_D_D_D_ENTRIES_2),
              page + 1, pages, filtered_total);
-    fit_text(fitted, sizeof(fitted), line, 13, 574);
+    fit_text(fitted, sizeof(fitted), line, 13, 498);
     draw_text(pixels, stride, 1218 - measure_text(fitted, 13), 268, fitted, 13, UI_MUTED);
 
     if (!model->activity_history_available) {
@@ -557,15 +583,37 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             UiRect item = {54, 292 + drawn * 44, 1172, 40};
             char time_text[48];
             char mins_text[80];
-            bool is_protect = (strcmp(record->action, "protection") == 0);
+            bool is_safety = ptc_ui_activity_matches_filter(record, 4);
+            bool is_control = ptc_ui_activity_matches_filter(record, 1);
             bool is_buffer = (strcmp(record->action, "daily_buffer") == 0);
             bool is_grant = (strcmp(record->action, "offline_grant") == 0 || strcmp(record->action, "today_add") == 0);
-            const char *badge_txt = ptc_ui_text(is_protect ? PTC_UI_T_HISTORY_BADGE_PROTECT
-                : (is_buffer ? PTC_UI_T_HISTORY_BADGE_BUFFER
-                   : (is_grant ? PTC_UI_T_HISTORY_BADGE_GRANT : PTC_UI_T_HISTORY_BADGE_RULE)));
-            uint32_t b_bg = is_protect ? UI_DANGER_SOFT : ((is_grant || is_buffer) ? UI_SUCCESS_SOFT : UI_ACCENT_SOFT);
-            uint32_t b_bd = is_protect ? UI_DANGER_BORDER : ((is_grant || is_buffer) ? UI_SUCCESS_BORDER : UI_ACCENT);
-            uint32_t b_fg = is_protect ? UI_DANGER : ((is_grant || is_buffer) ? UI_SUCCESS : UI_ACCENT);
+            bool is_resumed = (strcmp(record->action, "control_resumed") == 0);
+            bool is_danger_row = (is_safety && !is_resumed) || strcmp(record->action, "daily_limit_reached") == 0;
+            bool is_night_row = strncmp(record->action, "bedtime_", 8) == 0 ||
+                                strncmp(record->action, "school_", 7) == 0;
+            bool is_restore_row = is_resumed ||
+                                  strcmp(record->action, "eye_care_rest_end") == 0 ||
+                                  strcmp(record->action, "eye_care_skip") == 0 ||
+                                  strcmp(record->action, "dock_limit_end") == 0 ||
+                                  strcmp(record->action, "dock_waive") == 0 ||
+                                  strcmp(record->action, "daily_limit_cleared") == 0 ||
+                                  strcmp(record->action, "today_restore") == 0;
+            const char *badge_txt = ptc_ui_text(is_safety ? PTC_UI_T_HISTORY_BADGE_PROTECT
+                : (is_control ? PTC_UI_T_HISTORY_BADGE_CONTROL
+                   : (is_buffer ? PTC_UI_T_HISTORY_BADGE_BUFFER
+                      : (is_grant ? PTC_UI_T_HISTORY_BADGE_GRANT : PTC_UI_T_HISTORY_BADGE_RULE))));
+            uint32_t b_bg = is_danger_row ? UI_DANGER_SOFT
+                : ((is_grant || is_buffer || is_restore_row) ? UI_SUCCESS_SOFT
+                   : (is_night_row ? UI_NIGHT_SOFT
+                      : (is_control ? UI_WARNING_SOFT : UI_ACCENT_SOFT)));
+            uint32_t b_bd = is_danger_row ? UI_DANGER_BORDER
+                : ((is_grant || is_buffer || is_restore_row) ? UI_SUCCESS_BORDER
+                   : (is_night_row ? UI_NIGHT_BORDER
+                      : (is_control ? UI_WARNING_BORDER : UI_ACCENT)));
+            uint32_t b_fg = is_danger_row ? UI_DANGER
+                : ((is_grant || is_buffer || is_restore_row) ? UI_SUCCESS
+                   : (is_night_row ? UI_NIGHT
+                      : (is_control ? UI_WARNING_TEXT : UI_ACCENT)));
 
             fill_round_rect(pixels, stride, item, 10, UI_SURFACE);
             draw_rect_outline(pixels, stride, item, 10, 1, UI_BORDER);
@@ -578,24 +626,34 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             fit_text(fitted, sizeof(fitted), badge_txt, 12, bpill.width - 8);
             draw_text_center(pixels, stride, bpill, fitted, 12, b_fg);
 
-            /* Edge-to-edge dynamic right alignment: timestamp on far right, minutes pill left of it */
+            /* Edge-to-edge dynamic right alignment: timestamp on far right, optional minutes left of it */
             format_event_time(record->occurred_at, true, time_text, sizeof(time_text));
             int tw = measure_text(time_text, 13);
             int tx = item.x + item.width - 14 - tw;
             draw_text(pixels, stride, tx, item.y + 25, time_text, 13, UI_MUTED);
 
-            snprintf(mins_text, sizeof(mins_text), ptc_ui_text(PTC_UI_T_HISTORY_MINUTES_FMT),
-                     (unsigned int)record->minutes, (unsigned int)record->effective_minutes);
-            fit_text(fitted, sizeof(fitted), mins_text, 13, 280);
-            int mw = measure_text(fitted, 13);
-            int mx = tx - 20 - mw;
-            draw_text(pixels, stride, mx, item.y + 25, fitted, 13, is_protect ? UI_DANGER : UI_ACCENT);
+            int mx = tx;
+            if (record->minutes > 0 || record->effective_minutes > 0) {
+                if ((is_grant || is_buffer) && record->minutes != record->effective_minutes) {
+                    snprintf(mins_text, sizeof(mins_text), ptc_ui_text(PTC_UI_T_HISTORY_MINUTES_FMT),
+                             (unsigned int)record->minutes, (unsigned int)record->effective_minutes);
+                } else {
+                    unsigned int shown_mins = record->effective_minutes > 0
+                        ? (unsigned int)record->effective_minutes : (unsigned int)record->minutes;
+                    snprintf(mins_text, sizeof(mins_text), ptc_ui_text(PTC_UI_T_HISTORY_SINGLE_MINUTES_FMT),
+                             shown_mins);
+                }
+                fit_text(fitted, sizeof(fitted), mins_text, 13, 280);
+                int mw = measure_text(fitted, 13);
+                mx = tx - 20 - mw;
+                draw_text(pixels, stride, mx, item.y + 25, fitted, 13, is_danger_row ? UI_DANGER : UI_ACCENT);
+            }
 
             int lx = bpill.x + bpill.width + 14;
             int lmax = mx - lx - 16;
             if (lmax > 60) {
                 fit_text(fitted, sizeof(fitted), activity_label(record->action), 15, lmax);
-                draw_text_bold(pixels, stride, lx, item.y + 26, fitted, 15, is_protect ? UI_DANGER : UI_INK);
+                draw_text_bold(pixels, stride, lx, item.y + 26, fitted, 15, is_danger_row ? UI_DANGER : UI_INK);
             }
             ++drawn;
         }

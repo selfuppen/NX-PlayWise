@@ -848,6 +848,7 @@ class Preview:
             if args["expected_day_index"] != self.day:
                 return 329
             self.waived = True
+            self.record("dock_waive", 0, now)
         return 0
 
     def lookup(self, request_id: str, *, include_id: bool = False) -> tuple[int, Json]:

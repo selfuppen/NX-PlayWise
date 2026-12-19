@@ -1,4 +1,5 @@
 #include "ui_state.h"
+#include "ui_layout.h"
 #include "ptc_audio.h"
 
 #include <stdio.h>
@@ -279,29 +280,62 @@ void ptc_ui_change_redemption_history_page(PtcUiModel *model, int direction)
     else if (direction > 0 && model->redemption_history_page + 1 < pages) ++model->redemption_history_page;
 }
 
+static bool activity_is_grant(const char *action)
+{
+    return strcmp(action, "offline_grant") == 0 ||
+           strcmp(action, "daily_buffer") == 0 ||
+           strcmp(action, "today_add") == 0;
+}
+
+static bool activity_is_safety(const char *action)
+{
+    return strcmp(action, "protection") == 0 ||
+           strcmp(action, "emergency_disabled") == 0 ||
+           strcmp(action, "control_resumed") == 0 ||
+           strcmp(action, "install_restored") == 0;
+}
+
+static bool activity_is_control(const char *action)
+{
+    return strcmp(action, "eye_care_rest_start") == 0 ||
+           strcmp(action, "eye_care_rest_end") == 0 ||
+           strcmp(action, "eye_care_skip") == 0 ||
+           strcmp(action, "bedtime_start") == 0 ||
+           strcmp(action, "bedtime_end") == 0 ||
+           strcmp(action, "bedtime_skip") == 0 ||
+           strcmp(action, "bedtime_skip_cleared") == 0 ||
+           strcmp(action, "bedtime_disable") == 0 ||
+           strcmp(action, "school_start") == 0 ||
+           strcmp(action, "school_end") == 0 ||
+           strcmp(action, "school_skip") == 0 ||
+           strcmp(action, "school_skip_cleared") == 0 ||
+           strcmp(action, "dock_limit_start") == 0 ||
+           strcmp(action, "dock_limit_end") == 0 ||
+           strcmp(action, "dock_waive") == 0 ||
+           strcmp(action, "daily_limit_reached") == 0 ||
+           strcmp(action, "daily_limit_cleared") == 0 ||
+           strcmp(action, "today_limit") == 0 ||
+           strcmp(action, "today_unlimited") == 0 ||
+           strcmp(action, "today_restore") == 0;
+}
+
 bool ptc_ui_activity_matches_filter(const PtcActivityHistoryRecord *record, int filter)
 {
     if (!record) return false;
-    if (filter <= 0 || filter > 3) return true;
-    if (filter == 1) {
-        return strcmp(record->action, "offline_grant") == 0 ||
-               strcmp(record->action, "daily_buffer") == 0 ||
-               strcmp(record->action, "today_add") == 0;
-    }
-    if (filter == 3) {
-        return strcmp(record->action, "protection") == 0;
-    }
-    return strcmp(record->action, "offline_grant") != 0 &&
-           strcmp(record->action, "daily_buffer") != 0 &&
-           strcmp(record->action, "today_add") != 0 &&
-           strcmp(record->action, "protection") != 0;
+    if (filter <= 0 || filter >= PTC_UI_ACTIVITY_FILTER_COUNT) return true;
+    if (filter == 1) return activity_is_control(record->action);
+    if (filter == 2) return activity_is_grant(record->action);
+    if (filter == 4) return activity_is_safety(record->action);
+    return !activity_is_control(record->action) &&
+           !activity_is_grant(record->action) &&
+           !activity_is_safety(record->action);
 }
 
 int ptc_ui_activity_filtered_count(const PtcUiModel *model)
 {
     int count = 0;
     if (!model || model->activity_history_count <= 0) return 0;
-    if (model->activity_history_filter <= 0 || model->activity_history_filter > 3)
+    if (model->activity_history_filter <= 0 || model->activity_history_filter >= PTC_UI_ACTIVITY_FILTER_COUNT)
         return model->activity_history_count;
     for (int i = 0; i < model->activity_history_count; ++i) {
         if (ptc_ui_activity_matches_filter(&model->activity_history[i], model->activity_history_filter))

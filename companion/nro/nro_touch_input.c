@@ -1163,7 +1163,7 @@ void handle_touch(UiState *ui, int x, int y)
         ui->model.shortcut_draft_show_hint = !ui->model.shortcut_draft_show_hint;
         break;
     case PTC_UI_HIT_ACTIVITY_FILTER:
-        if (hit.index >= 0 && hit.index < 4) {
+        if (hit.index >= 0 && hit.index < PTC_UI_ACTIVITY_FILTER_COUNT) {
             ptc_audio_play(PTC_SE_FOCUS);
             ui->model.activity_history_filter = hit.index;
             ui->model.activity_history_page = 0;

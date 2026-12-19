@@ -1377,7 +1377,7 @@ static void draw_settings_dynamic_preview(uint32_t *pixels, uint32_t stride,
         if (model->activity_history_available && model->activity_history_count > 0) {
             int shown = model->activity_history_count < 2 ? model->activity_history_count : 2;
             for (int r = 0; r < shown; ++r) {
-                const PtcActivityHistoryRecord *rec = &model->activity_history[r];
+                const PtcActivityHistoryRecord *rec = &model->activity_history[model->activity_history_count - 1 - r];
                 int ry = box.y + 34 + r * 38;
                 UiRect row = {box.x + 12, ry, box.width - 24, 32};
                 char time_str[32];

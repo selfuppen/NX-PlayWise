@@ -138,6 +138,59 @@ static void schedule_dock_probe(PtcSysmodule *sysmodule, const PtcRules *rules,
     sysmodule->dock_recheck_at = now.unix_seconds + 3;
 }
 
+static void flush_pending_activity(PtcSysmodule *sysmodule, PtcClockSnapshot now)
+{
+    uint8_t mask = sysmodule->pending_activity_mask;
+    uint16_t eye_minutes = sysmodule->pending_eye_minutes;
+    uint16_t dock_minutes = sysmodule->pending_dock_minutes;
+    sysmodule->pending_activity_mask = 0;
+    sysmodule->pending_eye_minutes = 0;
+    sysmodule->pending_dock_minutes = 0;
+    if (mask & 0x01u) (void)record_activity_action(sysmodule, now, "eye_care_rest_start", eye_minutes, eye_minutes);
+    if (mask & 0x02u) (void)record_activity_action(sysmodule, now, "eye_care_rest_end", 0, 0);
+    if (mask & 0x04u) (void)record_activity_action(sysmodule, now, "bedtime_start", 0, 0);
+    if (mask & 0x08u) (void)record_activity_action(sysmodule, now, "school_start", 0, 0);
+    if (mask & 0x10u) (void)record_activity_action(sysmodule, now, "dock_limit_start", dock_minutes, dock_minutes);
+    if (mask & 0x20u) (void)record_activity_action(sysmodule, now, "dock_limit_end", 0, 0);
+}
+
+static void note_daily_limit_transition(PtcSysmodule *sysmodule, PtcDayRule active_rule,
+    PtcPctlTargetMode target_mode, const PtcPctlStatus *observed_status,
+    PtcRuntimeState *runtime_state, PtcClockSnapshot now)
+{
+    if (!observed_status || !runtime_state) return;
+    if (runtime_state->daily_limit_enforced && runtime_state->daily_limit_day_index != now.day_index) {
+        runtime_state->daily_limit_enforced = false;
+        runtime_state->daily_limit_day_index = 0;
+        (void)save_state(sysmodule, runtime_state, now.unix_seconds);
+    }
+    bool temp_unlocked = observed_status->temporary_unlocked_available && observed_status->temporary_unlocked;
+    bool exhausted = target_mode != PTC_PCTL_TARGET_BLOCKED && !temp_unlocked &&
+        active_rule.mode == PTC_RULE_MODE_LIMIT && observed_status->limited_today &&
+        !observed_status->blocked_today && observed_status->remaining_available &&
+        ptc_pctl_remaining_exhausted(observed_status);
+    if (exhausted && !runtime_state->daily_limit_enforced) {
+        runtime_state->daily_limit_enforced = true;
+        runtime_state->daily_limit_day_index = now.day_index;
+        if (save_state(sysmodule, runtime_state, now.unix_seconds)) {
+            (void)record_activity_action(sysmodule, now, "daily_limit_reached",
+                active_rule.minutes, active_rule.minutes);
+        }
+        return;
+    }
+    bool cleared = runtime_state->daily_limit_enforced &&
+        runtime_state->daily_limit_day_index == now.day_index &&
+        (target_mode == PTC_PCTL_TARGET_UNLIMITED ||
+         (target_mode == PTC_PCTL_TARGET_LIMIT && observed_status->limited_today &&
+          observed_status->remaining_available && !ptc_pctl_remaining_exhausted(observed_status)));
+    if (cleared) {
+        runtime_state->daily_limit_enforced = false;
+        if (save_state(sysmodule, runtime_state, now.unix_seconds)) {
+            (void)record_activity_action(sysmodule, now, "daily_limit_cleared", 0, 0);
+        }
+    }
+}
+
 static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     const PtcRules *tick_rules, uint16_t rules_day_index, PtcControlObservation *summary_observation,
     bool active_setup)
@@ -210,9 +263,13 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             }
             append_event(sysmodule, NULL, "effect_observed", PTC_ERR_OK, "enforce_pending_confirmation");
             recovery_clear(sysmodule);
+            flush_pending_activity(sysmodule, now);
         } else if (now.unix_seconds < runtime_state.apply_confirmation_deadline) {
             return 0;
         } else {
+            sysmodule->pending_activity_mask = 0;
+            sysmodule->pending_eye_minutes = 0;
+            sysmodule->pending_dock_minutes = 0;
             append_event(sysmodule, NULL, "pctl_apply_failed", PTC_ERR_PCTL_EFFECT_NOT_OBSERVED,
                 "enforce_pending_confirmation_timeout");
             if (!recovery_rollback(sysmodule)) {
@@ -221,11 +278,18 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             return 0;
         }
     }
+    bool prev_bedtime_enforced = runtime_state.bedtime_enforced;
+    bool prev_was_school = prev_bedtime_enforced &&
+        ptc_schedule_id_is_school(runtime_state.bedtime_window_instance_id);
+    bool prev_dock_enforced = runtime_state.dock_enforced;
     active_rule = ptc_rules_today_rule(&rules, now.day_index, ptc_weekday_from_day_index(now.day_index));
     PtcScheduleEvaluation schedule = schedule_at(&rules, &runtime_state, now);
     bedtime = schedule.bedtime.active ? schedule.bedtime : schedule.school;
     bedtime_should_enforce = bedtime.active;
-    bool schedule_mode_changed = schedule.school.active && !runtime_state.schedule_recompose;
+    bool next_is_school = !schedule.bedtime.active && schedule.school.active;
+    bool schedule_handover = prev_bedtime_enforced && bedtime_should_enforce &&
+        (prev_was_school != next_is_school);
+    bool schedule_mode_changed = (schedule.school.active && !runtime_state.schedule_recompose) || schedule_handover;
     PtcOperationModeStatus dock_mode = { PTC_OPERATION_MODE_UNKNOWN, false, false };
     previous_eye_state = runtime_state;
     dock_sample_usage_observed_mode(sysmodule, &rules, &runtime_state, now, &observation, &dock_mode);
@@ -393,6 +457,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
             return 0;
         }
         if (!request) recovery_clear(sysmodule);
+        (void)record_activity_action(sysmodule, now, prev_was_school ? "school_end" : "bedtime_end", 0, 0);
     }
     target_mode = bedtime_should_enforce || runtime_state.eye_care_resting || dock_should_enforce
         ? PTC_PCTL_TARGET_BLOCKED : base_mode;
@@ -414,8 +479,13 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
                 write_disable_flag(sysmodule, "eye_care_state_failed\n");
                 return 0;
             }
-            if (eye_exit) clear_eye_care_snapshot(sysmodule);
+            if (eye_exit) {
+                clear_eye_care_snapshot(sysmodule);
+                (void)record_activity_action(sysmodule, now, "eye_care_rest_end", 0, 0);
+            }
             if (observation.sampled && observation.error == PTC_ERR_OK) {
+                note_daily_limit_transition(sysmodule, active_rule, target_mode,
+                    &observed_status, &runtime_state, now);
                 ptc_sysmodule_note_reason(sysmodule, &rules, &runtime_state, &observed_status, now);
                 if (tick_rules && !request && !restore_bedtime)
                     schedule_dock_probe(sysmodule, &rules, &runtime_state, &observed_status, now);
@@ -492,7 +562,7 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     runtime_state.last_enforced_day_index = now.day_index;
     runtime_state.last_enforced_mode = target_mode;
     runtime_state.last_enforced_minutes = target_minutes;
-    if (bedtime_should_enforce && !runtime_state.bedtime_enforced) {
+    if (bedtime_should_enforce && (!runtime_state.bedtime_enforced || schedule_handover)) {
         runtime_state.bedtime_window_instance_id = bedtime.window_instance_id;
         runtime_state.bedtime_start_day_index = bedtime.start_day_index;
     }
@@ -514,6 +584,37 @@ static int enforce_request(PtcSysmodule *sysmodule, const PtcRequest *request,
     if (!dock_should_enforce) clear_dock_snapshot(sysmodule);
     append_event(sysmodule, NULL, "state_persisted", PTC_ERR_OK, "enforce");
     if (!runtime_state.apply_pending_confirmation && !request) recovery_clear(sysmodule);
+    {
+        uint8_t activity_mask = 0;
+        uint16_t eye_minutes = rules.eye_care.rest_minutes;
+        uint16_t dock_minutes = (rules.dock_policy.undocked_limit_enabled && !rules.dock_policy.force_docked)
+            ? rules.dock_policy.undocked_daily_minutes : 0u;
+        if (eye_enter) activity_mask |= 0x01u;
+        if (eye_exit) activity_mask |= 0x02u;
+        if ((!prev_bedtime_enforced && bedtime_should_enforce) || schedule_handover) {
+            activity_mask |= next_is_school ? 0x08u : 0x04u;
+        }
+        if (!prev_dock_enforced && dock_should_enforce) activity_mask |= 0x10u;
+        if (prev_dock_enforced && !dock_should_enforce &&
+            (!request || request->type != PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY)) {
+            activity_mask |= 0x20u;
+        }
+        if (runtime_state.apply_pending_confirmation) {
+            sysmodule->pending_activity_mask = activity_mask;
+            sysmodule->pending_eye_minutes = eye_minutes;
+            sysmodule->pending_dock_minutes = dock_minutes;
+        } else if (err == PTC_ERR_OK) {
+            if (schedule_handover) {
+                (void)record_activity_action(sysmodule, now, prev_was_school ? "school_end" : "bedtime_end", 0, 0);
+            }
+            sysmodule->pending_activity_mask = activity_mask;
+            sysmodule->pending_eye_minutes = eye_minutes;
+            sysmodule->pending_dock_minutes = dock_minutes;
+            flush_pending_activity(sysmodule, now);
+            note_daily_limit_transition(sysmodule, active_rule, target_mode,
+                &observed_status, &runtime_state, now);
+        }
+    }
     if (err == PTC_ERR_OK && !request)
         ptc_sysmodule_note_reason(sysmodule, &rules, &runtime_state, &observed_status, now);
     return 1;
@@ -558,6 +659,9 @@ void ptc_sysmodule_init(
     sysmodule->quiescing = false;
     sysmodule->wait_hint_dock_policy = false;
     sysmodule->wait_hint_eye_valid = false;
+    sysmodule->pending_activity_mask = 0;
+    sysmodule->pending_eye_minutes = 0;
+    sysmodule->pending_dock_minutes = 0;
     sysmodule->wait_hint_eye_deadline = 0;
     sysmodule->setup_activate_after_hint = 0;
     sysmodule->state_persist_interval_s = 0;
@@ -972,6 +1076,12 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
     snprintf(reload_path, sizeof(reload_path), "%s/flags/reload.flag", sysmodule->app_root);
     disable_present = sysmodule->storage->vtable->exists(sysmodule->storage, disable_path);
     disable_changed = !sysmodule->disable_initialized || sysmodule->disable_present != disable_present;
+    if (sysmodule->disable_initialized && sysmodule->disable_present != disable_present) {
+        (void)record_activity_action(sysmodule, now,
+            disable_present ? "emergency_disabled" : "control_resumed", 0, 0);
+    }
+    sysmodule->disable_present = disable_present;
+    sysmodule->disable_initialized = true;
     reload = sysmodule->storage->vtable->exists(sysmodule->storage, reload_path);
 #ifndef PLAYWISE_DEVICE_LAB
     if (reload || (sysmodule->summary_dirty && sysmodule->summary_latest.day_index != now.day_index)) {
@@ -1046,8 +1156,6 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
         sysmodule->last_minute_of_day = now.minute_of_day;
         sysmodule->minute_initialized = true;
     }
-    sysmodule->disable_present = disable_present;
-    sysmodule->disable_initialized = true;
     if (reload) (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, reload_path);
     if (!sysmodule->cleanup_initialized || sysmodule->cleanup_pending ||
         sysmodule->last_cleanup_day_index != now.day_index) {

@@ -322,6 +322,7 @@ static bool process_eye_care_skip(PtcSysmodule *sysmodule, const PtcRequest *req
     state.last_enforced_minutes = minutes;
     state.last_enforced_day_index = now.day_index;
     if (!save_state(sysmodule, &state, now.unix_seconds) ||
+        !record_activity(sysmodule, request, now, 0, 0) ||
         !write_current_status_result(sysmodule, request, "release", false, now, true)) {
         if (!recovery_rollback(sysmodule)) write_disable_flag(sysmodule, "eye_care_skip_restore_failed\n");
         return false;
