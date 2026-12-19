@@ -2294,11 +2294,13 @@ static void test_activity_history_retention_and_clear_rollback(void)
     PtcSysmodule sysmodule;
     PtcActivityHistoryRecord record;
     char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
-    char history[32768];
-    char before[32768];
+    char *history = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+    char *before = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
     size_t used = 0;
     int index;
 
+    check_true(history && before, "allocate activity retention buffers");
+    if (!history || !before) { free(history); free(before); return; }
     seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
     memset(&record, 0, sizeof(record));
     record.day_index = 2380;
@@ -2306,31 +2308,31 @@ static void test_activity_history_retention_and_clear_rollback(void)
     record.minutes = 5;
     record.effective_minutes = 5;
     history[0] = '\0';
-    for (index = 0; index < 200; ++index) {
+    for (index = 0; index < (int)PTC_ACTIVITY_HISTORY_MAX_RECORDS; ++index) {
         size_t length;
         record.occurred_at = 1000 + index;
         check_true(ptc_activity_history_format_line(line, sizeof(line), &record),
             "activity retention fixture formats");
         length = strlen(line);
-        check_true(used + length + 2u <= sizeof(history), "activity retention fixture fits");
+        check_true(used + length + 2u <= PTC_ACTIVITY_HISTORY_FILE_SIZE, "activity retention fixture fits");
         memcpy(history + used, line, length);
         used += length;
         history[used++] = '\n';
         history[used] = '\0';
     }
     check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
-        "app/activity/history.jsonl", history), "seed two hundred activity rows");
+        "app/activity/history.jsonl", history), "seed max activity rows");
     check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/activity-cap.json",
         "{\"version\":1,\"request_id\":\"activity-cap\",\"type\":\"set_autonomy_policy\","
         "\"created_at\":1,\"payload\":{\"daily_buffer_minutes\":10}}"),
         "queue activity that exceeds retention");
     check_int(ptc_sysmodule_process_all(&sysmodule), 1, "activity retention update is processed");
-    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
-        count_lines(history) == 200 && strstr(history, "\"occurred_at\":1000,") == NULL &&
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        count_lines(history) == (int)PTC_ACTIVITY_HISTORY_MAX_RECORDS && strstr(history, "\"occurred_at\":1000,") == NULL &&
         strstr(history, "\"occurred_at\":1001,") != NULL &&
         strstr(history, "\"action\":\"autonomy_update\""),
-        "activity history keeps the newest two hundred rows");
-    snprintf(before, sizeof(before), "%s", history);
+        "activity history keeps the newest max rows");
+    snprintf(before, PTC_ACTIVITY_HISTORY_FILE_SIZE, "%s", history);
 
     check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/activity-clear-fail.json",
         "{\"version\":1,\"request_id\":\"activity-clear-fail\",\"type\":\"clear_activity_history\","
@@ -2338,8 +2340,10 @@ static void test_activity_history_retention_and_clear_rollback(void)
     mem.fail_write_path_contains = "results/activity-clear-fail.json";
     check_int(ptc_sysmodule_process_all(&sysmodule), 1, "failed activity clear is processed");
     mem.fail_write_path_contains = NULL;
-    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
         strcmp(history, before) == 0, "unconfirmed activity clear restores every row");
+    free(history);
+    free(before);
 }
 
 static void test_control_enforcement_activity_records(void)
@@ -3189,7 +3193,7 @@ static void test_redemption_history_transaction_and_clear(void)
     char history_before[4096];
     char ledger_before[4096];
     char text[4096];
-    char large_history[PTC_REDEMPTION_HISTORY_FILE_SIZE];
+    char *large_history = (char *)calloc(PTC_REDEMPTION_HISTORY_FILE_SIZE, 1);
     char history_line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
     PtcRedemptionHistoryRecord history_record;
     size_t history_used = 0;
@@ -3320,13 +3324,13 @@ static void test_redemption_history_transaction_and_clear(void)
     history_record.remaining_after_available = true;
     history_record.remaining_after_minutes = 60;
     large_history[0] = '\0';
-    for (index = 0; index < 100; ++index) {
+    for (index = 0; index < (int)PTC_REDEMPTION_HISTORY_MAX_RECORDS; ++index) {
         size_t length;
         history_record.redeemed_at = 1000 + index;
         check_true(ptc_redemption_history_format_line(
             history_line, sizeof(history_line), &history_record), "capped history fixture formats");
         length = strlen(history_line);
-        check_true(history_used + length + 2u <= sizeof(large_history), "capped history fixture fits");
+        check_true(history_used + length + 2u <= PTC_REDEMPTION_HISTORY_FILE_SIZE, "capped history fixture fits");
         memcpy(large_history + history_used, history_line, length);
         history_used += length;
         large_history[history_used++] = '\n';
@@ -3334,11 +3338,11 @@ static void test_redemption_history_transaction_and_clear(void)
     }
     check_true(mem.storage.vtable->write_text_atomic(
         &mem.storage, "app/ledger/redemption-history.jsonl", large_history),
-        "seed one hundred redemption-history rows");
+        "seed max redemption-history rows");
     check_true(mem.storage.vtable->read_text(&mem.storage,
-            "app/ledger/redemption-history.jsonl", large_history, sizeof(large_history)) &&
-        count_lines(large_history) == 100,
-        "one hundred seeded redemption-history rows are readable");
+            "app/ledger/redemption-history.jsonl", large_history, PTC_REDEMPTION_HISTORY_FILE_SIZE) &&
+        count_lines(large_history) == (int)PTC_REDEMPTION_HISTORY_MAX_RECORDS,
+        "max seeded redemption-history rows are readable");
     check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/rules.json",
         "{\"version\":1,\"week\":[{\"mode\":\"limit\",\"minutes\":1435},{\"mode\":\"limit\",\"minutes\":1435},"
         "{\"mode\":\"limit\",\"minutes\":1435},{\"mode\":\"limit\",\"minutes\":1435},"
@@ -3360,15 +3364,17 @@ static void test_redemption_history_transaction_and_clear(void)
             "app/results/history-cap.json", result, sizeof(result)) && strstr(result, "\"status\":\"ok\""),
         "full redemption history request commits successfully");
     check_true(mem.storage.vtable->read_text(&mem.storage,
-        "app/ledger/redemption-history.jsonl", large_history, sizeof(large_history)),
+        "app/ledger/redemption-history.jsonl", large_history, PTC_REDEMPTION_HISTORY_FILE_SIZE),
         "full redemption history remains readable");
-    check_int(count_lines(large_history), 100, "full redemption history stays capped at one hundred rows");
+    check_int(count_lines(large_history), (int)PTC_REDEMPTION_HISTORY_MAX_RECORDS,
+        "full redemption history stays capped at max rows");
     check_true(strstr(large_history, "\"redeemed_at\":1000,") == NULL,
         "full redemption history drops the oldest row");
     check_true(strstr(large_history, "\"redeemed_at\":1001,") != NULL,
         "full redemption history keeps the next-oldest row");
     check_true(strstr(large_history, "\"effective_add_minutes\":5,") != NULL,
         "full redemption history records the effective capped credit");
+    free(large_history);
 }
 
 static void test_play_timer_layout(void)

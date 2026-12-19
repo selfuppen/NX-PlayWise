@@ -422,6 +422,30 @@ static bool mem_visit_entries(PtcStorage *storage, const char *dir, PtcStorageEn
     return true;
 }
 
+static bool mem_copy_file_atomic(PtcStorage *storage, const char *from, const char *to)
+{
+    PtcMemStorage *mem = (PtcMemStorage *)storage->ctx;
+    int src;
+    if (!from || !to || mem->fail_reads ||
+        (mem->fail_read_path_contains && strstr(from, mem->fail_read_path_contains))) {
+        return false;
+    }
+    src = find_file(mem, from);
+    if (src < 0 || mem->files[src].is_binary) return false;
+    if (strcmp(from, to) == 0) {
+        if (mem->fail_writes ||
+            (mem->fail_write_path_contains && strstr(to, mem->fail_write_path_contains))) {
+            return false;
+        }
+        if (mem->fail_write_path_contains_once && strstr(to, mem->fail_write_path_contains_once)) {
+            mem->fail_write_path_contains_once = NULL;
+            return false;
+        }
+        return true;
+    }
+    return storage->vtable->write_text_atomic(storage, to, file_text(mem, src));
+}
+
 static const PtcStorageVTable MEM_STORAGE_VTABLE = {
     mem_read_text,
     mem_write_text_atomic,
@@ -438,6 +462,7 @@ static const PtcStorageVTable MEM_STORAGE_VTABLE = {
     NULL,
     mem_read_range,
     mem_visit_entries,
+    mem_copy_file_atomic,
 };
 
 void ptc_mem_storage_init(PtcMemStorage *mem)

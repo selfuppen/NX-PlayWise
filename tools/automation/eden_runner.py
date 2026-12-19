@@ -527,12 +527,13 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         )
         save(output / "fixtures/reason-brief-receiver.json", receiver)
         today_local = datetime.now().date()
-        # Keep 268 lexicographically preceding placeholder directories ('0000-keep-*' < '202x-*')
-        # plus 2 recent date directories (total 270 > 256) and 75 expired date directories (>64 batch cap).
-        kept_placeholders = [f"0000-keep-{index:03d}" for index in range(268)]
-        kept_recent_date_dirs = [(today_local - timedelta(days=offset)).isoformat() for offset in (2, 1)]
+        # Keep 267 lexicographically preceding placeholder directories ('0000-keep-*' < '202x-*')
+        # plus 3 unexpired date directories (including 60-day boundary; total 270 > 256)
+        # and 75 expired date directories (>90 days, >64 batch cap).
+        kept_placeholders = [f"0000-keep-{index:03d}" for index in range(267)]
+        kept_recent_date_dirs = [(today_local - timedelta(days=offset)).isoformat() for offset in (60, 2, 1)]
         kept_log_dirs = sorted([*kept_placeholders, *kept_recent_date_dirs])
-        expired_log_dirs = sorted((today_local - timedelta(days=offset)).isoformat() for offset in range(45, 120))
+        expired_log_dirs = sorted((today_local - timedelta(days=offset)).isoformat() for offset in range(95, 170))
         for folder_name in kept_placeholders:
             (app / "logs" / folder_name).mkdir(parents=True, exist_ok=True)
         for folder_name in (*kept_recent_date_dirs, *expired_log_dirs):

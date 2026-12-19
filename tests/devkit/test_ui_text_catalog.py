@@ -81,6 +81,18 @@ def main() -> None:
         assert re.findall(r"\d+", locale["PTC_UI_T_PIN_COOLDOWN_FROM_FIFTH_FAILURE"]) == [
             str(constants["PTC_AUTH_FAILURE_LIMIT"])
         ], "PIN Inspector cooldown must start at the real failure threshold"
+        activity_hdr = (ROOT / "common/protocol/activity_history.h").read_text(encoding="utf-8")
+        redemption_hdr = (ROOT / "common/protocol/redemption_history.h").read_text(encoding="utf-8")
+        activity_max = int(re.search(r"#define PTC_ACTIVITY_HISTORY_MAX_RECORDS (\d+)u", activity_hdr).group(1))
+        redemption_max = int(re.search(r"#define PTC_REDEMPTION_HISTORY_MAX_RECORDS (\d+)u", redemption_hdr).group(1))
+        for key in ("PTC_UI_T_LAST_200", "PTC_UI_T_UP_TO_200_ITEMS", "PTC_UI_T_RETAINS_UP_TO_200_RULES_GRANT_AUTONOMOUS"):
+            assert re.findall(r"\d+", locale[key]) == [str(activity_max)], (
+                f"activity history UI limit must match header constant: {key}"
+            )
+        for key in ("PTC_UI_T_LAST_100", "PTC_UI_T_ONLY_DISPLAYS_THE_LAST_100_SUCCESSFULLY_REDEEMED"):
+            assert re.findall(r"\d+", locale[key]) == [str(redemption_max)], (
+                f"redemption history UI limit must match header constant: {key}"
+            )
         for key in ("PTC_UI_T_EYE_CARE_LOGIC_TITLE_3", "PTC_UI_T_EYE_CARE_LOGIC_DESC_3"):
             assert "1440" not in locale[key], f"obsolete unlimited-day timer proxy explanation: {key}"
         for key, text in locale.items():

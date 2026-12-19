@@ -89,6 +89,8 @@ typedef struct {
    batches of 64 names (~8 KiB on stack), preventing 256-entry starvation while
    keeping main-thread stack usage well below the 128 KiB limit. */
 #define PTC_CLEANUP_BATCH_LIMIT 64u
+#define PTC_LOG_RETENTION_DAYS 90u
+#define PTC_QUEUE_RETENTION_DAYS 30u
 
 void join_path(char *out, size_t out_size, const char *a, const char *b);
 bool daily_log_path(PtcSysmodule *sysmodule, PtcClockSnapshot now, const char *name,

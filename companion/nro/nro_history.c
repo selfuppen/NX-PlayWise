@@ -2,19 +2,24 @@
 
 bool load_redemption_history(UiState *ui)
 {
-    char text[PTC_REDEMPTION_HISTORY_FILE_SIZE];
+    char *text;
+    bool ok;
     if (!ui || !ui->client.storage) return false;
     if (!ui->client.storage->vtable->exists(ui->client.storage, REDEMPTION_HISTORY_PATH)) {
         return ptc_ui_apply_redemption_history_text(&ui->model, "");
     }
-    if (!ui->client.storage->vtable->read_text(
-            ui->client.storage, REDEMPTION_HISTORY_PATH, text, sizeof(text))) {
+    text = (char *)malloc(PTC_REDEMPTION_HISTORY_FILE_SIZE);
+    if (!text || !ui->client.storage->vtable->read_text(
+            ui->client.storage, REDEMPTION_HISTORY_PATH, text, PTC_REDEMPTION_HISTORY_FILE_SIZE)) {
+        free(text);
         ui->model.redemption_history_available = false;
         ui->model.redemption_history_count = 0;
         ui->model.redemption_history_page = 0;
         return false;
     }
-    return ptc_ui_apply_redemption_history_text(&ui->model, text);
+    ok = ptc_ui_apply_redemption_history_text(&ui->model, text);
+    free(text);
+    return ok;
 }
 void open_redemption_history(UiState *ui)
 {
@@ -38,19 +43,24 @@ void request_clear_redemption_history(UiState *ui)
 }
 static bool load_activity_history(UiState *ui)
 {
-    char text[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+    char *text;
+    bool ok;
     if (!ui || !ui->client.storage) return false;
     if (!ui->client.storage->vtable->exists(ui->client.storage, ACTIVITY_HISTORY_PATH)) {
         return ptc_ui_apply_activity_history_text(&ui->model, "");
     }
-    if (!ui->client.storage->vtable->read_text(
-            ui->client.storage, ACTIVITY_HISTORY_PATH, text, sizeof(text))) {
+    text = (char *)malloc(PTC_ACTIVITY_HISTORY_FILE_SIZE);
+    if (!text || !ui->client.storage->vtable->read_text(
+            ui->client.storage, ACTIVITY_HISTORY_PATH, text, PTC_ACTIVITY_HISTORY_FILE_SIZE)) {
+        free(text);
         ui->model.activity_history_available = false;
         ui->model.activity_history_count = 0;
         ui->model.activity_history_page = 0;
         return false;
     }
-    return ptc_ui_apply_activity_history_text(&ui->model, text);
+    ok = ptc_ui_apply_activity_history_text(&ui->model, text);
+    free(text);
+    return ok;
 }
 void open_activity_history(UiState *ui)
 {

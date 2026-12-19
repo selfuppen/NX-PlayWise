@@ -65,7 +65,7 @@ static bool input_blocked_by_overlay(void *ctx, const char *boot, uint64_t now_n
 int main(int argc, char **argv)
 {
     PtcFsStorage fs;
-    UiState ui;
+    static UiState ui;
     PadState pad;
     PadRepeater direction_repeater;
     HidTouchScreenState touch;

@@ -3070,29 +3070,66 @@ static void test_cleanup_unbounded_retention(void)
     expect(results_count.fresh == 300 && results_count.old == 0 &&
         done_count.fresh == 300 && done_count.old == 0,
         "all expired files past 256 fresh entries are removed while fresh files stay intact");
+
+    /* Verify fs_storage copy_file_atomic handles normal, >4KiB, and missing sources. */
+    {
+        static const char COPY_SRC[] = "build/host/cleanup-retention/copy-src.txt";
+        static const char COPY_DST[] = "build/host/cleanup-retention/nested/copy-dst.txt";
+        char *payload = (char *)malloc(6001);
+        char *copied = (char *)malloc(6001);
+        expect(payload != NULL && copied != NULL, "allocate copy_file_atomic buffers");
+        if (payload && copied) {
+            memset(payload, 'A', 6000);
+            payload[6000] = '\0';
+            expect(fs.storage.vtable->write_text_atomic(&fs.storage, COPY_SRC, payload) &&
+                fs.storage.vtable->copy_file_atomic(&fs.storage, COPY_SRC, COPY_DST) &&
+                fs.storage.vtable->read_text(&fs.storage, COPY_DST, copied, 6001) &&
+                strcmp(payload, copied) == 0,
+                "fs_copy_file_atomic copies files larger than its 4 KiB buffer");
+            expect(!fs.storage.vtable->copy_file_atomic(&fs.storage,
+                "build/host/cleanup-retention/missing-src.txt", COPY_DST),
+                "fs_copy_file_atomic rejects missing source");
+        }
+        free(payload);
+        free(copied);
+    }
+
     expect(fs.storage.vtable->remove_tree(&fs.storage, "build/host/cleanup-retention"),
         "remove isolated cleanup fixture");
 
-    /* Verify log directory retention and failed-delete non-spinning behavior on mem_storage. */
+    /* Verify 90-day log directory retention boundaries and failed-delete non-spinning behavior on mem_storage. */
     {
         Fixture f;
-        char date[11];
-        char keep_log[320];
+        char date[11], d60[11], d89[11], d90[11], d95[11];
+        char keep_log[320], log60[320], log89[320], log90[320], log95[320];
         char fail_log[320];
         char event_path[320];
         char event_text[4096];
         init_fixture(&f);
-        expect(ptc_format_date(f.clock.snapshot.day_index, date), "format today date");
+        expect(ptc_format_date(f.clock.snapshot.day_index, date) &&
+            ptc_format_date((uint16_t)(f.clock.snapshot.day_index - 60u), d60) &&
+            ptc_format_date((uint16_t)(f.clock.snapshot.day_index - 89u), d89) &&
+            ptc_format_date((uint16_t)(f.clock.snapshot.day_index - 90u), d90) &&
+            ptc_format_date((uint16_t)(f.clock.snapshot.day_index - 95u), d95),
+            "format log retention boundary dates");
         snprintf(keep_log, sizeof(keep_log), "app/logs/%s/events.jsonl", date);
+        snprintf(log60, sizeof(log60), "app/logs/%s/events.jsonl", d60);
+        snprintf(log89, sizeof(log89), "app/logs/%s/events.jsonl", d89);
+        snprintf(log90, sizeof(log90), "app/logs/%s/events.jsonl", d90);
+        snprintf(log95, sizeof(log95), "app/logs/%s/events.jsonl", d95);
         expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, keep_log, "{}\n") &&
-            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/logs/2020-01-01/events.jsonl", "{}\n") &&
-            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, "app/logs/2020-01-02/events.jsonl", "{}\n"),
-            "seed expired and current log directories");
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, log60, "{}\n") &&
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, log89, "{}\n") &&
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, log90, "{}\n") &&
+            f.mem->storage.vtable->write_text_atomic(&f.mem->storage, log95, "{}\n"),
+            "seed boundary and current log directories");
         expect(ptc_sysmodule_cleanup(&f.core) == 1 && !f.core.cleanup_pending &&
             f.mem->storage.vtable->exists(&f.mem->storage, keep_log) &&
-            !f.mem->storage.vtable->exists(&f.mem->storage, "app/logs/2020-01-01/events.jsonl") &&
-            !f.mem->storage.vtable->exists(&f.mem->storage, "app/logs/2020-01-02/events.jsonl"),
-            "cleanup removes expired log directories and retains today's directory");
+            f.mem->storage.vtable->exists(&f.mem->storage, log60) &&
+            f.mem->storage.vtable->exists(&f.mem->storage, log89) &&
+            !f.mem->storage.vtable->exists(&f.mem->storage, log90) &&
+            !f.mem->storage.vtable->exists(&f.mem->storage, log95),
+            "cleanup retains <90-day log directories and removes >=90-day directories");
 
         snprintf(fail_log, sizeof(fail_log), "app/logs/2020-01-03/events.jsonl");
         expect(f.mem->storage.vtable->write_text_atomic(&f.mem->storage, fail_log, "{}\n"),

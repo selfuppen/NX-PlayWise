@@ -518,32 +518,50 @@ static bool backup_text_file(PtcSysmodule *sysmodule, const char *relative, cons
 {
     char source[320];
     char backup[320];
-    char text[PTC_ACTIVITY_HISTORY_FILE_SIZE];
     PtcStorageMetadata metadata;
+    char *text;
+    bool ok;
     join_path(source, sizeof(source), sysmodule->app_root, relative);
     join_path(backup, sizeof(backup), sysmodule->app_root, backup_relative);
     if (!sysmodule->storage->vtable->metadata ||
         !sysmodule->storage->vtable->metadata(sysmodule->storage, source, &metadata) ||
         (metadata.type != PTC_STORAGE_ENTRY_FILE && metadata.type != PTC_STORAGE_ENTRY_MISSING)) return false;
     *existed = metadata.type == PTC_STORAGE_ENTRY_FILE;
-    if (!*existed) text[0] = '\0';
-    else if (!sysmodule->storage->vtable->read_text(sysmodule->storage, source, text, sizeof(text))) return false;
-    return sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, backup, text);
+    if (!*existed) {
+        return sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, backup, "");
+    }
+    if (sysmodule->storage->vtable->copy_file_atomic) {
+        return sysmodule->storage->vtable->copy_file_atomic(sysmodule->storage, source, backup);
+    }
+    text = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+    if (!text) return false;
+    ok = sysmodule->storage->vtable->read_text(sysmodule->storage, source, text, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, backup, text);
+    free(text);
+    return ok;
 }
 
 static bool restore_text_file(PtcSysmodule *sysmodule, const char *relative, const char *backup_relative, bool existed)
 {
     char target[320];
     char backup[320];
-    char text[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+    char *text;
+    bool ok;
     join_path(target, sizeof(target), sysmodule->app_root, relative);
     if (!existed) {
         return !sysmodule->storage->vtable->exists(sysmodule->storage, target) ||
             sysmodule->storage->vtable->remove_path(sysmodule->storage, target);
     }
     join_path(backup, sizeof(backup), sysmodule->app_root, backup_relative);
-    return sysmodule->storage->vtable->read_text(sysmodule->storage, backup, text, sizeof(text)) &&
+    if (sysmodule->storage->vtable->copy_file_atomic) {
+        return sysmodule->storage->vtable->copy_file_atomic(sysmodule->storage, backup, target);
+    }
+    text = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+    if (!text) return false;
+    ok = sysmodule->storage->vtable->read_text(sysmodule->storage, backup, text, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
         sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, target, text);
+    free(text);
+    return ok;
 }
 
 bool recovery_begin(PtcSysmodule *sysmodule, const PtcRequest *request, PtcClockSnapshot now)

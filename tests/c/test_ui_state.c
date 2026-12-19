@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <time.h>
@@ -2559,7 +2560,7 @@ static void test_redemption_history_state(void)
 {
     PtcUiModel model;
     PtcRedemptionHistoryRecord record;
-    char text[PTC_REDEMPTION_HISTORY_FILE_SIZE];
+    char *text = (char *)calloc(PTC_REDEMPTION_HISTORY_FILE_SIZE, 1);
     char line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
     size_t used = 0;
     int index;
@@ -2597,13 +2598,13 @@ static void test_redemption_history_state(void)
     record.remaining_after_available = true;
     record.remaining_after_minutes = 75;
     text[0] = '\0';
-    for (index = 0; index < 101; ++index) {
+    for (index = 0; index < (int)PTC_REDEMPTION_HISTORY_MAX_RECORDS + 1; ++index) {
         size_t length;
         record.redeemed_at = 1000 + index;
         check_true(ptc_redemption_history_format_line(line, sizeof(line), &record),
             "redemption history fixture formats");
         length = strlen(line);
-        check_true(used + length + 2u <= sizeof(text), "redemption history fixture fits");
+        check_true(used + length + 2u <= PTC_REDEMPTION_HISTORY_FILE_SIZE, "redemption history fixture fits");
         memcpy(text + used, line, length);
         used += length;
         text[used++] = '\n';
@@ -2611,16 +2612,19 @@ static void test_redemption_history_state(void)
     }
     check_true(ptc_ui_apply_redemption_history_text(&model, text),
         "valid redemption history parses");
-    check_true(model.redemption_history_available && model.redemption_history_count == 100 &&
+    check_true(model.redemption_history_available &&
+        model.redemption_history_count == (int)PTC_REDEMPTION_HISTORY_MAX_RECORDS &&
         model.redemption_history[0].redeemed_at == 1001 &&
-        model.redemption_history[99].redeemed_at == 1100,
-        "history retains the newest 100 rows in storage order");
-    check_int(ptc_ui_redemption_history_page_count(&model), 17,
-        "one hundred history rows use seventeen six-row pages");
-    for (index = 0; index < 30; ++index) ptc_ui_change_redemption_history_page(&model, 1);
-    check_int(model.redemption_history_page, 16, "history next-page movement stops at the last page");
-    for (index = 0; index < 30; ++index) ptc_ui_change_redemption_history_page(&model, -1);
+        model.redemption_history[PTC_REDEMPTION_HISTORY_MAX_RECORDS - 1u].redeemed_at ==
+            1000 + (int64_t)PTC_REDEMPTION_HISTORY_MAX_RECORDS,
+        "history retains the newest 300 rows in storage order");
+    check_int(ptc_ui_redemption_history_page_count(&model), 50,
+        "three hundred history rows use fifty six-row pages");
+    for (index = 0; index < 60; ++index) ptc_ui_change_redemption_history_page(&model, 1);
+    check_int(model.redemption_history_page, 49, "history next-page movement stops at the last page");
+    for (index = 0; index < 60; ++index) ptc_ui_change_redemption_history_page(&model, -1);
     check_int(model.redemption_history_page, 0, "history previous-page movement stops at the first page");
+    free(text);
 
     memset(&model, 0, sizeof(model));
     model.view = PTC_UI_PARENT;
@@ -2697,7 +2701,7 @@ static void test_balanced_feature_state(void)
 {
     PtcUiModel model;
     PtcActivityHistoryRecord record;
-    char text[32768];
+    char *text = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
     char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
     size_t used = 0;
     int index;
@@ -2807,24 +2811,27 @@ static void test_balanced_feature_state(void)
     record.minutes = 60;
     record.effective_minutes = 60;
     text[0] = '\0';
-    for (index = 0; index < 201; ++index) {
+    for (index = 0; index < (int)PTC_ACTIVITY_HISTORY_MAX_RECORDS + 1; ++index) {
         size_t length;
         record.occurred_at = 1000 + index;
         check_true(ptc_activity_history_format_line(line, sizeof(line), &record),
             "UI activity fixture formats");
         length = strlen(line);
-        check_true(used + length + 2u <= sizeof(text), "UI activity fixture fits");
+        check_true(used + length + 2u <= PTC_ACTIVITY_HISTORY_FILE_SIZE, "UI activity fixture fits");
         memcpy(text + used, line, length);
         used += length;
         text[used++] = '\n';
         text[used] = '\0';
     }
     check_true(ptc_ui_apply_activity_history_text(&model, text) &&
-        model.activity_history_count == 200 && model.activity_history[0].occurred_at == 1001 &&
-        model.activity_history[199].occurred_at == 1200,
-        "UI retains the newest two hundred family activity rows");
-    check_int(ptc_ui_activity_history_page_count(&model), 25,
-        "two hundred family activity rows use twenty-five pages");
+        model.activity_history_count == (int)PTC_ACTIVITY_HISTORY_MAX_RECORDS &&
+        model.activity_history[0].occurred_at == 1001 &&
+        model.activity_history[PTC_ACTIVITY_HISTORY_MAX_RECORDS - 1u].occurred_at ==
+            1000 + (int64_t)PTC_ACTIVITY_HISTORY_MAX_RECORDS,
+        "UI retains the newest five hundred family activity rows");
+    check_int(ptc_ui_activity_history_page_count(&model), 63,
+        "five hundred family activity rows use sixty-three pages");
+    free(text);
     model.view = PTC_UI_PARENT;
     model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
     check_hit(hit_center(&model, ptc_ui_settings_page_footer_rect(2)),

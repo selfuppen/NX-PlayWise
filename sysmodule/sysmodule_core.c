@@ -854,6 +854,7 @@ static bool date_directory_day_index(const char *name, uint16_t *out)
 typedef struct {
     bool directories_only;
     uint16_t today;
+    uint16_t retention_days;
     const char *active_overlay_boot;
     char (*names)[128];
     size_t capacity;
@@ -879,7 +880,7 @@ static bool collect_expired_cleanup_entry(const PtcStorageEntry *entry, void *ct
         if (entry->type != PTC_STORAGE_ENTRY_DIRECTORY ||
             !date_directory_day_index(entry->name, &day_index) ||
             day_index > collect->today ||
-            (uint16_t)(collect->today - day_index) < 30u) {
+            (uint16_t)(collect->today - day_index) < collect->retention_days) {
             return true;
         }
     } else {
@@ -892,7 +893,7 @@ static bool collect_expired_cleanup_entry(const PtcStorageEntry *entry, void *ct
             return true;
         }
         file_day = ptc_day_index_from_unix(entry->modified_unix_seconds);
-        if (file_day > collect->today || (uint16_t)(collect->today - file_day) < 30u) {
+        if (file_day > collect->today || (uint16_t)(collect->today - file_day) < collect->retention_days) {
             return true;
         }
     }
@@ -911,6 +912,7 @@ static bool cleanup_directory_batch(
     const char *relative_dir,
     bool directories_only,
     uint16_t today,
+    uint16_t retention_days,
     const char *active_overlay_boot,
     char names[][128],
     size_t capacity,
@@ -919,7 +921,7 @@ static bool cleanup_directory_batch(
 {
     char dir[320];
     PtcCleanupCollect collect = {
-        directories_only, today, active_overlay_boot, names, capacity, 0, false
+        directories_only, today, retention_days, active_overlay_boot, names, capacity, 0, false
     };
     size_t i;
     bool ok = true;
@@ -977,11 +979,11 @@ int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
         return 0;
     }
     now = sysmodule->time_provider->vtable->now(sysmodule->time_provider);
-    if (!cleanup_directory_batch(sysmodule, "logs", true, now.day_index, NULL,
+    if (!cleanup_directory_batch(sysmodule, "logs", true, now.day_index, PTC_LOG_RETENTION_DAYS, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
-    if (!cleanup_directory_batch(sysmodule, "results", false, now.day_index, NULL,
+    if (!cleanup_directory_batch(sysmodule, "results", false, now.day_index, PTC_QUEUE_RETENTION_DAYS, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
-    if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index, NULL,
+    if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index, PTC_QUEUE_RETENTION_DAYS, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
     if (!ok) append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "retention");
     if (has_more && removed_total > 0) {
@@ -1006,7 +1008,7 @@ static void cleanup_old_overlay_input_leases(PtcSysmodule *sysmodule)
 
     /* Only after publishing this process's runtime identity. Leave a failed
        batch for the next startup so unavailable storage cannot cause a loop. */
-    if (!cleanup_directory_batch(sysmodule, "support", false, 0, sysmodule->boot_id,
+    if (!cleanup_directory_batch(sysmodule, "support", false, 0, 0, sysmodule->boot_id,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed, &has_more)) {
         append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "overlay_input");
         return;

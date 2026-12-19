@@ -683,8 +683,8 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 - **LAN control (Experimental)**: Manage the optional LAN companion toggle (off by default), preset ports, pairing QR reveal, and key rotation—also accessible during initial setup and supplemental review with experimental risk warnings; see [LAN Remote Control (Experimental)](#lan-remote-control-experimental);
 - **Parent Zone Entry**: Customize the shortcut held in Child Zone to enter Parent Zone directly (default `-` Minus button);
 - **Album & Capture Restrictions**: Restrict children from directly injecting or launching unrestricted homebrew via the Photo Album applet;
-- **Family Activity History**: Audit the most recent 200 playtime adjustments, offline grants, and protection events on this console;
-- **Offline Grant Redemption History**: View the most recent 100 offline grant redemption records on this console;
+- **Family Activity History**: Audit the most recent 500 playtime adjustments, offline grants, and protection events on this console;
+- **Offline Grant Redemption History**: View the most recent 300 offline grant redemption records on this console;
 - **Offline Grant Generation Settings**: Manage console device ID, signing secret, and pairing QR code target URL.
 
 <details>

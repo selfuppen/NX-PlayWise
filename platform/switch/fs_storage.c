@@ -360,6 +360,57 @@ static bool fs_read_range(PtcStorage *storage, const char *path, uint64_t offset
     return true;
 }
 
+static bool fs_copy_file_atomic(PtcStorage *storage, const char *from, const char *to)
+{
+    char tmp_path[352];
+    char buffer[4096];
+    FILE *src = NULL;
+    FILE *dst = NULL;
+    size_t n;
+    bool ok = false;
+    (void)storage;
+    if (!from || !to) return false;
+    if (snprintf(tmp_path, sizeof(tmp_path), "%s.write", to) <= 0 ||
+        strlen(to) + 6u >= sizeof(tmp_path)) {
+        return false;
+    }
+    src = fopen(from, "rb");
+    if (!src) return false;
+    dst = fopen(tmp_path, "wb");
+    if (!dst && errno == ENOENT) {
+        ensure_parent_dirs(to);
+        dst = fopen(tmp_path, "wb");
+    }
+    if (!dst) {
+        fclose(src);
+        return false;
+    }
+    while ((n = fread(buffer, 1, sizeof(buffer), src)) > 0) {
+        if (fwrite(buffer, 1, n, dst) != n) goto cleanup;
+    }
+    if (ferror(src) || ferror(dst)) goto cleanup;
+    if (fclose(src) != 0) { src = NULL; goto cleanup; }
+    src = NULL;
+    if (fclose(dst) != 0) { dst = NULL; remove(tmp_path); return false; }
+    dst = NULL;
+    (void)remove(to);
+    if (rename(tmp_path, to) != 0) {
+        remove(tmp_path);
+        return false;
+    }
+#ifdef __SWITCH__
+    fsdevCommitDevice("sdmc");
+#endif
+    ok = true;
+cleanup:
+    if (src) fclose(src);
+    if (dst) {
+        fclose(dst);
+        remove(tmp_path);
+    }
+    return ok;
+}
+
 static const PtcStorageVTable FS_STORAGE_VTABLE = {
     fs_read_text,
     fs_write_text_atomic,
@@ -376,6 +427,7 @@ static const PtcStorageVTable FS_STORAGE_VTABLE = {
     fs_read_text_status,
     fs_read_range,
     fs_visit_entries,
+    fs_copy_file_atomic,
 };
 
 void ptc_fs_storage_init(PtcFsStorage *fs)

@@ -75,6 +75,8 @@ typedef struct {
                        void *out, size_t size, size_t *bytes_read);
     /* Stream directory entries without a fixed caller array; return false from visit to stop early. */
     bool (*visit_entries)(PtcStorage *storage, const char *dir, PtcStorageEntryVisitor visit, void *ctx);
+    /* Optional streaming atomic file copy using a bounded stack buffer. */
+    bool (*copy_file_atomic)(PtcStorage *storage, const char *from, const char *to);
 } PtcStorageVTable;
 
 struct PtcStorage {
