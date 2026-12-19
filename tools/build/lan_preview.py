@@ -611,6 +611,8 @@ class Preview:
         today = self.day
         days = []
         for age in range(7):
+            if age in (3, 4):
+                continue
             day = today - age
             if age == 0:
                 slots = [[20, 600], [21, 1500], [32, 900], [33, 1800], [34, 420]]
