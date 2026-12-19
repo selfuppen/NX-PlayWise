@@ -459,12 +459,14 @@ def prepare(args: argparse.Namespace, output: Path) -> tuple[Path, dict]:
         (app / "stats").mkdir(parents=True, exist_ok=True)
         (app / "stats/daily-summaries.jsonl").write_bytes((history_seed_line + "\n").encode("utf-8"))
         (app / "stats/daily-summaries-current.jsonl").write_bytes((current_seed_line + "\n").encode("utf-8"))
+        archived_captured_at = 1577836800 + archived_day * 86400 + 43200
+        rollover_captured_at = 1577836800 + rollover_day * 86400 + 43200
         timeline_rows = [
             json.dumps({"version": 1, "day_index": archived_day, "total_s": 1500, "unattributed_s": 0,
-                        "captured_at": captured_at, "updated_at": captured_at,
+                        "captured_at": archived_captured_at, "updated_at": archived_captured_at,
                         "slots": [[20, 600], [21, 900]]}, ensure_ascii=False, separators=(",", ":")),
             json.dumps({"version": 1, "day_index": rollover_day, "total_s": 2400, "unattributed_s": 180,
-                        "captured_at": captured_at, "updated_at": captured_at,
+                        "captured_at": rollover_captured_at, "updated_at": rollover_captured_at,
                         "slots": [[32, 1200], [33, 1020]]}, ensure_ascii=False, separators=(",", ":")),
         ]
         (app / "stats/daily-timeline.jsonl").write_bytes(("\n".join(timeline_rows) + "\n").encode("utf-8"))
