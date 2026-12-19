@@ -26,7 +26,8 @@ bool daily_log_path(PtcSysmodule *sysmodule, PtcClockSnapshot now, const char *n
 static bool metadata_equal(const PtcStorageMetadata *a, const PtcStorageMetadata *b)
 {
     return a->type == b->type && a->modified_time_valid == b->modified_time_valid &&
-        (!a->modified_time_valid || a->modified_unix_seconds == b->modified_unix_seconds);
+        (!a->modified_time_valid || a->modified_unix_seconds == b->modified_unix_seconds) &&
+        a->size_valid == b->size_valid && (!a->size_valid || a->size == b->size);
 }
 
 static bool read_cached_text(PtcSysmodule *sysmodule, const char *relative, char *cache, size_t cache_size,

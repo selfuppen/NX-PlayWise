@@ -163,6 +163,7 @@ static bool mem_append_line(PtcStorage *storage, const char *path, const char *l
     memcpy(text + used, line, line_length);
     text[used + line_length] = '\n';
     text[used + line_length + 1u] = '\0';
+    mem->files[idx].byte_len = used + line_length + 1u;
     mem->files[idx].modified_unix_seconds = mem->now_unix_seconds++;
     mem->files[idx].modified_time_valid = true;
     return true;
@@ -229,6 +230,8 @@ static bool mem_metadata(PtcStorage *storage, const char *path, PtcStorageMetada
         out->type = PTC_STORAGE_ENTRY_FILE;
         out->modified_unix_seconds = mem->files[idx].modified_unix_seconds;
         out->modified_time_valid = mem->files[idx].modified_time_valid;
+        out->size = mem->files[idx].is_binary ? mem->files[idx].byte_len : strlen(file_text(mem, idx));
+        out->size_valid = true;
         return true;
     }
     path_len = strlen(path);

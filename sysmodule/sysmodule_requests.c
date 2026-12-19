@@ -1,40 +1,106 @@
 #include "sysmodule_internal.h"
 #include "../platform/update_fs.h"
 
+static bool process_clear_history_file(
+    PtcSysmodule *sysmodule,
+    const PtcRequest *request,
+    PtcClockSnapshot now,
+    const char *relative_path,
+    const char *backup_relative_path,
+    size_t max_file_size,
+    bool (*clear_fn)(PtcSysmodule *),
+    const char *persisted_detail,
+    const char *rollback_detail,
+    PtcErrorCode read_fail_error)
+{
+    char path[320];
+    char backup_path[320];
+    char *heap_previous = NULL;
+    bool existed;
+    bool used_file_backup = false;
+    bool restored;
+
+    join_path(path, sizeof(path), sysmodule->app_root, relative_path);
+    join_path(backup_path, sizeof(backup_path), sysmodule->app_root, backup_relative_path);
+    existed = sysmodule->storage->vtable->exists(sysmodule->storage, path);
+    if (existed) {
+        if (sysmodule->storage->vtable->copy_file_atomic) {
+            if (!sysmodule->storage->vtable->copy_file_atomic(
+                    sysmodule->storage, path, backup_path)) {
+                if (sysmodule->storage->vtable->exists(sysmodule->storage, backup_path)) {
+                    (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, backup_path);
+                }
+                return finish_with_error(sysmodule, request, "release", false,
+                    read_fail_error, now.day_index);
+            }
+            used_file_backup = true;
+        } else {
+            heap_previous = (char *)calloc(max_file_size, 1);
+            if (!heap_previous || !sysmodule->storage->vtable->read_text(
+                    sysmodule->storage, path, heap_previous, max_file_size)) {
+                free(heap_previous);
+                return finish_with_error(sysmodule, request, "release", false,
+                    read_fail_error, now.day_index);
+            }
+        }
+    }
+    if (!clear_fn(sysmodule)) {
+        if (used_file_backup &&
+            sysmodule->storage->vtable->exists(sysmodule->storage, backup_path)) {
+            (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, backup_path);
+        }
+        free(heap_previous);
+        return finish_with_error(sysmodule, request, "release", false,
+            PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
+    }
+    append_event(sysmodule, request, "state_persisted", PTC_ERR_OK, persisted_detail);
+    if (write_current_status_result(
+            sysmodule, request, "release", false, now, false)) {
+        if (used_file_backup &&
+            sysmodule->storage->vtable->exists(sysmodule->storage, backup_path)) {
+            (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, backup_path);
+        }
+        free(heap_previous);
+        return true;
+    }
+    if (existed) {
+        if (used_file_backup) {
+            restored = sysmodule->storage->vtable->copy_file_atomic(
+                sysmodule->storage, backup_path, path);
+            if (restored &&
+                sysmodule->storage->vtable->exists(sysmodule->storage, backup_path)) {
+                (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, backup_path);
+            }
+        } else {
+            restored = sysmodule->storage->vtable->write_text_atomic(
+                sysmodule->storage, path, heap_previous);
+        }
+    } else {
+        restored = !sysmodule->storage->vtable->exists(sysmodule->storage, path) ||
+            sysmodule->storage->vtable->remove_path(sysmodule->storage, path);
+    }
+    free(heap_previous);
+    append_event(sysmodule, request,
+        restored ? "state_rollback_ok" : "state_rollback_failed",
+        restored ? PTC_ERR_OK : PTC_ERR_STORAGE_WRITE_FAILED,
+        rollback_detail);
+    return false;
+}
+
 static bool process_clear_redemption_history(
     PtcSysmodule *sysmodule,
     const PtcRequest *request,
     PtcClockSnapshot now)
 {
-    char path[320];
-    char previous[PTC_REDEMPTION_HISTORY_FILE_SIZE];
-    bool existed;
-    bool restored;
-    join_path(path, sizeof(path), sysmodule->app_root, "ledger/redemption-history.jsonl");
-    existed = sysmodule->storage->vtable->exists(sysmodule->storage, path);
-    if (existed && !sysmodule->storage->vtable->read_text(
-            sysmodule->storage, path, previous, sizeof(previous))) {
-        return finish_with_error(sysmodule, request, "release", false,
-            PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
-    }
-    if (!clear_redemption_history(sysmodule)) {
-        return finish_with_error(sysmodule, request, "release", false,
-            PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
-    }
-    append_event(sysmodule, request, "state_persisted", PTC_ERR_OK, "redemption_history_cleared");
-    if (write_current_status_result(
-            sysmodule, request, "release", false, now, false)) {
-        return true;
-    }
-    restored = existed
-        ? sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, previous)
-        : (!sysmodule->storage->vtable->exists(sysmodule->storage, path) ||
-           sysmodule->storage->vtable->remove_path(sysmodule->storage, path));
-    append_event(sysmodule, request,
-        restored ? "state_rollback_ok" : "state_rollback_failed",
-        restored ? PTC_ERR_OK : PTC_ERR_STORAGE_WRITE_FAILED,
-        "redemption_history_clear");
-    return false;
+    return process_clear_history_file(
+        sysmodule, request, now,
+        "ledger/redemption-history.jsonl",
+        "ledger/redemption-history.clear-backup.tmp",
+        PTC_REDEMPTION_HISTORY_FILE_SIZE,
+        clear_redemption_history,
+        "redemption_history_cleared",
+        "redemption_history_clear",
+        PTC_ERR_STORAGE_WRITE_FAILED);
 }
 
 static bool process_clear_activity_history(
@@ -42,31 +108,15 @@ static bool process_clear_activity_history(
     const PtcRequest *request,
     PtcClockSnapshot now)
 {
-    char path[320];
-    char previous[PTC_ACTIVITY_HISTORY_FILE_SIZE];
-    bool existed;
-    bool restored;
-    join_path(path, sizeof(path), sysmodule->app_root, "activity/history.jsonl");
-    existed = sysmodule->storage->vtable->exists(sysmodule->storage, path);
-    if (existed && !sysmodule->storage->vtable->read_text(
-            sysmodule->storage, path, previous, sizeof(previous))) {
-        return finish_with_error(sysmodule, request, "release", false,
-            PTC_ERR_STORAGE_READ_FAILED, now.day_index);
-    }
-    if (!clear_activity_history(sysmodule)) {
-        return finish_with_error(sysmodule, request, "release", false,
-            PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
-    }
-    append_event(sysmodule, request, "state_persisted", PTC_ERR_OK, "activity_history_cleared");
-    if (write_current_status_result(
-            sysmodule, request, "release", false, now, false)) return true;
-    restored = existed
-        ? sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, previous)
-        : (!sysmodule->storage->vtable->exists(sysmodule->storage, path) ||
-           sysmodule->storage->vtable->remove_path(sysmodule->storage, path));
-    append_event(sysmodule, request, restored ? "state_rollback_ok" : "state_rollback_failed",
-        restored ? PTC_ERR_OK : PTC_ERR_STORAGE_WRITE_FAILED, "activity_history_clear");
-    return false;
+    return process_clear_history_file(
+        sysmodule, request, now,
+        "activity/history.jsonl",
+        "activity/history.clear-backup.tmp",
+        PTC_ACTIVITY_HISTORY_FILE_SIZE,
+        clear_activity_history,
+        "activity_history_cleared",
+        "activity_history_clear",
+        PTC_ERR_STORAGE_READ_FAILED);
 }
 
 

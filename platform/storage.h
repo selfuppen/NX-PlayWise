@@ -47,6 +47,8 @@ typedef struct {
     PtcStorageEntryType type;
     int64_t modified_unix_seconds;
     bool modified_time_valid;
+    uint64_t size;
+    bool size_valid;
 } PtcStorageMetadata;
 
 typedef bool (*PtcStorageLineVisitor)(const char *line, void *ctx);

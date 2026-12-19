@@ -133,23 +133,65 @@ bool consume_nonce(PtcSysmodule *sysmodule, const PtcRequest *request, uint16_t 
     return ok;
 }
 
+static bool append_history_line(
+    char **buf, size_t *cap, size_t *used, size_t max_cap, const char *line)
+{
+    size_t length = strlen(line);
+    size_t needed;
+    if (length + 2u > max_cap || *used > max_cap - (length + 2u)) return false;
+    needed = *used + length + 2u;
+    if (needed > *cap) {
+        size_t new_cap = *cap ? *cap : 1024u;
+        char *grown;
+        while (new_cap < needed) {
+            if (new_cap >= max_cap) { new_cap = max_cap; break; }
+            new_cap = new_cap <= max_cap / 2u ? new_cap * 2u : max_cap;
+        }
+        grown = (char *)realloc(*buf, new_cap);
+        if (!grown) return false;
+        *buf = grown;
+        *cap = new_cap;
+    }
+    memcpy(*buf + *used, line, length);
+    *used += length;
+    (*buf)[(*used)++] = '\n';
+    (*buf)[*used] = '\0';
+    return true;
+}
+
+static bool file_ends_with_newline(PtcStorage *storage, const char *path, const PtcStorageMetadata *meta)
+{
+    char last = '\0';
+    size_t got = 0;
+    if (!meta->size_valid || meta->size == 0 || !storage->vtable->read_range) return false;
+    return storage->vtable->read_range(storage, path, meta->size - 1u, &last, 1u, &got) &&
+        got == 1u && last == '\n';
+}
+
 typedef struct {
     PtcRedemptionHistoryRecord *records;
+    size_t head;
     size_t count;
+    bool has_empty_line;
 } PtcRedemptionHistoryCollect;
 
 static bool collect_redemption_line(const char *line, void *ctx)
 {
     PtcRedemptionHistoryCollect *collect = (PtcRedemptionHistoryCollect *)ctx;
     PtcRedemptionHistoryRecord parsed;
-    if (line[0] == '\0') return true;
+    if (line[0] == '\0') {
+        collect->has_empty_line = true;
+        return true;
+    }
     if (!ptc_redemption_history_parse_line(line, &parsed)) return false;
     if (collect->count == PTC_REDEMPTION_HISTORY_MAX_RECORDS) {
-        memmove(collect->records, collect->records + 1,
-            (PTC_REDEMPTION_HISTORY_MAX_RECORDS - 1u) * sizeof(collect->records[0]));
-        collect->count = PTC_REDEMPTION_HISTORY_MAX_RECORDS - 1u;
+        collect->records[collect->head] = parsed;
+        collect->head = (collect->head + 1u) % PTC_REDEMPTION_HISTORY_MAX_RECORDS;
+    } else {
+        size_t slot = (collect->head + collect->count) % PTC_REDEMPTION_HISTORY_MAX_RECORDS;
+        collect->records[slot] = parsed;
+        ++collect->count;
     }
-    collect->records[collect->count++] = parsed;
     return true;
 }
 
@@ -159,79 +201,114 @@ bool save_redemption_history(
 {
     char path[320];
     char line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
+    char new_line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
+    PtcStorage *storage = sysmodule->storage;
+    PtcStorageMetadata meta = {0};
+    bool has_meta = false;
+    bool exists = false;
     PtcRedemptionHistoryRecord *records = NULL;
-    PtcRedemptionHistoryCollect collect;
+    PtcRedemptionHistoryCollect collect = {0};
     char *output = NULL;
-    size_t total_len = 0;
-    size_t used = 0;
+    size_t out_cap = 0;
+    size_t out_used = 0;
     size_t index;
     bool ok = false;
 
     join_path(path, sizeof(path), sysmodule->app_root, "ledger/redemption-history.jsonl");
-    if (!ptc_redemption_history_format_line(line, sizeof(line), record)) return false;
+    if (!ptc_redemption_history_format_line(new_line, sizeof(new_line), record)) return false;
+
+    if (storage->vtable->metadata) {
+        if (!storage->vtable->metadata(storage, path, &meta)) return false;
+        has_meta = true;
+        if (meta.type == PTC_STORAGE_ENTRY_MISSING) {
+            exists = false;
+        } else if (meta.type == PTC_STORAGE_ENTRY_FILE) {
+            exists = true;
+        } else {
+            return false;
+        }
+    } else {
+        exists = storage->vtable->exists(storage, path);
+    }
+
+    if (!exists || (has_meta && meta.size_valid && meta.size == 0)) {
+        size_t len = strlen(new_line);
+        if (len + 2u > sizeof(line)) return false;
+        memcpy(line, new_line, len);
+        line[len] = '\n';
+        line[len + 1u] = '\0';
+        return storage->vtable->write_text_atomic(storage, path, line);
+    }
+
     records = (PtcRedemptionHistoryRecord *)calloc(PTC_REDEMPTION_HISTORY_MAX_RECORDS, sizeof(*records));
     if (!records) return false;
     collect.records = records;
-    collect.count = 0;
 
-    if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
-        if (sysmodule->storage->vtable->read_lines) {
-            if (!sysmodule->storage->vtable->read_lines(
-                    sysmodule->storage, path, line, sizeof(line), collect_redemption_line, &collect)) {
-                goto done;
-            }
-        } else {
-            char *existing = (char *)calloc(PTC_REDEMPTION_HISTORY_FILE_SIZE, 1);
-            char *cursor;
-            bool parsed_ok = true;
-            if (!existing) goto done;
-            if (!sysmodule->storage->vtable->read_text(
-                    sysmodule->storage, path, existing, PTC_REDEMPTION_HISTORY_FILE_SIZE)) {
-                free(existing);
-                goto done;
-            }
-            cursor = existing;
-            while (*cursor) {
-                char *newline = strchr(cursor, '\n');
-                size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
-                if (length == 0) {
-                    cursor = newline ? newline + 1 : cursor + length;
-                    continue;
-                }
-                if (length >= PTC_REDEMPTION_HISTORY_LINE_SIZE) { parsed_ok = false; break; }
-                if (newline) *newline = '\0';
-                if (!collect_redemption_line(cursor, &collect)) { parsed_ok = false; break; }
-                if (!newline) break;
-                cursor = newline + 1;
-            }
-            free(existing);
-            if (!parsed_ok) goto done;
+    if (storage->vtable->read_lines) {
+        if (!storage->vtable->read_lines(
+                storage, path, line, sizeof(line), collect_redemption_line, &collect)) {
+            goto done;
         }
+    } else {
+        char *existing = (char *)calloc(PTC_REDEMPTION_HISTORY_FILE_SIZE, 1);
+        char *cursor;
+        bool parsed_ok = true;
+        if (!existing) goto done;
+        if (!storage->vtable->read_text(
+                storage, path, existing, PTC_REDEMPTION_HISTORY_FILE_SIZE)) {
+            free(existing);
+            goto done;
+        }
+        cursor = existing;
+        while (*cursor) {
+            char *newline = strchr(cursor, '\n');
+            size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
+            if (length == 0) {
+                collect.has_empty_line = true;
+                cursor = newline ? newline + 1 : cursor + length;
+                continue;
+            }
+            if (length >= PTC_REDEMPTION_HISTORY_LINE_SIZE) { parsed_ok = false; break; }
+            if (newline) *newline = '\0';
+            if (!collect_redemption_line(cursor, &collect)) { parsed_ok = false; break; }
+            if (!newline) break;
+            cursor = newline + 1;
+        }
+        free(existing);
+        if (!parsed_ok) goto done;
+    }
+
+    /* Fast path: when below the retention cap and the file is clean with a trailing
+       newline, append only the new line instead of rewriting the entire file. */
+    if (collect.count > 0 && collect.count < PTC_REDEMPTION_HISTORY_MAX_RECORDS &&
+        !collect.has_empty_line && storage->vtable->append_line &&
+        has_meta && file_ends_with_newline(storage, path, &meta)) {
+        ok = storage->vtable->append_line(storage, path, new_line);
+        goto done;
     }
 
     if (collect.count == PTC_REDEMPTION_HISTORY_MAX_RECORDS) {
-        memmove(records, records + 1, (PTC_REDEMPTION_HISTORY_MAX_RECORDS - 1u) * sizeof(records[0]));
-        collect.count = PTC_REDEMPTION_HISTORY_MAX_RECORDS - 1u;
+        records[collect.head] = *record;
+        collect.head = (collect.head + 1u) % PTC_REDEMPTION_HISTORY_MAX_RECORDS;
+    } else {
+        size_t slot = (collect.head + collect.count) % PTC_REDEMPTION_HISTORY_MAX_RECORDS;
+        records[slot] = *record;
+        ++collect.count;
     }
-    records[collect.count++] = *record;
 
-    for (index = 0; index < collect.count; ++index) {
-        if (!ptc_redemption_history_format_line(line, sizeof(line), &records[index])) goto done;
-        total_len += strlen(line) + 1u;
-    }
-    output = (char *)malloc(total_len + 1u);
+    out_cap = collect.count * 144u + 256u;
+    if (out_cap > PTC_REDEMPTION_HISTORY_FILE_SIZE) out_cap = PTC_REDEMPTION_HISTORY_FILE_SIZE;
+    output = (char *)malloc(out_cap);
     if (!output) goto done;
+    output[0] = '\0';
     for (index = 0; index < collect.count; ++index) {
-        size_t length;
-        if (!ptc_redemption_history_format_line(line, sizeof(line), &records[index])) goto done;
-        length = strlen(line);
-        if (used + length + 1u > total_len) goto done;
-        memcpy(output + used, line, length);
-        used += length;
-        output[used++] = '\n';
+        size_t slot = (collect.head + index) % PTC_REDEMPTION_HISTORY_MAX_RECORDS;
+        if (!ptc_redemption_history_format_line(line, sizeof(line), &records[slot]) ||
+            !append_history_line(&output, &out_cap, &out_used, PTC_REDEMPTION_HISTORY_FILE_SIZE, line)) {
+            goto done;
+        }
     }
-    output[used] = '\0';
-    ok = sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, output);
+    ok = storage->vtable->write_text_atomic(storage, path, output);
 done:
     free(output);
     free(records);
@@ -247,21 +324,28 @@ bool clear_redemption_history(PtcSysmodule *sysmodule)
 
 typedef struct {
     PtcActivityHistoryRecord *records;
+    size_t head;
     size_t count;
+    bool has_empty_line;
 } PtcActivityHistoryCollect;
 
 static bool collect_activity_line(const char *line, void *ctx)
 {
     PtcActivityHistoryCollect *collect = (PtcActivityHistoryCollect *)ctx;
     PtcActivityHistoryRecord parsed;
-    if (line[0] == '\0') return true;
+    if (line[0] == '\0') {
+        collect->has_empty_line = true;
+        return true;
+    }
     if (!ptc_activity_history_parse_line(line, &parsed)) return false;
     if (collect->count == PTC_ACTIVITY_HISTORY_MAX_RECORDS) {
-        memmove(collect->records, collect->records + 1,
-            (PTC_ACTIVITY_HISTORY_MAX_RECORDS - 1u) * sizeof(collect->records[0]));
-        collect->count = PTC_ACTIVITY_HISTORY_MAX_RECORDS - 1u;
+        collect->records[collect->head] = parsed;
+        collect->head = (collect->head + 1u) % PTC_ACTIVITY_HISTORY_MAX_RECORDS;
+    } else {
+        size_t slot = (collect->head + collect->count) % PTC_ACTIVITY_HISTORY_MAX_RECORDS;
+        collect->records[slot] = parsed;
+        ++collect->count;
     }
-    collect->records[collect->count++] = parsed;
     return true;
 }
 
@@ -269,76 +353,114 @@ bool save_activity_history(PtcSysmodule *sysmodule, const PtcActivityHistoryReco
 {
     char path[320];
     char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+    char new_line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+    PtcStorage *storage = sysmodule->storage;
+    PtcStorageMetadata meta = {0};
+    bool has_meta = false;
+    bool exists = false;
     PtcActivityHistoryRecord *records = NULL;
-    PtcActivityHistoryCollect collect;
+    PtcActivityHistoryCollect collect = {0};
     char *output = NULL;
-    size_t total_len = 0;
-    size_t used = 0;
+    size_t out_cap = 0;
+    size_t out_used = 0;
     size_t index;
     bool ok = false;
 
     join_path(path, sizeof(path), sysmodule->app_root, "activity/history.jsonl");
-    if (!ptc_activity_history_format_line(line, sizeof(line), record)) return false;
+    if (!ptc_activity_history_format_line(new_line, sizeof(new_line), record)) return false;
+
+    if (storage->vtable->metadata) {
+        if (!storage->vtable->metadata(storage, path, &meta)) return false;
+        has_meta = true;
+        if (meta.type == PTC_STORAGE_ENTRY_MISSING) {
+            exists = false;
+        } else if (meta.type == PTC_STORAGE_ENTRY_FILE) {
+            exists = true;
+        } else {
+            return false;
+        }
+    } else {
+        exists = storage->vtable->exists(storage, path);
+    }
+
+    if (!exists || (has_meta && meta.size_valid && meta.size == 0)) {
+        size_t len = strlen(new_line);
+        if (len + 2u > sizeof(line)) return false;
+        memcpy(line, new_line, len);
+        line[len] = '\n';
+        line[len + 1u] = '\0';
+        return storage->vtable->write_text_atomic(storage, path, line);
+    }
+
     records = (PtcActivityHistoryRecord *)calloc(PTC_ACTIVITY_HISTORY_MAX_RECORDS, sizeof(*records));
     if (!records) return false;
     collect.records = records;
-    collect.count = 0;
 
-    if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
-        if (sysmodule->storage->vtable->read_lines) {
-            if (!sysmodule->storage->vtable->read_lines(
-                    sysmodule->storage, path, line, sizeof(line), collect_activity_line, &collect)) {
-                goto done;
-            }
-        } else {
-            char *existing = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
-            char *cursor;
-            bool parsed_ok = true;
-            if (!existing) goto done;
-            if (!sysmodule->storage->vtable->read_text(
-                    sysmodule->storage, path, existing, PTC_ACTIVITY_HISTORY_FILE_SIZE)) {
-                free(existing);
-                goto done;
-            }
-            cursor = existing;
-            while (*cursor) {
-                char *newline = strchr(cursor, '\n');
-                size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
-                if (length == 0) { cursor = newline ? newline + 1 : cursor + length; continue; }
-                if (length >= PTC_ACTIVITY_HISTORY_LINE_SIZE) { parsed_ok = false; break; }
-                if (newline) *newline = '\0';
-                if (!collect_activity_line(cursor, &collect)) { parsed_ok = false; break; }
-                if (!newline) break;
-                cursor = newline + 1;
-            }
-            free(existing);
-            if (!parsed_ok) goto done;
+    if (storage->vtable->read_lines) {
+        if (!storage->vtable->read_lines(
+                storage, path, line, sizeof(line), collect_activity_line, &collect)) {
+            goto done;
         }
+    } else {
+        char *existing = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+        char *cursor;
+        bool parsed_ok = true;
+        if (!existing) goto done;
+        if (!storage->vtable->read_text(
+                storage, path, existing, PTC_ACTIVITY_HISTORY_FILE_SIZE)) {
+            free(existing);
+            goto done;
+        }
+        cursor = existing;
+        while (*cursor) {
+            char *newline = strchr(cursor, '\n');
+            size_t length = newline ? (size_t)(newline - cursor) : strlen(cursor);
+            if (length == 0) {
+                collect.has_empty_line = true;
+                cursor = newline ? newline + 1 : cursor + length;
+                continue;
+            }
+            if (length >= PTC_ACTIVITY_HISTORY_LINE_SIZE) { parsed_ok = false; break; }
+            if (newline) *newline = '\0';
+            if (!collect_activity_line(cursor, &collect)) { parsed_ok = false; break; }
+            if (!newline) break;
+            cursor = newline + 1;
+        }
+        free(existing);
+        if (!parsed_ok) goto done;
+    }
+
+    /* Fast path: when below the retention cap and the file is clean with a trailing
+       newline, append only the new line instead of rewriting the entire file. */
+    if (collect.count > 0 && collect.count < PTC_ACTIVITY_HISTORY_MAX_RECORDS &&
+        !collect.has_empty_line && storage->vtable->append_line &&
+        has_meta && file_ends_with_newline(storage, path, &meta)) {
+        ok = storage->vtable->append_line(storage, path, new_line);
+        goto done;
     }
 
     if (collect.count == PTC_ACTIVITY_HISTORY_MAX_RECORDS) {
-        memmove(records, records + 1, (PTC_ACTIVITY_HISTORY_MAX_RECORDS - 1u) * sizeof(records[0]));
-        collect.count = PTC_ACTIVITY_HISTORY_MAX_RECORDS - 1u;
+        records[collect.head] = *record;
+        collect.head = (collect.head + 1u) % PTC_ACTIVITY_HISTORY_MAX_RECORDS;
+    } else {
+        size_t slot = (collect.head + collect.count) % PTC_ACTIVITY_HISTORY_MAX_RECORDS;
+        records[slot] = *record;
+        ++collect.count;
     }
-    records[collect.count++] = *record;
 
-    for (index = 0; index < collect.count; ++index) {
-        if (!ptc_activity_history_format_line(line, sizeof(line), &records[index])) goto done;
-        total_len += strlen(line) + 1u;
-    }
-    output = (char *)malloc(total_len + 1u);
+    out_cap = collect.count * 144u + 256u;
+    if (out_cap > PTC_ACTIVITY_HISTORY_FILE_SIZE) out_cap = PTC_ACTIVITY_HISTORY_FILE_SIZE;
+    output = (char *)malloc(out_cap);
     if (!output) goto done;
+    output[0] = '\0';
     for (index = 0; index < collect.count; ++index) {
-        size_t length;
-        if (!ptc_activity_history_format_line(line, sizeof(line), &records[index])) goto done;
-        length = strlen(line);
-        if (used + length + 1u > total_len) goto done;
-        memcpy(output + used, line, length);
-        used += length;
-        output[used++] = '\n';
+        size_t slot = (collect.head + index) % PTC_ACTIVITY_HISTORY_MAX_RECORDS;
+        if (!ptc_activity_history_format_line(line, sizeof(line), &records[slot]) ||
+            !append_history_line(&output, &out_cap, &out_used, PTC_ACTIVITY_HISTORY_FILE_SIZE, line)) {
+            goto done;
+        }
     }
-    output[used] = '\0';
-    ok = sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, output);
+    ok = storage->vtable->write_text_atomic(storage, path, output);
 done:
     free(output);
     free(records);

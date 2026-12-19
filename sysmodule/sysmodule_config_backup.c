@@ -7,11 +7,21 @@
 
 static bool copy_file(PtcStorage *s, const char *from, const char *to, const char *relative, bool exists)
 {
-    char source[512], target[512], text[PTC_CONFIG_BACKUP_FILE_SIZE];
+    char source[512], target[512];
+    char *text;
+    bool ok;
     snprintf(source, sizeof(source), "%s/%s", from, relative);
     snprintf(target, sizeof(target), "%s/%s", to, relative);
     if (!exists) return !s->vtable->exists(s, target) || s->vtable->remove_path(s, target);
-    return s->vtable->read_text(s, source, text, sizeof(text)) && s->vtable->write_text_atomic(s, target, text);
+    if (s->vtable->copy_file_atomic) {
+        return s->vtable->copy_file_atomic(s, source, target);
+    }
+    text = (char *)calloc(PTC_CONFIG_BACKUP_FILE_SIZE, 1);
+    if (!text) return false;
+    ok = s->vtable->read_text(s, source, text, PTC_CONFIG_BACKUP_FILE_SIZE) &&
+        s->vtable->write_text_atomic(s, target, text);
+    free(text);
+    return ok;
 }
 
 bool config_backup_rollback_files(PtcSysmodule *sysmodule)
@@ -35,8 +45,9 @@ static bool calendar_files(PtcSysmodule *sysmodule, const char *stage, const cJS
 {
     const cJSON *files = cJSON_GetObjectItemCaseSensitive(manifest, "files");
     cJSON *added = cJSON_CreateArray();
-    char path[512], text[PTC_CONFIG_BACKUP_FILE_SIZE], hash[65];
-    bool ok = added != NULL;
+    char path[512], hash[65];
+    char *text = (char *)calloc(PTC_CONFIG_BACKUP_FILE_SIZE, 1);
+    bool ok = added != NULL && text != NULL;
     /* Journal new content-addressed files before publishing any of them. Existing
        files are never overwritten, so rollback can safely remove only additions. */
     for (const cJSON *f = ok ? files->child : NULL; ok && f; f = f->next) {
@@ -44,7 +55,7 @@ static bool calendar_files(PtcSysmodule *sysmodule, const char *stage, const cJS
         if (strncmp(relative, "calendars/library/", 18)) continue;
         snprintf(path, sizeof(path), "%s/%s", sysmodule->app_root, relative);
         if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
-            ok = sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, sizeof(text));
+            ok = sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, PTC_CONFIG_BACKUP_FILE_SIZE);
             if (ok) {
                 ptc_calendar_sha256_hex(text, strlen(text), hash);
                 ok = !strcmp(hash, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "sha256")));
@@ -60,6 +71,7 @@ static bool calendar_files(PtcSysmodule *sysmodule, const char *stage, const cJS
             ok = copy_file(sysmodule->storage, stage, sysmodule->app_root, relative,
                 cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "exists")));
     }
+    free(text);
     cJSON_Delete(added); return ok;
 }
 

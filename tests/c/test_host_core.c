@@ -42,6 +42,7 @@
 #include "../../platform/switch/play_timer_settings_layout.h"
 #include "../../platform/switch/usage_stats_adapter.h"
 #include "../../sysmodule/sysmodule_core.h"
+bool save_activity_history(PtcSysmodule *sysmodule, const PtcActivityHistoryRecord *record);
 
 static int failures;
 int ptc_test_control_safety(void);
@@ -2342,6 +2343,69 @@ static void test_activity_history_retention_and_clear_rollback(void)
     mem.fail_write_path_contains = NULL;
     check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
         strcmp(history, before) == 0, "unconfirmed activity clear restores every row");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/activity/history.clear-backup.tmp"),
+        "activity clear rollback removes temporary backup file");
+
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/activity-clear-read-fail.json",
+        "{\"version\":1,\"request_id\":\"activity-clear-read-fail\",\"type\":\"clear_activity_history\","
+        "\"created_at\":3,\"payload\":{}}"), "queue activity clear with source read failure");
+    mem.fail_read_path_contains = "activity/history.jsonl";
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "read-failed activity clear is processed");
+    mem.fail_read_path_contains = NULL;
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        strcmp(history, before) == 0, "read-failed activity clear preserves every row");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/activity/history.clear-backup.tmp"),
+        "read-failed activity clear leaves no temporary backup file");
+
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/activity-clear-ok.json",
+        "{\"version\":1,\"request_id\":\"activity-clear-ok\",\"type\":\"clear_activity_history\","
+        "\"created_at\":4,\"payload\":{}}"), "queue successful activity clear");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "successful activity clear is processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        history[0] == '\0', "successful activity clear empties history file");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/activity/history.clear-backup.tmp"),
+        "successful activity clear removes temporary backup file");
+
+    /* Fast-path append below the cap must use append_line and keep metadata.size accurate. */
+    {
+        PtcStorageMetadata meta = {0};
+        record.occurred_at = 2000;
+        check_true(ptc_activity_history_format_line(line, sizeof(line), &record), "format seed activity row");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/activity/history.jsonl", ""),
+            "reset activity file before append fast path");
+        check_true(save_activity_history(&sysmodule, &record), "first row writes empty file");
+        record.occurred_at = 2001;
+        mem.fail_appends = true;
+        check_true(!save_activity_history(&sysmodule, &record),
+            "below-cap save uses append_line fast path");
+        mem.fail_appends = false;
+        check_true(save_activity_history(&sysmodule, &record),
+            "below-cap save succeeds via append_line fast path");
+        check_true(mem.storage.vtable->metadata(&mem.storage, "app/activity/history.jsonl", &meta) &&
+            meta.size_valid && mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+            meta.size == (uint64_t)strlen(history) && count_lines(history) == 2,
+            "append fast path updates metadata size and keeps both lines");
+
+        /* Missing trailing newline must fall back to atomic rewrite instead of joining lines. */
+        record.occurred_at = 2002;
+        check_true(ptc_activity_history_format_line(line, sizeof(line), &record), "format no-eol row");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/activity/history.jsonl", line),
+            "seed row without trailing newline");
+        record.occurred_at = 2003;
+        check_true(save_activity_history(&sysmodule, &record),
+            "row without trailing newline rewrites cleanly");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+            count_lines(history) == 2 && strstr(history, "\"occurred_at\":2002") &&
+            strstr(history, "\"occurred_at\":2003"),
+            "no-eol rewrite separates both JSONL records");
+
+        /* Corrupt existing line must still be rejected. */
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/activity/history.jsonl",
+            "{\"version\":99}\n"), "seed corrupt activity row");
+        record.occurred_at = 2004;
+        check_true(!save_activity_history(&sysmodule, &record),
+            "corrupt activity history is still rejected");
+    }
     free(history);
     free(before);
 }
@@ -2382,8 +2446,10 @@ static void test_control_enforcement_activity_records(void)
         PtcPctlStub pctl;
         PtcFakeTime fake_time;
         PtcSysmodule sysmodule;
-        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
-        char first_pass[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        char *history = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+        char *first_pass = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+        check_true(history && first_pass, "allocate enforcement activity buffers");
+        if (!history || !first_pass) { free(history); free(first_pass); return; }
         seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
         pctl.status.remaining_available = true;
         pctl.status.remaining_minutes = 0;
@@ -2391,32 +2457,36 @@ static void test_control_enforcement_activity_records(void)
         pctl.status.remaining_ns = 0;
         pctl.played_minutes_today = 60;
         check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "daily limit exhaustion enforce succeeds");
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strstr(history, "\"action\":\"daily_limit_reached\""),
             "daily limit exhaustion writes activity record");
-        snprintf(first_pass, sizeof(first_pass), "%s", history);
+        snprintf(first_pass, PTC_ACTIVITY_HISTORY_FILE_SIZE, "%s", history);
         (void)ptc_sysmodule_enforce_tick(&sysmodule);
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strcmp(history, first_pass) == 0,
             "repeated ticks in exhausted state do not duplicate daily_limit_reached");
         check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/unl.json",
             "{\"version\":1,\"request_id\":\"unl\",\"type\":\"disable_today_limit\",\"created_at\":2,\"payload\":{}}"),
             "queue disable_today_limit");
         check_int(ptc_sysmodule_process_all(&sysmodule), 1, "disable_today_limit succeeds");
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strstr(history, "\"action\":\"today_unlimited\""),
             "disable_today_limit records today_unlimited");
         (void)ptc_sysmodule_enforce_tick(&sysmodule);
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strstr(history, "\"action\":\"daily_limit_cleared\""),
             "lifting exhausted limit records daily_limit_cleared");
+        free(history);
+        free(first_pass);
     }
     {
         PtcMemStorage mem;
         PtcPctlStub pctl;
         PtcFakeTime fake_time;
         PtcSysmodule sysmodule;
-        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
+        char *history = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+        check_true(history != NULL, "allocate disable flag activity buffer");
+        if (!history) return;
         seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
         check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/compatibility.json",
             "{\"version\":1,\"status\":\"verified\",\"release_id\":\"playwise-" PLAYWISE_VERSION "+test\","
@@ -2429,22 +2499,22 @@ static void test_control_enforcement_activity_records(void)
         check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/flags/disable.flag", "manual\n"),
             "create external disable.flag");
         (void)ptc_sysmodule_scheduler_tick(&sysmodule, false);
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strstr(history, "\"action\":\"emergency_disabled\""),
             "external disable.flag records emergency_disabled");
         check_true(mem.storage.vtable->remove_path(&mem.storage, "app/flags/disable.flag"),
             "remove external disable.flag");
         (void)ptc_sysmodule_scheduler_tick(&sysmodule, false);
-        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, sizeof(history)) &&
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
             strstr(history, "\"action\":\"control_resumed\""),
             "removing external disable.flag records control_resumed");
+        free(history);
     }
     {
         PtcMemStorage mem;
         PtcPctlStub pctl;
         PtcFakeTime fake_time;
         PtcSysmodule sysmodule;
-        char history[PTC_ACTIVITY_HISTORY_FILE_SIZE];
         seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 60, 0, true);
         pctl.status.remaining_available = true;
         pctl.status.remaining_minutes = 0;
@@ -2456,7 +2526,6 @@ static void test_control_enforcement_activity_records(void)
         mem.fail_write_path_contains_once = NULL;
         check_true(!mem.storage.vtable->exists(&mem.storage, "app/flags/disable.flag"),
             "best-effort auto activity failure never triggers disable.flag");
-        (void)history;
     }
 }
 
@@ -3287,6 +3356,8 @@ static void test_redemption_history_transaction_and_clear(void)
     check_true(mem.storage.vtable->read_text(
             &mem.storage, "app/ledger/redemption-history.jsonl", text, sizeof(text)) && text[0] == '\0',
         "history clear empties the audit file");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/ledger/redemption-history.clear-backup.tmp"),
+        "history clear removes temporary backup file");
     check_true(mem.storage.vtable->read_text(
             &mem.storage, "app/ledger/used_nonces.jsonl", text, sizeof(text)) &&
         strcmp(text, ledger_before) == 0, "history clear preserves the nonce ledger");
@@ -3304,6 +3375,8 @@ static void test_redemption_history_transaction_and_clear(void)
     check_true(mem.storage.vtable->read_text(
             &mem.storage, "app/ledger/redemption-history.jsonl", text, sizeof(text)) &&
         strcmp(text, history_before) == 0, "failed clear preserves all history rows");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/ledger/redemption-history.clear-backup.tmp"),
+        "failed history clear removes temporary backup file");
 
     check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
         "app/inbox/pending/clear-result-fail.json",
@@ -3315,6 +3388,8 @@ static void test_redemption_history_transaction_and_clear(void)
     check_true(mem.storage.vtable->read_text(
             &mem.storage, "app/ledger/redemption-history.jsonl", text, sizeof(text)) &&
         strcmp(text, history_before) == 0, "unconfirmed clear rolls history back");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/ledger/redemption-history.clear-backup.tmp"),
+        "unconfirmed clear removes temporary backup file");
 
     memset(&history_record, 0, sizeof(history_record));
     history_record.day_index = 2380;

@@ -227,6 +227,10 @@ static bool fs_metadata(PtcStorage *storage, const char *path, PtcStorageMetadat
         (S_ISDIR(info.st_mode) ? PTC_STORAGE_ENTRY_DIRECTORY : PTC_STORAGE_ENTRY_UNKNOWN);
     out->modified_unix_seconds = (int64_t)info.st_mtime;
     out->modified_time_valid = info.st_mtime > 0;
+    if (S_ISREG(info.st_mode) && info.st_size >= 0) {
+        out->size = (uint64_t)info.st_size;
+        out->size_valid = true;
+    }
     return true;
 }
 
