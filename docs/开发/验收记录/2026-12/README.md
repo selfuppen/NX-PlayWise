@@ -2,9 +2,9 @@
 
 [验收记录总索引](../README.md) · [开发文档入口](../../README.md) · [测试操作手册](../../测试操作手册.md)
 
-本目录归档 2026 年 12 月的发布门禁、自动化回归与真机验收记录（共 23 份）。归档保留原候选与适用边界，不直接作为后续候选资格依据。
+本目录归档 2026 年 12 月的发布门禁、自动化回归与真机验收记录（共 24 份）。归档保留原候选与适用边界，不直接作为后续候选资格依据。
 
-## 自动化与交互（23 份）
+## 自动化与交互（24 份）
 
 - [3.3.7发版前Eden回归与发布-20261201](自动化与交互/3.3.7发版前Eden回归与发布-20261201.md)：基于 clean 候选 `3bee3241`（`playwise-3.3.7+3bee3241583f.148f91ecf5ad3d66`，`source_dirty:false`）完成完整 `--release` 门禁、Eden `main` 17/17 与 `support` 7/7 回归、双次离线核验、5 进程健康退出、7 张实机模拟器截图抽查及 shared 清理，并发布注解标签与 GitHub Release `v3.3.7`；真机完整资格保持 `pending`。
 - [3.3.8-alpha页面体验Eden回归-20261201](自动化与交互/3.3.8-alpha页面体验Eden回归-20261201.md) 基于同一份 `3.3.8-alpha` Eden NRO 完成 `main` 17/17 和 `web` 5/5，两批均通过双次离线核验与 shared 清理。首轮采样超时的 partial 原件单独保留。
@@ -29,3 +29,4 @@
 - [3.5.2-beta.1历史记录扩展回归与发布-20261219](自动化与交互/3.5.2-beta.1历史记录扩展回归与发布-20261219.md) 记录冻结提交 `6983ced2` 的全量 `--release --clean --with-net-companion` 门禁、本机 Node 2/2、Eden `main-r2` 17/17 与 `support` 7/7（双次离线核验、清理及 4 张中文截图抽查，另留档首轮 `main` cubeb 启动崩溃 `partial`）、GitHub/Gitee Pre-release 附件校验及双端 `updates.json` 回检（`preview=v3.5.2-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
 - [3.5.3-beta.1大栈修复与历史快路径回归与发布-20261219](自动化与交互/3.5.3-beta.1大栈修复与历史快路径回归与发布-20261219.md) 记录冻结提交 `c5353f62` 的大栈消除与历史追加快路径修复、`--release --clean --with-net-companion` 门禁、本机 Node 2/2、Eden `main-r2` 17/17 与 `support` 7/7（双次离线核验、清理及 4 张截图抽查，另留档首轮 `main` cubeb 启动崩溃 `partial`）、GitHub/Gitee Pre-release 附件校验及双端 `updates.json` 回检（`preview=v3.5.3-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
 - [3.5.4-beta.1使用统计与时段分布回归与发布-20261219](自动化与交互/3.5.4-beta.1使用统计与时段分布回归与发布-20261219.md) 记录冻结提交 `317ba6b9` 的 24 小时游玩时段统计、NRO 使用统计双页签与 LAN 48 槽时段分布（含 `settings-usage-dark.png` 预览图与预览样本对齐修复）、`--release --clean --with-net-companion` 门禁、本机 Node 2/2、LAN 浏览器 6/6、Eden 4 套 27/27（双次离线核验、`removed` 清理及 4 张新增双页签截图抽查）、GitHub/Gitee Pre-release 附件校验及双端 `updates.json` 回检（`preview=v3.5.4-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
+- [4.0.0-beta.1标准包整合与在线更新v2回归与发布-20261222](自动化与交互/4.0.0-beta.1标准包整合与在线更新v2回归与发布-20261222.md) 记录冻结提交 `0619c366` 的局域网伴生模块整合（15 项资产 / 5 组件、在线更新 v2）、`--release --clean` 冷构建门禁（537.72s）、本机 Node 2/2、Eden `main-r2` 17/17 与 `support` 7/7（双次离线核验、`removed` 清理及 6 张中英文截图抽查，另留档首轮 `main` 内存预检不足 `precondition_not_met`）、GitHub/Gitee Pre-release 4 项公开附件匿名校验及双端 `updates.json` 回检（`preview=v4.0.0-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
