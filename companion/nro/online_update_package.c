@@ -96,8 +96,30 @@ static char *embedded_json(const cJSON *build)
     *out = '\0'; free(utf8); return ascii;
 }
 
+#define PTC_UPDATE_LAN_WEB_MAX_BYTES (512u * 1024u)
+
+static bool verify_lan_web(PtcOnlineUpdater *u, const char *relative, uint64_t size)
+{
+    char path[768];
+    unsigned char header[2];
+    if (!size || size > PTC_UPDATE_LAN_WEB_MAX_BYTES || !ptc_update_fs_path(&u->fs, relative, path, sizeof(path))) return false;
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    bool ok = fread(header, 1, sizeof(header), file) == sizeof(header) && header[0] == 0x1fu && header[1] == 0x8bu;
+    if (fclose(file)) ok = false;
+    return ok;
+}
+
 static bool verify_components(PtcOnlineUpdater *u, const char *prefix, const cJSON *build)
 {
+    static const struct { const char *path; unsigned kind; } components[] = {
+        {"atmosphere/contents/4200000000BD2300/exefs.nsp", 0},
+        {"switch/.overlays/playwise.ovl", 1},
+        {"switch/playwise/pctc.nro", 2},
+        {"atmosphere/contents/4200000000BD2301/exefs.nsp", 0},
+        {"switch/playwise/web/index.html.gz", 3},
+    };
+    const size_t component_count = sizeof(components) / sizeof(components[0]);
     char name[384], text[8192];
     snprintf(name, sizeof(name), "%sswitch/playwise/package-artifacts.json", prefix);
     if (!u->fs.io.read(&u->fs, name, text, sizeof(text))) return false;
@@ -105,20 +127,21 @@ static bool verify_components(PtcOnlineUpdater *u, const char *prefix, const cJS
     const cJSON *artifacts = cJSON_GetObjectItemCaseSensitive(root, "artifacts");
     const char *release = string(root, "release_id"), *expected_release = string(build, "release_id");
     bool ok = string(build, "playwise_version") && integer(root, "schema_version", 1) && release && expected_release && !strcmp(release, expected_release) &&
-        cJSON_IsObject(artifacts) && cJSON_GetArraySize(artifacts) == 3;
-    const int indices[] = {0, 2, 11};
+        cJSON_IsObject(artifacts) && cJSON_GetArraySize(artifacts) == (int)component_count;
     char *embedded = embedded_json(build);
-    for (size_t i = 0; ok && i < sizeof(indices) / sizeof(indices[0]); ++i) {
-        const char *path = ptc_update_files[indices[i]];
+    for (size_t i = 0; ok && i < component_count; ++i) {
+        const char *path = components[i].path;
+        unsigned kind = components[i].kind;
         const cJSON *entry = cJSON_GetObjectItemCaseSensitive(artifacts, path);
         const cJSON *size = cJSON_GetObjectItemCaseSensitive(entry, "size");
         const char *hash = string(entry, "sha256");
         uint64_t actual; char hex[65];
         snprintf(name, sizeof(name), "%s%s", prefix, path);
-        ok = ptc_update_hex(hash, 64) && cJSON_IsNumber(size) && size->valuedouble >= 0 &&
+        ok = ptc_update_hex(hash, 64) && cJSON_IsNumber(size) && size->valuedouble > 0 &&
             u->fs.io.hash(&u->fs, name, &actual, hex) && size->valuedouble == (double)actual && !strcmp(hash, hex);
-        if (ok && indices[i] != 0) ok = embedded && ptc_update_fs_contains(&u->fs, name, embedded) &&
-            nro_asset(u, name, string(build, "playwise_version"), indices[i] == 11);
+        if (ok && (kind == 1 || kind == 2)) ok = embedded && ptc_update_fs_contains(&u->fs, name, embedded) &&
+            nro_asset(u, name, string(build, "playwise_version"), kind == 2);
+        else if (ok && kind == 3) ok = verify_lan_web(u, name, actual);
     }
     free(embedded); cJSON_Delete(root); return ok;
 }
@@ -147,7 +170,7 @@ static bool verify_stage(PtcOnlineUpdater *u)
         profile && !strcmp(profile, "release") && integer(build, "schema_version", 1) &&
         integer(build, "protocol_version", PLAYWISE_PROTOCOL_VERSION) && integer(build, "recovery_version", PLAYWISE_RECOVERY_VERSION) &&
         integer(build, "pctl_layout_version", PLAYWISE_PCTL_LAYOUT_VERSION);
-    if (ok && !integer(build, "online_update_version", 1)) { u->error = 2; ok = false; }
+    if (ok && !integer(build, "online_update_version", 2)) { u->error = 2; ok = false; }
     if (ok) ok = verify_components(u, prefix, build);
     if (ok) {
         strcpy(u->journal.target_release_id, release); strcpy(u->journal.target_version, version);

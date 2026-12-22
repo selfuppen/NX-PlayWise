@@ -28,6 +28,8 @@ RELEASE_COMPONENTS = (
     "atmosphere/contents/4200000000BD2300/exefs.nsp",
     "switch/playwise/pctc.nro",
     "switch/.overlays/playwise.ovl",
+    "atmosphere/contents/4200000000BD2301/exefs.nsp",
+    "switch/playwise/web/index.html.gz",
 )
 MODEL_ALIASES = {"oled": "mariko-oled", "nintendo switch oled": "mariko-oled"}
 

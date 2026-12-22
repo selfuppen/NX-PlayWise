@@ -204,6 +204,22 @@ static void pending_reopen(const char *root)
     assert(reopened.journal.source_pid == 9); /* Prior terminal journal must not replace a newer unknown receipt. */
     for (int i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) assert(reopened.journal.files[i].after_size == (uint64_t)i &&
         !strcmp(reopened.journal.files[i].after_sha256, u.journal.files[i].after_sha256));
+    {
+        /* Legacy v1 (13-asset) pending-backup.json stays readable. */
+        char text[8192];
+        assert(u.fs.io.read(&u.fs, "switch/playwise/updates/pending-backup.json", text, sizeof(text)));
+        cJSON *o = ptc_update_parse_json(text);
+        cJSON *files = cJSON_GetObjectItemCaseSensitive(o, "target_files");
+        assert(o && files && cJSON_ReplaceItemInObjectCaseSensitive(o, "version", cJSON_CreateNumber(1)));
+        while (cJSON_GetArraySize(files) > PTC_UPDATE_LEGACY_FILE_COUNT)
+            cJSON_DeleteItemFromArray(files, cJSON_GetArraySize(files) - 1);
+        char *legacy = cJSON_PrintUnformatted(o);
+        assert(legacy && u.fs.io.write(&u.fs, "switch/playwise/updates/pending-backup.json", legacy));
+        free(legacy); cJSON_Delete(o);
+        ptc_online_update_init_at(&reopened, &storage, root);
+        assert(reopened.status == PTC_UPDATE_BACKUP_PENDING && reopened.journal.legacy_files);
+        assert(ptc_update_journal_file_count(&reopened.journal) == PTC_UPDATE_LEGACY_FILE_COUNT);
+    }
 }
 
 static void published_calendars(const char *root)

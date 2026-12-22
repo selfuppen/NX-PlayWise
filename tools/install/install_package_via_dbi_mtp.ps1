@@ -26,6 +26,7 @@ $ErrorActionPreference = "Stop"
 
 $appPath = "switch\playwise"
 $contentPath = "atmosphere\contents\4200000000BD2300"
+$netContentPath = "atmosphere\contents\4200000000BD2301"
 $requiredDefaults = @("config.json", "auth.json", "rules.json", "state.json", "compatibility.json", "setup.json")
 $copyFlags = 0x414 # FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOERRORUI
 
@@ -95,19 +96,24 @@ function Assert-StandardPackage {
             throw "Invalid package: $appPath\$defaultFile would overwrite runtime data."
         }
     }
-    foreach ($forbiddenFile in @("credentials.json", "capabilities.json")) {
+    foreach ($forbiddenFile in @("credentials.json", "capabilities.json", "remote.json")) {
         if (Test-Path -LiteralPath (Join-Path $appRoot $forbiddenFile)) {
             throw "Invalid package: $appPath\$forbiddenFile must not be installed."
         }
+    }
+    if (Test-Path -LiteralPath (Join-Path $PackageRoot "$netContentPath\flags\boot2.flag")) {
+        throw "Invalid package: standard package must not contain $netContentPath\flags\boot2.flag."
     }
 
     $requiredFiles = @(
         "$appPath\build.json",
         "$appPath\package-artifacts.json",
         "$appPath\pctc.nro",
+        "$appPath\web\index.html.gz",
         "switch\.overlays\playwise.ovl",
         "$contentPath\exefs.nsp",
-        "$contentPath\flags\boot2.flag"
+        "$contentPath\flags\boot2.flag",
+        "$netContentPath\exefs.nsp"
     )
     foreach ($relativePath in $requiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot $relativePath) -PathType Leaf)) {
@@ -115,7 +121,7 @@ function Assert-StandardPackage {
         }
     }
 
-    $allowedFiles = @("switch\.overlays\playwise.ovl")
+    $allowedFiles = @("switch\.overlays\playwise.ovl", "$netContentPath\exefs.nsp")
     foreach ($file in (Get-ChildItem -LiteralPath $PackageRoot -File -Recurse -Force)) {
         $relativePath = $file.FullName.Substring($PackageRoot.Length).TrimStart('\')
         $allowed = $relativePath.StartsWith("$appPath\", [System.StringComparison]::OrdinalIgnoreCase) -or
@@ -143,12 +149,14 @@ function Assert-StandardPackage {
     $expectedArtifacts = @(
         "switch/playwise/pctc.nro",
         "switch/.overlays/playwise.ovl",
-        "atmosphere/contents/4200000000BD2300/exefs.nsp"
+        "atmosphere/contents/4200000000BD2300/exefs.nsp",
+        "atmosphere/contents/4200000000BD2301/exefs.nsp",
+        "switch/playwise/web/index.html.gz"
     )
     $actualArtifacts = @($artifactManifest.artifacts.PSObject.Properties | ForEach-Object { $_.Name })
     if ($actualArtifacts.Count -ne $expectedArtifacts.Count -or
         @($expectedArtifacts | Where-Object { $actualArtifacts -notcontains $_ }).Count -ne 0) {
-        throw "Invalid package: package-artifacts.json must list exactly the three release components."
+        throw "Invalid package: package-artifacts.json must list exactly the five release components."
     }
     foreach ($property in $artifactManifest.artifacts.PSObject.Properties) {
         $relativePath = $property.Name.Replace('/', '\')

@@ -39,7 +39,7 @@ See the [minimum HOS and Atmosphère version dependency analysis (Chinese)](../�
 > [!TIP]
 > Make sure to boot into a system running **Atmosphère** (we recommend disabling the boot-time OS selection menu so the console boots into Atmosphère emuMMC by default). Whenever you boot into pure official firmware (Stock / OFW), PlayWise's background service, automatic rules, 8-digit offline code redemption, and in-game overlay will not run; see [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq).
 
-The standard installation package does not place PINs, encryption keys, or operating rules in the root `switch/playwise/` directory. Existing installations should follow the [Upgrades](#upgrades) section to preserve user data; do not use full-clean options during standard upgrades. If you need the experimental [LAN Remote Control (Experimental)](#lan-remote-control-experimental) feature, also download the matching `playwise-net-addon-<version>.zip` and merge it into your SD root (disabled by default; all local and offline features work without it).
+The standard installation package does not place PINs, encryption keys, or operating rules in the root `switch/playwise/` directory. Existing installations should follow the [Upgrades](#upgrades) section to preserve user data; do not use full-clean options during standard upgrades. The experimental [LAN Remote Control (Experimental)](#lan-remote-control-experimental) companion module and web bundle are now included inside the standard package (no `boot2.flag`, off by default; no separate add-on download needed).
 
 ### Qualification Status
 
@@ -49,7 +49,7 @@ The reference test environment is **Nintendo Switch OLED, HOS 22.5.0, and Atmosp
 
 The wizard has three steps. Check or save issues appear inline without blocking navigation; playtime management activates once you choose **Enable & enter parent area** in step three. Saved progress resumes if you exit partway through.
 
-On the right side of step two, both **Play restriction reminders** and **LAN remote control (Experimental)** are **off by default**. Play restriction reminders lets you optionally enable automatic restriction notices (tap or press `A` to open and `B` to return; see [Hint previews and setup](#hint-previews-and-setup)). LAN remote control displays a prominent experimental stability and performance risk warning and requires the optional `playwise-net-addon-<version>.zip` to be installed and enabled (see [LAN Remote Control (Experimental)](#lan-remote-control-experimental)).
+On the right side of step two, both **Play restriction reminders** and **LAN remote control (Experimental)** are **off by default**. Play restriction reminders lets you optionally enable automatic restriction notices (tap or press `A` to open and `B` to return; see [Hint previews and setup](#hint-previews-and-setup)). LAN remote control displays a prominent experimental stability and performance risk warning; its required files are bundled inside the standard package and stay inactive until enabled on its management screen (see [LAN Remote Control (Experimental)](#lan-remote-control-experimental)).
 
 After core setup—or when an update adds new options—**Review setup options** walks through language, theme, shortcut, play restriction reminders, eye rest, bedtime, and LAN remote control (experimental). For each item you can configure it, keep current settings, press `B` to skip it, or press `X` to skip the rest (touch works too). Confirmed or skipped items will not prompt again; to keep LAN remote control off, simply choose **Keep current settings and continue** or skip it. You can adjust any setting later in Parent Zone.
 
@@ -627,13 +627,13 @@ Refer to the buttons and prompts shown in your installed version. If both the ov
 ## LAN Remote Control (Experimental)
 
 > [!WARNING]
-> **Experimental risk warning (off by default)**: LAN Remote Control runs an extra resident network sysmodule (Title ID `4200000000BD2301`) that listens for HTTP connections on your Switch. Because this feature is **experimental**, enabling it may affect console stability, available memory headroom, or battery life. It is **off by default** on fresh installs and updates—if you only use on-device schedules and offline grant codes, you do not need to install the add-on or enable this feature.
+> **Experimental risk warning (off by default)**: LAN Remote Control runs an extra resident network sysmodule (Title ID `4200000000BD2301`) that listens for HTTP connections on your Switch. Because this feature is **experimental**, enabling it may affect console stability, available memory headroom, or battery life. It is **off by default** on fresh installs and updates—if you only use on-device schedules and offline grant codes, keep this feature disabled.
 
-### 1. Install the Optional Add-on
+### 1. Included in the Standard Package
 
-1. Download `playwise-net-addon-<version>.zip` matching your installed PlayWise version (do not mix files across builds).
-2. Merge its `atmosphere` and `switch` folders into your SD card root, adding `atmosphere/contents/4200000000BD2301/exefs.nsp`, `switch/playwise/web/index.html.gz`, and `switch/playwise/net-addon-manifest.json`.
-3. The add-on does not include `boot2.flag` and stays inactive after extraction; before these files are installed, Switch shows Installation as **Files missing**.
+1. Installing or extracting `playwise-<version>.zip` already places `atmosphere/contents/4200000000BD2301/exefs.nsp` and `switch/playwise/web/index.html.gz` on your SD card—no separate add-on download or `net-addon-manifest.json` is needed.
+2. When upgrading from `3.5.5` or earlier (`online_update_version: 1`), extract the standard package manually once. Later versions update the LAN companion module and web bundle together via in-app online updates while preserving your enabled flag and `remote.json`.
+3. The standard package omits `4200000000BD2301/flags/boot2.flag`, so the module stays inactive until enabled. If required files are missing, Switch shows Installation as **Files missing**.
 
 ### 2. Enable and Configure on Switch
 
@@ -670,7 +670,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 ### 4. Disabling or Removing
 
 - **Disable**: Toggle **LAN access** off in **Security & Preferences → LAN control**. PlayWise disables `remote.json` and removes `boot2.flag`; reboot Switch normally to stop the currently running sysmodule immediately.
-- **Uninstall**: Power off Switch completely, remove the SD card, and delete `atmosphere/contents/4200000000BD2301/`, `switch/playwise/web/`, `switch/playwise/net-addon-manifest.json`, and (if no longer needed) `switch/playwise/remote.json`.
+- **Uninstall**: Power off Switch completely, remove the SD card, and delete `atmosphere/contents/4200000000BD2301/`, `switch/playwise/web/`, and (if no longer needed) `switch/playwise/remote.json` (plus any legacy `switch/playwise/net-addon-manifest.json` if present).
 
 ## Security & Preferences
 
@@ -830,7 +830,7 @@ Do not use `-Clean`, `-Full`, or `-CleanAll` flags during standard upgrades. FTP
 - **Set daily limit shows "Limit Reached" and 0 min remaining, but games still launch**: Verify that Nintendo official Parental Controls is enabled and not temporarily unlocked. Next, sync your Switch clock online using DBI (**Tools → NTP Time Sync**) or [QuickNTP](https://github.com/ppkantorski/QuickNTP), refresh PlayWise status, and retest with a non-critical game (see [Issue #1](https://github.com/selfuppen/NX-PlayWise/issues/1)). If games still launch, proceed to the next item and export diagnostics under **Support & Recovery**.
 - **Official countdown or time restrictions not functioning**: Temporarily pause PlayWise, check whether Nintendo official Parental Controls is enabled, and re-verify on a non-critical game. PlayWise relies on native Parental Controls for timing and enforcement.
 - **Parent webpage cannot save configuration**: Open the standalone file in a standard mobile system browser; if the browser restricts local storage, re-import next time. For QR code pairing and desktop installation, use a trusted HTTPS site.
-- **LAN Remote Control shows "Files missing", "Waiting for service", or cannot connect**: Confirm you extracted the matching `playwise-net-addon-<version>.zip` to the SD root, toggled **LAN access** on, and **rebooted the Switch normally** after first enabling it. Verify that your phone/PC and Switch are on the same Wi-Fi network without router AP isolation (switching among the 4 preset ports and rescanning can also resolve port conflicts). Browser PIN sign-in requires a PIN of at least 4 digits and rejects the default `110`. To stop the feature completely, turn **LAN access** off under **Security & Preferences → LAN control** and reboot.
+- **LAN Remote Control shows "Files missing", "Waiting for service", or cannot connect**: The LAN companion module and web bundle are now included inside the standard PlayWise package (if updating from `3.5.5` or earlier, manually extract the latest standard package once). Confirm you toggled **LAN access** on and **rebooted the Switch normally** after first enabling it or after a LAN binary update. Verify that your phone/PC and Switch are on the same Wi-Fi network without router AP isolation (switching among the 4 preset ports and rescanning can also resolve port conflicts). Browser PIN sign-in requires a PIN of at least 4 digits and rejects the default `110`. To stop the feature completely, turn **LAN access** off under **Security & Preferences → LAN control** and reboot.
 
 ## Documentation & Screenshot Maintenance
 

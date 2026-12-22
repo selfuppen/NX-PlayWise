@@ -249,18 +249,71 @@ int main(void)
     assert(ptc_update_journal_load(&ops, &reopened)); assert(!strcmp(reopened.phase, "files_installed"));
     assert(reopened.requires_reboot);
     assert(ptc_update_journal_overlay_changed(&reopened));
+    assert(ptc_update_journal_net_changed(&reopened));
     {
         PtcUpdateJournal unchanged = reopened;
         int ovl_idx = ptc_update_asset_index("switch/.overlays/playwise.ovl");
-        assert(ovl_idx >= 0);
+        int net_idx = ptc_update_asset_index("atmosphere/contents/4200000000BD2301/exefs.nsp");
+        assert(ovl_idx >= 0 && net_idx >= 0);
         strcpy(unchanged.files[ovl_idx].before_sha256, unchanged.files[ovl_idx].after_sha256);
         assert(!ptc_update_journal_overlay_changed(&unchanged));
         unchanged.files[ovl_idx].existed = false;
         assert(ptc_update_journal_overlay_changed(&unchanged));
+        strcpy(unchanged.files[net_idx].before_sha256, unchanged.files[net_idx].after_sha256);
+        assert(!ptc_update_journal_net_changed(&unchanged));
+        unchanged.files[net_idx].existed = false;
+        assert(ptc_update_journal_net_changed(&unchanged));
+        unchanged.legacy_files = true;
+        assert(!ptc_update_journal_net_changed(&unchanged));
     }
     assert(ptc_update_rollback(&ops, &reopened)); assert(ptc_update_files_match(&ops, &reopened, false)); untouched(f);
     char prior_text[PTC_UPDATE_JOURNAL_LIMIT];
     assert(read_file(f, "switch/playwise/updates/active.json", prior_text, sizeof(prior_text)));
+    {
+        /* Verify journal v1 (13 legacy assets) remains readable for recovery/history. */
+        cJSON *v1 = ptc_update_parse_json(prior_text);
+        cJSON *v1_files = cJSON_CreateArray();
+        assert(v1 && v1_files);
+        assert(cJSON_ReplaceItemInObjectCaseSensitive(v1, "version", cJSON_CreateNumber(1)));
+        assert(cJSON_ReplaceItemInObjectCaseSensitive(v1, "next_file", cJSON_CreateNumber(PTC_UPDATE_LEGACY_FILE_COUNT)));
+        for (int i = 0; i < PTC_UPDATE_LEGACY_FILE_COUNT; ++i) {
+            int cur_idx = ptc_update_asset_index(ptc_update_legacy_files[i]);
+            assert(cur_idx >= 0);
+            cJSON *entry = cJSON_Duplicate(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(v1, "files"), cur_idx), true);
+            assert(entry);
+            cJSON_AddItemToArray(v1_files, entry);
+        }
+        assert(cJSON_ReplaceItemInObjectCaseSensitive(v1, "files", v1_files));
+        char *v1_text = cJSON_PrintUnformatted(v1);
+        PtcUpdateJournal parsed_v1;
+        assert(v1_text && ptc_update_journal_parse(v1_text, &parsed_v1));
+        assert(parsed_v1.legacy_files && ptc_update_journal_file_count(&parsed_v1) == PTC_UPDATE_LEGACY_FILE_COUNT);
+        assert(!ptc_update_journal_net_changed(&parsed_v1));
+        free(v1_text); cJSON_Delete(v1);
+    }
+    {
+        /* First-time upgrade from a 13-asset install where LAN files do not exist yet. */
+        fixture(f, &j);
+        int net_idx = ptc_update_asset_index("atmosphere/contents/4200000000BD2301/exefs.nsp");
+        int web_idx = ptc_update_asset_index("switch/playwise/web/index.html.gz");
+        assert(net_idx >= 0 && web_idx >= 0);
+        assert(remove_file(f, ptc_update_files[net_idx]));
+        assert(remove_file(f, ptc_update_files[web_idx]));
+        assert(write_file(f, "atmosphere/contents/4200000000BD2301/flags/boot2.flag", ""));
+        assert(write_file(f, "switch/playwise/remote.json", "{\"lan_enabled\":true}"));
+        assert(ptc_update_prepare(&ops, &j));
+        assert(!j.files[net_idx].existed && !j.files[web_idx].existed);
+        assert(ptc_update_install(&ops, &j));
+        assert(ptc_update_journal_net_changed(&j));
+        assert(exists(f, ptc_update_files[net_idx]) && exists(f, ptc_update_files[web_idx]));
+        assert(exists(f, "atmosphere/contents/4200000000BD2301/flags/boot2.flag"));
+        assert(exists(f, "switch/playwise/remote.json"));
+        assert(ptc_update_rollback(&ops, &j));
+        assert(!exists(f, ptc_update_files[net_idx]) && !exists(f, ptc_update_files[web_idx]));
+        assert(exists(f, "atmosphere/contents/4200000000BD2301/flags/boot2.flag"));
+        assert(exists(f, "switch/playwise/remote.json"));
+        untouched(f);
+    }
     {
         cJSON *bad_reboot = ptc_update_parse_json(prior_text);
         assert(bad_reboot && cJSON_ReplaceItemInObjectCaseSensitive(bad_reboot, "requires_reboot", cJSON_CreateNumber(1)));

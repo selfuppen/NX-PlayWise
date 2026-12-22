@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from functools import partial
+import gzip
 import hashlib
 import json
 import math
@@ -29,6 +30,7 @@ from tools.build.playwise_version import read_playwise_version
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = Path("switch") / "playwise"
 CONTENT_DIR = Path("atmosphere") / "contents" / "4200000000BD2300"
+NET_CONTENT_DIR = Path("atmosphere") / "contents" / "4200000000BD2301"
 PYTHON = sys.executable
 PLAYWISE_VERSION = read_playwise_version(ROOT)
 PYTHON_TEST_DIRS = ("mvp", "frontend", "devkit")
@@ -285,11 +287,16 @@ def verify_playwise_package(*, timeout: float = DEFAULT_TIMEOUT) -> None:
         nro = root / "pctc.nro"
         overlay = root / "playwise.ovl"
         exefs = root / "exefs.nsp"
+        net_exefs = root / "net-exefs.nsp"
+        lan_web = root / "index.html.gz"
         font = root / "emoji.ttf"
         manifest = root / "release-manifest.json"
+        lan_web_bytes = gzip.compress(b"<html><title>PlayWise LAN</title></html>", mtime=0)
         nro.write_bytes(b"nro")
         overlay.write_bytes(b"ovl")
         exefs.write_bytes(b"nsp")
+        net_exefs.write_bytes(b"net-nsp")
+        lan_web.write_bytes(lan_web_bytes)
         font.write_bytes(b"emoji_font")
         manifest.write_text(json.dumps({"schema_version": 1, "playwise_version": PLAYWISE_VERSION, "commit": "a" * 40,
             "release_id": f"playwise-{PLAYWISE_VERSION}+aaaaaaaaaaaa", "profile": "release", "protocol_version": 1,
@@ -309,6 +316,10 @@ def verify_playwise_package(*, timeout: float = DEFAULT_TIMEOUT) -> None:
                 str(overlay),
                 "--sysmodule-exefs",
                 str(exefs),
+                "--net-exefs",
+                str(net_exefs),
+                "--lan-web",
+                str(lan_web),
                 "--manifest",
                 str(manifest),
                 "--emoji-font",
@@ -359,6 +370,8 @@ def verify_playwise_package(*, timeout: float = DEFAULT_TIMEOUT) -> None:
             "switch/playwise/pctc.nro": b"nro",
             "switch/.overlays/playwise.ovl": b"ovl",
             f"{CONTENT_DIR.as_posix()}/exefs.nsp": b"nsp",
+            f"{NET_CONTENT_DIR.as_posix()}/exefs.nsp": b"net-nsp",
+            "switch/playwise/web/index.html.gz": lan_web_bytes,
         }
         require(set(artifacts["artifacts"]) == set(expected_artifacts), "package artifact list must cover all runtime components")
         for artifact_name, artifact_data in expected_artifacts.items():
@@ -366,6 +379,8 @@ def verify_playwise_package(*, timeout: float = DEFAULT_TIMEOUT) -> None:
             require(entry["size"] == len(artifact_data) and entry["sha256"] == hashlib.sha256(artifact_data).hexdigest(),
                     f"package artifact digest mismatch: {artifact_name}")
         require((out / CONTENT_DIR / "flags" / "boot2.flag").exists(), "package must contain boot2.flag")
+        require(not (out / NET_CONTENT_DIR / "flags" / "boot2.flag").exists(), "package must not enable LAN companion boot2.flag")
+        require(not (package_app / "remote.json").exists(), "package must not seed remote.json")
         require((package_app / "handover").is_dir(), "package must materialize the hot reload handover directory")
         with zipfile.ZipFile(zip_path) as package:
             names = package.namelist()
@@ -420,6 +435,10 @@ def verify_playwise_package(*, timeout: float = DEFAULT_TIMEOUT) -> None:
                 "direct overlay must update emoji font")
         require((installed / CONTENT_DIR / "exefs.nsp").read_bytes() == b"nsp",
                 "direct overlay must replace the sysmodule binary")
+        require((installed / NET_CONTENT_DIR / "exefs.nsp").read_bytes() == b"net-nsp",
+                "direct overlay must install the LAN companion binary")
+        require((installed / APP_DIR / "web" / "index.html.gz").read_bytes() == lan_web_bytes,
+                "direct overlay must install the LAN web bundle")
         require((installed / "switch" / ".overlays" / "playwise.ovl").read_bytes() == b"ovl",
                 "direct overlay must replace the Overlay binary")
 

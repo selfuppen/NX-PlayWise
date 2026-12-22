@@ -71,8 +71,6 @@ def package_report(root: Path, argv: list[str], *skips: str) -> None:
     names = ["playwise"]
     if "--release" in argv:
         names += ["playwise-complete", "playwise-device-lab"]
-    if "--with-net-companion" in argv:
-        names.append("playwise-net-addon")
     for name in names:
         write(root / "build/packages" / f"{name}-1.2.3.zip", b"fixture Zip")
 
@@ -118,7 +116,7 @@ def test_risk_selection() -> None:
         assert visual["lan-browser"]["details"]["suites"] == ["smoke", "visual"] and "package" not in visual
         rules = preview("--path", "tools/ptc_frontend/lan/rules_preview.js")
         assert rules["lan-browser"]["details"]["suites"] == ["smoke", "rules", "visual", "c-host"]
-        assert "--with-net-companion" in rules["package"]["argv"]
+        assert "--with-net-companion" not in rules["package"]["argv"]
         assert "host-python" not in rules and "host-python" in rules["package"]["covers"]
         assert rules["eden-scenarios"]["status"] == "not_executed"
         c_host = preview("--path", "tests/frontend/lan/c_host.mjs")
@@ -128,7 +126,8 @@ def test_risk_selection() -> None:
         backend = preview("--path", "common/rules/rules.c")
         assert backend["lan-browser"]["details"]["suites"] == ["smoke", "rules", "c-host"]
         addon = preview("--path", "companion/nro/nro_lan_remote.c")
-        assert "--with-net-companion" in addon["package"]["argv"]
+        assert "lan-addon" in addon["package"]["covers"]
+        assert "--with-net-companion" not in addon["package"]["argv"]
         overlay = preview("--path", "companion/overlay/source/main.cpp")
         assert "device-overlay" in overlay["real-device"]["details"]["risks"]
         quick = preview("--profile", "quick", "--path", "net_companion/http_parser.c")
@@ -136,7 +135,8 @@ def test_risk_selection() -> None:
         assert not quick["lan-browser"]["argv"]
         feature = stages(make_plan(root, "feature", "lan", "--identity", "private-key-file"))
         assert feature["lan-browser"]["details"]["suites"] == list(verify.LAN_SUITES)
-        assert "--with-net-companion" in feature["package"]["argv"]
+        assert "lan-addon" in feature["package"]["covers"]
+        assert "--with-net-companion" not in feature["package"]["argv"]
         assert "private-key-file" not in json.dumps(feature) and "<provided>" in feature["package"]["argv"]
         release = preview("--profile", "release", "--path", "companion/nro/ro_support.c")
         assert release["package"]["argv"][-2:] == ["--release", "--clean"]
@@ -145,6 +145,7 @@ def test_risk_selection() -> None:
         clean = preview("--profile", "release")
         assert set(clean["lan-browser"]["details"]["suites"]) == set(verify.LAN_SUITES)
         assert "--with-net-companion" not in clean["package"]["argv"]
+        assert clean["lan-addon"]["status"] == "covered"
         assert "eden:input" in clean
         unknown = preview("--path", "future/component.config")
         assert unknown["real-device"]["status"] == "not_executed"

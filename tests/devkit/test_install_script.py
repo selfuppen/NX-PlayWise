@@ -51,6 +51,12 @@ def create_fake_package(root: Path) -> Path:
         (defaults / name).write_text('{"version":1}', encoding="utf-8")
     (app / "build.json").write_text('{"profile":"release"}', encoding="utf-8")
     (app / "pctc.nro").write_bytes(b"dummy_nro")
+    web = app / "web" / "index.html.gz"
+    web.parent.mkdir(parents=True, exist_ok=True)
+    web.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+    net_sysmodule = pkg / "atmosphere" / "contents" / "4200000000BD2301" / "exefs.nsp"
+    net_sysmodule.parent.mkdir(parents=True, exist_ok=True)
+    net_sysmodule.write_bytes(b"dummy_net_sysmodule")
     return pkg
 
 
@@ -62,6 +68,8 @@ def create_fake_mtp_package(root: Path) -> Path:
     )
     overlay = pkg / "switch" / ".overlays" / "playwise.ovl"
     sysmodule = pkg / "atmosphere" / "contents" / "4200000000BD2300" / "exefs.nsp"
+    net_sysmodule = pkg / "atmosphere" / "contents" / "4200000000BD2301" / "exefs.nsp"
+    lan_web = app / "web" / "index.html.gz"
     boot_flag = sysmodule.parent / "flags" / "boot2.flag"
     overlay.parent.mkdir(parents=True, exist_ok=True)
     boot_flag.parent.mkdir(parents=True, exist_ok=True)
@@ -74,6 +82,8 @@ def create_fake_mtp_package(root: Path) -> Path:
         ("switch/playwise/pctc.nro", app / "pctc.nro"),
         ("switch/.overlays/playwise.ovl", overlay),
         ("atmosphere/contents/4200000000BD2300/exefs.nsp", sysmodule),
+        ("atmosphere/contents/4200000000BD2301/exefs.nsp", net_sysmodule),
+        ("switch/playwise/web/index.html.gz", lan_web),
     ):
         content = path.read_bytes()
         artifacts[relative] = {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
@@ -118,6 +128,8 @@ def test_install_script_preview() -> None:
         require("Install mode:   Incremental update" in res_inc.stdout, "Incremental mode title missing")
         require("package assets (merge/replace)" in res_inc.stdout, "Incremental package merge text missing")
         require("credentials, PIN, rules and runtime data are preserved" in res_inc.stdout, "Incremental mode text missing")
+        require("atmosphere\\contents\\4200000000BD2301\\exefs.nsp" in res_inc.stdout, "Incremental copy must update BD2301 exefs.nsp only")
+        require(f"{destinations[0]}:\\atmosphere\\contents\\4200000000BD2301" not in res_inc.stdout, "Incremental mode must not remove BD2301 directory or boot2.flag")
 
         # 2. Clean mode preview
         cmd_clean = cmd_inc + ["-Clean"]
@@ -125,6 +137,7 @@ def test_install_script_preview() -> None:
         require(res_clean.returncode == 0, f"Clean preview failed: {res_clean.stderr}")
         require("Install mode:   Full clean install" in res_clean.stdout, "Clean mode title missing")
         require("switch\\playwise (full clean install)" in res_clean.stdout, "Clean mode summary missing")
+        require(f"{destinations[0]}:\\atmosphere\\contents\\4200000000BD2301" in res_clean.stdout, "Clean mode must remove BD2301 directory")
 
         # 3. Full mode preview
         cmd_full = cmd_inc + ["-Full"]
@@ -237,6 +250,7 @@ def test_ftp_install_preview() -> None:
         require("Package type:   standard" in res_default.stdout, "Default standard package type missing")
         require("[-] /switch/playwise" in res_default.stdout, "Standard app clean path missing")
         require("[-] /atmosphere/contents/4200000000BD2300" in res_default.stdout, "Standard sysmodule clean path missing")
+        require("[-] /atmosphere/contents/4200000000BD2301" in res_default.stdout, "Standard net sysmodule clean path missing")
         require("Dry-run preview only" in res_default.stdout, "Dry-run notice missing")
 
         # 2. Lab package preview

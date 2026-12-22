@@ -6,12 +6,20 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 import zipfile
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.build.package_net_addon import read_lan_web
 
 
 APP_DIR = Path("switch") / "playwise"
 DEFAULTS_DIR = APP_DIR / "defaults"
 ATMOSPHERE_CONTENT_DIR = Path("atmosphere") / "contents" / "4200000000BD2300"
+NET_CONTENT_DIR = Path("atmosphere") / "contents" / "4200000000BD2301"
+LAN_WEB_FILE = APP_DIR / "web" / "index.html.gz"
 PACKAGE_ARTIFACTS_FILE = APP_DIR / "package-artifacts.json"
 
 
@@ -63,7 +71,11 @@ def create_package(
     toolbox: Path | None,
     overlay: Path | None = None,
     emoji_font: Path | None = None,
+    net_exefs: Path | None = None,
+    lan_web: Path | None = None,
 ) -> None:
+    if (net_exefs is None) != (lan_web is None):
+        raise ValueError("--net-exefs and --lan-web must be provided together")
     if out.exists():
         shutil.rmtree(out)
     app = out / APP_DIR
@@ -226,11 +238,31 @@ def create_package(
         boot2.parent.mkdir(parents=True, exist_ok=True)
         boot2.write_text("", encoding="utf-8")
 
-    if nro is not None and overlay is not None and sysmodule_exefs is not None:
+    if net_exefs is not None and lan_web is not None:
+        net_data = net_exefs.read_bytes()
+        if not net_data:
+            raise ValueError(f"{net_exefs}: empty net companion NSP")
+        web_data = read_lan_web(lan_web, require_marker=True)
+        net_dst = out / NET_CONTENT_DIR / "exefs.nsp"
+        net_dst.parent.mkdir(parents=True, exist_ok=True)
+        net_dst.write_bytes(net_data)
+        web_dst = out / LAN_WEB_FILE
+        web_dst.parent.mkdir(parents=True, exist_ok=True)
+        web_dst.write_bytes(web_data)
+
+    if (
+        nro is not None
+        and overlay is not None
+        and sysmodule_exefs is not None
+        and net_exefs is not None
+        and lan_web is not None
+    ):
         artifact_paths = (
             APP_DIR / nro.name,
             Path("switch") / ".overlays" / overlay.name,
             ATMOSPHERE_CONTENT_DIR / "exefs.nsp",
+            NET_CONTENT_DIR / "exefs.nsp",
+            LAN_WEB_FILE,
         )
         write_json(
             out / PACKAGE_ARTIFACTS_FILE,
@@ -257,6 +289,8 @@ def main() -> int:
     parser.add_argument("--overlay", type=Path, help="Optional Tesla overlay copied under switch/.overlays.")
     parser.add_argument("--toolbox", type=Path, help="Optional Atmosphere toolbox.json copied beside exefs.nsp.")
     parser.add_argument("--emoji-font", type=Path, help="Optional emoji font copied under switch/playwise/fonts/emoji.ttf.")
+    parser.add_argument("--net-exefs", type=Path, help="LAN companion sysmodule exefs.nsp copied under atmosphere/contents/4200000000BD2301 (no boot2.flag).")
+    parser.add_argument("--lan-web", type=Path, help="LAN web gzip bundle copied under switch/playwise/web/index.html.gz.")
     parser.add_argument("--boot2", action="store_true", help="Include boot2.flag; requires --sysmodule-exefs.")
     args = parser.parse_args()
 
@@ -267,7 +301,11 @@ def main() -> int:
     args.overlay = require_file(parser, "--overlay", args.overlay)
     args.toolbox = require_file(parser, "--toolbox", args.toolbox)
     args.emoji_font = require_file(parser, "--emoji-font", args.emoji_font)
+    args.net_exefs = require_file(parser, "--net-exefs", args.net_exefs)
+    args.lan_web = require_file(parser, "--lan-web", args.lan_web)
     args.manifest = require_file(parser, "--manifest", args.manifest)
+    if (args.net_exefs is None) != (args.lan_web is None):
+        parser.error("--net-exefs and --lan-web must be provided together")
     if args.boot2 and args.sysmodule_exefs is None:
         parser.error("--boot2 requires --sysmodule-exefs so the package cannot enable an empty boot2 entry")
 
@@ -283,6 +321,8 @@ def main() -> int:
         overlay=args.overlay,
         toolbox=args.toolbox,
         emoji_font=args.emoji_font,
+        net_exefs=args.net_exefs,
+        lan_web=args.lan_web,
     )
     if args.zip_path is not None:
         write_zip(out, Path(args.zip_path))

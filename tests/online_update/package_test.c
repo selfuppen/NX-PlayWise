@@ -8,7 +8,7 @@
 #include <errno.h>
 
 typedef struct { const char *name; unsigned char *data; size_t size; } Entry;
-static Entry entries[16];
+static Entry entries[20];
 static unsigned position, cursor, entry_count;
 static int fault;
 static const char version[] = "99.0.0-beta.1";
@@ -66,45 +66,60 @@ static void make_nro(unsigned index, const char *manifest)
     memcpy(asset, "ASET", 4); put(asset + 8, 0x4038, 8); put(asset + 16, 1, 8);
     put(asset + 24, 0x38, 8); put(asset + 32, 0x4000, 8);
     memcpy(asset + 0x38, "\xE4\xBB\xBB\xE6\x88\x91\xE7\x8E\xA9", 9); memcpy(asset + 0x38 + 0x3060, version, strlen(version));
-    if (fault == 13 && index == 11) data[0x10] = '!';
-    if (fault == 14 && index == 2) asset[0x38 + 0x3060] = '!';
+    if (fault == 13 && (int)index == ptc_update_asset_index("switch/playwise/pctc.nro")) data[0x10] = '!';
+    if (fault == 14 && (int)index == ptc_update_asset_index("switch/.overlays/playwise.ovl")) asset[0x38 + 0x3060] = '!';
     set_entry(index, ptc_update_files[index], data, size); free(data);
 }
 static void fixture(void)
 {
-    memset(entries, 0, sizeof(entries)); entry_count = 15;
+    memset(entries, 0, sizeof(entries)); entry_count = 17;
     char build[1024];
     snprintf(build, sizeof(build), "{\"schema_version\":1,\"profile\":\"%s\",\"playwise_version\":\"%s\",\"release_id\":\"target-release\",\"protocol_version\":%d,\"recovery_version\":1,\"pctl_layout_version\":1%s}",
-        fault == 12 ? "eden-test" : "release", version, fault == 15 ? 2 : 1, fault == 11 ? "" :
-        (fault >= 21 ? ",\"online_update_version\":1,\"label\":\"\\u4efb\\ud83c\\udfae\\u007f\"" : ",\"online_update_version\":1"));
+        fault == 12 ? "eden-test" : "release", version, fault == 15 ? 2 : 1, fault == 11 ? ",\"online_update_version\":1" :
+        (fault >= 21 ? ",\"online_update_version\":2,\"label\":\"\\u4efb\\ud83c\\udfae\\u007f\"" : ",\"online_update_version\":2"));
+    int ovl_idx = ptc_update_asset_index("switch/.overlays/playwise.ovl");
+    int art_idx = ptc_update_asset_index("switch/playwise/package-artifacts.json");
+    int nro_idx = ptc_update_asset_index("switch/playwise/pctc.nro");
+    int bld_idx = ptc_update_asset_index("switch/playwise/build.json");
+    int web_idx = ptc_update_asset_index("switch/playwise/web/index.html.gz");
+    int net_idx = ptc_update_asset_index("atmosphere/contents/4200000000BD2301/exefs.nsp");
+    int rules_idx = ptc_update_asset_index("switch/playwise/defaults/rules.json");
+    assert(ovl_idx >= 0 && art_idx >= 0 && nro_idx >= 0 && bld_idx >= 0 && web_idx >= 0 && net_idx >= 0 && rules_idx >= 0);
     for (unsigned i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) {
-        if (i == 2 || i == 11 || i == 10) continue;
-        const char *body = i == 1 ? "" : (i == 12 ? build : (i == 6 ? "{\"version\":2}" : "{\"version\":1}"));
+        if ((int)i == ovl_idx || (int)i == nro_idx || (int)i == art_idx || (int)i == web_idx) continue;
+        const char *body = i == 1 ? "" : ((int)i == bld_idx ? build : ((int)i == rules_idx ? "{\"version\":2}" : "{\"version\":1}"));
         set_entry(i, ptc_update_files[i], body, strlen(body));
     }
-    make_nro(2, build); make_nro(11, build);
-    if (fault == 22) entries[11].data[0x80] = '!';
+    const unsigned char valid_gzip[] = {0x1fu, 0x8bu, 0x08u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x03u};
+    unsigned char bad_gzip[sizeof(valid_gzip)];
+    memcpy(bad_gzip, valid_gzip, sizeof(valid_gzip));
+    bad_gzip[0] = 0x00u;
+    if (fault == 25) set_entry((unsigned)web_idx, ptc_update_files[web_idx], bad_gzip, sizeof(bad_gzip));
+    else set_entry((unsigned)web_idx, ptc_update_files[web_idx], valid_gzip, sizeof(valid_gzip));
+    make_nro((unsigned)ovl_idx, build); make_nro((unsigned)nro_idx, build);
+    if (fault == 22) entries[nro_idx].data[0x80] = '!';
     cJSON *artifacts = cJSON_CreateObject(), *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "schema_version", 1); cJSON_AddStringToObject(root, "release_id", "target-release");
     cJSON_AddItemToObject(root, "artifacts", artifacts);
-    unsigned components[] = {0, 2, 11};
-    for (unsigned i = 0; i < 3; ++i) {
+    unsigned components[] = {0, (unsigned)ovl_idx, (unsigned)nro_idx, (unsigned)net_idx, (unsigned)web_idx};
+    for (unsigned i = 0; i < sizeof(components) / sizeof(components[0]); ++i) {
         unsigned index = components[i]; char hex[65]; sha(entries[index].data, entries[index].size, hex);
         if (fault == 16 && !i) hex[0] = hex[0] == 'a' ? 'b' : 'a';
         cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "size", (double)entries[index].size);
         cJSON_AddStringToObject(o, "sha256", hex); cJSON_AddItemToObject(artifacts, ptc_update_files[index], o);
     }
-    char *body = cJSON_PrintUnformatted(root); set_entry(10, ptc_update_files[10], body, strlen(body)); free(body); cJSON_Delete(root);
+    char *body = cJSON_PrintUnformatted(root); set_entry((unsigned)art_idx, ptc_update_files[art_idx], body, strlen(body)); free(body); cJSON_Delete(root);
     char info[128]; snprintf(info, sizeof(info), "{\"version\":\"%s\"}", fault == 17 ? "1.0.0" : version);
-    set_entry(13, "info.json", info, strlen(info));
+    set_entry(PTC_UPDATE_FILE_COUNT, "info.json", info, strlen(info));
     char list[2048] = "";
     for (unsigned i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) { strcat(list, "U: "); strcat(list, ptc_update_files[i]); strcat(list, "\n"); }
     if (fault == 18) list[0] = 'D';
-    set_entry(14, "manifest.install", list, strlen(list));
+    set_entry(PTC_UPDATE_FILE_COUNT + 1u, "manifest.install", list, strlen(list));
     if (fault == 1) entries[0].name = "../escape";
     if (fault == 2) entries[0].name = "switch/playwise/state.json";
     if (fault == 3) entries[0].name = entries[1].name;
     if (fault == 20) entry_count = 12;
+    if (fault == 26) { entries[net_idx].name = "atmosphere/contents/4200000000BD2301/other.bin"; }
 }
 static bool read_text(PtcStorage *storage, const char *path, char *out, size_t size)
 {
@@ -124,7 +139,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     PtcStorageVTable vtable = {0}; vtable.read_text = read_text;
     PtcStorage storage = {&vtable, NULL};
-    for (fault = 0; fault <= 24; ++fault) {
+    for (fault = 0; fault <= 26; ++fault) {
         fixture(); char root[512]; snprintf(root, sizeof(root), "%s/%02d", argv[1], fault);
         PtcOnlineUpdater u; memset(&u, 0, sizeof(u)); atomic_init(&u.cancel, false);
         ptc_update_fs_init(&u.fs, root, &storage);
@@ -135,6 +150,7 @@ int main(int argc, char **argv)
         write_bytes(&u.fs, "switch/playwise/updates/0123456789abcdef0123456789abcdef/download.zip", "zip", 3);
         write_bytes(&u.fs, "switch/playwise/state.json", "keep-usage", 10);
         bool ok = ptc_online_update_package(&u); assert(ok == (fault == 0 || fault == 21));
+        if (fault == 11) assert(u.error == 2);
         char state[32], path[768]; assert(ptc_update_fs_path(&u.fs, "switch/playwise/state.json", path, sizeof(path)));
         assert(read_text(&storage, path, state, sizeof(state)) && !strcmp(state, "keep-usage"));
         assert(!ptc_update_fs_space(&u.fs, UINT64_MAX));
@@ -153,7 +169,7 @@ int main(int argc, char **argv)
             assert(ptc_update_files_match(&u.fs.io, &u.journal, true));
             assert(ptc_update_rollback(&u.fs.io, &u.journal)); assert(ptc_update_files_match(&u.fs.io, &u.journal, false));
         }
-        for (unsigned i = 0; i < 15; ++i) free(entries[i].data);
+        for (unsigned i = 0; i < PTC_UPDATE_FILE_COUNT + 2u; ++i) free(entries[i].data);
     }
     puts("PASS production package validation, ZIP-service faults, NRO metadata, real filesystem install/rollback and live data preservation");
     return 0;

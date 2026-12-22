@@ -467,7 +467,7 @@ PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_ROTATED, "Key rotated. Pair each previously conne
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_OFF, "Off")
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_ON, "On")
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_INSTALL_MISSING, "Files missing")
-PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_INSTALL_REQUIRED, "Install the LAN companion module and web files from the distribution package.")
+PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_INSTALL_REQUIRED, "LAN files are missing. Reinstall the standard PlayWise package first.")
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_INSTALLED, "Files ready")
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_AUTOSTART, "Autostart")
 PTC_UI_TEXT_VALUE(PTC_UI_T_LAN_INSTALLATION, "Installation")

@@ -128,8 +128,13 @@ RELEASE_COMPONENTS = (
     f"{CONTENT_ROOT}/exefs.nsp",
     "switch/playwise/pctc.nro",
     "switch/.overlays/playwise.ovl",
+    NET_ADDON_NSP,
+    NET_ADDON_WEB,
 )
-SCANNABLE_RELEASE_COMPONENTS = RELEASE_COMPONENTS[1:]
+SCANNABLE_RELEASE_COMPONENTS = (
+    "switch/playwise/pctc.nro",
+    "switch/.overlays/playwise.ovl",
+)
 FORBIDDEN_RELEASE_MARKERS = (
     b"raw_block",
     b"probe_suspend",
@@ -232,7 +237,7 @@ def safe_zip_members(package: zipfile.ZipFile) -> list[str]:
 
 def verify_standard_lan_members(path: Path, names: list[str]) -> None:
     normalized = {PurePosixPath(name.replace("\\", "/")).as_posix().casefold() for name in names}
-    for name in (NET_COMPANION_BOOT2, "switch/playwise/remote.json"):
+    for name in (NET_COMPANION_BOOT2, "switch/playwise/remote.json", NET_ADDON_MANIFEST):
         if name.casefold() in normalized:
             raise PackageError(f"{path.name}: standard package contains {name}")
 
@@ -386,6 +391,17 @@ def verify_package_zip(
         data = component_data.get(member_name)
         if data is None:
             raise PackageError(f"{path.name}: missing release component {member_name}")
+        if not data:
+            raise PackageError(f"{path.name}: empty release component {member_name}")
+    lan_web_data = component_data[NET_ADDON_WEB]
+    if not 1 <= len(lan_web_data) <= NET_ADDON_WEB_MAX_BYTES:
+        raise PackageError(f"{path.name}: {NET_ADDON_WEB} exceeds size limit")
+    try:
+        lan_html = zlib.decompress(lan_web_data, 16 + zlib.MAX_WBITS)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise PackageError(f"{path.name}: invalid {NET_ADDON_WEB}: {exc}") from exc
+    if not lan_html or b"PlayWise LAN" not in lan_html:
+        raise PackageError(f"{path.name}: {NET_ADDON_WEB} is missing PlayWise LAN marker")
     for member_name in SCANNABLE_RELEASE_COMPONENTS:
         data = component_data[member_name]
         if embedded_manifest not in data:
@@ -649,16 +665,22 @@ def verify_net_companion(
 
     if standard_package is not None:
         with zipfile.ZipFile(standard_package) as package:
-            verify_standard_lan_members(standard_package, package.namelist())
+            names = package.namelist()
+            verify_standard_lan_members(standard_package, names)
+            if package.read(NET_ADDON_NSP) != nsp.read_bytes():
+                raise PackageError(f"{standard_package.name}: packaged {NET_ADDON_NSP} differs from the verified build artifact")
+            if package.read(NET_ADDON_WEB) != (ROOT / NET_ADDON_WEB_OUTPUT).read_bytes():
+                raise PackageError(f"{standard_package.name}: packaged {NET_ADDON_WEB} differs from the verified build artifact")
 
     try:
-        web = read_lan_web(ROOT / NET_ADDON_WEB_OUTPUT, require_marker=True)
+        read_lan_web(ROOT / NET_ADDON_WEB_OUTPUT, require_marker=True)
     except (OSError, ValueError) as exc:
         raise PackageError(str(exc)) from exc
-    if package_dir is None:
-        package_dir = ROOT / "build" / "packages"
-    addon = package_dir / f"{NET_ADDON_PACKAGE_PREFIX}{manifest['playwise_version']}.zip"
-    verify_net_addon(addon, manifest, {NET_ADDON_NSP: nsp.read_bytes(), NET_ADDON_WEB: web})
+    if package_dir is not None:
+        addon = package_dir / f"{NET_ADDON_PACKAGE_PREFIX}{manifest['playwise_version']}.zip"
+        if addon.is_file():
+            web = read_lan_web(ROOT / NET_ADDON_WEB_OUTPUT, require_marker=True)
+            verify_net_addon(addon, manifest, {NET_ADDON_NSP: nsp.read_bytes(), NET_ADDON_WEB: web})
     print(f"net companion memory: {report} / {NET_COMPANION_MEMORY_BUDGET_BYTES} bytes")
 
 
@@ -671,6 +693,8 @@ def verify_packaged_artifacts(path: Path, manifest: dict) -> None:
             f"{CONTENT_ROOT}/exefs.nsp": ROOT / "build" / "switch" / "exefs.nsp",
             "switch/playwise/pctc.nro": ROOT / "build" / "switch" / "pctc.nro",
             "switch/.overlays/playwise.ovl": ROOT / "build" / "switch" / "playwise.ovl",
+            NET_ADDON_NSP: ROOT / "build" / "switch" / NET_COMPANION_NSP,
+            NET_ADDON_WEB: ROOT / NET_ADDON_WEB_OUTPUT,
         }
         for member_name, artifact in expected.items():
             if package.read(member_name) != artifact.read_bytes():
@@ -796,8 +820,8 @@ def container_command(
         targets.append("usage-probe-package")
     if with_pctl_capture:
         targets.append("pctl-capture-package")
-    if with_net_companion:
-        targets.append("net-companion-package")
+    if with_net_companion and only in ("eden", "device-lab", "previews"):
+        targets.append("net-companion-nsp")
 
     targets_str = f"make {job_flag}{' '.join(targets)}"
     test_cmd = f"make {job_flag}test && " if (run_tests and only != "previews") else ""
@@ -1034,7 +1058,7 @@ def build_and_verify(
 
     if "playwise" in target_pkgs:
         offline_release_asset.unlink(missing_ok=True)
-    if with_net_companion:
+    if "playwise" in target_pkgs or with_net_companion:
         switch_dir = ROOT / "build" / "switch"
         (switch_dir / NET_COMPANION_NSP).unlink(missing_ok=True)
         (switch_dir / NET_COMPANION_BIN).unlink(missing_ok=True)
@@ -1136,8 +1160,7 @@ def build_and_verify(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     if only != "previews":
-        addon = package_dir / f"{NET_ADDON_PACKAGE_PREFIX}{manifest['playwise_version']}.zip" if with_net_companion else None
-        packages = latest_packages(package_dir, target_pkgs, net_addon_package=addon)
+        packages = latest_packages(package_dir, target_pkgs)
 
         if "playwise" in target_pkgs:
             standard_package = packages["playwise"]
@@ -1170,9 +1193,9 @@ def build_and_verify(
             verify_eden_nro(eden_dir / EDEN_NRO, eden_manifest)
             stage_timer.write_timing_record("eden-test", "verify", time.perf_counter() - t0)
 
-    if with_net_companion:
+    if "playwise" in target_pkgs or with_net_companion:
         t0 = time.perf_counter()
-        verify_net_companion(manifest, standard_package=standard_package, package_dir=package_dir)
+        verify_net_companion(manifest, standard_package=standard_package)
         stage_timer.write_timing_record("playwise", "verify-net-companion", time.perf_counter() - t0)
 
     if verified_offline_html is not None:
@@ -1244,7 +1267,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--with-pctl-capture", action="store_true", help="Build an inert same-process PCTL diagnostic staging zip; never activate automatically.")
     parser.add_argument("--with-usage-probe", action="store_true", help="Build and verify the independent internal usage probe in the same SSH session.")
-    parser.add_argument("--with-net-companion", action="store_true", help="Build and verify the optional standalone LAN addon Zip in the same SSH session. (Default: disabled)")
+    parser.add_argument("--with-net-companion", action="store_true", help="Compatibility flag: the LAN companion module and web bundle are now included in the standard package by default.")
     device_lab_group = parser.add_mutually_exclusive_group()
     device_lab_group.add_argument(
         "--with-device-lab",
@@ -1412,8 +1435,9 @@ def main() -> int:
         if args.with_eden and only in ("default", "all", "eden"):
             print(f"PASS: Eden test app -> {ROOT / 'build' / 'eden-test' / EDEN_NRO}")
     if args.with_net_companion:
-        print(f"PASS: LAN sysmodule -> {ROOT / 'build' / 'switch' / NET_COMPANION_NSP}")
-        print(f"PASS: LAN addon package -> {ROOT / 'build' / 'packages' / f'{NET_ADDON_PACKAGE_PREFIX}{PLAYWISE_VERSION}.zip'}")
+        print("INFO: --with-net-companion is now integrated into the standard package by default; no separate addon zip is produced.")
+        if only in ("default", "all", "playwise", "complete"):
+            print(f"PASS: LAN sysmodule -> {ROOT / 'build' / 'switch' / NET_COMPANION_NSP}")
     return 0
 
 

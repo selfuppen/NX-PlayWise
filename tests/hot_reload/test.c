@@ -129,9 +129,10 @@ static void fixture(unsigned index)
     char directory[96], config[512], request[768], artifacts[1024], hash[65];
     snprintf(directory, sizeof(directory), "build/test-capture-restart-%u", index);
     (void)mkdir(directory, 0777); assert(chdir(directory) == 0);
-    const char *dirs[] = {"sdmc:", "sdmc:/switch", ROOT, ROOT "/support", ROOT "/handover",
+    const char *dirs[] = {"sdmc:", "sdmc:/switch", ROOT, ROOT "/web", ROOT "/support", ROOT "/handover",
         ROOT "/handover/events", "sdmc:/switch/.overlays", "sdmc:/atmosphere", "sdmc:/atmosphere/contents",
-        "sdmc:/atmosphere/contents/4200000000BD2300", "sdmc:/atmosphere/contents/4200000000BD2300/flags"};
+        "sdmc:/atmosphere/contents/4200000000BD2300", "sdmc:/atmosphere/contents/4200000000BD2300/flags",
+        "sdmc:/atmosphere/contents/4200000000BD2301"};
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) (void)mkdir(dirs[i], 0777);
     const char *owned[] = {FLAG ".playwise-hot-reload-backup", CLAIM, REQUEST,
         ROOT "/handover/reload.json", ROOT "/handover/reload.json.tmp", ROOT "/handover/intent.json",
@@ -144,12 +145,16 @@ static void fixture(unsigned index)
     put(FLAG, ""); runtime(running, source_boot);
     put(ROOT "/pctc.nro", "component"); put("sdmc:/switch/.overlays/playwise.ovl", "component");
     put("sdmc:/atmosphere/contents/4200000000BD2300/exefs.nsp", "component");
+    put("sdmc:/atmosphere/contents/4200000000BD2301/exefs.nsp", "component");
+    put(ROOT "/web/index.html.gz", "component");
     sha("component", hash);
     snprintf(artifacts, sizeof(artifacts), "{\"schema_version\":1,\"release_id\":\"%s\",\"artifacts\":{"
         "\"switch/playwise/pctc.nro\":{\"size\":9,\"sha256\":\"%s\"},"
         "\"switch/.overlays/playwise.ovl\":{\"size\":9,\"sha256\":\"%s\"},"
-        "\"atmosphere/contents/4200000000BD2300/exefs.nsp\":{\"size\":9,\"sha256\":\"%s\"}}}",
-        PLAYWISE_BUILD_RELEASE_ID, hash, hash, hash);
+        "\"atmosphere/contents/4200000000BD2300/exefs.nsp\":{\"size\":9,\"sha256\":\"%s\"},"
+        "\"atmosphere/contents/4200000000BD2301/exefs.nsp\":{\"size\":9,\"sha256\":\"%s\"},"
+        "\"switch/playwise/web/index.html.gz\":{\"size\":9,\"sha256\":\"%s\"}}}",
+        PLAYWISE_BUILD_RELEASE_ID, hash, hash, hash, hash, hash);
     put(ROOT "/package-artifacts.json", artifacts);
     snprintf(config, sizeof(config), "{\"schema_version\":1,\"run_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
         "\"commit\":\"%s\",\"release_id\":\"%s\",\"duration_s\":900}", PLAYWISE_BUILD_COMMIT, PLAYWISE_BUILD_RELEASE_ID);

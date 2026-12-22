@@ -352,9 +352,10 @@ static void worker(void *ctx)
             }
         }
     } else {
+        unsigned total = ptc_update_journal_file_count(&u->journal);
         atomic_store_explicit(&u->progress_stage, 4u, memory_order_relaxed);
         atomic_store_explicit(&u->progress_step, 0u, memory_order_relaxed);
-        atomic_store_explicit(&u->progress_total, PTC_UPDATE_FILE_COUNT, memory_order_relaxed);
+        atomic_store_explicit(&u->progress_total, total, memory_order_relaxed);
         ok = ptc_update_rollback(&u->fs.io, &u->journal);
         if (ok) u->status = PTC_UPDATE_CANCELED;
     }
@@ -434,7 +435,7 @@ bool ptc_online_update_pending_backup(PtcOnlineUpdater *u, bool save)
     if (save) {
         if (u->fs.io.exists(&u->fs, path)) return false;
         cJSON *o = cJSON_CreateObject(); if (!o) return false;
-        cJSON_AddNumberToObject(o, "version", 1);
+        cJSON_AddNumberToObject(o, "version", 2);
         cJSON_AddStringToObject(o, "transaction_id", u->journal.transaction_id);
         cJSON_AddStringToObject(o, "request_id", u->journal.request_id);
         cJSON_AddStringToObject(o, "source_release_id", u->journal.source_release_id);
@@ -447,7 +448,7 @@ bool ptc_online_update_pending_backup(PtcOnlineUpdater *u, bool save)
         cJSON_AddNumberToObject(o, "created_at", (double)u->journal.created_at);
         if (u->journal.requires_reboot) cJSON_AddBoolToObject(o, "requires_reboot", true);
         cJSON *files = cJSON_AddArrayToObject(o, "target_files");
-        bool frozen = files != NULL;
+        bool frozen = files != NULL && !u->journal.legacy_files;
         for (int i = 0; frozen && i < PTC_UPDATE_FILE_COUNT; ++i) {
             const PtcUpdateFile *f = &u->journal.files[i];
             cJSON *entry = cJSON_CreateObject();
@@ -473,7 +474,9 @@ bool ptc_online_update_pending_backup(PtcOnlineUpdater *u, bool save)
         {"zip_sha256", u->journal.zip_sha256, sizeof(u->journal.zip_sha256)}
     };
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, "version");
-    bool ok = cJSON_IsNumber(v) && v->valuedouble == 1;
+    bool ok = cJSON_IsNumber(v) && (v->valuedouble == 1 || v->valuedouble == 2);
+    if (ok) u->journal.legacy_files = (v->valuedouble == 1);
+    unsigned file_count = ok ? ptc_update_journal_file_count(&u->journal) : 0;
     for (size_t i = 0; ok && i < sizeof(fields) / sizeof(fields[0]); ++i) {
         const char *value = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, fields[i].name));
         ok = value && *value && strlen(value) < fields[i].size;
@@ -490,9 +493,9 @@ bool ptc_online_update_pending_backup(PtcOnlineUpdater *u, bool save)
         ptc_update_hex(u->journal.md5, 32) && ptc_update_hex(u->journal.zip_sha256, 64) &&
         ptc_update_version_compare(u->journal.target_version, u->journal.target_version, &order) && ptc_update_request_id(u->journal.request_id);
     const cJSON *files = cJSON_GetObjectItemCaseSensitive(o, "target_files");
-    ok = ok && cJSON_IsArray(files) && cJSON_GetArraySize(files) == PTC_UPDATE_FILE_COUNT;
-    for (int i = 0; ok && i < PTC_UPDATE_FILE_COUNT; ++i) {
-        const cJSON *entry = cJSON_GetArrayItem(files, i), *size = cJSON_GetObjectItemCaseSensitive(entry, "size");
+    ok = ok && cJSON_IsArray(files) && (unsigned)cJSON_GetArraySize(files) == file_count;
+    for (unsigned i = 0; ok && i < file_count; ++i) {
+        const cJSON *entry = cJSON_GetArrayItem(files, (int)i), *size = cJSON_GetObjectItemCaseSensitive(entry, "size");
         const char *digest = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
         ok = cJSON_IsNumber(size) && size->valuedouble >= 0 && size->valuedouble <= PTC_UPDATE_ZIP_LIMIT &&
             (double)(uint64_t)size->valuedouble == size->valuedouble && ptc_update_hex(digest, 64);
@@ -545,7 +548,7 @@ bool ptc_online_update_start(PtcOnlineUpdater *u, int job)
     atomic_store(&u->cancel, false); atomic_store(&u->done, false); atomic_store(&u->progress, 0);
     atomic_store_explicit(&u->progress_stage, job == 3 ? 2u : (job == 4 ? 4u : 0u), memory_order_relaxed);
     atomic_store_explicit(&u->progress_step, 0u, memory_order_relaxed);
-    atomic_store_explicit(&u->progress_total, job >= 3 && job <= 4 ? PTC_UPDATE_FILE_COUNT : 0u, memory_order_relaxed);
+    atomic_store_explicit(&u->progress_total, job >= 3 && job <= 4 ? ptc_update_journal_file_count(&u->journal) : 0u, memory_order_relaxed);
     if (calendar) u->calendar_status = PTC_UPDATE_CHECKING;
     else u->status = job == 1 ? PTC_UPDATE_CHECKING : (job == 2 ? PTC_UPDATE_DOWNLOADING : (job == 3 ? PTC_UPDATE_INSTALLING : PTC_UPDATE_RECOVERING));
     Result rc = threadCreate(&u->worker, worker, u, NULL, 128u * 1024u, 0x2c, -2);

@@ -103,6 +103,9 @@ static const ArtifactPath ARTIFACT_PATHS[] = {
     {"switch/.overlays/playwise.ovl", "sdmc:/switch/.overlays/playwise.ovl"},
     {"atmosphere/contents/4200000000BD2300/exefs.nsp",
      "sdmc:/atmosphere/contents/4200000000BD2300/exefs.nsp"},
+    {"atmosphere/contents/4200000000BD2301/exefs.nsp",
+     "sdmc:/atmosphere/contents/4200000000BD2301/exefs.nsp"},
+    {"switch/playwise/web/index.html.gz", PLAYWISE_RELEASE_SD_ROOT "/web/index.html.gz"},
 };
 
 static bool exists(const char *path)
@@ -222,7 +225,7 @@ static bool verify_artifacts(char *detail, size_t detail_size)
     if (!cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(root, "schema_version")) ||
         cJSON_GetObjectItemCaseSensitive(root, "schema_version")->valueint != 1 ||
         !cJSON_IsString(release) || strcmp(release->valuestring, PLAYWISE_BUILD_RELEASE_ID) != 0 ||
-        !cJSON_IsObject(artifacts) || cJSON_GetArraySize(artifacts) != 3) {
+        !cJSON_IsObject(artifacts) || cJSON_GetArraySize(artifacts) != (int)(sizeof(ARTIFACT_PATHS) / sizeof(ARTIFACT_PATHS[0]))) {
         cJSON_Delete(root);
         snprintf(detail, detail_size, "%s", ptc_ui_text(PTC_UI_T_THE_IDENTITY_OF_THE_INSTALLATION_PACKAGE_IS));
         return false;

@@ -389,7 +389,7 @@ def test_inactive_stage() -> None:
                         assert (out / "stage-events.jsonl").read_bytes() == original_bytes
                 continue
             result = evidence.stage(device, out, plan)
-            assert result["phase"] == "inactive_staging_verified" and len(device.writes) == 5
+            assert result["phase"] == "inactive_staging_verified" and len(device.writes) == 7
             assert result["live_before_sha256"] == result["live_after_sha256"]
             assert not result["candidate_loaded"] and not result["capture_armed"] and not result["qualified"]
             assert all(device.files[k] == v for k, v in device.before.items())

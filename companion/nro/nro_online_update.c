@@ -43,7 +43,9 @@ static void sync_model(UiState *ui)
     bool has_journal = u->journal.transaction_id[0] != '\0' &&
         (u->status == PTC_UPDATE_AWAITING_REOPEN || u->status == PTC_UPDATE_BACKEND_PENDING ||
          u->status == PTC_UPDATE_RECONFIRM || u->status == PTC_UPDATE_COMPLETED);
-    ui->model.update_requires_reboot = u->offer.requires_reboot || (has_journal && u->journal.requires_reboot);
+    bool lan_active = ui->model.lan_enabled || ui->model.lan_boot2_enabled || ui->model.lan_running;
+    bool net_reboot = has_journal && lan_active && ptc_update_journal_net_changed(&u->journal);
+    ui->model.update_requires_reboot = u->offer.requires_reboot || (has_journal && u->journal.requires_reboot) || net_reboot;
     ui->model.update_overlay_changed = has_journal && ptc_update_journal_overlay_changed(&u->journal);
 }
 
@@ -169,6 +171,7 @@ static void retain_backups(UiState *ui)
 static void populate_version_metadata(UiState *ui)
 {
     if (!ui) return;
+    refresh_lan_remote_state(ui);
 #ifndef PLAYWISE_EDEN
     ptc_hot_reload_inspect(&ui->hot_reload);
     sync_hot_reload_model(ui);
@@ -273,6 +276,7 @@ void online_update_refresh_check(UiState *ui)
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UPDATE_BUSY));
         return;
     }
+    refresh_lan_remote_state(ui);
 #ifndef PLAYWISE_EDEN
     ptc_hot_reload_inspect(&ui->hot_reload);
     sync_hot_reload_model(ui);

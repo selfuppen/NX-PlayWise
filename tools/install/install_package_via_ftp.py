@@ -20,6 +20,7 @@ DEFAULT_FTP_URL = "ftp://192.168.8.178:5000/"
 
 STD_APP_NAME = "playwise"
 STD_SYSMODULE_ID = "4200000000BD2300"
+STD_NET_SYSMODULE_ID = "4200000000BD2301"
 STD_OVERLAY_NAME = "playwise.ovl"
 
 LAB_APP_NAME = "playwise-device-lab"
@@ -100,7 +101,7 @@ def assert_standard_package(package_root: Path) -> str:
         if (app_dir / default_file).exists():
             raise ValueError(f"Invalid package: switch/{STD_APP_NAME}/{default_file} would overwrite runtime data.")
 
-    for forbidden in ("credentials.json", "capabilities.json"):
+    for forbidden in ("credentials.json", "capabilities.json", "remote.json"):
         if (app_dir / forbidden).exists():
             raise ValueError(f"Invalid package: switch/{STD_APP_NAME}/{forbidden} must not be installed.")
 
@@ -114,6 +115,14 @@ def assert_standard_package(package_root: Path) -> str:
     sysmodule_dir = package_root / "atmosphere" / "contents" / STD_SYSMODULE_ID
     if not (sysmodule_dir / "exefs.nsp").is_file():
         raise ValueError(f"Invalid package: atmosphere/contents/{STD_SYSMODULE_ID}/exefs.nsp is missing.")
+
+    net_sysmodule_dir = package_root / "atmosphere" / "contents" / STD_NET_SYSMODULE_ID
+    if not (net_sysmodule_dir / "exefs.nsp").is_file():
+        raise ValueError(f"Invalid package: atmosphere/contents/{STD_NET_SYSMODULE_ID}/exefs.nsp is missing.")
+    if (net_sysmodule_dir / "flags" / "boot2.flag").exists():
+        raise ValueError(f"Invalid package: standard package must not contain atmosphere/contents/{STD_NET_SYSMODULE_ID}/flags/boot2.flag.")
+    if not (app_dir / "web" / "index.html.gz").is_file():
+        raise ValueError(f"Invalid package: switch/{STD_APP_NAME}/web/index.html.gz is missing.")
 
     overlay_path = package_root / "switch" / ".overlays" / STD_OVERLAY_NAME
     if not overlay_path.is_file():
@@ -213,6 +222,8 @@ def resolve_package_tasks(source_folder: Path | None, package_type: str) -> tupl
             f"atmosphere/contents/{cfg.sysmodule_id}",
             f"switch/.overlays/{cfg.overlay_name}",
         ]
+        if not cfg.is_lab:
+            available_paths.append(f"atmosphere/contents/{STD_NET_SYSMODULE_ID}")
 
         tasks.append(
             InstallTask(
@@ -230,6 +241,7 @@ def compute_paths_to_clean(package_type: str, clean_all: bool) -> list[str]:
     all_app_paths = [f"switch/{STD_APP_NAME}", f"switch/{LAB_APP_NAME}"]
     all_sysmodule_paths = [
         f"atmosphere/contents/{STD_SYSMODULE_ID}",
+        f"atmosphere/contents/{STD_NET_SYSMODULE_ID}",
         f"atmosphere/contents/{LAB_SYSMODULE_ID}",
     ]
     all_overlay_paths = [
@@ -253,6 +265,7 @@ def compute_paths_to_clean(package_type: str, clean_all: bool) -> list[str]:
         paths = [
             f"switch/{STD_APP_NAME}",
             f"atmosphere/contents/{STD_SYSMODULE_ID}",
+            f"atmosphere/contents/{STD_NET_SYSMODULE_ID}",
             f"switch/.overlays/{STD_OVERLAY_NAME}",
             f"switch/.overlays/{LEGACY_OVERLAY_NAME}",
         ]

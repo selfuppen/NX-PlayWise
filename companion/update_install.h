@@ -37,13 +37,21 @@ typedef struct {
     char phase[32];
     unsigned next_file;
     bool requires_reboot;
+    /* True for v1 records covering ptc_update_legacy_files; new transactions
+       always use the current asset list (journal v2). */
+    bool legacy_files;
     PtcUpdateFile files[PTC_UPDATE_FILE_COUNT];
 } PtcUpdateJournal;
+
+unsigned ptc_update_journal_file_count(const PtcUpdateJournal *journal);
+const char *ptc_update_journal_file(const PtcUpdateJournal *journal, int index);
 
 bool ptc_update_journal_parse(const char *text, PtcUpdateJournal *journal);
 bool ptc_update_journal_save(const PtcUpdateIo *io, const PtcUpdateJournal *journal);
 bool ptc_update_journal_load(const PtcUpdateIo *io, PtcUpdateJournal *journal);
 bool ptc_update_journal_overlay_changed(const PtcUpdateJournal *journal);
+/* The LAN sysmodule binary changed; a running companion keeps the old binary until reboot. */
+bool ptc_update_journal_net_changed(const PtcUpdateJournal *journal);
 bool ptc_update_install_busy_phase(const char *phase);
 bool ptc_update_path(char *out, size_t size, const PtcUpdateJournal *journal, const char *part, int file);
 /* Caller freezes target after-digests during package validation. They are

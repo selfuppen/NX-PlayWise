@@ -36,7 +36,9 @@ EVENTS = APP + "/handover/events"
 CAPTURE_CONFIG = APP + "/support/usage-evidence.json"
 CAPTURE_RESTART = APP + "/support/backend-restart.json"
 COMPONENTS = ("switch/playwise/pctc.nro", "switch/.overlays/playwise.ovl",
-              "atmosphere/contents/4200000000BD2300/exefs.nsp")
+              "atmosphere/contents/4200000000BD2300/exefs.nsp",
+              "atmosphere/contents/4200000000BD2301/exefs.nsp",
+              "switch/playwise/web/index.html.gz")
 ALLOWED = set(COMPONENTS) | {"switch/playwise/build.json", "switch/playwise/package-artifacts.json",
     "switch/playwise/fonts/emoji.ttf", "atmosphere/contents/4200000000BD2300/flags/boot2.flag"} | {
     "switch/playwise/defaults/" + name + ".json" for name in

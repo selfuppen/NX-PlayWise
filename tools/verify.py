@@ -288,8 +288,6 @@ def build_plan(args: argparse.Namespace, root: Path, git_info: dict, output: Pat
     stages = []
     if package:
         flags = ["--release", "--clean"] if release else []
-        if addon:
-            flags.append("--with-net-companion")
         reason = ("发布包组需全清理并经统一入口构建、校验" if release else
                   "C/NRO/Overlay、打包或局域网扩展变更需统一 devkitPro 门禁")
         if broad:
@@ -340,10 +338,10 @@ def build_plan(args: argparse.Namespace, root: Path, git_info: dict, output: Pat
                             status="not_executed"))
 
     if addon and package:
-        stages.append(Stage("lan-addon", "同一打包入口构建和校验独立局域网附加包", depends_on=["package"]))
+        stages.append(Stage("lan-addon", "局域网模块已整合进标准包，由统一打包入口构建和校验", depends_on=["package"]))
     elif broad and release:
-        stages.append(Stage("lan-addon", "范围扩大时需要 --lan 或明确影响 LAN 产物的路径才构建附加包",
-                            status="not_required"))
+        stages.append(Stage("lan-addon", "局域网模块已随标准包构建，无需额外附加包", status="covered",
+                            depends_on=["package"]))
 
     if release:
         settings, error = eden_settings(args.eden_config)
@@ -462,13 +460,11 @@ def artifact_identity(root: Path, manifest_path: Path) -> dict:
             "release_id": manifest["release_id"]}
 
 
-def package_artifacts(root: Path, manifest: dict, release: bool, addon: bool) -> list[dict]:
+def package_artifacts(root: Path, manifest: dict, release: bool) -> list[dict]:
     version = manifest["playwise_version"]
     packages = ["playwise"]
     if release:
         packages.extend(("playwise-complete", "playwise-device-lab"))
-    if addon:
-        packages.append("playwise-net-addon")
     result = []
     for name in packages:
         path = Path("build/packages") / f"{name}-{version}.zip"
@@ -580,7 +576,7 @@ def execute_plan(plan: dict, root: Path, *, identity: Path | None = None,
                 stage["status"] = "passed"
             elif stage_id == "lan-addon":
                 stage["details"]["artifacts"] = [item for item in outcomes["package"]["details"]["artifacts"]
-                                                  if "/playwise-net-addon-" in item["path"]]
+                                                  if item["path"].endswith(f"/playwise-{outcomes['package']['details']['manifest']['playwise_version']}.zip")]
                 stage["status"] = "passed"
             continue
         if stage_id.startswith("eden:") and any(not (root / path).is_file() for path in (EDEN_NRO, EDEN_MANIFEST)):
@@ -620,8 +616,7 @@ def execute_plan(plan: dict, root: Path, *, identity: Path | None = None,
                     for manifest in (details["manifest"], details["eden"]["manifest"]):
                         if manifest["commit"] != plan["git"]["head"]:
                             raise ValueError("构建 manifest 的 Git 提交与本轮不一致")
-                    details["artifacts"] = package_artifacts(root, details["manifest"], "--release" in argv,
-                                                             "--with-net-companion" in argv)
+                    details["artifacts"] = package_artifacts(root, details["manifest"], "--release" in argv)
                     if not details["eden"]["nro_sha256"]:
                         raise ValueError("打包返回成功但缺少 Eden NRO")
             else:

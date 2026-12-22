@@ -58,7 +58,7 @@ if ($Both.IsPresent -or $Lab.IsPresent) {
 }
 
 $allAppPaths = @("switch\playwise", "switch\playwise-device-lab")
-$allSysmodulePaths = @("atmosphere\contents\4200000000BD2300", "atmosphere\contents\4200000000BD23F0")
+$allSysmodulePaths = @("atmosphere\contents\4200000000BD2300", "atmosphere\contents\4200000000BD2301", "atmosphere\contents\4200000000BD23F0")
 $allOverlayPaths = @("switch\.overlays\playwise.ovl", "switch\.overlays\playwise-device-lab.ovl", "switch\.overlays\pctc.ovl")
 
 if ($CleanAll.IsPresent) {
@@ -68,6 +68,9 @@ if ($CleanAll.IsPresent) {
     foreach ($config in $installConfigs) {
         $pathsToRemove += "switch\$($config.AppName)"
         $pathsToRemove += "atmosphere\contents\$($config.SysmoduleId)"
+        if ($config.AppName -eq "playwise") {
+            $pathsToRemove += "atmosphere\contents\4200000000BD2301"
+        }
         $pathsToRemove += "switch\.overlays\$($config.OverlayName)"
     }
     $pathsToRemove += "switch\.overlays\pctc.ovl"
@@ -209,6 +212,32 @@ foreach ($config in $installConfigs) {
 
     if (Test-Path -LiteralPath $sourceOverlay -PathType Leaf) {
         $availableRelativePaths += $overlayPath
+    }
+
+    if ($appName -eq "playwise") {
+        $netContentPath = "atmosphere\contents\4200000000BD2301"
+        $sourceNetExefs = Join-Path $sourceRoot "$netContentPath\exefs.nsp"
+        $sourceNetBoot2 = Join-Path $sourceRoot "$netContentPath\flags\boot2.flag"
+        $sourceLanWeb = Join-Path $sourceApp "web\index.html.gz"
+        $sourceRemoteJson = Join-Path $sourceApp "remote.json"
+        if (-not (Test-Path -LiteralPath $sourceNetExefs -PathType Leaf)) {
+            throw "Invalid package: $netContentPath\exefs.nsp is missing."
+        }
+        if (-not (Test-Path -LiteralPath $sourceLanWeb -PathType Leaf)) {
+            throw "Invalid package: $appPath\web\index.html.gz is missing."
+        }
+        if (Test-Path -LiteralPath $sourceNetBoot2) {
+            throw "Invalid package: standard package must not contain $netContentPath\flags\boot2.flag."
+        }
+        if (Test-Path -LiteralPath $sourceRemoteJson) {
+            throw "Invalid package: standard package must not contain $appPath\remote.json."
+        }
+        # Incremental updates only overwrite exefs.nsp so an enabled BD2301 boot2.flag is preserved.
+        if ($isFullInstall) {
+            $availableRelativePaths += $netContentPath
+        } else {
+            $availableRelativePaths += "$netContentPath\exefs.nsp"
+        }
     }
 
     if (-not $hasPackageCore) {

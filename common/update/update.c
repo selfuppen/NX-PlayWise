@@ -12,6 +12,20 @@ const char *const ptc_update_files[PTC_UPDATE_FILE_COUNT] = {
     "switch/playwise/defaults/auth.json", "switch/playwise/defaults/compatibility.json",
     "switch/playwise/defaults/config.json", "switch/playwise/defaults/rules.json",
     "switch/playwise/defaults/setup.json", "switch/playwise/defaults/state.json",
+    "switch/playwise/fonts/emoji.ttf",
+    "atmosphere/contents/4200000000BD2301/exefs.nsp",
+    "switch/playwise/web/index.html.gz",
+    "switch/playwise/package-artifacts.json",
+    "switch/playwise/pctc.nro", "switch/playwise/build.json"
+};
+
+const char *const ptc_update_legacy_files[PTC_UPDATE_LEGACY_FILE_COUNT] = {
+    "atmosphere/contents/4200000000BD2300/exefs.nsp",
+    "atmosphere/contents/4200000000BD2300/flags/boot2.flag",
+    "switch/.overlays/playwise.ovl",
+    "switch/playwise/defaults/auth.json", "switch/playwise/defaults/compatibility.json",
+    "switch/playwise/defaults/config.json", "switch/playwise/defaults/rules.json",
+    "switch/playwise/defaults/setup.json", "switch/playwise/defaults/state.json",
     "switch/playwise/fonts/emoji.ttf", "switch/playwise/package-artifacts.json",
     "switch/playwise/pctc.nro", "switch/playwise/build.json"
 };

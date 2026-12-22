@@ -36,12 +36,26 @@ static bool number(const cJSON *o, const char *key, uint64_t *out)
     *out = (uint64_t)v->valuedouble; return true;
 }
 
+unsigned ptc_update_journal_file_count(const PtcUpdateJournal *j)
+{
+    return (j && j->legacy_files) ? PTC_UPDATE_LEGACY_FILE_COUNT : PTC_UPDATE_FILE_COUNT;
+}
+
+const char *ptc_update_journal_file(const PtcUpdateJournal *j, int index)
+{
+    unsigned count = ptc_update_journal_file_count(j);
+    if (index < 0 || (unsigned)index >= count) return NULL;
+    return (j && j->legacy_files) ? ptc_update_legacy_files[index] : ptc_update_files[index];
+}
+
 bool ptc_update_journal_parse(const char *text, PtcUpdateJournal *j)
 {
     cJSON *o = ptc_update_parse_json(text);
     uint64_t version, next, timestamp;
-    bool ok = j && number(o, "version", &version) && version == 1;
+    bool ok = j && number(o, "version", &version) && (version == 1 || version == 2);
     if (j) memset(j, 0, sizeof(*j));
+    if (ok) j->legacy_files = (version == 1);
+    unsigned file_count = ok ? ptc_update_journal_file_count(j) : 0;
     ok = ok && copy_string(j->transaction_id, sizeof(j->transaction_id), str(o, "transaction_id")) &&
         ptc_update_hex(j->transaction_id, 32) &&
         copy_string(j->source_release_id, sizeof(j->source_release_id), str(o, "source_release_id")) &&
@@ -59,7 +73,7 @@ bool ptc_update_journal_parse(const char *text, PtcUpdateJournal *j)
         copy_string(j->target_boot_id, sizeof(j->target_boot_id), str(o, "target_boot_id")) &&
         copy_string(j->status_request_id, sizeof(j->status_request_id), str(o, "status_request_id")) &&
         copy_string(j->status_sha256, sizeof(j->status_sha256), str(o, "status_sha256")) &&
-        number(o, "next_file", &next) && next <= PTC_UPDATE_FILE_COUNT;
+        number(o, "next_file", &next) && next <= file_count;
     int order;
     ok = ok && j->source_release_id[0] && j->target_release_id[0] &&
         ptc_update_hex(j->source_boot_id, 16) && j->source_pid && ptc_update_request_id(j->request_id) &&
@@ -71,13 +85,14 @@ bool ptc_update_journal_parse(const char *text, PtcUpdateJournal *j)
     const cJSON *reboot = cJSON_GetObjectItemCaseSensitive(o, "requires_reboot");
     ok = ok && (!reboot || cJSON_IsBool(reboot));
     const cJSON *files = cJSON_GetObjectItemCaseSensitive(o, "files");
-    ok = ok && cJSON_IsArray(files) && cJSON_GetArraySize(files) == PTC_UPDATE_FILE_COUNT;
-    for (int i = 0; ok && i < PTC_UPDATE_FILE_COUNT; ++i) {
-        const cJSON *f = cJSON_GetArrayItem(files, i);
+    ok = ok && cJSON_IsArray(files) && (unsigned)cJSON_GetArraySize(files) == file_count;
+    for (unsigned i = 0; ok && i < file_count; ++i) {
+        const cJSON *f = cJSON_GetArrayItem(files, (int)i);
         const cJSON *exists = cJSON_GetObjectItemCaseSensitive(f, "existed");
         PtcUpdateFile *entry = &j->files[i];
         const char *path = str(f, "path");
-        ok = path && !strcmp(path, ptc_update_files[i]) && cJSON_IsBool(exists) &&
+        const char *expected = ptc_update_journal_file(j, (int)i);
+        ok = path && expected && !strcmp(path, expected) && cJSON_IsBool(exists) &&
             number(f, "before_size", &entry->before_size) && number(f, "after_size", &entry->after_size) &&
             copy_string(entry->before_sha256, 65, str(f, "before_sha256")) &&
             copy_string(entry->after_sha256, 65, str(f, "after_sha256")) &&
@@ -94,7 +109,15 @@ bool ptc_update_journal_parse(const char *text, PtcUpdateJournal *j)
 bool ptc_update_journal_overlay_changed(const PtcUpdateJournal *j)
 {
     int idx = ptc_update_asset_index("switch/.overlays/playwise.ovl");
-    if (!j || idx < 0 || !j->files[idx].after_sha256[0]) return false;
+    if (!j || idx < 0 || (unsigned)idx >= ptc_update_journal_file_count(j) || !j->files[idx].after_sha256[0]) return false;
+    return !j->files[idx].existed || strcmp(j->files[idx].before_sha256, j->files[idx].after_sha256) != 0;
+}
+
+bool ptc_update_journal_net_changed(const PtcUpdateJournal *j)
+{
+    if (!j || j->legacy_files) return false;
+    int idx = ptc_update_asset_index("atmosphere/contents/4200000000BD2301/exefs.nsp");
+    if (idx < 0 || !j->files[idx].after_sha256[0]) return false;
     return !j->files[idx].existed || strcmp(j->files[idx].before_sha256, j->files[idx].after_sha256) != 0;
 }
 
@@ -102,17 +125,19 @@ bool ptc_update_path(char *out, size_t size, const PtcUpdateJournal *j, const ch
 {
     if (!j || !ptc_update_hex(j->transaction_id, 32) ||
         (strcmp(part, "stage") && strcmp(part, "before") && strcmp(part, "config-backup.json") && strcmp(part, "journal.json"))) return false;
-    int n = file >= 0 && file < PTC_UPDATE_FILE_COUNT
-        ? snprintf(out, size, "switch/playwise/updates/%s/%s/%s", j->transaction_id, part, ptc_update_files[file])
+    const char *asset = file >= 0 ? ptc_update_journal_file(j, file) : NULL;
+    int n = asset
+        ? snprintf(out, size, "switch/playwise/updates/%s/%s/%s", j->transaction_id, part, asset)
         : snprintf(out, size, "switch/playwise/updates/%s/%s", j->transaction_id, part);
     return n > 0 && (size_t)n < size;
 }
 
 static cJSON *journal_json(const PtcUpdateJournal *j)
 {
+    unsigned file_count = ptc_update_journal_file_count(j);
     cJSON *o = cJSON_CreateObject(), *files = cJSON_CreateArray();
     if (!o || !files) { cJSON_Delete(o); cJSON_Delete(files); return NULL; }
-    cJSON_AddNumberToObject(o, "version", 1);
+    cJSON_AddNumberToObject(o, "version", j->legacy_files ? 1 : 2);
     cJSON_AddStringToObject(o, "transaction_id", j->transaction_id);
     cJSON_AddStringToObject(o, "source_release_id", j->source_release_id);
     cJSON_AddStringToObject(o, "target_release_id", j->target_release_id);
@@ -133,10 +158,10 @@ static cJSON *journal_json(const PtcUpdateJournal *j)
     cJSON_AddNumberToObject(o, "next_file", j->next_file);
     if (j->requires_reboot) cJSON_AddBoolToObject(o, "requires_reboot", true);
     cJSON_AddItemToObject(o, "files", files);
-    for (int i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) {
+    for (unsigned i = 0; i < file_count; ++i) {
         cJSON *f = cJSON_CreateObject();
         if (!f) { cJSON_Delete(o); return NULL; }
-        cJSON_AddStringToObject(f, "path", ptc_update_files[i]);
+        cJSON_AddStringToObject(f, "path", ptc_update_journal_file(j, (int)i));
         cJSON_AddBoolToObject(f, "existed", j->files[i].existed);
         cJSON_AddNumberToObject(f, "before_size", (double)j->files[i].before_size);
         cJSON_AddNumberToObject(f, "after_size", (double)j->files[i].after_size);
@@ -197,10 +222,12 @@ static bool match(const PtcUpdateIo *io, const char *path, uint64_t size, const 
 
 bool ptc_update_files_match(const PtcUpdateIo *io, const PtcUpdateJournal *j, bool target)
 {
-    for (int i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) {
+    unsigned file_count = ptc_update_journal_file_count(j);
+    for (unsigned i = 0; i < file_count; ++i) {
+        const char *path = ptc_update_journal_file(j, (int)i);
         const PtcUpdateFile *f = &j->files[i];
-        if (!target && !f->existed) { if (io->exists(io->ctx, ptc_update_files[i])) return false; }
-        else if (!match(io, ptc_update_files[i], target ? f->after_size : f->before_size,
+        if (!target && !f->existed) { if (io->exists(io->ctx, path)) return false; }
+        else if (!match(io, path, target ? f->after_size : f->before_size,
                        target ? f->after_sha256 : f->before_sha256)) return false;
     }
     return true;
@@ -209,7 +236,7 @@ bool ptc_update_files_match(const PtcUpdateIo *io, const PtcUpdateJournal *j, bo
 bool ptc_update_prepare(const PtcUpdateIo *io, PtcUpdateJournal *j)
 {
     char stage[384], before[384], config[384];
-    if (io->exists(io->ctx, LOCK)) return false;
+    if (j->legacy_files || io->exists(io->ctx, LOCK)) return false;
     if (io->exists(io->ctx, ACTIVE)) {
         PtcUpdateJournal old;
         if (!ptc_update_journal_load(io, &old) || (strcmp(old.phase, "completed") && strcmp(old.phase, "rolled_back"))) return false;
@@ -220,15 +247,16 @@ bool ptc_update_prepare(const PtcUpdateIo *io, PtcUpdateJournal *j)
         PtcUpdateFile *f = &j->files[i];
         PtcUpdateFile frozen = *f;
         char digest[65]; uint64_t size;
+        const char *path = ptc_update_journal_file(j, i);
         if (!ptc_update_hex(frozen.after_sha256, 64) || frozen.after_size > PTC_UPDATE_ZIP_LIMIT) return false;
         if (!ptc_update_path(stage, sizeof(stage), j, "stage", i) ||
             !ptc_update_path(before, sizeof(before), j, "before", i) ||
             !io->hash(io->ctx, stage, &size, digest)) return false;
         if (frozen.after_size != size || strcmp(frozen.after_sha256, digest)) return false;
         memset(f, 0, sizeof(*f)); f->after_size = size; memcpy(f->after_sha256, digest, 65);
-        f->existed = io->exists(io->ctx, ptc_update_files[i]);
-        if (f->existed && (!io->hash(io->ctx, ptc_update_files[i], &f->before_size, f->before_sha256) ||
-            !io->copy(io->ctx, ptc_update_files[i], before) ||
+        f->existed = io->exists(io->ctx, path);
+        if (f->existed && (!io->hash(io->ctx, path, &f->before_size, f->before_sha256) ||
+            !io->copy(io->ctx, path, before) ||
             !match(io, before, f->before_size, f->before_sha256))) return false;
         if (i == 1 && (!f->existed || f->before_size || f->after_size)) return false;
     }
@@ -250,18 +278,20 @@ bool ptc_update_prepare(const PtcUpdateIo *io, PtcUpdateJournal *j)
 bool ptc_update_install(const PtcUpdateIo *io, PtcUpdateJournal *j)
 {
     char stage[384];
+    unsigned file_count = ptc_update_journal_file_count(j);
     if (strcmp(j->phase, "prepared") || !ptc_update_files_match(io, j, false)) return false;
     strcpy(j->phase, "installing");
     if (!ptc_update_journal_save(io, j)) return false;
-    for (unsigned i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) {
-        if (io->on_progress) io->on_progress(io->ctx, i + 1u, PTC_UPDATE_FILE_COUNT, 2u);
+    for (unsigned i = 0; i < file_count; ++i) {
+        if (io->on_progress) io->on_progress(io->ctx, i + 1u, file_count, 2u);
         const PtcUpdateFile *f = &j->files[i];
+        const char *path = ptc_update_journal_file(j, (int)i);
         j->next_file = i; /* Durable intent precedes every possible live-path mutation. */
         if (!ptc_update_journal_save(io, j) || !ptc_update_path(stage, sizeof(stage), j, "stage", (int)i) ||
             !match(io, stage, f->after_size, f->after_sha256)) return false;
-        if (f->existed ? !match(io, ptc_update_files[i], f->before_size, f->before_sha256) : io->exists(io->ctx, ptc_update_files[i])) return false;
-        if (i != 1 && (!io->publish(io->ctx, stage, ptc_update_files[i], f->before_sha256, !f->existed) || !io->commit(io->ctx))) return false;
-        if (!match(io, ptc_update_files[i], f->after_size, f->after_sha256)) return false;
+        if (f->existed ? !match(io, path, f->before_size, f->before_sha256) : io->exists(io->ctx, path)) return false;
+        if (i != 1 && (!io->publish(io->ctx, stage, path, f->before_sha256, !f->existed) || !io->commit(io->ctx))) return false;
+        if (!match(io, path, f->after_size, f->after_sha256)) return false;
         j->next_file = i + 1;
         if (!ptc_update_journal_save(io, j)) return false;
     }
@@ -273,34 +303,37 @@ bool ptc_update_install(const PtcUpdateIo *io, PtcUpdateJournal *j)
 bool ptc_update_rollback(const PtcUpdateIo *io, PtcUpdateJournal *j)
 {
     char before[384];
+    unsigned file_count = ptc_update_journal_file_count(j);
     if (!strcmp(j->phase, "rolled_back")) return ptc_update_files_match(io, j, false) && unlock(io, j);
     if (!ptc_update_install_busy_phase(j->phase) && strcmp(j->phase, "files_installed")) return false;
     /* Validate every preimage and every live path before restoring anything.
        A missing path is explainable only at the durable interrupted file. */
-    for (int i = 0; i < PTC_UPDATE_FILE_COUNT; ++i) {
+    for (unsigned i = 0; i < file_count; ++i) {
         const PtcUpdateFile *f = &j->files[i];
-        if (f->existed && (!ptc_update_path(before, sizeof(before), j, "before", i) ||
+        const char *path = ptc_update_journal_file(j, (int)i);
+        if (f->existed && (!ptc_update_path(before, sizeof(before), j, "before", (int)i) ||
             !match(io, before, f->before_size, f->before_sha256))) return false;
-        bool exists = io->exists(io->ctx, ptc_update_files[i]);
-        if (exists && !match(io, ptc_update_files[i], f->after_size, f->after_sha256) &&
-            !(f->existed && match(io, ptc_update_files[i], f->before_size, f->before_sha256))) return false;
-        if (!exists && f->existed && (unsigned)i != j->next_file) return false;
+        bool exists = io->exists(io->ctx, path);
+        if (exists && !match(io, path, f->after_size, f->after_sha256) &&
+            !(f->existed && match(io, path, f->before_size, f->before_sha256))) return false;
+        if (!exists && f->existed && i != j->next_file) return false;
     }
     strcpy(j->phase, "rolling_back");
     if (!ptc_update_journal_save(io, j)) return false;
-    for (int i = PTC_UPDATE_FILE_COUNT - 1; i >= 0; --i) {
-        unsigned done = (unsigned)(PTC_UPDATE_FILE_COUNT - i);
-        if (io->on_progress) io->on_progress(io->ctx, done, PTC_UPDATE_FILE_COUNT, 3u);
+    for (int i = (int)file_count - 1; i >= 0; --i) {
+        unsigned done = file_count - (unsigned)i;
+        if (io->on_progress) io->on_progress(io->ctx, done, file_count, 3u);
         const PtcUpdateFile *f = &j->files[i];
+        const char *path = ptc_update_journal_file(j, i);
         if (i == 1) continue;
         j->next_file = (unsigned)i;
         if (!ptc_update_journal_save(io, j)) return false;
-        if (io->discard_temporary && !io->discard_temporary(io->ctx, ptc_update_files[i], f->before_sha256, f->after_sha256)) return false;
+        if (io->discard_temporary && !io->discard_temporary(io->ctx, path, f->before_sha256, f->after_sha256)) return false;
         if (f->existed) {
-            if (match(io, ptc_update_files[i], f->before_size, f->before_sha256)) continue;
-            if (!ptc_update_path(before, sizeof(before), j, "before", i) || !io->publish(io->ctx, before, ptc_update_files[i], f->after_sha256, true)) return false;
-        } else if (io->exists(io->ctx, ptc_update_files[i]) &&
-            (!match(io, ptc_update_files[i], f->after_size, f->after_sha256) || !io->remove(io->ctx, ptc_update_files[i]))) return false;
+            if (match(io, path, f->before_size, f->before_sha256)) continue;
+            if (!ptc_update_path(before, sizeof(before), j, "before", i) || !io->publish(io->ctx, before, path, f->after_sha256, true)) return false;
+        } else if (io->exists(io->ctx, path) &&
+            (!match(io, path, f->after_size, f->after_sha256) || !io->remove(io->ctx, path))) return false;
         if (!io->commit(io->ctx)) return false;
     }
     if (!ptc_update_files_match(io, j, false)) return false;

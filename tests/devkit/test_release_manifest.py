@@ -67,6 +67,8 @@ def test_candidate_defaults_to_pending() -> None:
             "release advertises bounded frontend status provenance")
     require(data["nro_overlay_input_owner_version"] == 1,
             "release advertises the NRO Overlay ownership guard")
+    require(data["online_update_version"] == 2,
+            "release advertises integrated LAN online update v2")
 
 
 def test_manual_device_verification_is_explicit_and_scoped() -> None:

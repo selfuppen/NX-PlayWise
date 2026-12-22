@@ -11,7 +11,10 @@
 #define PTC_UPDATE_METADATA_LIMIT (2u * 1024u * 1024u)
 #define PTC_UPDATE_ZIP_LIMIT (32u * 1024u * 1024u)
 #define PTC_UPDATE_EXTRACT_LIMIT (64u * 1024u * 1024u)
-#define PTC_UPDATE_FILE_COUNT 13
+#define PTC_UPDATE_FILE_COUNT 15
+/* Journal v1 and pending-backup v1 written by 13-asset updaters (before the
+   LAN companion joined the standard package) stay readable for recovery. */
+#define PTC_UPDATE_LEGACY_FILE_COUNT 13
 #define PTC_UPDATE_JOURNAL_LIMIT 12288
 
 typedef struct {
@@ -45,6 +48,7 @@ typedef enum {
 } PtcUpdateError;
 
 extern const char *const ptc_update_files[PTC_UPDATE_FILE_COUNT];
+extern const char *const ptc_update_legacy_files[PTC_UPDATE_LEGACY_FILE_COUNT];
 bool ptc_update_version_compare(const char *left, const char *right, int *order);
 bool ptc_update_version_prerelease(const char *version);
 cJSON *ptc_update_parse_json(const char *text);
