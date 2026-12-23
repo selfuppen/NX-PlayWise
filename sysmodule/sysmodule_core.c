@@ -651,8 +651,15 @@ void ptc_sysmodule_init(
     sysmodule->scan_backoff_ms = 500;
     sysmodule->minute_initialized = false;
     sysmodule->cleanup_initialized = false;
+    sysmodule->last_cleanup_day_index = 0;
+    sysmodule->last_cleanup_minute = 0;
+    sysmodule->last_overlay_cleanup_day_index = 0;
+    sysmodule->last_overlay_cleanup_minute = 0;
     sysmodule->overlay_input_cleanup_pending = false;
+    sysmodule->overlay_input_cleanup_ran = false;
     sysmodule->cleanup_pending = false;
+    memset(&sysmodule->calendar_runtime, 0, sizeof(sysmodule->calendar_runtime));
+    memset(&sysmodule->calendar_validation, 0, sizeof(sysmodule->calendar_validation));
     sysmodule->startup_recovery_checked = false;
     sysmodule->disable_initialized = false;
     sysmodule->disable_present = false;
@@ -993,13 +1000,14 @@ int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
     return ok ? 1 : 0;
 }
 
-static void cleanup_old_overlay_input_leases(PtcSysmodule *sysmodule)
+static void cleanup_old_overlay_input_leases(PtcSysmodule *sysmodule, PtcClockSnapshot now)
 {
     char names[PTC_CLEANUP_BATCH_LIMIT][128];
     size_t removed = 0;
     bool has_more = false;
 
     sysmodule->overlay_input_cleanup_pending = false;
+    sysmodule->overlay_input_cleanup_ran = false;
     if (strlen(sysmodule->boot_id) != 16 || strspn(sysmodule->boot_id, "0123456789abcdef") != 16 ||
         !sysmodule->storage->vtable->visit_entries || !sysmodule->storage->vtable->remove_path) return;
 
@@ -1011,6 +1019,9 @@ static void cleanup_old_overlay_input_leases(PtcSysmodule *sysmodule)
         return;
     }
     sysmodule->overlay_input_cleanup_pending = has_more && removed > 0;
+    sysmodule->overlay_input_cleanup_ran = sysmodule->overlay_input_cleanup_pending;
+    sysmodule->last_overlay_cleanup_day_index = now.day_index;
+    sysmodule->last_overlay_cleanup_minute = now.minute_of_day;
 }
 
 int ptc_sysmodule_rollover_legacy_logs(PtcSysmodule *sysmodule)
@@ -1176,7 +1187,12 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
        写入失败时保留待写内容，下一个完整轮次重试。 */
     if (state_flush_due(sysmodule, now.unix_seconds))
         (void)ptc_sysmodule_flush_state(sysmodule);
-    if (sysmodule->overlay_input_cleanup_pending) cleanup_old_overlay_input_leases(sysmodule);
+    if (sysmodule->overlay_input_cleanup_pending &&
+        (!sysmodule->overlay_input_cleanup_ran ||
+         sysmodule->last_overlay_cleanup_day_index != now.day_index ||
+         sysmodule->last_overlay_cleanup_minute != now.minute_of_day)) {
+        cleanup_old_overlay_input_leases(sysmodule, now);
+    }
     return actions;
 }
 

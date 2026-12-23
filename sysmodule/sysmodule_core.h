@@ -30,10 +30,13 @@ typedef struct {
     uint16_t last_minute_of_day;
     uint16_t last_cleanup_day_index;
     uint16_t last_cleanup_minute;
+    uint16_t last_overlay_cleanup_day_index;
+    uint16_t last_overlay_cleanup_minute;
     bool minute_initialized;
     bool cleanup_initialized;
     bool cleanup_pending;
     bool overlay_input_cleanup_pending;
+    bool overlay_input_cleanup_ran;
     bool startup_recovery_checked;
     bool disable_initialized;
     bool disable_present;

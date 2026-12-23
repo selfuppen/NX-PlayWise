@@ -445,6 +445,43 @@ def test_support_seed_enters_parent_after_setup() -> None:
                     assert elapsed == 60 and flow.redeemed
                     assert read(flow.output / "support-before/retention-after.json")["remaining_expired_logs"] == []
     with tempfile.TemporaryDirectory() as directory:
+        flow = SeedFlow(Path(directory), 1)
+        flow.deadline = 90
+        flow.client = type("DeadClient", (), {"tool": lambda self, name: {"running": False}})()
+        expired = flow.app / "logs/2025-01-01"
+        expired.mkdir(parents=True)
+        save(flow.output / "fixtures/retention-seed.json", {
+            "kept_log_dirs": [], "kept_recent_date_dirs": [], "expired_log_dirs": [expired.name],
+            "kept_log_sha256": hashlib.sha256(b"").hexdigest(),
+        })
+        elapsed = 0.0
+        with patch("tools.automation.eden_support_flow.time") as clock:
+            clock.monotonic.side_effect = lambda: elapsed
+            clock.sleep.side_effect = lambda seconds: None
+            rejected(flow.support_seed)
+            assert elapsed == 0 and not flow.actions and not flow.redeemed
+    with tempfile.TemporaryDirectory() as directory:
+        flow = SeedFlow(Path(directory), 1)
+        flow.deadline = 90
+        flow.observe = lambda: (_ for _ in ()).throw(ObservationPending("stale"))
+        expired = flow.app / "logs/2025-01-01"
+        expired.mkdir(parents=True)
+        save(flow.output / "fixtures/retention-seed.json", {
+            "kept_log_dirs": [], "kept_recent_date_dirs": [], "expired_log_dirs": [expired.name],
+            "kept_log_sha256": hashlib.sha256(b"").hexdigest(),
+        })
+        elapsed = 0.0
+
+        def advance_stalled(seconds: float) -> None:
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch("tools.automation.eden_support_flow.time") as clock:
+            clock.monotonic.side_effect = lambda: elapsed
+            clock.sleep.side_effect = advance_stalled
+            rejected(flow.support_seed)
+            assert elapsed == 10 and not flow.actions and not flow.redeemed
+    with tempfile.TemporaryDirectory() as directory:
         flow = SeedFlow(Path(directory), 2)
         try:
             flow.support_seed()

@@ -3188,8 +3188,13 @@ static void test_old_overlay_input_cleanup(void)
     (void)ptc_sysmodule_scheduler_tick(&f.core, false);
     expect(f.core.overlay_input_cleanup_pending && storage->vtable->exists(storage, path),
         "first input cleanup round stops at the batch limit");
+    (void)ptc_sysmodule_scheduler_tick(&f.core, true);
+    expect(f.core.overlay_input_cleanup_pending && storage->vtable->exists(storage, path),
+        "IPC wake in the same minute skips the next input cleanup batch");
+    ++f.clock.snapshot.minute_of_day;
+    f.clock.snapshot.unix_seconds += 60;
     (void)ptc_sysmodule_scheduler_tick(&f.core, false);
-    expect(!f.core.overlay_input_cleanup_pending, "last input cleanup round clears pending");
+    expect(!f.core.overlay_input_cleanup_pending, "next minute drains remaining input leases and clears pending");
     for (unsigned i = 0; i <= PTC_CLEANUP_BATCH_LIMIT; ++i) {
         snprintf(path, sizeof(path), "app/support/overlay-input-%016x-0.json", i);
         expect(!storage->vtable->exists(storage, path), "old input lease was removed");

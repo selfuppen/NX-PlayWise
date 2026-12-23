@@ -754,9 +754,13 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
                 check_status(true, "listening", "192.0.2.10", PORT, 1);
                 CHECK(milliseconds == 3000);
                 old_listener = listening;
-                ticks += 4 * SEC;
-                events = mark_event(fds, listening, POLLIN);
+                ticks += 1 * SEC;
             } else if (!step && ticks == 3604 * SEC) {
+                CHECK(listening == old_listener && binds == 1 && !accepted && milliseconds == 3000);
+                CHECK(runtime_writes == (!strcmp(scenario, "idle") ? 401u : 1u));
+                ticks += 6 * SEC;
+                events = mark_event(fds, listening, POLLIN);
+            } else if (!step && ticks == 3610 * SEC) {
                 CHECK(listening != old_listener && binds == 2 && !accepted);
                 events = begin_page(fds);
             } else if (step == 1) events = remove_boot_flag();

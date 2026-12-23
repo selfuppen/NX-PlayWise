@@ -7,7 +7,7 @@ import shutil
 import time
 
 from tools.automation.eden_main_flow import MainFlow
-from tools.automation.eden_runner import decode, digest, read, require, save
+from tools.automation.eden_runner import ObservationPending, decode, digest, healthy_launch, read, require, save
 
 SUPPORT_SCENARIOS = ("setup", "support_seed", "support_diagnostics", "support_temp_unlock",
                      "support_disable", "support_restore", "support_reopen")
@@ -234,10 +234,20 @@ class SupportFlow(MainFlow):
             # The 75 expired directories span two 64-entry batches. Allow one
             # minute boundary and the original 15 seconds for scheduling and I/O.
             deadline = min(self.deadline, time.monotonic() + 75)
+            client = getattr(self, "client", None)
+            last_observation = time.monotonic()
             expired = [self.app / "logs" / name for name in retention_seed["expired_log_dirs"]]
             while any(path.exists() for path in expired):
                 remaining = deadline - time.monotonic()
                 require(remaining > 0, "retention did not drain by the next minute plus scheduling grace")
+                if client is not None:
+                    healthy_launch(client.tool("eden_status"))
+                try:
+                    self.observe()
+                    last_observation = time.monotonic()
+                except (OSError, ValueError, ObservationPending):
+                    require(time.monotonic() - last_observation < 10,
+                            "UI observation stalled while waiting for retention cleanup")
                 time.sleep(min(1.0, remaining))
         self.parent()
         before = self.refresh()

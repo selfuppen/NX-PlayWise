@@ -395,11 +395,8 @@ int main(void)
         }
         fds[0].fd = listener;
         fds[0].events = free_slot ? POLLIN : 0;
-        int poll_ms = next_wait_ms(monotonic_ns());
-        /* An empty listener can wait for the next sample. Keep the previous
-           wake threshold for both stale poll events and the recovery tick. */
-        wait_ms = poll_ms > NET_ACTIVE_POLL_MS ? NET_ACTIVE_POLL_MS : poll_ms;
-        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, poll_ms);
+        wait_ms = next_wait_ms(monotonic_ns());
+        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, wait_ms);
         if (result < 0 && errno == EINTR) continue;
         now = monotonic_ns();
         /* Run recovery before processing socket events from a pre-sleep poll. */

@@ -443,6 +443,26 @@ bool ptc_calendar_runtime_from_selection(PtcStorage *storage, const char *root,
     return true;
 }
 
+static bool calendar_runtime_reusable(const PtcCalendarRuntime *runtime,
+                                      const PtcCalendarIndex *selected, uint16_t year)
+{
+    size_t nearby_count = 0;
+    if (!runtime || !selected || runtime->builtin || runtime->set.include_builtin ||
+        !runtime->option_id[0] || strcmp(runtime->option_id, selected->option_id) != 0 ||
+        runtime->set.count > 3u) return false;
+    for (size_t i = 0; i < selected->count; ++i) {
+        const PtcCalendarIndexEntry *entry = &selected->entries[i];
+        if (entry->year + 1u >= year && entry->year <= year + 1u) ++nearby_count;
+    }
+    if (nearby_count > 3u || runtime->set.count != nearby_count) return false;
+    for (size_t k = 0; k < runtime->set.count; ++k) {
+        if (runtime->set.years[k] != &runtime->years[k] ||
+            strcmp(runtime->years[k].region_id, selected->option_id) != 0 ||
+            runtime->years[k].year + 1u < year || runtime->years[k].year > year + 1u) return false;
+    }
+    return true;
+}
+
 bool ptc_calendar_runtime_refresh(PtcStorage *storage, const char *root, uint16_t day_index,
                                   PtcCalendarRuntime *out, PtcCalendarValidation *validation)
 {
@@ -473,7 +493,8 @@ bool ptc_calendar_runtime_refresh(PtcStorage *storage, const char *root, uint16_
         ok = true;
     } else {
         bool reuse = validation && validation->index_sha256[0] && validation->year == year &&
-            !strcmp(validation->index_sha256, digest);
+            !strcmp(validation->index_sha256, digest) &&
+            calendar_runtime_reusable(out, selected, year);
         ok = load_imports(storage, root, selected, year, out, true, reuse);
         if (ok && validation) {
             memcpy(validation->index_sha256, digest, sizeof(digest));

@@ -472,6 +472,14 @@ int main(void)
     put(mem, path, text);
     check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
         runtime->set.count == 3, "repaired calendar parses again after invalidation");
+    memset(runtime, 0, sizeof(*runtime));
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        runtime->set.count == 3 && runtime->set.years[0] == &runtime->years[0] &&
+        runtime->years[0].year == 2026, "cleared runtime with warm key reparses safely");
+    runtime->set.years[0] = NULL;
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        runtime->set.count == 3 && runtime->set.years[0] == &runtime->years[0],
+        "corrupted runtime year pointer triggers reparse");
     mem->fail_read_path_contains = "calendars/active.json";
     check(!ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
         !runtime->set.count && !validation.index_sha256[0], "unreadable index cannot select builtin or reuse imports");
