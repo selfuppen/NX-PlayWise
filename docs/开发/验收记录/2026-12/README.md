@@ -2,9 +2,9 @@
 
 [验收记录总索引](../README.md) · [开发文档入口](../../README.md) · [测试操作手册](../../测试操作手册.md)
 
-本目录归档 2026 年 12 月的发布门禁、自动化回归与真机验收记录（共 25 份）。归档保留原候选与适用边界，不直接作为后续候选资格依据。
+本目录归档 2026 年 12 月的发布门禁、自动化回归与真机验收记录（共 26 份）。归档保留原候选与适用边界，不直接作为后续候选资格依据。
 
-## 自动化与交互（25 份）
+## 自动化与交互（26 份）
 
 - [Eden按需回归-fb6407f5-20261223](自动化与交互/Eden按需回归-fb6407f5-20261223.md)：`support` 与 `plans` 各 7/7 通过，双次离线核验及 shared 清理通过，记录候选字节绑定与真机资格边界。
 
@@ -32,3 +32,4 @@
 - [3.5.3-beta.1大栈修复与历史快路径回归与发布-20261219](自动化与交互/3.5.3-beta.1大栈修复与历史快路径回归与发布-20261219.md) 记录冻结提交 `c5353f62` 的大栈消除与历史追加快路径修复、`--release --clean --with-net-companion` 门禁、本机 Node 2/2、Eden `main-r2` 17/17 与 `support` 7/7（双次离线核验、清理及 4 张截图抽查，另留档首轮 `main` cubeb 启动崩溃 `partial`）、GitHub/Gitee Pre-release 附件校验及双端 `updates.json` 回检（`preview=v3.5.3-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
 - [3.5.4-beta.1使用统计与时段分布回归与发布-20261219](自动化与交互/3.5.4-beta.1使用统计与时段分布回归与发布-20261219.md) 记录冻结提交 `317ba6b9` 的 24 小时游玩时段统计、NRO 使用统计双页签与 LAN 48 槽时段分布（含 `settings-usage-dark.png` 预览图与预览样本对齐修复）、`--release --clean --with-net-companion` 门禁、本机 Node 2/2、LAN 浏览器 6/6、Eden 4 套 27/27（双次离线核验、`removed` 清理及 4 张新增双页签截图抽查）、GitHub/Gitee Pre-release 附件校验及双端 `updates.json` 回检（`preview=v3.5.4-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
 - [4.0.0-beta.1标准包整合与在线更新v2回归与发布-20261222](自动化与交互/4.0.0-beta.1标准包整合与在线更新v2回归与发布-20261222.md) 记录冻结提交 `0619c366` 的局域网伴生模块整合（15 项资产 / 5 组件、在线更新 v2）、`--release --clean` 冷构建门禁（537.72s）、本机 Node 2/2、Eden `main-r2` 17/17 与 `support` 7/7（双次离线核验、`removed` 清理及 6 张中英文截图抽查，另留档首轮 `main` 内存预检不足 `precondition_not_met`）、GitHub/Gitee Pre-release 4 项公开附件匿名校验及双端 `updates.json` 回检（`preview=v4.0.0-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
+- [4.0.1-beta.1后台IO优化与发布-20261223](自动化与交互/4.0.1-beta.1后台IO优化与发布-20261223.md) 记录冻结提交 `ccdf5e70` 的后台 I/O 优化、日历复用校验、清理节流与空闲监听阈值修复、`--release --clean` 干净冷构建门禁（477.71s，`source_dirty=false`）、本机 Node 2/2、LAN 浏览器 6/6、Eden 干净候选 `main` 17/17 与 `plans` 7/7 与 `support` 7/7（双次离线核验、`removed` 清理及 6 张中英文截图抽查，另留档重建前脏清单/预检尝试）、GitHub/Gitee Pre-release 4 项公开附件匿名校验及双端 `updates.json` 回检（`preview=v4.0.1-beta.1`、`stable=v3.4.6`）。真机完整资格保持 `pending`。
