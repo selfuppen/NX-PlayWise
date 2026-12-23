@@ -26,8 +26,6 @@ typedef enum {
     PTC_OVERLAY_PARENT_SKIP_BEDTIME,
     PTC_OVERLAY_PARENT_SKIP_EYE_CARE,
     PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP,
-    PTC_OVERLAY_PARENT_DISABLE_BEDTIME,
-    PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT,
     PTC_OVERLAY_PARENT_WAIVE_DOCK,
     PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP,
     PTC_OVERLAY_PARENT_ACTION_COUNT
@@ -58,13 +56,9 @@ PtcCompanionStatus ptc_overlay_bridge_skip_eye_care(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16, uint64_t break_id);
 PtcCompanionStatus ptc_overlay_bridge_clear_bedtime_skip(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16, uint64_t window_instance_id);
-PtcCompanionStatus ptc_overlay_bridge_disable_bedtime(PtcOverlayBridge *bridge,
-    int64_t created_at, uint16_t random16);
 PtcCompanionStatus ptc_overlay_bridge_add_today_minutes(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16, uint16_t minutes);
 PtcCompanionStatus ptc_overlay_bridge_disable_today_limit(PtcOverlayBridge *bridge,
-    int64_t created_at, uint16_t random16);
-PtcCompanionStatus ptc_overlay_bridge_restore_install_snapshot(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16);
 PtcCompanionStatus ptc_overlay_bridge_claim_daily_buffer(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16);

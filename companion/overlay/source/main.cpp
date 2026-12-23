@@ -72,37 +72,10 @@ static void handoff_overlay_on_owner_failure(bool release_mismatch, bool visible
     }
 }
 
-static bool save_overlay_language_setting(PtcStorage *storage, PtcOverlayLanguageSetting setting)
-{
-    if (!storage) return false;
-    char text[4096];
-    cJSON *root = nullptr;
-    if (storage->vtable->read_text(storage, "sdmc:/switch/playwise/config.json", text, sizeof(text))) {
-        root = cJSON_Parse(text);
-        if (!cJSON_IsObject(root)) {
-            if (root) cJSON_Delete(root);
-            root = cJSON_CreateObject();
-        }
-    } else {
-        root = cJSON_CreateObject();
-    }
-    cJSON_DeleteItemFromObject(root, "overlay_ui_language");
-    cJSON_AddStringToObject(root, "overlay_ui_language", overlay_language_setting_name(setting));
-    char *rendered = cJSON_PrintUnformatted(root);
-    bool ok = false;
-    if (rendered) {
-        ok = storage->vtable->write_text_atomic(storage, "sdmc:/switch/playwise/config.json", rendered);
-        cJSON_free(rendered);
-    }
-    cJSON_Delete(root);
-    return ok;
-}
-
 static void load_overlay_config(PtcStorage *storage)
 {
     char config[2048];
     PtcUiLanguagePreference lang_preference = PTC_UI_LANGUAGE_SYSTEM;
-    PtcOverlayLanguageSetting ovl_lang_setting = PtcOverlayLanguageSetting::Auto;
     PtcUiSystemLanguage system_language = PTC_UI_SYSTEM_LANGUAGE_UNKNOWN;
     PtcUiThemePreference theme_preference = PTC_UI_THEME_SYSTEM;
     u64 code;
@@ -113,9 +86,6 @@ static void load_overlay_config(PtcStorage *storage)
         const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "ui_language");
         if (cJSON_IsString(item))
             (void)ptc_ui_language_parse_preference(item->valuestring, &lang_preference);
-        const cJSON *ovl_item = cJSON_GetObjectItemCaseSensitive(root, "overlay_ui_language");
-        if (cJSON_IsString(ovl_item))
-            (void)parse_overlay_language_setting(ovl_item->valuestring, &ovl_lang_setting);
         const cJSON *theme_item = cJSON_GetObjectItemCaseSensitive(root, "theme");
         if (cJSON_IsString(theme_item))
             (void)ptc_ui_theme_parse_preference(theme_item->valuestring, &theme_preference);
@@ -142,11 +112,9 @@ static void load_overlay_config(PtcStorage *storage)
                 system_language = PTC_UI_SYSTEM_LANGUAGE_ENGLISH;
         }
     }
-    s_nro_language_preference = lang_preference;
-    s_system_language = system_language;
-    set_overlay_language_setting(ovl_lang_setting);
-    ptc_ui_language_set_resolved(resolve_overlay_effective_language(
-        ovl_lang_setting, lang_preference, system_language));
+    // Always follow the main NRO app / system language (ignoring any legacy
+    // overlay_ui_language field so the overlay remains zero-settings).
+    ptc_ui_language_set_resolved(ptc_ui_language_resolve(lang_preference, system_language));
 
     // The Tesla host layer is a translucent dark backdrop (ColorFrameBackground = 0x000D), but PlayWise
     // covers it with its own palette panel_bg instead of drawing on the bare host fill.
@@ -308,7 +276,7 @@ public:
     bool child_detail_page_available() const
     {
         return parent_view_ == ParentView::Child &&
-            !language_confirm_active_ && !is_keypad_mode() && !recovery_active_ &&
+            !is_keypad_mode() && !recovery_active_ &&
             !preview_ready_ && !success_visible_ && !result_pending_;
     }
 
@@ -661,6 +629,21 @@ public:
         last_refresh_tick_ = armGetSystemTick();
         has_status_snapshot_ = true;
         error_ = false;
+        if (parent_view_ == ParentView::Actions) {
+            reconcile_parent_action_focus();
+        }
+    }
+
+    void reconcile_parent_action_focus()
+    {
+        int vis[PTC_OVERLAY_PARENT_ACTION_COUNT];
+        const int vis_count = parent_visible_actions(vis);
+        if (parent_action_ == -1) return;
+        for (int i = 0; i < vis_count; ++i) {
+            if (vis[i] == parent_action_) return;
+        }
+        parent_action_ = vis_count > 0 ? vis[0] : -1;
+        ptc_overlay_hold_reset(&confirm_hold_);
     }
 
     bool begin_status_refresh(PtcUiStatusOrigin origin = PTC_UI_STATUS_OTHER, bool for_open = false)
@@ -753,9 +736,7 @@ public:
             kind == OverlayRequestKind::SkipBedtime ||
             kind == OverlayRequestKind::SkipSchool || kind == OverlayRequestKind::ClearSchoolSkip ||
             kind == OverlayRequestKind::SkipEyeCare || kind == OverlayRequestKind::WaiveDock ||
-            kind == OverlayRequestKind::ClearBedtimeSkip ||
-            kind == OverlayRequestKind::DisableBedtime ||
-            kind == OverlayRequestKind::RestoreInstallSnapshot;
+            kind == OverlayRequestKind::ClearBedtimeSkip;
     }
 
     bool begin_claim_daily_buffer()
@@ -877,14 +858,6 @@ public:
             status = ptc_overlay_bridge_clear_bedtime_skip(bridge_, now, ++request_nonce_,
                 parent_school_window_.active ? parent_school_window_.window_instance_id :
                     displayed_summary_.school.skipped.window_instance_id);
-            break;
-        case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
-            kind = OverlayRequestKind::DisableBedtime;
-            status = ptc_overlay_bridge_disable_bedtime(bridge_, now, ++request_nonce_);
-            break;
-        case PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT:
-            kind = OverlayRequestKind::RestoreInstallSnapshot;
-            status = ptc_overlay_bridge_restore_install_snapshot(bridge_, now, ++request_nonce_);
             break;
         default:
             return false;
@@ -1125,12 +1098,10 @@ public:
                         reason == PTC_REASON_EYE ? PTC_OVERLAY_PARENT_SKIP_EYE_CARE :
                         reason == PTC_REASON_SCHOOL ? PTC_OVERLAY_PARENT_SKIP_BEDTIME :
                         reason == PTC_REASON_DOCK ? PTC_OVERLAY_PARENT_WAIVE_DOCK : PTC_OVERLAY_PARENT_ADD_MINUTES;
-                    // Freeze the order during this parent session so a refresh cannot move a focused action.
+                    // Freeze the promoted slot during this parent session so a refresh cannot swap cards unexpectedly.
                     promoted_parent_action_ = priority != PTC_OVERLAY_PARENT_ADD_MINUTES && !parent_action_reason(priority)
                         ? static_cast<int>(priority) : -1;
-                    parent_tab_ = promoted_parent_action_ >= 0 ? parent_action_tab(promoted_parent_action_) : 0;
-                    parent_unavailable_expanded_ = false;
-                    parent_action_ = promoted_parent_action_ >= 0 ? promoted_parent_action_ : parent_first_action_for_tab(parent_tab_);
+                    parent_action_ = parent_first_visible_action();
                     reset_page_scroll();
                     parent_view_ = ParentView::Actions;
                     pin_message_[0] = '\0';
@@ -1153,64 +1124,26 @@ public:
         }
         if (parent_view_ == ParentView::Actions) {
             bool action_changed = false;
-            auto switch_parent_tab = [&](int next_tab) {
-                parent_tab_ = (next_tab % 3 + 3) % 3;
-                page_scroll_ = page_scroll_target_ = 0;
-                parent_action_ = parent_first_action_for_tab(parent_tab_);
-                ptc_overlay_hold_reset(&confirm_hold_);
-                action_changed = true;
-            };
             if (touch_pressed && page_hit(page_layout_.refresh, tx, ty))
                 keysDown |= HidNpadButton_Y;
             if ((keysDown & HidNpadButton_Y) && !bridge_->waiting)
                 (void)begin_status_refresh();
-            if (keysDown & HidNpadButton_L) {
-                switch_parent_tab(parent_tab_ - 1);
-            } else if (keysDown & HidNpadButton_R) {
-                switch_parent_tab(parent_tab_ + 1);
-            }
-            if ((keysDown & HidNpadButton_X) && parent_tab_ == 1 && page_layout_.parent_drawer.w > 0) {
-                parent_unavailable_expanded_ = !parent_unavailable_expanded_;
-                if (!parent_unavailable_expanded_ && parent_action_ >= 0 &&
-                    parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) != nullptr) {
-                    parent_action_ = parent_first_action_for_tab(1);
-                }
-                ptc_overlay_hold_reset(&confirm_hold_);
-                action_changed = true;
-            }
             const unsigned int direction = ptc_overlay_direction_step(&action_repeat_,
                 to_overlay_buttons(keysDown), to_overlay_buttons(keysHeld), elapsed_ms);
+            int vis_actions[PTC_OVERLAY_PARENT_ACTION_COUNT];
+            const int vis_count = parent_visible_actions(vis_actions);
             if (touch_pressed) {
-                bool handled_touch = false;
-                for (int t = 0; t < 3; ++t) {
-                    if (flow_hit(page_layout_.parent_tabs[t], tx, ty)) {
-                        switch_parent_tab(t);
-                        handled_touch = true;
+                for (int i = 0; i < vis_count; ++i) {
+                    const int index = vis_actions[i];
+                    if (flow_hit(page_layout_.actions[index], tx, ty)) {
+                        const bool was_selected = parent_action_ == index;
+                        parent_action_ = index;
+                        focus_parent_action();
+                        ptc_overlay_hold_reset(&confirm_hold_);
+                        action_changed = true;
+                        if (was_selected && !parent_action_requires_hold(
+                                static_cast<PtcOverlayParentAction>(index))) keysDown |= HidNpadButton_A;
                         break;
-                    }
-                }
-                if (!handled_touch && flow_hit(page_layout_.parent_drawer, tx, ty)) {
-                    parent_unavailable_expanded_ = !parent_unavailable_expanded_;
-                    if (!parent_unavailable_expanded_ && parent_action_ >= 0 &&
-                        parent_action_reason(static_cast<PtcOverlayParentAction>(parent_action_)) != nullptr) {
-                        parent_action_ = parent_first_action_for_tab(1);
-                    }
-                    ptc_overlay_hold_reset(&confirm_hold_);
-                    action_changed = true;
-                    handled_touch = true;
-                }
-                if (!handled_touch) {
-                    for (int index = 0; index < PTC_OVERLAY_PARENT_ACTION_COUNT; ++index) {
-                        if (flow_hit(page_layout_.actions[index], tx, ty)) {
-                            const bool was_selected = parent_action_ == index;
-                            parent_action_ = index;
-                            focus_parent_action();
-                            ptc_overlay_hold_reset(&confirm_hold_);
-                            action_changed = true;
-                            if (was_selected && !parent_action_requires_hold(
-                                    static_cast<PtcOverlayParentAction>(index))) keysDown |= HidNpadButton_A;
-                            break;
-                        }
                     }
                 }
             }
@@ -1218,8 +1151,6 @@ public:
                 daily_add_minutes_ = daily_add_minutes_ <= 5 ? 5 : daily_add_minutes_ - 5;
             if (parent_action_ == PTC_OVERLAY_PARENT_ADD_MINUTES && (direction & PTC_OVERLAY_BUTTON_RIGHT))
                 daily_add_minutes_ = daily_add_minutes_ >= 120 ? 120 : daily_add_minutes_ + 5;
-            int vis_actions[PTC_OVERLAY_PARENT_ACTION_COUNT];
-            const int vis_count = parent_visible_actions(vis_actions);
             if (direction & PTC_OVERLAY_BUTTON_UP) {
                 if (vis_count == 0 || parent_action_ == vis_actions[0]) {
                     parent_action_ = -1;
@@ -1527,57 +1458,9 @@ private:
     int confirm_focus_ = 1;
     int result_focus_ = 0;
     int keypad_nav_focus_ = -1;
-    bool language_confirm_active_ = false;
-    PtcOverlayLanguageSetting language_draft_selection_ = PtcOverlayLanguageSetting::Auto;
-    int language_confirm_focus_ = 0;
     PtcOverlayCountdownWatch countdown_watch_{};
     bool countdown_recheck_pending_ = false;
     bool preloaded_hidden_ = false;
-
-    void open_language_confirm()
-    {
-        language_confirm_active_ = true;
-        language_draft_selection_ = s_overlay_lang_setting;
-        language_confirm_focus_ = static_cast<int>(s_overlay_lang_setting);
-        reset_page_scroll();
-        if (frame_) frame_->invalidate();
-    }
-
-    void cancel_language_confirm()
-    {
-        language_confirm_active_ = false;
-        reset_page_scroll();
-        if (frame_) frame_->invalidate();
-    }
-
-    void apply_language_confirm()
-    {
-        set_overlay_language_setting(language_draft_selection_);
-        PtcStorage *storage = bridge_ && bridge_->transport.file.storage
-            ? bridge_->transport.file.storage : nullptr;
-        save_overlay_language_setting(storage, language_draft_selection_);
-
-        PtcUiLanguagePreference effective = resolve_overlay_effective_language(
-            language_draft_selection_, s_nro_language_preference, s_system_language);
-        ptc_ui_language_set_resolved(effective);
-
-        language_confirm_active_ = false;
-        reset_page_scroll();
-        if (frame_ != nullptr) {
-            char title[64], subtitle[64];
-            frame_->setTitle(ptc_ui_localize(ptc_ui_text(PTC_UI_T_PLAYWISE), title, sizeof(title)));
-            frame_->setSubtitle(ptc_ui_localize(ptc_ui_text(PTC_UI_T_PLAYTIME_BEDTIME_CONTROLS), subtitle, sizeof(subtitle)));
-            frame_->invalidate();
-        }
-    }
-
-    void cycle_language_draft()
-    {
-        language_draft_selection_ = static_cast<PtcOverlayLanguageSetting>(
-            (static_cast<int>(language_draft_selection_) + 1) % 4);
-        language_confirm_focus_ = static_cast<int>(language_draft_selection_);
-        if (frame_) frame_->invalidate();
-    }
 };
 
 class PctcOverlay final : public tsl::Overlay {

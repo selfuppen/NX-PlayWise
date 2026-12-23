@@ -143,7 +143,7 @@ This procedure deletes PlayWise PINs, pairing secrets, plans, claim and redempti
 
 1. **Prepare backups and the installation package:** To keep plans, create a backup under Security & Preferences → Configuration backup and import, then transfer `switch/playwise/backups/config-backup.json` to your computer before deletion. Export diagnostics first when troubleshooting. Prepare a complete standard package from one build; extract `playwise-<version>.zip` from the complete bundle first.
 2. **Restore the homebrew menu entry, if configured:** If PlayWise configured the advanced homebrew menu entry, choose “Restore the original startup mode” in its parent management page and confirm that saving succeeds. Its changes to `atmosphere/config/override_config.ini` and `switch/.packages/More Menu/Photo Album/package.ini` are outside the PlayWise data directory and require separate restoration. Do not manually delete those files or adjacent `.playwise.bak`, `.playwise.state`, or `.playwise.conflict` files. The required reboot can be combined with startup after the card is reinstalled below. “Externally configured” entries must be handled through their original configuration tool.
-3. **Restore pre-installation parental settings and disable PlayWise:** If playtime management was enabled, open Support & Recovery → Configuration backup, then choose Restore pre-installation settings (X) on the create page. When restricted, use the equivalent restore-and-disable action in the PlayWise overlay parent area. Verify the PlayWise PIN and hold to confirm when prompted. Wait for success, then refresh to confirm restoration and disabled control; the restored Nintendo rules may still restrict use. Emergency disable alone does not restore settings. If PlayWise never took control, first confirm there are no pending requests or recovery transactions. Missing snapshots, an unavailable backend, failed or unknown restoration, or a fatal error require preserving data and diagnostics and troubleshooting before deletion.
+3. **Restore pre-installation parental settings and disable PlayWise:** If playtime management was enabled, open Support & Recovery → Configuration backup in the main PlayWise app, then choose Restore pre-installation settings (X) on the create page. If currently restricted, first use the overlay parent shortcut to temporarily skip or waive the active limit, or launch the main app directly to run recovery. Verify the PlayWise PIN and hold to confirm when prompted. Wait for success, then refresh to confirm restoration and disabled control; the restored Nintendo rules may still restrict use. Emergency disable alone does not restore settings. If PlayWise never took control, first confirm there are no pending requests or recovery transactions. Missing snapshots, an unavailable backend, failed or unknown restoration, or a fatal error require preserving data and diagnostics and troubleshooting before deletion.
 4. **Power off completely, then remove and back up the card:** Exit the app and overlay, select Power Options → Turn Off, and confirm shutdown. Sleep from a short POWER press is insufficient. Connect the SD card to your computer, copy the entire `switch/playwise/` directory to a secure location, and check that required configuration backups and diagnostics can be read. Backups contain PIN material and grant secrets; do not share them publicly. The backend remains resident while powered on, so do not delete and reinstall through live DBI/MTP or FTP.
 5. **Delete only the standard release paths below:** All paths are relative to the **SD card root**. Confirm backups before deleting.
 
@@ -507,7 +507,7 @@ When daily limits expire or blocked play hours (bedtime or school hours) take ef
 <details>
 <summary>Typical overlay scenarios: redemption warnings, PIN checks and unavailable usage</summary>
 
-| High-risk redemption: check the projected remainder and warning, then hold controller A | Restore pre-installation settings: review the impact before holding to confirm |
+| High-risk redemption: check the projected remainder and warning, then hold controller A | Restore bedtime skip: review the impact before confirming |
 | --- | --- |
 | ![Overlay redemption warning with no projected playable time](../images/usage-en/overlay/overlay-code-danger.png) | ![Overlay restore confirmation](../images/usage-en/overlay/overlay-parent-restore-confirm.png) |
 
@@ -522,21 +522,17 @@ When daily limits expire or blocked play hours (bedtime or school hours) take ef
 </details>
 
 <details>
-<summary>Overlay workflow: scrolling actions, confirming results, break boundaries and language</summary>
+<summary>Overlay workflow: quick actions, confirming results, and break boundaries</summary>
 
-| Parent list top: today's allowance actions | Parent list bottom: recovery entry and hold reminder |
+| Parent quick actions (only currently available items) | Pending redemption: wait for the same request's final result |
 | --- | --- |
-| ![Top of overlay parent actions](../images/usage-en/overlay/overlay-parent-top.png) | ![Bottom of overlay parent actions](../images/usage-en/overlay/overlay-parent-bottom.png) |
+| ![Overlay parent quick actions](../images/usage-en/overlay/overlay-parent-top.png) | ![Overlay redemption pending confirmation](../images/usage-en/overlay/overlay-code-pending.png) |
 
-| Pending redemption: wait for the same request's final result | Failed redemption: follow the confirmed result and error |
+| Failed redemption: follow the confirmed result and error | Stale break status: retain the countdown and refresh reminder |
 | --- | --- |
-| ![Overlay redemption pending confirmation](../images/usage-en/overlay/overlay-code-pending.png) | ![Overlay confirmed redemption failure](../images/usage-en/overlay/overlay-code-failed.png) |
+| ![Overlay confirmed redemption failure](../images/usage-en/overlay/overlay-code-failed.png) | ![Overlay break countdown with stale status](../images/usage-en/overlay/overlay-rest-stale.png) |
 
-| Stale break status: retain the countdown and refresh reminder | Countdown ended: wait for the backend to confirm release |
-| --- | --- |
-| ![Overlay break countdown with stale status](../images/usage-en/overlay/overlay-rest-stale.png) | ![Overlay break ended awaiting confirmation](../images/usage-en/overlay/overlay-rest-expired.png) |
-
-![Overlay language selection and confirmation](../images/usage-en/overlay/overlay-language-confirm.png)
+![Overlay break ended awaiting confirmation](../images/usage-en/overlay/overlay-rest-expired.png)
 
 </details>
 
@@ -595,8 +591,8 @@ The Action Page lists the following operations; unavailable actions display expl
 | Unlimited Play Today | Today is limited, and no unskipped bedtime or school restriction active; hold controller `A` for 1 second to confirm |
 | Skip Bedtime / Skip School Period | Active or upcoming skippable bedtime or school window exists; press `A` to execute |
 | Restore Bedtime / Undo School Skip | Current bedtime or school period was skipped; hold `A` for 1 second if inside active window, press `A` if upcoming |
-| Turn Off Bedtime Schedule | Bedtime schedule is currently enabled; hold controller `A` for 1 second to confirm |
-| Restore Pre-Installation Settings & Disable PlayWise | Hold controller `A` for 1 second to confirm |
+
+Long-term rule edits (such as disabling bedtime plans), language/theme preferences, and restoring pre-installation settings are managed exclusively in the main PlayWise app.
 
 When bedtime, school hours, and daily limits overlap, skip the active block period or disable the schedule first, then address daily limits based on refreshed status. If an operation fails, press `Y` to re-verify PIN and retry; if the backend is unreachable, troubleshoot from SD card or external environment.
 

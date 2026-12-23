@@ -1230,12 +1230,11 @@ static void test_overlay_parent_actions_and_input(void)
     PtcOverlayDirectionRepeat repeat = {0};
     char masked[65];
     memset(&summary, 0, sizeof(summary));
+    check_int(PTC_OVERLAY_PARENT_ACTION_COUNT, 7,
+        "overlay keeps only the 7 temporary parent actions");
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_ADD_MINUTES) != NULL,
         "parent quick add waits for current status");
-    check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
-        PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT) == NULL,
-        "parent snapshot recovery remains available without status");
     summary.valid = true;
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_ADD_MINUTES) == NULL &&
@@ -1243,20 +1242,16 @@ static void test_overlay_parent_actions_and_input(void)
         PTC_OVERLAY_PARENT_UNLIMITED) == NULL,
         "parent daily actions are available before exhaustion");
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
-        PTC_OVERLAY_PARENT_SKIP_BEDTIME) != NULL &&
-        ptc_overlay_parent_action_unavailable_reason(&summary,
-        PTC_OVERLAY_PARENT_DISABLE_BEDTIME) != NULL,
-        "parent bedtime actions explain disabled state");
+        PTC_OVERLAY_PARENT_SKIP_BEDTIME) != NULL,
+        "parent bedtime skip explains disabled state");
     summary.bedtime_enabled = true;
     summary.bedtime_next_available = true;
     summary.bedtime_next_window_instance_id = 101;
     check_int((long)ptc_overlay_parent_skip_instance_id(&summary), 101,
         "parent can skip the next bedtime window");
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
-        PTC_OVERLAY_PARENT_SKIP_BEDTIME) == NULL &&
-        ptc_overlay_parent_action_unavailable_reason(&summary,
-        PTC_OVERLAY_PARENT_DISABLE_BEDTIME) == NULL,
-        "both bedtime actions become available with a plan");
+        PTC_OVERLAY_PARENT_SKIP_BEDTIME) == NULL,
+        "bedtime skip becomes available with a plan");
     summary.bedtime_active = true;
     summary.bedtime_window_instance_id = 202;
     summary.daily_restriction_active = true;
@@ -1510,30 +1505,17 @@ static void test_overlay_layout_geometry(void)
         check_int(ptc_overlay_parent_action_move(next, -1), action, "overlay up reverses down in visual order");
         action = next;
     }
-    check_int(visited, (1u << PTC_OVERLAY_PARENT_ACTION_COUNT) - 1u, "all nine overlay actions remain reachable");
+    check_int(visited, (1u << PTC_OVERLAY_PARENT_ACTION_COUNT) - 1u, "all seven overlay actions remain reachable");
     check_int(action, PTC_OVERLAY_PARENT_ADD_MINUTES, "overlay action traversal wraps");
     check_int(ptc_overlay_parent_action_move(PTC_OVERLAY_PARENT_WAIVE_DOCK, 1),
-        PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT, "TV waiver precedes dangerous recovery group");
-    /* Groups must follow the visual order so a group header never appears twice. */
-    int previous_group = -1;
-    for (int slot = 0; slot < PTC_OVERLAY_PARENT_ACTION_COUNT; ++slot) {
-        const int group = ptc_overlay_parent_action_group(slot);
-        check_true(group >= 0 && group <= 2, "every visual slot belongs to one of three groups");
-        check_true(group >= previous_group, "action groups never interleave in visual order");
-        previous_group = group;
-    }
-    check_int(ptc_overlay_parent_action_group(0), 0, "today allowance group comes first");
-    check_int(ptc_overlay_parent_action_group(PTC_OVERLAY_PARENT_ACTION_COUNT - 1), 2,
-        "system recovery stays the last group");
-    check_int(ptc_overlay_parent_action_group(ptc_overlay_parent_action_slot(
-        PTC_OVERLAY_PARENT_WAIVE_DOCK)), 1, "TV waiver sits with the active rules");
+        PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP, "TV waiver precedes skip-undo actions");
     const int prioritized = PTC_OVERLAY_PARENT_WAIVE_DOCK;
     check_int(ptc_overlay_parent_action_at(0, prioritized), prioritized, "active waiver moves to the first slot");
     check_int(ptc_overlay_parent_action_at(1, prioritized), PTC_OVERLAY_PARENT_ADD_MINUTES, "quick add follows the promoted action");
     check_int(ptc_overlay_parent_action_move_with_priority(PTC_OVERLAY_PARENT_ADD_MINUTES, -1, prioritized),
         prioritized, "up from quick add follows the visible order");
     check_int(ptc_overlay_parent_action_at(PTC_OVERLAY_PARENT_ACTION_COUNT - 1, prioritized),
-        PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT, "recovery stays last after promotion");
+        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP, "school skip undo stays last after promotion");
     PtcOverlayRect viewport = ptc_overlay_rect(16, 104, 416, 452);
     PtcOverlayRect first = ptc_overlay_rect(20, 104, 404, 104);
     PtcOverlayRect last = ptc_overlay_rect(20, 1004, 404, 156);

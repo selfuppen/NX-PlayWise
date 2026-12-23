@@ -215,15 +215,6 @@ PtcCompanionStatus ptc_overlay_bridge_clear_bedtime_skip(PtcOverlayBridge *bridg
             created_at, window_instance_id));
 }
 
-PtcCompanionStatus ptc_overlay_bridge_disable_bedtime(PtcOverlayBridge *bridge,
-    int64_t created_at, uint16_t random16)
-{
-    if (!prepare_request(bridge, created_at, random16)) return PTC_COMPANION_BAD_ARGUMENT;
-    return begin_request(bridge,
-        ptc_companion_transport_submit_empty(&bridge->transport, bridge->request_id,
-            created_at, "disable_bedtime"));
-}
-
 PtcCompanionStatus ptc_overlay_bridge_add_today_minutes(PtcOverlayBridge *bridge,
     int64_t created_at, uint16_t random16, uint16_t minutes)
 {
@@ -241,15 +232,6 @@ PtcCompanionStatus ptc_overlay_bridge_disable_today_limit(PtcOverlayBridge *brid
     return begin_request(bridge,
         ptc_companion_transport_submit_empty(&bridge->transport, bridge->request_id,
             created_at, "disable_today_limit"));
-}
-
-PtcCompanionStatus ptc_overlay_bridge_restore_install_snapshot(PtcOverlayBridge *bridge,
-    int64_t created_at, uint16_t random16)
-{
-    if (!prepare_request(bridge, created_at, random16)) return PTC_COMPANION_BAD_ARGUMENT;
-    return begin_request(bridge,
-        ptc_companion_transport_submit_empty(&bridge->transport, bridge->request_id,
-            created_at, "restore_install_snapshot"));
 }
 
 PtcCompanionStatus ptc_overlay_bridge_claim_daily_buffer(PtcOverlayBridge *bridge,
@@ -435,7 +417,6 @@ uint64_t ptc_overlay_parent_skip_instance_id(const PtcCompanionResultSummary *su
 const char *ptc_overlay_parent_action_unavailable_reason(
     const PtcCompanionResultSummary *summary, PtcOverlayParentAction action)
 {
-    if (action == PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT) return NULL;
     if (!summary || !summary->valid) return ptc_ui_text(PTC_UI_T_PLEASE_REFRESH_THE_STATUS_FIRST);
     switch (action) {
     case PTC_OVERLAY_PARENT_ADD_MINUTES:
@@ -473,8 +454,6 @@ const char *ptc_overlay_parent_action_unavailable_reason(
     case PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP:
         return summary->school.skipped.active ?
             NULL : ptc_ui_text(PTC_UI_T_NO_SKIPPED_SCHOOL_WINDOW);
-    case PTC_OVERLAY_PARENT_DISABLE_BEDTIME:
-        return summary->bedtime_enabled ? NULL : ptc_ui_text(PTC_UI_T_BEDTIME_SCHEDULE_IS_NOT_ENABLED);
     default:
         return ptc_ui_text(PTC_UI_T_ACTION_NOT_AVAILABLE);
     }

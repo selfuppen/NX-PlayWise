@@ -36,9 +36,6 @@ public:
     bool preview_changed_ = false, error_ = false, success_visible_ = false;
     bool result_pending_ = false, result_failed_ = false, touch_hold_warning_ = false;
     bool keypad_active_ = false;
-    bool language_confirm_active_ = false;
-    PtcOverlayLanguageSetting language_draft_selection_ = PtcOverlayLanguageSetting::Auto;
-    int language_confirm_focus_ = 0;
     bool details_tech_expanded_ = false, parent_pin_standard_keypad_ = false;
     PtcOverlayHoldState confirm_hold_{};
     ParentView parent_view_ = ParentView::Child;
@@ -330,7 +327,7 @@ static void test_child_cards(tsl::gfx::Renderer &renderer)
 
 static void test_child_header_controls(const char *font_path)
 {
-    const int focus_slots[] = {5, 2, 4};
+    const int focus_slots[] = {2, 4};
     const auto saved_language = ptc_ui_language_get_resolved();
     for (const float width_scale : {1.0f, 1.35f}) {
     for (const auto language : {PTC_UI_LANGUAGE_SIMPLIFIED, PTC_UI_LANGUAGE_ENGLISH,
@@ -356,8 +353,8 @@ static void test_child_header_controls(const char *font_path)
         view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
             PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
 
-        // Language, parent area and refresh share one measured header row.
-        const PtcOverlayRect controls[] = {view.page_layout_.language, view.page_layout_.parent,
+        // Parent shortcut and refresh share one measured header row.
+        const PtcOverlayRect controls[] = {view.page_layout_.parent,
             view.page_layout_.refresh};
         for (const auto &rect : controls)
             require(rect.w > 0 && rect.h == 40 && rect.x >= PTC_OVERLAY_CONTENT_X &&
@@ -365,14 +362,11 @@ static void test_child_header_controls(const char *font_path)
                 rect.y >= PTC_OVERLAY_CONTENT_Y &&
                 rect.y + rect.h <= PTC_OVERLAY_CONTENT_Y + PTC_OVERLAY_HEADER_H,
                 "every child header control is measured inside the sidebar header");
-        require(view.page_layout_.language.x + view.page_layout_.language.w <
-                view.page_layout_.parent.x &&
-            view.page_layout_.parent.x + view.page_layout_.parent.w < view.page_layout_.refresh.x,
-            "child header order is language, parent area, refresh without overlap");
-        for (int i = 0; i < 3; ++i) {
+        require(view.page_layout_.parent.x + view.page_layout_.parent.w < view.page_layout_.refresh.x,
+            "child header order is parent shortcut, refresh without overlap");
+        for (int i = 0; i < 2; ++i) {
             const auto &rect = controls[i];
-            const PtcUiTextId id = i == 0 ? PTC_UI_T_OVERLAY_LANG_BUTTON :
-                i == 1 ? PTC_UI_T_R_PARENT_AREA : PTC_UI_T_Y_REFRESH;
+            const PtcUiTextId id = i == 0 ? PTC_UI_T_R_PARENT_AREA : PTC_UI_T_Y_REFRESH;
             // The drawn run carries its sanitized text: the refresh label keeps an
             // emoji that the production sanitizer strips before drawing.
             char expected[256];
@@ -404,14 +398,14 @@ static void test_child_header_controls(const char *font_path)
             if (run.size != PTC_OVERLAY_FONT_CAPTION || run.y > controls[0].y + 70) continue;
             require(run.y <= controls[0].y + controls[0].h && run.x >= PTC_OVERLAY_CONTENT_X &&
                 run.x + static_cast<int>(measure_localized(&renderer, run.text.c_str(),
-                    run.size).first) <= view.page_layout_.language.x - 8,
+                    run.size).first) <= view.page_layout_.parent.x - 8,
                 "brand stays on the header row and never wraps under its controls");
             if (run.text.find(ptc_ui_text(PTC_UI_T_NAV_HOME)) != std::string::npos)
                 brand_root_visible = true;
         }
         require(brand_root_visible, "complete localized brand root is visible beside the header controls");
 
-        // Only the focused control draws a focus ring, and A reaches all three.
+        // Only the focused control draws a focus ring.
         const auto ring_at = [&](const PtcOverlayRect &rect) {
             const auto &pal = DARK_OVERLAY_PALETTE;
             const auto pixel = [&](int x, int y) {
@@ -422,8 +416,8 @@ static void test_child_header_controls(const char *font_path)
             };
             return pixel(rect.x + rect.w / 2, rect.y + 1) && pixel(rect.x + 1, rect.y + rect.h / 2);
         };
-        const bool focused_control[] = {focus == 5, focus == 2, focus == 4};
-        for (int i = 0; i < 3; ++i)
+        const bool focused_control[] = {focus == 2, focus == 4};
+        for (int i = 0; i < 2; ++i)
             require(ring_at(controls[i]) == focused_control[i],
                 "cursor focus is visible on exactly the selected header control");
     }
@@ -819,7 +813,7 @@ static void test_detail_countdown_refresh(tsl::gfx::Renderer &renderer)
             !view.countdown_recheck_pending_, "only a backend-confirmed non-resting snapshot releases the detail state");
     }
 
-    for (int flow = 0; flow < 10; ++flow) {
+    for (int flow = 0; flow < 9; ++flow) {
         PtcOverlayBridge bridge{};
         PtcOverlayInput input{};
         PreviewView view;
@@ -832,15 +826,14 @@ static void test_detail_countdown_refresh(tsl::gfx::Renderer &renderer)
         case 3: view.parent_view_ = ParentView::Result; break;
         case 4: view.preview_ready_ = true; break;
         case 5: view.success_visible_ = true; break;
-        case 6: view.language_confirm_active_ = true; break;
-        case 7: view.keypad_active_ = true; break;
-        case 8: input.symbols[0] = '1'; input.length = 1; break;
-        case 9: view.keypad_active_ = true; view.status_expanded_ = false; break;
+        case 6: view.keypad_active_ = true; break;
+        case 7: input.symbols[0] = '1'; input.length = 1; break;
+        case 8: view.keypad_active_ = true; view.status_expanded_ = false; break;
         }
         for (const u64 age : {1ULL, 5ULL, 6ULL}) {
             draw_at_age(view, age);
             require(!view.countdown_recheck_pending_ && view.countdown_watch_.armed,
-                "PIN, parent, preview, result, language and code-entry flows do not observe or request countdown refreshes");
+                "PIN, parent, preview, result and code-entry flows do not observe or request countdown refreshes");
         }
     }
     for (const bool valid_instance : {true, false}) {
@@ -998,7 +991,7 @@ static void test_parent_cards(tsl::gfx::Renderer &renderer)
         renderer.text_runs.clear();
         const auto rect = view.flow_card(&renderer, label, "15 min", "A supporting explanation that wraps without losing its content",
             32, DARK_OVERLAY_PALETTE.text_primary, DARK_OVERLAY_PALETTE.danger,
-            PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT, true);
+            PTC_OVERLAY_PARENT_UNLIMITED, true);
         require(rect.h >= PTC_OVERLAY_PARENT_CARD_MIN_H && rect.h <= view.page_layout_.viewport.h,
             "parent action decoration must preserve readable, reachable measured cards");
         for (const auto &run : renderer.text_runs) {
@@ -1010,7 +1003,7 @@ static void test_parent_cards(tsl::gfx::Renderer &renderer)
     }
 }
 
-static void test_parent_tab_action_placement(tsl::gfx::Renderer &renderer)
+static void test_parent_contextual_actions(tsl::gfx::Renderer &renderer)
 {
     PtcOverlayBridge bridge{};
     PtcOverlayInput input{};
@@ -1033,58 +1026,71 @@ static void test_parent_tab_action_placement(tsl::gfx::Renderer &renderer)
     s.bedtime_window_instance_id =
         (static_cast<uint64_t>(s.bedtime_start_day_index) << 16) | s.bedtime_start_minute;
 
-    for (const int promoted : {static_cast<int>(PTC_OVERLAY_PARENT_WAIVE_DOCK),
-             static_cast<int>(PTC_OVERLAY_PARENT_SKIP_BEDTIME)}) {
-        view.parent_view_ = ParentView::Actions;
-        view.promoted_parent_action_ = promoted;
-        view.parent_tab_ = view.parent_action_tab(promoted);
-        view.parent_action_ = promoted;
-        require(view.parent_tab_ == 1, "restriction waivers belong to the rules tab");
-        require(view.parent_first_action_for_tab(1) == promoted,
-            "promoted action becomes the default focus in its own tab");
-        view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
-            PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
-        const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
-        int vis[PTC_OVERLAY_PARENT_ACTION_COUNT];
-        const int vis_count = view.parent_visible_actions(vis);
-        require(vis_count > 0 && vis[0] == promoted,
-            "promoted action stays first inside its own tab below the tab bar");
-        for (int i = 0; i < vis_count; ++i) {
-            require(view.page_layout_.actions[vis[i]].y >= tab_bottom,
-                "all action cards in promoted tab must render below the tab bar");
-        }
-
-        for (const int other_tab : {0, 2}) {
-            view.parent_tab_ = other_tab;
-            view.parent_action_ = view.parent_first_action_for_tab(other_tab);
+    const auto saved_language = ptc_ui_language_get_resolved();
+    for (const auto language : {PTC_UI_LANGUAGE_SIMPLIFIED, PTC_UI_LANGUAGE_ENGLISH, PTC_UI_LANGUAGE_TRADITIONAL}) {
+        ptc_ui_language_set_resolved(language);
+        for (const int promoted : {static_cast<int>(PTC_OVERLAY_PARENT_WAIVE_DOCK),
+                 static_cast<int>(PTC_OVERLAY_PARENT_SKIP_BEDTIME)}) {
+            view.parent_view_ = ParentView::Actions;
+            view.promoted_parent_action_ = promoted;
+            view.parent_action_ = view.parent_first_visible_action();
+            require(view.parent_action_ == promoted,
+                "promoted active waiver becomes the default focus on the single parent page");
             view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
                 PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
-            const int other_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
-            const int other_count = view.parent_visible_actions(vis);
-            require(other_count > 0, "other tabs keep their own actions");
-            for (int i = 0; i < other_count; ++i) {
-                require(vis[i] != promoted,
-                    "promoted action must not float above unrelated tabs");
-                require(view.page_layout_.actions[vis[i]].y >= other_bottom,
-                    "all action cards in other tabs must render below the tab bar");
+            int vis[PTC_OVERLAY_PARENT_ACTION_COUNT];
+            const int vis_count = view.parent_visible_actions(vis);
+            require(vis_count == 2 && vis[0] == promoted,
+                "single contextual parent page shows only currently available actions with promoted first");
+            for (int i = 0; i < vis_count; ++i) {
+                require(view.parent_action_reason(static_cast<PtcOverlayParentAction>(vis[i])) == nullptr,
+                    "unavailable actions must never appear on the single parent page");
             }
+            require(view.page_layout_.scroll_max == 0,
+                "contextual parent action page must fit on one screen without scrolling");
+        }
+
+        // Empty state when unlimited today and no other active/skippable rules exist.
+        PreviewView empty = view;
+        empty.displayed_summary_.dock_restriction_active = false;
+        empty.displayed_summary_.undocked_limit_enabled = false;
+        empty.displayed_summary_.bedtime_enabled = false;
+        empty.displayed_summary_.bedtime_active = false;
+        empty.displayed_summary_.unrestricted_today = 1;
+        empty.promoted_parent_action_ = -1;
+        empty.parent_action_ = empty.parent_first_visible_action();
+        require(empty.parent_action_ == -1, "empty parent page focuses refresh");
+        empty.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+            PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+        require(empty.page_layout_.scroll_max == 0,
+            "empty contextual parent page fits without scrolling");
+
+        // Child home hides disabled (idle) rules so the overview stays minimal.
+        PreviewView home;
+        home.bridge_ = &bridge;
+        home.input_ = &input;
+        home.preview_clock_ = false;
+        home.last_refresh_tick_ = home.usage_snapshot_tick_ = armGetSystemTick();
+        auto &hs = home.displayed_summary_;
+        hs.valid = hs.ok = hs.local_clock_available = hs.remaining_available = true;
+        hs.day_index = 2530;
+        hs.local_second_of_day = 10 * 3600;
+        hs.completed_at = 1796455200;
+        hs.remaining_minutes = 40;
+        hs.bedtime_available = hs.dock_available = hs.dock_policy_available = hs.eye_care_available = true;
+        hs.bedtime_enabled = hs.eye_care_enabled = hs.force_docked = hs.undocked_limit_enabled = false;
+        std::snprintf(hs.operation_mode, sizeof(hs.operation_mode), "undocked");
+        std::snprintf(hs.eye_care_phase, sizeof(hs.eye_care_phase), "off");
+        renderer.text_runs.clear();
+        home.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+            PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+        for (const auto &run : renderer.text_runs) {
+            require(run.text != ptc_ui_text(PTC_UI_T_OVERLAY_SECTION_RULES),
+                "child home omits the rules section when all optional rules are disabled");
         }
     }
-
-    // Even if a promoted action becomes unavailable on refresh, it remains stable below the tab bar.
-    view.parent_view_ = ParentView::Actions;
-    view.promoted_parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
-    view.parent_tab_ = 1;
-    view.parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
-    s.dock_restriction_active = false;
-    s.dock_waived_today = true;
-    view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
-        PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
-    const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
-    require(view.parent_action_reason(PTC_OVERLAY_PARENT_WAIVE_DOCK) != nullptr &&
-        view.page_layout_.actions[PTC_OVERLAY_PARENT_WAIVE_DOCK].y >= tab_bottom,
-        "stale or satisfied promoted action stays below the tab bar without disappearing");
-    std::puts("PASS: Parent promoted actions stay below the tab bar in their owning tab");
+    ptc_ui_language_set_resolved(saved_language);
+    std::puts("PASS: Contextual single-page parent menu and minimal child home verified (3 languages)");
 }
 
 static void test_child_school_next_date(tsl::gfx::Renderer &renderer)
@@ -1349,7 +1355,7 @@ int main(int argc, char **argv) {
             test_child_reminder_home(renderer);
             test_child_cards(renderer);
             test_parent_cards(renderer);
-            test_parent_tab_action_placement(renderer);
+            test_parent_contextual_actions(renderer);
             test_child_school_next_date(renderer);
             test_surface_outline(renderer);
             test_child_header_controls(argv[1]);
@@ -1368,7 +1374,7 @@ int main(int argc, char **argv) {
             "overlay-dock-handheld", "overlay-dock-restricted", "overlay-dock-waiver",
             "overlay-policy-pending", "overlay-policy-expanded", "overlay-policy-active",
             "overlay-policy-tv-empty", "overlay-policy-stale", "overlay-policy-success-detail",
-            "overlay-policy-error-detail", "overlay-parent-top", "overlay-parent-middle", "overlay-parent-bottom",
+            "overlay-policy-error-detail", "overlay-parent-top", "overlay-parent-middle", "overlay-parent-empty",
             "overlay-parent-pin", "overlay-parent-pin-error", "overlay-parent-restore-confirm", "overlay-parent-result",
             "overlay-parent-error", "overlay-code-danger", "overlay-code-capped", "overlay-code-pending",
             "overlay-code-failed", "overlay-child-bedtime", "overlay-code-full", "overlay-code-unlimited",
@@ -1381,7 +1387,7 @@ int main(int argc, char **argv) {
             "overlay-parent-pending", "overlay-parent-stale", "overlay-parent-busy", "overlay-parent-pin-cooldown",
             "overlay-console-usage", "overlay-console-unknown",
             "overlay-console-details", "overlay-console-details-unknown", "overlay-parent-pin-clock-unavailable",
-            "overlay-language-confirm", "overlay-auto-detail-eye", "overlay-school"};
+            "overlay-auto-detail-eye", "overlay-school"};
         auto run_language_pass = [&](int language) -> int {
             int child_overflows = 0;
             ptc_ui_language_set_resolved(languages[language]);
@@ -1438,7 +1444,6 @@ int main(int argc, char **argv) {
                     status.undocked_limit_enabled = true;
                     status.dock_restriction_active = true;
                     view.promoted_parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
-                    view.parent_tab_ = view.parent_action_tab(view.promoted_parent_action_);
                     view.parent_action_ = PTC_OVERLAY_PARENT_WAIVE_DOCK;
                 } else if (scene == 4) {
                     status.bedtime_active = true; status.bedtime_enabled = true;
@@ -1510,10 +1515,22 @@ int main(int argc, char **argv) {
                     view.parent_view_ = ParentView::Child;
                     if (scene <= 19) {
                         view.parent_view_ = ParentView::Actions;
-                        view.parent_tab_ = scene - 17;
-                        view.parent_action_ = scene == 17 ? PTC_OVERLAY_PARENT_ADD_MINUTES :
-                            scene == 18 ? PTC_OVERLAY_PARENT_SKIP_EYE_CARE : PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT;
-                        view.daily_add_minutes_ = 120;
+                        if (scene == 17) {
+                            view.promoted_parent_action_ = -1;
+                            view.parent_action_ = PTC_OVERLAY_PARENT_ADD_MINUTES;
+                            view.daily_add_minutes_ = 30;
+                        } else if (scene == 18) {
+                            status.eye_care_enabled = true;
+                            status.eye_care_rest_remaining_seconds = 300;
+                            status.eye_care_break_id = 123;
+                            std::snprintf(status.eye_care_phase, sizeof(status.eye_care_phase), "resting");
+                            view.promoted_parent_action_ = PTC_OVERLAY_PARENT_SKIP_EYE_CARE;
+                            view.parent_action_ = PTC_OVERLAY_PARENT_SKIP_EYE_CARE;
+                        } else {
+                            status.unrestricted_today = 1;
+                            view.promoted_parent_action_ = -1;
+                            view.parent_action_ = -1;
+                        }
                     }
                     if (scene == 20 || scene == 21) {
                         view.parent_view_ = ParentView::Pin;
@@ -1571,11 +1588,6 @@ int main(int argc, char **argv) {
                         view.keypad_active_ = true;
                         input.length = 4;
                         std::snprintf(input.symbols, sizeof(input.symbols), "1234");
-                    }
-                    if (std::strcmp(scenes[scene], "overlay-language-confirm") == 0) {
-                        view.language_confirm_active_ = true;
-                        view.language_draft_selection_ = PtcOverlayLanguageSetting::Simplified;
-                        view.language_confirm_focus_ = 1;
                     }
                 }
                 // First measure the production layout, then render the requested scroll position.
@@ -1735,12 +1747,26 @@ int main(int argc, char **argv) {
                 }
                 if (view.page_identity() == 0 || view.page_identity() == 4) {
                     const auto policies = view.child_policy_status(view.displayed_summary_);
-                    for (const auto label : {PTC_UI_T_OVERLAY_EYE_LABEL, PTC_UI_T_POLICY_BED_LABEL,
-                        view.page_identity() == 4 || policies.mode == PTC_UI_T_STATUS_TO_CONFIRM ?
-                        PTC_UI_T_POLICY_DOCK_LABEL : policies.mode}) {
+                    const auto eye = view.child_eye_care_status(view.displayed_summary_);
+                    const bool details_page = view.page_identity() == 4;
+                    const bool expected_visible[3] = {
+                        details_page || view.displayed_summary_.eye_care_enabled || eye.warning,
+                        details_page || (policies.bedtime.state != PTC_POLICY_OFF &&
+                            policies.bedtime.state != PTC_POLICY_NONE_TODAY),
+                        details_page || (policies.dock.state != PTC_POLICY_OFF &&
+                            policies.dock.state != PTC_POLICY_NONE_TODAY),
+                    };
+                    const PtcUiTextId labels[3] = {
+                        PTC_UI_T_OVERLAY_EYE_LABEL,
+                        PTC_UI_T_POLICY_BED_LABEL,
+                        details_page || policies.mode == PTC_UI_T_STATUS_TO_CONFIRM ?
+                            PTC_UI_T_POLICY_DOCK_LABEL : policies.mode,
+                    };
+                    for (int ri = 0; ri < 3; ++ri) {
+                        if (!expected_visible[ri]) continue;
+                        const auto label = labels[ri];
                         // Details keep 32px rule titles (plus 22px 4-guard overview pills);
                         // the overview chain uses 28px (26px when idle).
-                        const bool details_page = view.page_identity() == 4;
                         const auto title_lines = overlay_wrap(&renderer, ptc_ui_text(label), details_page ? 32 : 28, 380);
                         bool found = true;
                         for (const auto &title_line : title_lines) {
@@ -1805,14 +1831,13 @@ int main(int argc, char **argv) {
                 const bool child_root_page = view.parent_view_ == ParentView::Child &&
                     !view.access_recovery_visible() && !view.success_visible_ &&
                     !view.preview_ready_ && !view.status_expanded_ &&
-                    !view.language_confirm_active_ &&
                     (!view.is_keypad_mode() || view.child_is_restricted());
                 if (!child_root_page) {
                     // A result can cover an expanded details page without clearing its state.
                     // Only the visible page owns the viewport and fixed action rail.
-                    const bool full_vp_page = !view.language_confirm_active_ &&
-                        (view.access_recovery_visible() ? view.parent_view_ == ParentView::Actions :
-                            !view.success_visible_ && !view.preview_ready_ && view.status_expanded_);
+                    const bool full_vp_page = view.access_recovery_visible() ?
+                        view.parent_view_ == ParentView::Actions :
+                        !view.success_visible_ && !view.preview_ready_ && view.status_expanded_;
                     const int expected_vp_bottom = full_vp_page ?
                         PTC_OVERLAY_FULL_VIEWPORT_BOTTOM : PTC_OVERLAY_VIEWPORT_BOTTOM;
                     require(view.page_layout_.viewport.y == PTC_OVERLAY_CONTENT_Y +
@@ -1829,7 +1854,6 @@ int main(int argc, char **argv) {
                     else if (view.preview_ready_) current = ptc_ui_text(PTC_UI_T_NAV_CONFIRM);
                     else if (view.status_expanded_) current = ptc_ui_text(PTC_UI_T_NAV_STATUS_DETAILS);
                     else if (view.is_keypad_mode()) current = ptc_ui_text(PTC_UI_T_NAV_EXTRA_TIME_CODE);
-                    else if (view.language_confirm_active_) current = ptc_ui_text(PTC_UI_T_NAV_CONFIRM);
                     require(current != nullptr, "non-child pages must define a path current node");
                     bool current_found = false, title_found = false;
                     for (const auto &run : renderer.text_runs) {
@@ -1900,40 +1924,27 @@ int main(int argc, char **argv) {
                             "child footer must be pixel-visible");
                 }
                 if (view.parent_view_ == ParentView::Actions) {
-                    for (int t = 0; t < 3; ++t) {
-                        const auto &tab = view.page_layout_.parent_tabs[t];
-                        require(tab.w > 0 && tab.h > 0 && tab.x >= PTC_OVERLAY_CONTENT_X &&
-                            tab.x + tab.w <= PTC_OVERLAY_CONTENT_X + PTC_OVERLAY_CONTENT_W,
-                            "parent quick menu must publish valid L/R segmented tab rectangles");
-                        if (t > 0) {
-                            require(tab.x >= view.page_layout_.parent_tabs[t - 1].x + view.page_layout_.parent_tabs[t - 1].w,
-                                "parent tab buttons must not overlap horizontally");
-                        }
-                    }
                     int vis_actions[PTC_OVERLAY_PARENT_ACTION_COUNT];
                     const int vis_count = view.parent_visible_actions(vis_actions);
-                    require(vis_count > 0, "active parent tab must expose at least one action");
-                    const int tab_bottom = view.page_layout_.parent_tabs[0].y + view.page_layout_.parent_tabs[0].h;
-                    int previous_bottom = tab_bottom;
+                    int previous_bottom = view.page_layout_.viewport.y;
                     for (int i = 0; i < vis_count; ++i) {
                         const int index = vis_actions[i];
                         const auto rect = view.page_layout_.actions[index];
-                        const bool compact_disabled = view.parent_action_ != index &&
-                            view.parent_action_reason(static_cast<PtcOverlayParentAction>(index)) != nullptr;
-                        const int min_h = compact_disabled ? PTC_OVERLAY_PARENT_CARD_COMPACT_H : PTC_OVERLAY_PARENT_CARD_MIN_H;
-                        require(rect.h >= min_h && rect.y >= previous_bottom && rect.y >= tab_bottom,
-                            "measured action cards must sit below the tab bar and not overlap");
+                        require(view.parent_action_reason(static_cast<PtcOverlayParentAction>(index)) == nullptr,
+                            "single contextual parent page must never render unavailable actions");
+                        require(rect.h >= PTC_OVERLAY_PARENT_CARD_MIN_H && rect.y >= previous_bottom,
+                            "measured action cards must not overlap");
                         const int offset = ptc_overlay_scroll_to_parent_action(&view.page_layout_, index, 0);
                         require(rect.y - offset >= view.page_layout_.viewport.y &&
                             rect.y + rect.h - offset <= view.page_layout_.viewport.y + view.page_layout_.viewport.h,
                             "every visible parent action must be fully reachable by focus scrolling");
                         previous_bottom = rect.y + rect.h;
                     }
-                    if (scene == 17 || scene == 19) {
+                    if (scene == 17 || scene == 18 || scene == 19) {
                         require(view.page_layout_.scroll_max == 0,
-                            "quota and recovery parent tabs must fit without scrolling");
+                            "contextual parent scenes must fit on one screen without scrolling");
                     }
-                    if (view.parent_view_ == ParentView::Actions && view.parent_tab_ == 1) {
+                    if (scene == 18) {
                         PreviewView both = view;
                         both.displayed_summary_.bedtime_skipped_window_available = true;
                         both.displayed_summary_.bedtime_skipped_window_instance_id = 123;

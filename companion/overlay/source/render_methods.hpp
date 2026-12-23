@@ -224,93 +224,6 @@
         }
     }
 
-    // Switch-native L/R segmented folder-style tab bar for Parent Quick Menu.
-    // Built with strong tab affordance: recessed track, L/R shoulder keycaps,
-    // full-width bottom rule, elevated active folder tab with 4px top/bottom accent
-    // and open connection into the content pane below.
-    void draw_parent_tab_bar(tsl::gfx::Renderer *renderer, int x, int y, int w,
-        int active_tab, const int tab_available_counts[3], PtcOverlayRect out_tabs[3])
-    {
-        const auto &pal = current_palette();
-        const PtcUiTextId labels[3] = {
-            PTC_UI_T_OVERLAY_TAB_ALLOWANCE,
-            PTC_UI_T_OVERLAY_TAB_RULES,
-            PTC_UI_T_OVERLAY_TAB_RECOVERY,
-        };
-        const int bar_h = 50;
-        const int shoulder_w = 32;
-        const int shoulder_gap = 6;
-        const int tabs_x = x + shoulder_w + shoulder_gap;
-        const int tabs_w = w - 2 * (shoulder_w + shoulder_gap);
-        const int tab_gap = 4;
-        const int tab_w = (tabs_w - tab_gap * 2) / 3;
-
-        // Recessed tab rail container background
-        draw_round_rect_surface(renderer, x, y, w, bar_h - 2, 6, pal.panel_bg, pal.border_decorative, 1);
-
-        // Full-width bottom baseline separating tab header from content pane
-        renderer->drawRect(x, y + bar_h - 2, w, 2, renderer->a(pal.border_control));
-
-        // Left L and Right R shoulder keycap badges
-        const int cap_y = y + 7;
-        const int cap_h = 34;
-        draw_round_rect_surface(renderer, x + 3, cap_y, shoulder_w - 3, cap_h, 6,
-            pal.card_raised, pal.accent, 1);
-        draw_localized_center(renderer, "\uE0E4", x + 3, cap_y, shoulder_w - 3, cap_h,
-            PTC_OVERLAY_FONT_CAPTION, pal.accent);
-
-        const int r_cap_x = x + w - shoulder_w;
-        draw_round_rect_surface(renderer, r_cap_x, cap_y, shoulder_w - 3, cap_h, 6,
-            pal.card_raised, pal.accent, 1);
-        draw_localized_center(renderer, "\uE0E5", r_cap_x, cap_y, shoulder_w - 3, cap_h,
-            PTC_OVERLAY_FONT_CAPTION, pal.accent);
-
-        for (int i = 0; i < 3; ++i) {
-            const int tx = tabs_x + i * (tab_w + tab_gap);
-            const int tw = (i == 2) ? (tabs_w - i * (tab_w + tab_gap)) : tab_w;
-            const bool active = i == active_tab;
-            const auto tab_accent = (i == 2) ? pal.danger : pal.accent;
-            const auto tab_soft = (i == 2) ? pal.danger_soft : pal.accent_soft;
-
-            out_tabs[i] = ptc_overlay_rect(tx, y + 2, tw, bar_h - 2);
-
-            if (active) {
-                // Elevated folder tab flush with the bottom pane:
-                // bright top/side border, open bottom joining content, bold top cap + bottom bar.
-                draw_round_rect_surface(renderer, tx, y + 2, tw, bar_h - 4, 6,
-                    tab_soft, tab_accent, 2);
-                // Square off the bottom corners so the active tab connects seamlessly to the rule
-                renderer->drawRect(tx, y + bar_h - 8, 2, 8, renderer->a(tab_accent));
-                renderer->drawRect(tx + tw - 2, y + bar_h - 8, 2, 8, renderer->a(tab_accent));
-                renderer->drawRect(tx + 2, y + bar_h - 8, tw - 4, 8, renderer->a(tab_soft));
-                // Bold 4px active tab underline along the baseline
-                renderer->drawRect(tx + 2, y + bar_h - 4, tw - 4, 4, renderer->a(tab_accent));
-                // Crisp 3px top accent cap
-                renderer->drawRect(tx + 6, y + 2, tw - 12, 3, renderer->a(tab_accent));
-            } else {
-                // Recessed inactive tab sitting clearly behind the baseline
-                draw_round_rect_surface(renderer, tx, y + 7, tw, bar_h - 11, 5,
-                    pal.card_bg, pal.border_decorative, 1);
-            }
-
-            const char *label = ptc_ui_text(labels[i]);
-            int font_size = PTC_OVERLAY_FONT_SECONDARY;
-            if (static_cast<int>(measure_localized(renderer, label, font_size).first) > tw - 14) {
-                font_size = PTC_OVERLAY_FONT_CAPTION;
-            }
-            const int text_y = active ? (y + 3) : (y + 7);
-            const int text_h = active ? (bar_h - 9) : (bar_h - 11);
-            draw_localized_center(renderer, label, tx + 4, text_y, tw - 8, text_h,
-                font_size, active ? pal.text_primary : pal.text_secondary);
-
-            // Small status dot on inactive tab if it has active/available actions
-            if (!active && tab_available_counts && tab_available_counts[i] > 0) {
-                const auto dot_col = (i == 2) ? pal.danger : pal.accent;
-                renderer->drawRect(tx + tw - 9, y + 12, 4, 4, renderer->a(dot_col));
-            }
-        }
-    }
-
     // Smooth rounded dashboard surface using Tesla's drawRect CPU spans.
     // Decoration stays strictly inside the published rectangle and needs no textures.
     void draw_dashboard_surface(tsl::gfx::Renderer *renderer, PtcOverlayRect rect,
@@ -463,17 +376,8 @@
             draw_child_icon(renderer, ChildCardKind::Dock, x, y, color);
         else if (action == PTC_OVERLAY_PARENT_SKIP_BEDTIME ||
                  action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
-                 action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP ||
-                 action == PTC_OVERLAY_PARENT_DISABLE_BEDTIME)
+                 action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP)
             draw_child_icon(renderer, ChildCardKind::Bedtime, x, y, color);
-        else if (action == PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT) {
-            draw_outline(renderer, x + 4, y + 4, 16, 14, 2, color);
-            renderer->drawRect(x, y + 5, 10, 2, renderer->a(color));
-            for (int step = 0; step < 4; ++step) {
-                renderer->drawRect(x + step, y + 5 - step, 2, 1, renderer->a(color));
-                renderer->drawRect(x + step, y + 6 + step, 2, 1, renderer->a(color));
-            }
-        }
         else {
             draw_outline(renderer, x + 1, y + 1, 20, 20, 2, color);
             renderer->drawRect(x + 10, y + 5, 2, 7, renderer->a(color));
@@ -591,9 +495,7 @@
         case PTC_OVERLAY_PARENT_SKIP_EYE_CARE: return PTC_UI_T_EYE_CARE_SKIP;
         case PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP: return PTC_UI_T_RESTORE_THIS_BEDTIME;
         case PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP: return PTC_UI_T_SCHOOL_UNSKIP;
-        case PTC_OVERLAY_PARENT_DISABLE_BEDTIME: return PTC_UI_T_TURN_OFF_BEDTIME_PLAN;
         case PTC_OVERLAY_PARENT_WAIVE_DOCK: return PTC_UI_T_DOCK_WAIVE;
-        case PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT: return PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE;
         default: return PTC_UI_T_ACTION_NOT_AVAILABLE;
         }
     }
@@ -643,20 +545,14 @@
     const char *parent_action_reason(PtcOverlayParentAction action) const
     {
         if (bridge_->waiting) return ptc_ui_text(PTC_UI_T_BACKGROUND_PROCESSING);
-        if (action != PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT &&
-            (!has_status_snapshot_ || last_refresh_tick_ == 0 || status_is_stale()))
+        if (!has_status_snapshot_ || last_refresh_tick_ == 0 || status_is_stale())
             return ptc_ui_text(PTC_UI_T_PLEASE_REFRESH_THE_STATUS_FIRST);
         return ptc_overlay_parent_action_unavailable_reason(&displayed_summary_, action);
     }
 
     bool parent_action_requires_hold(PtcOverlayParentAction action) const
     {
-        if (action == PTC_OVERLAY_PARENT_ADD_MINUTES ||
-            action == PTC_OVERLAY_PARENT_SKIP_BEDTIME ||
-            action == PTC_OVERLAY_PARENT_SKIP_EYE_CARE || action == PTC_OVERLAY_PARENT_WAIVE_DOCK ||
-            action == PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP ||
-            action == PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) return false;
-        return true;
+        return action == PTC_OVERLAY_PARENT_UNLIMITED;
     }
 
     const char *request_label() const
@@ -676,9 +572,6 @@
         case OverlayRequestKind::WaiveDock: return ptc_ui_text(PTC_UI_T_DOCK_WAIVE);
         case OverlayRequestKind::ClearBedtimeSkip: return ptc_ui_text(PTC_UI_T_RESTORE_THIS_BEDTIME);
         case OverlayRequestKind::ClearSchoolSkip: return ptc_ui_text(PTC_UI_T_SCHOOL_UNSKIP);
-        case OverlayRequestKind::DisableBedtime: return ptc_ui_text(PTC_UI_T_TURN_OFF_BEDTIME_PLAN);
-        case OverlayRequestKind::RestoreInstallSnapshot:
-            return ptc_ui_text(PTC_UI_T_RESTORE_PRE_INSTALL_SETTINGS_DEACTIVATE);
         default: return ptc_ui_text(PTC_UI_T_NOT_STARTED);
         }
     }

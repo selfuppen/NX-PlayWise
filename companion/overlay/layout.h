@@ -84,12 +84,8 @@ typedef struct {
     PtcOverlayRect status;
     PtcOverlayRect buffer;
     PtcOverlayRect parent;
-    PtcOverlayRect language;
-    PtcOverlayRect lang_options[4];
     PtcOverlayRect backspace;
     PtcOverlayRect actions[PTC_OVERLAY_PARENT_ACTION_COUNT];
-    PtcOverlayRect parent_tabs[3];
-    PtcOverlayRect parent_drawer;
     PtcOverlayRect pin_keys[16];
     int scroll_max;
 } PtcOverlayPageLayout;
@@ -232,9 +228,8 @@ static inline bool ptc_overlay_rect_contains(PtcOverlayRect rect, int x, int y)
 }
 
 /* Visual order differs from the stable action enum; all input uses this map.
-   Slots group the actions by what a parent is trying to do today:
-   0..1 adjust today's allowance, 2..6 relax a rule that is restricting now,
-   7 is the destructive system recovery that must stay apart. */
+   0..1 adjust today's allowance, 2..4 relax an active or upcoming rule,
+   5..6 undo a skip applied earlier today. */
 static inline const int *ptc_overlay_parent_action_order(void)
 {
     static const int order[PTC_OVERLAY_PARENT_ACTION_COUNT] = {
@@ -242,20 +237,11 @@ static inline const int *ptc_overlay_parent_action_order(void)
         PTC_OVERLAY_PARENT_UNLIMITED,
         PTC_OVERLAY_PARENT_SKIP_BEDTIME,
         PTC_OVERLAY_PARENT_SKIP_EYE_CARE,
-        PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP,
-        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP,
-        PTC_OVERLAY_PARENT_DISABLE_BEDTIME,
         PTC_OVERLAY_PARENT_WAIVE_DOCK,
-        PTC_OVERLAY_PARENT_RESTORE_SNAPSHOT
+        PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP,
+        PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP
     };
     return order;
-}
-
-static inline int ptc_overlay_parent_action_group(int slot)
-{
-    if (slot < 0 || slot >= PTC_OVERLAY_PARENT_ACTION_COUNT) return -1;
-    if (slot < 2) return 0;
-    return slot < PTC_OVERLAY_PARENT_ACTION_COUNT - 1 ? 1 : 2;
 }
 
 static inline int ptc_overlay_parent_action_slot(int action)
