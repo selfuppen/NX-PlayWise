@@ -88,6 +88,7 @@ static bool read_parsed_source(PtcSysmodule *sysmodule, const char *relative,
 void invalidate_all_caches(PtcSysmodule *sysmodule)
 {
     sysmodule->verified_build[0] = '\0';
+    sysmodule->calendar_validation.index_sha256[0] = '\0';
     sysmodule->dock_recheck_at = 0;
     sysmodule->config_cache_valid = false;
     sysmodule->config_read_in_tick = false;
@@ -232,11 +233,16 @@ bool load_setup_state(PtcSysmodule *sysmodule, PtcSetupState *setup)
     setup_state_default(setup);
     sysmodule->setup_activate_after_hint = 0;
     join_path(path, sizeof(path), sysmodule->app_root, "setup.json");
-    if (!sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
-        return true;
+    const PtcStorageVTable *io = sysmodule->storage->vtable;
+    if (io->read_text_status) {
+        PtcStorageReadResult result = io->read_text_status(sysmodule->storage, path, text, sizeof(text));
+        if (result == PTC_STORAGE_READ_MISSING) return true;
+        if (result != PTC_STORAGE_READ_OK) return false;
+    } else {
+        if (!io->exists(sysmodule->storage, path)) return true;
+        if (!io->read_text(sysmodule->storage, path, text, sizeof(text))) return false;
     }
-    if (!sysmodule->storage->vtable->read_text(sysmodule->storage, path, text, sizeof(text)) ||
-        !json_i64(text, "version", &version) || version != 1 ||
+    if (!json_i64(text, "version", &version) || version != 1 ||
         !json_string(text, "phase", setup->phase, sizeof(setup->phase))) {
         return false;
     }
@@ -528,9 +534,9 @@ static bool backup_text_file(PtcSysmodule *sysmodule, const char *relative, cons
         !sysmodule->storage->vtable->metadata(sysmodule->storage, source, &metadata) ||
         (metadata.type != PTC_STORAGE_ENTRY_FILE && metadata.type != PTC_STORAGE_ENTRY_MISSING)) return false;
     *existed = metadata.type == PTC_STORAGE_ENTRY_FILE;
-    if (!*existed) {
-        return sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, backup, "");
-    }
+    /* meta.json records confirmed absence. Rollback removes a newly created
+       target in that case, even for old journals with empty placeholders. */
+    if (!*existed) return true;
     if (sysmodule->storage->vtable->copy_file_atomic) {
         return sysmodule->storage->vtable->copy_file_atomic(sysmodule->storage, source, backup);
     }
@@ -1031,8 +1037,8 @@ bool load_rules_for_day(PtcSysmodule *sysmodule, uint16_t day_index, PtcRules *r
     char text[6144];
     bool hit;
     ptc_rules_default(rules);
-    if (!ptc_calendar_runtime_load(sysmodule->storage, sysmodule->app_root,
-            day_index, &sysmodule->calendar_runtime)) return false;
+    if (!ptc_calendar_runtime_refresh(sysmodule->storage, sysmodule->app_root,
+            day_index, &sysmodule->calendar_runtime, &sysmodule->calendar_validation)) return false;
     rules->calendar = &sysmodule->calendar_runtime.set;
     if (!read_parsed_source(sysmodule, "rules.json", &sysmodule->rules_meta,
             &sysmodule->rules_cache_valid, text, sizeof(text), &hit)) return false;

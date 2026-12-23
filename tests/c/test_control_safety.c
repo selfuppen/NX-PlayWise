@@ -3051,6 +3051,9 @@ static void test_cleanup_unbounded_retention(void)
 
     expect(ptc_sysmodule_cleanup(&core) == 1 && core.cleanup_pending,
         "first cleanup pass deletes one bounded batch and leaves cleanup_pending set");
+    (void)ptc_sysmodule_scheduler_tick(&core, true);
+    expect(core.cleanup_initialized && core.cleanup_pending,
+        "an IPC wake in the same minute does not run another cleanup batch");
     fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/results",
         count_retention_entry, &results_count);
     fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/inbox/done",
@@ -3059,8 +3062,11 @@ static void test_cleanup_unbounded_retention(void)
         done_count.fresh == 300 && done_count.old == 16,
         "first batch removes 64 expired files past 300 fresh files per directory");
 
-    expect(ptc_sysmodule_cleanup(&core) == 1 && !core.cleanup_pending && core.cleanup_initialized,
-        "second cleanup pass drains remaining expired files and clears cleanup_pending");
+    ++clock.snapshot.minute_of_day;
+    clock.snapshot.unix_seconds += 60;
+    (void)ptc_sysmodule_scheduler_tick(&core, false);
+    expect(!core.cleanup_pending && core.cleanup_initialized,
+        "next minute drains remaining expired files and clears cleanup_pending");
     memset(&results_count, 0, sizeof(results_count));
     memset(&done_count, 0, sizeof(done_count));
     fs.storage.vtable->visit_entries(&fs.storage, "build/host/cleanup-retention/results",

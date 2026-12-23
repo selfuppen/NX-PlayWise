@@ -721,10 +721,11 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
 {
     size_t i;
     int events;
-    CHECK(++iterations < 3700 && milliseconds > 0 && milliseconds <= 1000 && count == PTC_NET_MAX_CONNECTIONS + 1u);
+    CHECK(++iterations < 3700 && milliseconds > 0 && milliseconds <= 3000 && count == PTC_NET_MAX_CONNECTIONS + 1u);
     CHECK(listening >= 0 && fds[0].fd == listening);
     for (i = 0; i < count; ++i) {
         CHECK(!fds[i].revents);
+        if (i && fds[i].fd >= 0) CHECK(milliseconds <= 1000);
         if (fds[i].fd >= 0) CHECK(descriptor(fds[i].fd)->kind == (i ? FD_PEER : FD_LISTENER));
     }
     if (exchange.active) CHECK(exchange.fd >= 3 && exchange.fd < next_fd);
@@ -734,7 +735,7 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
         exchange.active = false;
         if (!strcmp(scenario, "ipc_repair")) {
             events = 0;
-            if (ticks == 59 * SEC) {
+            if (ticks == 57 * SEC) {
                 CHECK(storage.storage.vtable->remove_path(&storage.storage, RUNTIME));
                 storage.fail_write_path_contains = "net-runtime.json";
             } else if (ticks == 60 * SEC) {
@@ -748,9 +749,15 @@ int test_poll(struct pollfd *fds, size_t count, int milliseconds)
         } else if (!strcmp(scenario, "idle") || !strcmp(scenario, "ipc_idle")) {
             events = 0;
             if (!step && ticks == 3600 * SEC) {
-                CHECK(iterations == 3601 && samples == 1201 && heartbeats == 1200);
+                CHECK(iterations == 1201 && samples == 1201 && heartbeats == 1200);
                 CHECK(runtime_writes == (!strcmp(scenario, "idle") ? 401u : 1u));
                 check_status(true, "listening", "192.0.2.10", PORT, 1);
+                CHECK(milliseconds == 3000);
+                old_listener = listening;
+                ticks += 4 * SEC;
+                events = mark_event(fds, listening, POLLIN);
+            } else if (!step && ticks == 3604 * SEC) {
+                CHECK(listening != old_listener && binds == 2 && !accepted);
                 events = begin_page(fds);
             } else if (step == 1) events = remove_boot_flag();
         } else if (!strcmp(scenario, "network")) events = network_step(fds);

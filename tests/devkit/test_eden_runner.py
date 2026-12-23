@@ -416,6 +416,34 @@ def test_support_seed_enters_parent_after_setup() -> None:
             assert flow.authenticated is (view == 0)
             assert flow.redeemed and flow.actions == ["B", "B"]
             assert read(flow.output / "assertions/support_seed.json")["passed"] is True
+    for timeout in (90, 12):
+        with tempfile.TemporaryDirectory() as directory:
+            flow = SeedFlow(Path(directory), 1)
+            flow.deadline = timeout
+            expired = flow.app / "logs/2025-01-01"
+            expired.mkdir(parents=True)
+            save(flow.output / "fixtures/retention-seed.json", {
+                "kept_log_dirs": [], "kept_recent_date_dirs": [], "expired_log_dirs": [expired.name],
+                "kept_log_sha256": hashlib.sha256(b"").hexdigest(),
+            })
+            elapsed = 0.0
+
+            def advance(seconds: float) -> None:
+                nonlocal elapsed
+                elapsed += seconds
+                if elapsed >= 60:
+                    expired.rmdir()
+
+            with patch("tools.automation.eden_support_flow.time") as clock:
+                clock.monotonic.side_effect = lambda: elapsed
+                clock.sleep.side_effect = advance
+                if timeout < 60:
+                    rejected(flow.support_seed)
+                    assert elapsed == timeout and not flow.actions and not flow.redeemed
+                else:
+                    flow.support_seed()
+                    assert elapsed == 60 and flow.redeemed
+                    assert read(flow.output / "support-before/retention-after.json")["remaining_expired_logs"] == []
     with tempfile.TemporaryDirectory() as directory:
         flow = SeedFlow(Path(directory), 2)
         try:

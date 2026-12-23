@@ -986,13 +986,10 @@ int ptc_sysmodule_cleanup(PtcSysmodule *sysmodule)
     if (!cleanup_directory_batch(sysmodule, "inbox/done", false, now.day_index, PTC_QUEUE_RETENTION_DAYS, NULL,
             names, PTC_CLEANUP_BATCH_LIMIT, &removed_total, &has_more)) ok = false;
     if (!ok) append_event(sysmodule, NULL, "cleanup_failed", PTC_ERR_STORAGE_WRITE_FAILED, "retention");
-    if (has_more && removed_total > 0) {
-        sysmodule->cleanup_pending = true;
-    } else {
-        sysmodule->cleanup_pending = false;
-        sysmodule->last_cleanup_day_index = now.day_index;
-        sysmodule->cleanup_initialized = true;
-    }
+    sysmodule->cleanup_pending = has_more && removed_total > 0;
+    sysmodule->last_cleanup_day_index = now.day_index;
+    sysmodule->last_cleanup_minute = now.minute_of_day;
+    sysmodule->cleanup_initialized = true;
     return ok ? 1 : 0;
 }
 
@@ -1163,8 +1160,9 @@ int ptc_sysmodule_scheduler_tick(PtcSysmodule *sysmodule, bool storage_notified)
         sysmodule->minute_initialized = true;
     }
     if (reload) (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, reload_path);
-    if (!sysmodule->cleanup_initialized || sysmodule->cleanup_pending ||
-        sysmodule->last_cleanup_day_index != now.day_index) {
+    /* Drain a backlog on normal minute ticks, never once per IPC wake. */
+    if (!sysmodule->cleanup_initialized || sysmodule->last_cleanup_day_index != now.day_index ||
+        (sysmodule->cleanup_pending && sysmodule->last_cleanup_minute != now.minute_of_day)) {
         actions += ptc_sysmodule_cleanup(sysmodule);
     }
 #ifndef PLAYWISE_DEVICE_LAB

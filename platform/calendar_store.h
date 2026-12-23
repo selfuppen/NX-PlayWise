@@ -33,6 +33,11 @@ typedef struct {
     PtcImportedCalendarYear years[3];
 } PtcCalendarRuntime;
 
+typedef struct {
+    char index_sha256[65];
+    uint16_t year;
+} PtcCalendarValidation;
+
 bool ptc_calendar_published_load(PtcStorage *storage, const char *root, uint16_t year,
                                  PtcImportedCalendarYear *out);
 struct cJSON;
@@ -54,6 +59,9 @@ bool ptc_calendar_selection_validate(PtcStorage *storage, const char *root,
                                      const PtcCalendarIndex *selected);
 bool ptc_calendar_runtime_load(PtcStorage *storage, const char *root,
                                uint16_t day_index, PtcCalendarRuntime *out);
+/* Keep a zero-initialized validation key paired with the same runtime. */
+bool ptc_calendar_runtime_refresh(PtcStorage *storage, const char *root, uint16_t day_index,
+                                  PtcCalendarRuntime *out, PtcCalendarValidation *validation);
 bool ptc_calendar_runtime_from_selection(PtcStorage *storage, const char *root,
                                          const PtcCalendarIndex *selected,
                                          uint16_t day_index, PtcCalendarRuntime *out);

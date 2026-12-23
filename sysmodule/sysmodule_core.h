@@ -29,6 +29,7 @@ typedef struct {
     uint16_t last_minute_day_index;
     uint16_t last_minute_of_day;
     uint16_t last_cleanup_day_index;
+    uint16_t last_cleanup_minute;
     bool minute_initialized;
     bool cleanup_initialized;
     bool cleanup_pending;
@@ -90,6 +91,7 @@ typedef struct {
     int64_t timeline_saved_at;
     uint32_t timeline_saved_total_s;
     PtcCalendarRuntime calendar_runtime;
+    PtcCalendarValidation calendar_validation;
     /* Pending enforcement activity records waiting for apply confirmation. */
     uint8_t pending_activity_mask;
     uint16_t pending_eye_minutes;

@@ -228,17 +228,22 @@ class SupportFlow(MainFlow):
         return result
 
     def support_seed(self) -> None:
+        retention_fixture = self.output / "fixtures/retention-seed.json"
+        retention_seed = read(retention_fixture) if retention_fixture.is_file() else None
+        if retention_seed is not None:
+            # The 75 expired directories span two 64-entry batches. Allow one
+            # minute boundary and the original 15 seconds for scheduling and I/O.
+            deadline = min(self.deadline, time.monotonic() + 75)
+            expired = [self.app / "logs" / name for name in retention_seed["expired_log_dirs"]]
+            while any(path.exists() for path in expired):
+                remaining = deadline - time.monotonic()
+                require(remaining > 0, "retention did not drain by the next minute plus scheduling grace")
+                time.sleep(min(1.0, remaining))
         self.parent()
         before = self.refresh()
         save(self.output / "support-before/status.json", before)
-        retention_fixture = self.output / "fixtures/retention-seed.json"
-        if retention_fixture.is_file():
-            retention_seed = read(retention_fixture)
-            deadline = min(self.deadline, time.monotonic() + 15)
+        if retention_seed is not None:
             retention = inspect_retention(self.app, retention_seed, before.get("recent_events"))
-            while retention["remaining_expired_logs"] and time.monotonic() < deadline:
-                time.sleep(0.1)
-                retention = inspect_retention(self.app, retention_seed, before.get("recent_events"))
             save(self.output / "support-before/retention-after.json", retention)
             verify_retention(retention, retention_seed)
         shutil.copy2(self.app / "backups/install_pctl_snapshot.json",

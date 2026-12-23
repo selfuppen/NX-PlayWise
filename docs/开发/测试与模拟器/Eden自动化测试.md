@@ -73,7 +73,7 @@ python -X utf8 tools/automation/eden_runner.py verify --run "device-reports/eden
 
 支持与恢复专项使用`--suite support --timeout 600`，单独创建隔离profile，依次执行首次设置、正常兑换前置、诊断/双页签版本更新页、模拟官方临时解除跳转与还原、紧急停用、完整安装恢复和恢复后重开，共7项。它复用正常输入/回执门禁，不重复PIN错误等入口烟测；不计入main的17项。准备期在私有profile同步预置`logs/`下超过256项的未过期目录（含268个字典序前置占位目录与2个近期日期目录）与超过单批64项的75个过期日期目录，以及脱敏的`support/reason-brief-receiver.json`遥测快照，核对流式分批清理完整清除过期项并保留全部未过期项、无`cleanup_failed`事件，以及诊断包白名单导出`support/reason-brief-receiver.json`及其`hidden_timing`通道回退遥测字段（Eden模拟SD不透传宿主旧`st_mtime`，按`mtime`过期的`results/`与`inbox/done/`清理继续由Host单元测试`test_cleanup_unbounded_retention`覆盖；`.ovl`隐藏态实时`pctc:u`订阅与1s–10s指数退避不由Eden实例化，仍由Host单测与真机验证）。其中`support_diagnostics`从`card_5`进入统一单页「版本与更新」`overlay=46`并验证`-`键弹出项目仓库二维码弹窗（`update_repo_qr_open=true`）、Gitee/GitHub切换与`B`收起返回，`support_temp_unlock`通过私有用例标记切换模拟`temporary_unlocked`，核对今日安排、底栏状态条跳转支持与恢复、孩子首页及清除还原（仅覆盖模拟UI与状态投影，不代表真实Horizon官方临时解除或休眠恢复）。紧急停用是本地标记写入，须核对后台status已观察到该标记；完整恢复才以唯一`restore_install_snapshot`回执核对。专项要求两次健康进程退出，动作上限180，超时不重发。
 
-正常兑换前置先经既有家长入口核对页面，再返回孩子页兑换。首次设置跳过补充引导后位于孩子页时，使用正常PIN进入家长区；兼容此前设置直接进入家长区的状态。未知页面在返回输入前停止，避免将孩子页的B退出误作返回操作。
+正常兑换前置先等待过期目录分批清理。每秒只探测过期目录是否还有残留，覆盖一次自然分钟切换和 15 秒调度余量，总等待以 75 秒和套件剩余期限中较短者为限。清理完成后经家长入口刷新状态，核对清理失败事件和保留目录，再返回孩子页兑换。首次设置跳过补充引导后位于孩子页时，使用正常PIN进入家长区；兼容此前设置直接进入家长区的状态。未知页面在返回输入前停止，避免将孩子页的B退出误作返回操作。
 
 安装前设置恢复通过“支持与恢复 → 配置备份”的创建页进入，使用可见的X恢复入口。取消确认先返回备份页，再返回支持页；确认使用原恢复请求与长按门禁，核对停用、原设置／timer、正常成功消费和重开持久化。
 

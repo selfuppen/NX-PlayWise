@@ -179,10 +179,44 @@ static void test_sd_logical_enforce(void)
     free(f.mem);
 }
 
+static void test_sparse_recovery(void)
+{
+    Fixture f;
+    SdLogicCounter counter;
+    char text[1024];
+    init_fixture(&f);
+    PtcStorage *storage = &f.mem->storage;
+    count_sd_begin(&counter, storage);
+    expect(recovery_begin(&f.core, NULL, f.clock.snapshot) && counter.write_atomic_count == 6,
+        "only config, credentials, rules, state, PCTL and meta need preimages");
+    print_sd_baseline("recovery_four_files", &counter);
+    expect(storage->vtable->read_text(storage, "app/recovery/active/meta.json", text, sizeof(text)) &&
+        strstr(text, "\"ledger_existed\":false") && !storage->vtable->exists(storage, "app/recovery/active/ledger.before"),
+        "absent ledger is recorded without writing an empty file");
+    expect(storage->vtable->write_text_atomic(storage, "app/ledger/used_nonces.jsonl", "new") &&
+        storage->vtable->write_text_atomic(storage, "app/recovery/active/auth.before", "") &&
+        storage->vtable->write_text_atomic(storage, "app/auth.json", "new") &&
+        recovery_rollback(&f.core) && !storage->vtable->exists(storage, "app/ledger/used_nonces.jsonl") &&
+        !storage->vtable->exists(storage, "app/auth.json"),
+        "rollback removes newly created files with or without legacy placeholders");
+    expect(storage->vtable->write_text_atomic(storage, "app/ledger/used_nonces.jsonl", ""), "seed empty ledger");
+    f.mem->fail_write_path_contains = "ledger.before";
+    expect(!recovery_begin(&f.core, NULL, f.clock.snapshot) && !recovery_path_exists(&f.core),
+        "failure to back up a present empty file stops the transaction");
+    f.mem->fail_write_path_contains = NULL;
+    expect(recovery_begin(&f.core, NULL, f.clock.snapshot) &&
+        storage->vtable->write_text_atomic(storage, "app/ledger/used_nonces.jsonl", "new") &&
+        recovery_rollback(&f.core) &&
+        storage->vtable->read_text(storage, "app/ledger/used_nonces.jsonl", text, sizeof(text)) && !text[0],
+        "an existing empty ledger is restored as an empty file");
+    free(f.mem);
+}
+
 static void test_sd_logic_baseline(void)
 {
     test_sd_logical_status();
     test_sd_logical_usage(true);
     test_sd_logical_usage(false);
     test_sd_logical_enforce();
+    test_sparse_recovery();
 }

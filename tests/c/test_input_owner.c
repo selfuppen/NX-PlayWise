@@ -12,7 +12,7 @@ static PtcStorageVTable hooked;
 static const PtcStorageVTable *original;
 static int failures, writes;
 static bool interleave, blocked_during_gap;
-static unsigned runtime_stats, runtime_status_reads, slot_stats;
+static unsigned runtime_stats, runtime_status_reads, slot_stats, slot_status_reads;
 static const char *RELEASE = "playwise-test+aaaaaaaaaaaa.1234567890abcdef";
 static const char *RUNTIME = "app/handover/runtime-ready.json";
 static const char *SLOT0 = "app/support/overlay-input-0123456789abcdef-0.json";
@@ -84,11 +84,12 @@ static bool count_metadata(PtcStorage *storage, const char *path, PtcStorageMeta
     return original->metadata(storage, path, out);
 }
 
-static PtcStorageReadResult read_runtime_status(PtcStorage *storage, const char *path, char *out, size_t size)
+static PtcStorageReadResult read_owner_status(PtcStorage *storage, const char *path, char *out, size_t size)
 {
     PtcStorageMetadata metadata;
-    check(!strcmp(path, RUNTIME), "only the notification runtime uses read status");
-    ++runtime_status_reads;
+    if (!strcmp(path, RUNTIME)) ++runtime_status_reads;
+    else if (strstr(path, "/support/overlay-input-")) ++slot_status_reads;
+    else check(false, "unexpected owner path");
     if (original->read_text(storage, path, out, size)) return PTC_STORAGE_READ_OK;
     return original->metadata(storage, path, &metadata) && metadata.type == PTC_STORAGE_ENTRY_MISSING
         ? PTC_STORAGE_READ_MISSING : PTC_STORAGE_READ_FAILED;
@@ -102,7 +103,7 @@ static void test_notification_suppression_reads(void)
     check(!ptc_input_owner_suppress_notification(&reader, START) &&
         runtime_stats == 1 && slot_stats == 2, "adapter without read status retains metadata and slot checks");
 
-    hooked.read_text_status = read_runtime_status;
+    hooked.read_text_status = read_owner_status;
     runtime_stats = slot_stats = 0;
     uint64_t now = START + PTC_INPUT_OWNER_POLL_NS;
     check(!ptc_input_owner_suppress_notification(&reader, now) &&
@@ -113,7 +114,7 @@ static void test_notification_suppression_reads(void)
 
     check(ptc_input_owner_acquire(&writer, now + 2) &&
         ptc_input_owner_confirm(&mem.storage, "app", RELEASE, "0123456789abcdef", writer.owner, now + 3) &&
-        runtime_stats == 2 && runtime_status_reads == 1, "physical ownership and ACK retain fresh runtime metadata");
+        runtime_stats == 0 && runtime_status_reads == 3, "physical ownership and ACK each read the current runtime");
     now += PTC_INPUT_OWNER_POLL_NS;
     check(ptc_input_owner_suppress_notification(&reader, now), "fresh visible input owner suppresses notification");
     ptc_input_owner_release(&writer, now + 1);
@@ -131,6 +132,35 @@ static void test_notification_suppression_reads(void)
     now += PTC_INPUT_OWNER_POLL_NS;
     check(!ptc_input_owner_suppress_notification(&reader, now) &&
         !strcmp(reader.context.boot, "fedcba9876543210"), "next poll binds a different boot from disk");
+}
+
+static void test_active_input_reads(void)
+{
+    fixture();
+    hooked.metadata = count_metadata;
+    hooked.read_text_status = read_owner_status;
+    check(ptc_input_owner_acquire(&writer, START), "seed a visible pair");
+    check(ptc_input_owner_block(&reader, START + 1, true), "observe both slots");
+    ptc_input_owner_release(&writer, START + 2);
+    uint64_t now = reader.next_poll_ns;
+    check(!ptc_input_owner_block(&reader, now, false), "release acknowledged on neutral frame");
+    runtime_status_reads = slot_status_reads = runtime_stats = slot_stats = 0;
+    for (unsigned frame = 0; frame < 50; ++frame) {
+        now += UINT64_C(20000000);
+        check(!ptc_input_owner_block(&reader, now, true), "released owner permits physical input");
+    }
+    check(runtime_status_reads == 50 && slot_status_reads == 100 && !runtime_stats && !slot_stats,
+        "50 allowed frames read all 150 files without redundant metadata");
+    mem.fail_read_path_contains = "-0.json";
+    check(ptc_input_owner_block(&reader, now + 1, true), "unreadable warm slot blocks the first key");
+    mem.fail_read_path_contains = NULL;
+    check(original->remove_path(&mem.storage, SLOT0) && original->remove_path(&mem.storage, SLOT1) &&
+        !ptc_input_owner_block(&reader, reader.next_poll_ns, false), "confirmed removal clears warm slots");
+    slot_status_reads = slot_stats = 0;
+    check(!ptc_input_owner_block(&reader, reader.next_poll_ns, true) && !slot_status_reads && slot_stats == 2,
+        "empty slots return to single metadata probes");
+    check(ptc_input_owner_acquire(&writer, reader.last_ns + 1) &&
+        ptc_input_owner_block(&reader, reader.last_ns + 2, true), "recreated leases block the next input");
 }
 
 static unsigned parse_allocations, fresh_reads;
@@ -460,6 +490,7 @@ int main(void)
     check(!ptc_input_owner_maintain(&writer, START + PTC_INPUT_OWNER_RENEW_NS),
           "producer cannot silently renew an unexpected released record");
     test_notification_suppression_reads();
+    test_active_input_reads();
     test_fresh_byte_cache();
     test_blocked_input_read_budget();
     test_ipc_lease_budget();

@@ -67,25 +67,31 @@ static bool context_init(PtcInputOwnerContext *c, PtcStorage *storage,
     return true;
 }
 
+static PtcStorageReadResult read_owner_file(PtcStorage *storage, const char *path,
+    char *text, size_t size, bool likely_present)
+{
+    PtcStorageMetadata metadata;
+    const PtcStorageVTable *io = storage->vtable;
+    /* A failed open requires a second probe to confirm absence. Prefer a
+       single metadata check for slots that have never held a valid lease. */
+    if (likely_present && io->read_text_status) return io->read_text_status(storage, path, text, size);
+    if (!io->metadata(storage, path, &metadata)) return PTC_STORAGE_READ_FAILED;
+    if (metadata.type == PTC_STORAGE_ENTRY_MISSING) return PTC_STORAGE_READ_MISSING;
+    if (metadata.type != PTC_STORAGE_ENTRY_FILE || !io->read_text(storage, path, text, size))
+        return PTC_STORAGE_READ_FAILED;
+    return PTC_STORAGE_READ_OK;
+}
+
 /* -2 is known missing, -1 unknown, 0 another candidate, 1 this candidate. */
-static int runtime(PtcInputOwnerContext *c, char boot[17], bool use_read_status)
+static int runtime(PtcInputOwnerContext *c, char boot[17])
 {
     char text[768];
     cJSON *value;
-    PtcStorageMetadata metadata;
     int result;
     if (!c->storage) return -1;
-    const PtcStorageVTable *io = c->storage->vtable;
-    if (use_read_status && io->read_text_status) {
-        PtcStorageReadResult read = io->read_text_status(c->storage, c->runtime_path, text, sizeof(text));
-        if (read == PTC_STORAGE_READ_MISSING) return -2;
-        if (read != PTC_STORAGE_READ_OK) return -1;
-    } else {
-        if (!io->metadata(c->storage, c->runtime_path, &metadata)) return -1;
-        if (metadata.type == PTC_STORAGE_ENTRY_MISSING) return -2;
-        if (metadata.type != PTC_STORAGE_ENTRY_FILE ||
-            !io->read_text(c->storage, c->runtime_path, text, sizeof(text))) return -1;
-    }
+    PtcStorageReadResult read = read_owner_file(c->storage, c->runtime_path, text, sizeof(text), true);
+    if (read == PTC_STORAGE_READ_MISSING) return -2;
+    if (read != PTC_STORAGE_READ_OK) return -1;
     if (c->runtime_text[0] && !strcmp(text, c->runtime_text)) {
         memcpy(boot, c->runtime_boot, 17);
         return 1;
@@ -121,14 +127,16 @@ static bool bind(PtcInputOwnerContext *c, const char boot[17])
 static int read_lease(PtcInputOwnerContext *c, unsigned slot, Lease *lease)
 {
     char text[512];
-    PtcStorageMetadata metadata;
     cJSON *value;
     const cJSON *version, *visible;
     bool ok;
-    if (!c->storage->vtable->metadata(c->storage, c->paths[slot], &metadata)) return -1;
-    if (metadata.type == PTC_STORAGE_ENTRY_MISSING) return 0;
-    if (metadata.type != PTC_STORAGE_ENTRY_FILE ||
-        !c->storage->vtable->read_text(c->storage, c->paths[slot], text, sizeof(text))) return -1;
+    PtcStorageReadResult read = read_owner_file(c->storage, c->paths[slot], text, sizeof(text),
+        c->lease_text[slot][0] != '\0');
+    if (read == PTC_STORAGE_READ_MISSING) {
+        c->lease_text[slot][0] = '\0';
+        return 0;
+    }
+    if (read != PTC_STORAGE_READ_OK) return -1;
     if (c->lease_text[slot][0] && !strcmp(text, c->lease_text[slot])) {
         *lease = c->leases[slot];
         return 1;
@@ -182,7 +190,7 @@ bool ptc_input_owner_acquire(PtcInputOwnerWriter *w, uint64_t now)
     if (!w || !w->instance_ns || !now || now <= w->epoch_ns) return false;
     w->release_mismatch = false;
     if (w->active) return ptc_input_owner_maintain(w, now);
-    rt = runtime(&w->context, boot, false);
+    rt = runtime(&w->context, boot);
     if (rt == 0) {
         w->release_mismatch = true;
         return false;
@@ -217,7 +225,7 @@ bool ptc_input_owner_maintain(PtcInputOwnerWriter *w, uint64_t now)
     w->last_ns = now;
     if (now < w->renew_ns) return true;
     w->release_mismatch = false;
-    rt = runtime(&w->context, boot, false);
+    rt = runtime(&w->context, boot);
     if (rt == 0) {
         w->release_mismatch = true;
         goto failed;
@@ -249,7 +257,7 @@ bool ptc_input_owner_accept(PtcInputOwnerWriter *w, uint64_t now)
     char boot[17];
     int rt;
     if (!ptc_input_owner_maintain(w, now)) return false;
-    rt = runtime(&w->context, boot, false);
+    rt = runtime(&w->context, boot);
     if (rt == 1 && !strcmp(boot, w->context.boot)) return true;
     if (rt == 0) w->release_mismatch = true;
     w->active = false;
@@ -262,7 +270,7 @@ bool ptc_input_owner_runtime_release_mismatch(PtcInputOwnerWriter *w)
     char boot[17];
     int rt;
     if (!w) return false;
-    rt = runtime(&w->context, boot, false);
+    rt = runtime(&w->context, boot);
     w->release_mismatch = (rt == 0);
     return w->release_mismatch;
 }
@@ -306,7 +314,7 @@ bool ptc_input_owner_confirm(PtcStorage *storage, const char *root, const char *
     char current[17];
     Lease leases[2];
     if (!hex(owner, 32) || !context_init(&c, storage, root, release) ||
-        runtime(&c, current, false) != 1 || strcmp(current, boot) || !bind(&c, boot)) return false;
+        runtime(&c, current) != 1 || strcmp(current, boot) || !bind(&c, boot)) return false;
     int results[2];
     for (unsigned i = 0; i < 2; ++i) {
         results[i] = read_lease(&c, i, &leases[i]);
@@ -318,7 +326,7 @@ bool ptc_input_owner_confirm(PtcStorage *storage, const char *root, const char *
         leases[newest].visible && now < leases[newest].expires;
 }
 
-static bool owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral, bool use_read_status)
+bool ptc_input_owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral)
 {
     char boot[17];
     unsigned slot;
@@ -338,7 +346,7 @@ static bool owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral, 
        require fresh identity, both slots, and a neutral frame. */
     if (r->blocked && r->context.bound && r->blocked_ipc &&
         r->blocked_ipc(r->ipc_ctx, r->context.boot, now)) return true;
-    binding = runtime(&r->context, boot, use_read_status);
+    binding = runtime(&r->context, boot);
     if (binding == -1) unknown = true;
     if (binding == 1 && (!r->context.bound || strcmp(boot, r->context.boot))) {
         if (!bind(&r->context, boot)) unknown = true;
@@ -367,12 +375,7 @@ static bool owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral, 
     return false;
 }
 
-bool ptc_input_owner_block(PtcInputOwnerReader *r, uint64_t now, bool non_neutral)
-{
-    return owner_block(r, now, non_neutral, false);
-}
-
 bool ptc_input_owner_suppress_notification(PtcInputOwnerReader *r, uint64_t now)
 {
-    return owner_block(r, now, false, true);
+    return ptc_input_owner_block(r, now, false);
 }

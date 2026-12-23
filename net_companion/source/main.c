@@ -23,7 +23,7 @@
 #define NET_BOOT_FLAG "sdmc:/atmosphere/contents/" PLAYWISE_NET_TITLE_ID "/flags/boot2.flag"
 #define NET_RUNTIME_PATH NET_ROOT "/handover/net-runtime.json"
 #define NET_INNER_HEAP_SIZE 0x60000
-#define NET_IDLE_MS 1000
+#define NET_ACTIVE_POLL_MS 1000
 #define NET_HEARTBEAT_NS INT64_C(9000000000)
 #define NS_PER_MS INT64_C(1000000)
 #define NS_PER_SEC INT64_C(1000000000)
@@ -301,10 +301,10 @@ static int next_wait_ms(int64_t now)
     int64_t left = PTC_NET_NETWORK_CHECK_NS - (now - recovery.last_sample_ns);
     if (recovery.state == PTC_NET_BACKOFF && recovery.retry_at_ns - now < left)
         left = recovery.retry_at_ns - now;
-    if (listener >= 0 && left > NET_IDLE_MS * NS_PER_MS) left = NET_IDLE_MS * NS_PER_MS;
     for (unsigned i = 0; i < PTC_NET_MAX_CONNECTIONS; ++i) {
         const PtcNetConnection *conn = &pool.slots[i];
         if (conn->phase == PTC_NET_CONNECTION_FREE) continue;
+        if (left > NET_ACTIVE_POLL_MS * NS_PER_MS) left = NET_ACTIVE_POLL_MS * NS_PER_MS;
         if (conn->deadline_ns - now < left) left = conn->deadline_ns - now;
         if (conn->phase == PTC_NET_CONNECTION_WAIT && conn->next_query_ns - now < left)
             left = conn->next_query_ns - now;
@@ -395,8 +395,11 @@ int main(void)
         }
         fds[0].fd = listener;
         fds[0].events = free_slot ? POLLIN : 0;
-        wait_ms = next_wait_ms(monotonic_ns());
-        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, wait_ms);
+        int poll_ms = next_wait_ms(monotonic_ns());
+        /* An empty listener can wait for the next sample. Keep the previous
+           wake threshold for both stale poll events and the recovery tick. */
+        wait_ms = poll_ms > NET_ACTIVE_POLL_MS ? NET_ACTIVE_POLL_MS : poll_ms;
+        result = poll(fds, PTC_NET_MAX_CONNECTIONS + 1u, poll_ms);
         if (result < 0 && errno == EINTR) continue;
         now = monotonic_ns();
         /* Run recovery before processing socket events from a pre-sleep poll. */

@@ -114,23 +114,14 @@ static bool entry_parse(const cJSON *item, PtcCalendarIndexEntry *entry)
     return true;
 }
 
-bool ptc_calendar_index_load(PtcStorage *storage, const char *root, bool active,
-                             PtcCalendarIndex *out, char digest[65])
+static bool read_index(PtcStorage *storage, const char *path, bool active,
+                       PtcCalendarIndex *out, char digest[65])
 {
-    char path[320];
     char *text = NULL;
     cJSON *json = NULL;
     const cJSON *entries, *option;
     bool ok = false;
     int i;
-    if (!storage || !root || !out || !index_path(path, sizeof(path), root, active)) return false;
-    memset(out, 0, sizeof(*out));
-    if (digest) digest[0] = '\0';
-    if (!storage->vtable->exists(storage, path)) {
-        if (active) snprintf(out->option_id, sizeof(out->option_id), "builtin-cn");
-        if (digest) ptc_calendar_sha256_hex("", 0, digest);
-        return true;
-    }
     text = (char *)malloc(PTC_CALENDAR_INDEX_TEXT_SIZE);
     if (!text || !storage->vtable->read_text(storage, path, text, PTC_CALENDAR_INDEX_TEXT_SIZE)) goto done;
     json = cJSON_ParseWithLengthOpts(text, strlen(text) + 1u, NULL, 1);
@@ -167,6 +158,19 @@ done:
     free(text);
     if (!ok) memset(out, 0, sizeof(*out));
     return ok;
+}
+
+bool ptc_calendar_index_load(PtcStorage *storage, const char *root, bool active,
+                             PtcCalendarIndex *out, char digest[65])
+{
+    char path[320];
+    if (!storage || !root || !out || !index_path(path, sizeof(path), root, active)) return false;
+    memset(out, 0, sizeof(*out));
+    if (digest) digest[0] = '\0';
+    if (storage->vtable->exists(storage, path)) return read_index(storage, path, active, out, digest);
+    if (active) snprintf(out->option_id, sizeof(out->option_id), "builtin-cn");
+    if (digest) ptc_calendar_sha256_hex("", 0, digest);
+    return true;
 }
 
 bool ptc_calendar_index_save(PtcStorage *storage, const char *root, bool active,
@@ -355,34 +359,31 @@ int ptc_calendar_import_published(PtcStorage *storage, const char *root, const c
     return failed ? -2 : imported;
 }
 
-static bool calendar_runtime_from_selection(PtcStorage *storage, const char *root,
-    const PtcCalendarIndex *selected, uint16_t day_index, PtcCalendarRuntime *out, bool validate_all)
+static void load_builtin(PtcStorage *storage, const char *root, uint16_t year, PtcCalendarRuntime *out)
+{
+    memset(out, 0, sizeof(*out));
+    snprintf(out->option_id, sizeof(out->option_id), "builtin-cn");
+    out->builtin = true;
+    out->set.include_builtin = true;
+    for (uint16_t nearby = (uint16_t)(year - 1u); nearby <= year + 1u; ++nearby) {
+        PtcImportedCalendarYear *calendar = &out->years[out->set.count];
+        if (ptc_calendar_published_load(storage, root, nearby, calendar))
+            out->set.years[out->set.count++] = calendar;
+    }
+    snprintf(out->region_name, sizeof(out->region_name), "中国大陆（内置）");
+}
+
+static bool load_imports(PtcStorage *storage, const char *root, const PtcCalendarIndex *selected,
+    uint16_t year, PtcCalendarRuntime *out, bool validate_all, bool reuse)
 {
     char path[320], actual_hash[65];
     char *text = NULL;
     PtcImportedCalendarYear *scratch = NULL;
-    uint16_t year;
-    uint8_t month, day;
     size_t i;
     bool ok = false;
-    if (!out || !ptc_date_from_day_index(day_index, &year, &month, &day)) return false;
-    memset(out, 0, sizeof(*out));
-    if (!storage || !root || !selected) goto done;
-    if (validate_all && (selected->count > PTC_CALENDAR_MAX_INDEX_ENTRIES ||
-        (strcmp(selected->option_id, "builtin-cn") == 0 ? selected->count != 0 :
-         !ptc_calendar_region_id_valid(selected->option_id) || selected->count == 0))) goto done;
-    snprintf(out->option_id, sizeof(out->option_id), "%s", selected->option_id);
-    if (strcmp(selected->option_id, "builtin-cn") == 0) {
-        out->builtin = true;
-        out->set.include_builtin = true;
-        for (uint16_t nearby = (uint16_t)(year - 1u); nearby <= year + 1u; ++nearby) {
-            PtcImportedCalendarYear *calendar = &out->years[out->set.count];
-            if (ptc_calendar_published_load(storage, root, nearby, calendar))
-                out->set.years[out->set.count++] = calendar;
-        }
-        snprintf(out->region_name, sizeof(out->region_name), "中国大陆（内置）");
-        ok = true;
-        goto done;
+    if (!reuse) {
+        memset(out, 0, sizeof(*out));
+        snprintf(out->option_id, sizeof(out->option_id), "%s", selected->option_id);
     }
     text = (char *)malloc(PTC_CALENDAR_IMPORT_MAX_BYTES + 1u);
     if (!text) goto done;
@@ -391,17 +392,22 @@ static bool calendar_runtime_from_selection(PtcStorage *storage, const char *roo
         PtcImportedCalendarYear *calendar;
         bool nearby = entry->year + 1u >= year && entry->year <= year + 1u;
         if (!nearby && !validate_all) continue;
-        if ((nearby && out->set.count >= 3u) || !library_path(path, sizeof(path), root, entry) ||
+        if (!library_path(path, sizeof(path), root, entry) ||
             !storage->vtable->read_text(storage, path, text, PTC_CALENDAR_IMPORT_MAX_BYTES + 1u)) goto done;
-        ptc_calendar_sha256_hex(text, strlen(text), actual_hash);
+        size_t length = strlen(text);
+        ptc_calendar_sha256_hex(text, length, actual_hash);
+        if (strcmp(actual_hash, entry->sha256) != 0) goto done;
+        /* An identical index and year window permit reusing the parsed years
+           only after checking the actual file bytes, including distant years. */
+        if (reuse) continue;
+        if (nearby && out->set.count >= 3u) goto done;
         if (nearby) calendar = &out->years[out->set.count];
         else {
             if (!scratch) scratch = malloc(sizeof(*scratch));
             if (!scratch) goto done;
             calendar = scratch;
         }
-        if (strcmp(actual_hash, entry->sha256) != 0 ||
-            !ptc_holiday_calendar_parse_import(text, strlen(text), calendar) ||
+        if (!ptc_holiday_calendar_parse_import(text, length, calendar) ||
             calendar->year != entry->year ||
             strcmp(calendar->region_id, entry->region_id) != 0 ||
             strcmp(calendar->region_name, entry->region_name) != 0) goto done;
@@ -423,22 +429,66 @@ done:
 bool ptc_calendar_runtime_from_selection(PtcStorage *storage, const char *root,
     const PtcCalendarIndex *selected, uint16_t day_index, PtcCalendarRuntime *out)
 {
-    return calendar_runtime_from_selection(storage, root, selected, day_index, out, false);
+    uint16_t year;
+    uint8_t month, day;
+    if (!out) return false;
+    if (!storage || !root || !selected || selected->count > PTC_CALENDAR_MAX_INDEX_ENTRIES ||
+        !ptc_date_from_day_index(day_index, &year, &month, &day)) {
+        memset(out, 0, sizeof(*out));
+        return false;
+    }
+    if (strcmp(selected->option_id, "builtin-cn") != 0)
+        return load_imports(storage, root, selected, year, out, false, false);
+    load_builtin(storage, root, year, out);
+    return true;
+}
+
+bool ptc_calendar_runtime_refresh(PtcStorage *storage, const char *root, uint16_t day_index,
+                                  PtcCalendarRuntime *out, PtcCalendarValidation *validation)
+{
+    char path[320], digest[65];
+    uint16_t year;
+    uint8_t month, day;
+    PtcCalendarIndex *selected = NULL;
+    bool ok = false;
+    if (!out) return false;
+    if (!storage || !root || !index_path(path, sizeof(path), root, true) ||
+        !ptc_date_from_day_index(day_index, &year, &month, &day)) goto done;
+    /* The default calendar needs no 64-entry index allocation. */
+    bool present;
+    if (storage->vtable->metadata) {
+        PtcStorageMetadata info;
+        if (!storage->vtable->metadata(storage, path, &info) ||
+            (info.type != PTC_STORAGE_ENTRY_FILE && info.type != PTC_STORAGE_ENTRY_MISSING)) goto done;
+        present = info.type == PTC_STORAGE_ENTRY_FILE;
+    } else {
+        present = storage->vtable->exists(storage, path);
+    }
+    if (present) {
+        selected = calloc(1, sizeof(*selected));
+        if (!selected || !read_index(storage, path, true, selected, validation ? digest : NULL)) goto done;
+    }
+    if (!selected || !strcmp(selected->option_id, "builtin-cn")) {
+        load_builtin(storage, root, year, out);
+        ok = true;
+    } else {
+        bool reuse = validation && validation->index_sha256[0] && validation->year == year &&
+            !strcmp(validation->index_sha256, digest);
+        ok = load_imports(storage, root, selected, year, out, true, reuse);
+        if (ok && validation) {
+            memcpy(validation->index_sha256, digest, sizeof(digest));
+            validation->year = year;
+        }
+    }
+done:
+    free(selected);
+    if (!ok) memset(out, 0, sizeof(*out));
+    if (validation && (!ok || out->builtin)) validation->index_sha256[0] = '\0';
+    return ok;
 }
 
 bool ptc_calendar_runtime_load(PtcStorage *storage, const char *root,
                                uint16_t day_index, PtcCalendarRuntime *out)
 {
-    PtcCalendarIndex *selected;
-    bool ok;
-    if (!out) return false;
-    memset(out, 0, sizeof(*out));
-    selected = (PtcCalendarIndex *)malloc(sizeof(*selected));
-    if (!selected) return false;
-    ok = ptc_calendar_index_load(storage, root, true, selected, NULL) &&
-        /* Validate every selected year, retaining nearby years in the same pass.
-           Do not cache across calls: library corruption must still fail closed. */
-        calendar_runtime_from_selection(storage, root, selected, day_index, out, true);
-    free(selected);
-    return ok;
+    return ptc_calendar_runtime_refresh(storage, root, day_index, out, NULL);
 }

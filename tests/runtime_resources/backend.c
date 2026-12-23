@@ -28,6 +28,7 @@ static void check(bool value, const char *label)
 
 /* 空闲轮次成本统计：包装全部读写入口，供"旧节奏 vs 到期探测"对比。 */
 static unsigned storage_calls;
+static unsigned setup_reads;
 static unsigned storage_writes;
 static unsigned summary_writes;
 static unsigned storage_appends;
@@ -102,6 +103,15 @@ static bool metadata(PtcStorage *s, const char *path, PtcStorageMetadata *out)
     ++storage_calls;
     if (!strcmp(path, "idle/config.json")) ++config_metadata;
     return !fail_metadata && original->metadata(s, path, out);
+}
+
+static PtcStorageReadResult read_status(PtcStorage *s, const char *path, char *out, size_t size)
+{
+    PtcStorageMetadata info;
+    if (!strcmp(path, "idle/setup.json")) ++setup_reads;
+    if (read_text(s, path, out, size)) return PTC_STORAGE_READ_OK;
+    return metadata(s, path, &info) && info.type == PTC_STORAGE_ENTRY_MISSING
+        ? PTC_STORAGE_READ_MISSING : PTC_STORAGE_READ_FAILED;
 }
 
 static void put(PtcMemStorage *mem, const char *path, const char *text)
@@ -191,6 +201,7 @@ static void measure_summary_and_status(IdleFixture *f)
     unsigned full_ticks = 0;
     uint32_t elapsed_ms = 0;
     storage_calls = storage_writes = summary_writes = 0;
+    setup_reads = 0;
     pctl_reads = f->pctl->read_status_calls;
     for (unsigned second = 1; second <= 3600; ++second) {
         ++f->clock->snapshot.unix_seconds;
@@ -205,7 +216,8 @@ static void measure_summary_and_status(IdleFixture *f)
     }
     fprintf(stderr, "Idle hour: %u full ticks, %u storage calls, %u replacements, %u summary writes, %u PCTL reads\n",
         full_ticks, storage_calls, storage_writes, summary_writes, f->pctl->read_status_calls - pctl_reads);
-    check(full_ticks <= 720 && storage_calls <= 24000, "idle hour respects scheduler and storage budgets");
+    check(full_ticks <= 720 && storage_calls <= 23280 && setup_reads >= full_ticks,
+        "idle hour saves a setup existence check each tick and retains fresh reads");
     check(storage_writes == 4 && summary_writes == 4 && f->pctl->read_status_calls - pctl_reads == 60,
         "one hour of stationary direct usage needs four writes and one observation per minute");
 
@@ -254,6 +266,7 @@ int main(void)
     original = mem->storage.vtable;
     counted = *original;
     counted.read_text = read_text;
+    counted.read_text_status = read_status;
     counted.metadata = metadata;
     counted.write_text_atomic = write_text_atomic;
     counted.append_line = append_line;
@@ -348,6 +361,16 @@ int main(void)
     idle_wake_calls = storage_calls;
     check(!idle_wake_calls, "wake computation performs no storage access");
     measure_summary_and_status(&idle_legacy);
+    PtcSetupState setup;
+    storage_calls = 0;
+    check(load_setup_state(idle_legacy.core, &setup) && storage_calls == 1 && !strcmp(setup.phase, "active"),
+        "existing setup needs one bounded read");
+    idle_legacy.mem->fail_read_path_contains = "setup.json";
+    check(!load_setup_state(idle_legacy.core, &setup), "setup read failure cannot become absence");
+    idle_legacy.mem->fail_read_path_contains = NULL;
+    check(original->remove_path(&idle_legacy.mem->storage, "idle/setup.json") &&
+        load_setup_state(idle_legacy.core, &setup) && !strcmp(setup.phase, "unconfigured"),
+        "confirmed missing setup uses defaults");
     free(idle_legacy.mem); free(idle_legacy.core); free(idle_legacy.pctl); free(idle_legacy.clock);
 
     snprintf(selection->option_id, sizeof(selection->option_id), "JP");
@@ -415,18 +438,44 @@ int main(void)
     legacy_allocations = json_allocations; legacy_bytes = json_allocated_bytes;
     json_allocations = json_allocated_bytes = 0;
     library_reads = 0;
-    check(ptc_calendar_runtime_load(&mem->storage, "app", day, runtime) && runtime->set.count == 3,
+    PtcCalendarValidation validation = {0};
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) && runtime->set.count == 3,
         "single pass retains nearby three years");
     single_calendar_reads = library_reads;
     single_allocations = json_allocations; single_bytes = json_allocated_bytes;
+    json_allocations = json_allocated_bytes = 0;
+    library_reads = 0;
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        library_reads == 4 && runtime->set.count == 3 && json_allocations < single_allocations &&
+        json_allocated_bytes < single_bytes, "warm calendar checks all files but avoids reparsing years");
+    size_t warm_allocations = json_allocations, warm_bytes = json_allocated_bytes;
     cJSON_InitHooks(NULL);
     check(single_allocations < legacy_allocations && single_bytes < legacy_bytes,
         "single-pass calendar reduces JSON allocation count and cumulative allocated bytes");
     check(legacy_calendar_reads == 7 && single_calendar_reads == 4, "each selected file read once");
     check(runtime->set.years[0] == &runtime->years[0] && runtime->years[0].year == 2026,
         "runtime year pointers bind to destination");
-    check(ptc_calendar_runtime_load(&mem->storage, "app", (uint16_t)(day + 1), runtime) &&
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", (uint16_t)(day + 1), runtime, &validation) &&
         runtime->set.count == 3 && runtime->years[0].year == 2027, "new year shifts retained window");
+    selection->count = 3;
+    check(ptc_calendar_index_save(&mem->storage, "app", true, selection) &&
+        ptc_calendar_runtime_refresh(&mem->storage, "app", (uint16_t)(day + 1), runtime, &validation) &&
+        runtime->set.count == 2, "changed index rebuilds the window immediately");
+    selection->count = 4;
+    check(ptc_calendar_index_save(&mem->storage, "app", true, selection) &&
+        ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation), "restore four-year index");
+    text[2] = 'X';
+    put(mem, path, text);
+    check(!ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        !runtime->set.count && !validation.index_sha256[0], "same-length distant-year edit clears cached years");
+    text[2] = 'f';
+    put(mem, path, text);
+    check(ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        runtime->set.count == 3, "repaired calendar parses again after invalidation");
+    mem->fail_read_path_contains = "calendars/active.json";
+    check(!ptc_calendar_runtime_refresh(&mem->storage, "app", day, runtime, &validation) &&
+        !runtime->set.count && !validation.index_sha256[0], "unreadable index cannot select builtin or reuse imports");
+    mem->fail_read_path_contains = NULL;
     put(mem, path, "{}"); /* 2029 is outside the first runtime's nearby window. */
     check(!ptc_calendar_runtime_load(&mem->storage, "app", day, runtime) &&
         runtime->set.count == 0 && runtime->option_id[0] == '\0', "far-year corruption clears prior runtime");
@@ -442,11 +491,13 @@ int main(void)
         "\"calendar_reads_before\":%u,\"calendar_reads_after\":%u,"
         "\"calendar_json_allocations_before\":%zu,\"calendar_json_allocations_after\":%zu,"
         "\"calendar_json_allocated_bytes_before\":%zu,\"calendar_json_allocated_bytes_after\":%zu,"
+        "\"calendar_json_allocations_warm\":%zu,\"calendar_json_allocated_bytes_warm\":%zu,"
         "\"idle_iterations\":%u,\"idle_legacy_storage_calls\":%u,\"idle_legacy_full_ticks\":%u,"
         "\"idle_probe_storage_calls\":%u,\"idle_probe_full_ticks\":%u,\"idle_wake_storage_calls\":%u,"
         "\"failures\":%d}\n",
         cache_bytes, warm_rules, warm_state, warm_reads, legacy_calendar_reads, single_calendar_reads,
         legacy_allocations, single_allocations, legacy_bytes, single_bytes,
+        warm_allocations, warm_bytes,
         IDLE_ITERATIONS, idle_legacy_calls, idle_legacy_ticks,
         idle_probe_calls, idle_probe_ticks, idle_wake_calls, failures);
     free(selection); free(runtime); free(core); free(mem);
