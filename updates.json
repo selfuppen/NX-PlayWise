@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 简体中文\n\n- **重要升级说明（需手动覆盖安装一次，无需清数据）**：本版将局域网伴生模块（`atmosphere/contents/4200000000BD2301/exefs.nsp`）与内嵌网页（`switch/playwise/web/index.html.gz`）正式整合进标准安装包（15 项资产 / 5 组件），取消独立 `playwise-net-addon-*.zip` 扩展包，并将应用内在线更新协议升级至 `online_update_version: 2`。**从 `v3.5.5-beta.1` 及以前版本升级至 `v4.0.0-beta.1` 不支持应用内自动更新**（旧版更新器会在校验新 15 资产包时拒绝）。请下载 `playwise-4.0.0-beta.1.zip` 手动覆盖安装到 SD 卡（首次安装请下载 `playwise-complete-4.0.0-beta.1.zip`）。底层协议与数据格式（`protocol_version: 1`、`recovery_version: 1`、`pctl_layout_version: 1`）保持完全兼容，**无需清除旧数据**：覆盖安装会保留原有 PIN、规则、记录以及既有局域网开关和 `remote.json` 配置。装好本版后，后续 `4.x` 版本即可继续使用应用内自动更新。\n- **核心整合与联动改进**：热重载与在线更新校验扩展为 5 项组件（兼容读取历史 v1 的 13 资产 journal 与 `pending-backup.json` 供恢复使用）；已启用局域网管控且本次更新改变了伴生模块二进制时，联动给出重启提示；PC 安装脚本增量保留 `BD2301/flags/boot2.flag`。本版同时作为 `main` 分支汇聚 3.5.x 界面重构、24 小时游玩时段统计与历史记录优化后的首个 4.0 预发布版本。\n- **附件清单与校验**：首次安装请下载 `playwise-complete-4.0.0-beta.1.zip`；覆盖升级或只需主机组件请下载 `playwise-4.0.0-beta.1.zip`；家长离线网页 `playwise-offline.html` 可单独下载。请使用 `SHA256SUMS.txt` 校验全部附件。\n- **构建与非真机回归成绩**：冻结提交 `0619c366`（`playwise-4.0.0-beta.1+0619c3663034.419a4b4d41ca9b35`，`source_dirty=false`）。权威冷构建 `package_remote.py --release --clean`（537.72s）与本机 Node 补验（2/2，",
+      "notes": "## 简体中文\n\n- **核心优化与修复（后台 I/O、日历复用与清理节流）**：\n  - 降低后台周期校验与清理的 SD 卡 I/O 频率：复用已验证的地区日历解析结果并补充目标结构与年份指针不变量校验（损坏或外部清零时自动回退重解析），同时持续校验选中年份摘要防止跨年或远期文件损坏绕过验证；按自然分钟分批节流清理过期日志与旧浮窗输入租约目录，并在 `ptc_sysmodule_init` 显式清零新增状态字段；恢复事务不再为确认缺失的文件写入空备份；减少输入归属租约的重复元数据查询。\n  - 修正局域网伴生模块空闲监听的 `wait_ms` 与 `poll` 等待上限（空闲最长 3 秒、停顿重建阈值 6 秒，保持 3 秒常规抖动余量；活动连接仍为 1 秒等待 / 4 秒阈值），避免日常抖动误触发重建监听与额外写盘。\n- **升级方式**：从 `v4.0.0-beta.1` 升级支持应用内在线更新（`online_update_version: 2`）；从 `v3.5.5-beta.1` 及更早版本升级需下载 `playwise-4.0.1-beta.1.zip` 手动覆盖安装一次（首次安装请下载 `playwise-complete-4.0.1-beta.1.zip`）。底层协议与数据格式保持兼容，无需清除旧数据。\n- **附件清单与校验**：首次安装请下载 `playwise-complete-4.0.1-beta.1.zip`；覆盖升级或只需主机组件请下载 `playwise-4.0.1-beta.1.zip`；家长离线网页 `playwise-offline.html` 可单独下载。请使用 `SHA256SUMS.txt` 校验全部附件。\n- **构建与非真机回归成绩**：冻结提交 `ccdf5e70`（`playwise-4.0.1-beta.1+ccdf5e70575d.719e28d55866f296`，`source_dirty=false`）。权威冷构建 `package_remote.py --release --clean`（477.71s）与本机 Node 补验（2/2，0.61s）全部通过，涵盖 Host C/C++（ASan/UBSan）、66 项 Python 检查（62 passed，4 partial 已补齐本机 Node）、三语四风格 UI 检查、276 张中英文文档预览校验、标准/Complete/Device Lab/Eden NRO 产物及 5 组件校验。LAN 浏览器全",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.0.0-beta.1/playwise-4.0.0-beta.1.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.0.0-beta.1/playwise-4.0.0-beta.1.zip",
-        "md5": "6470152775f373540507d79a34408876",
-        "name": "playwise-4.0.0-beta.1.zip",
-        "sha256": "b932e8c3eccf1cadd98cb3239dcb6bdb003a661775831359171c6643754e7726",
-        "size": 4262625
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.0.1-beta.1/playwise-4.0.1-beta.1.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.0.1-beta.1/playwise-4.0.1-beta.1.zip",
+        "md5": "6d013b9edd628004290bac358fe5cc72",
+        "name": "playwise-4.0.1-beta.1.zip",
+        "sha256": "9372aaaf3dabdd240fc254257603b53935581f26df04bc2d0ccfdf02a07e391e",
+        "size": 4265489
       },
       "prerelease": true,
-      "tag": "v4.0.0-beta.1",
-      "version": "4.0.0-beta.1"
+      "tag": "v4.0.1-beta.1",
+      "version": "4.0.1-beta.1"
     },
     {
       "notes": "## 简体中文\n\n- 地区日历管理改为「放假日程」「地区日历库」「更新与导入」三个页签。手柄可分别切换页签、年份和分页，触控可直接操作。地区库会预览应用后的今日额度、就寝状态和未来七天日历属性。\n- 在线检查、启动时自动检查和 SD 卡导入各有独立入口。SD 卡列表每页四个文件，`Y` 用于刷新和扫描，`X` 打开格式说明。\n- 节假日就寝与上课时段都可直接打开地区日历管理，返回时保留编辑草稿。\n- 游戏内浮窗切换 PIN 输入方式时会恢复合适的焦点，避免把已偏离中心的摇杆误判为数字输入。浮窗首开复用有效回执，主机应用减少静置时的重复绘制。\n- 首次安装可下载 `playwise-complete-3.4.6.zip`，只需 Switch 端可下载 `playwise-3.4.6.zip`。家长离线网页可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 校验下载文件。\n\n- Host 回归、UI 布局和发布包校验通过。Eden 主流程 17 项、计划专项 7 项通过。Switch 真机资格待验。\n\n## English\n\n- Region calendars now has three tabs for the holiday schedule, the regional library, and updates and import. Controller inputs separately change tabs, years, and pages. The same controls are available by touch. The library previews today's allowance, current bedtime status, and calendar classifications for the next seven days.\n- Online checks, automatic startup checks, and SD card import have independent controls. The SD card list shows four files per page. `Y` refreshes and scans, and `X` opens the format guide.\n- Holiday bedtime and school hours both link directly to Region calendars. Your draft remains in place when you return.\n- Switching PIN input modes in the in-game overlay resets focus and prevents an already tilted stick from entering a digit. The overlay reuses a valid receipt on open, and the console app draws fewer redundant frames while idle.\n- For a first-time installation, download `playwise-complete-3.4.6.zip`.",
