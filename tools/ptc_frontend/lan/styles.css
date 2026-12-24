@@ -474,7 +474,7 @@ main { padding-block: clamp(.75rem, 2.2vw, 1.65rem) 2.75rem; }
 /* View switch tabs */
 .view-switch {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: .35rem;
   padding: .32rem;
   border: 1px solid var(--border);
@@ -1285,6 +1285,7 @@ dialog::backdrop {
 
 @media (max-width: 679px) {
   .topbar-inner, .header-tools { gap: .4rem; }
+  .view-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .view-switch button { padding-inline: .25rem; font-size: .82rem; gap: .25rem; }
   .view-switch button svg { width: 15px; height: 15px; }
   #month-grid { gap: .2rem; }
@@ -1308,7 +1309,7 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #today-view, #planner-view, #rules-view, #day-detail, .series, .day-row > .rule-stack { animation: reveal .24s ease-out; }
+  #today-view, #planner-view, #rules-view, #passcodes-view, #day-detail, .series, .day-row > .rule-stack { animation: reveal .24s ease-out; }
   .usage-week .usage-bar, .schedule-track span { animation: grow .36s ease-out; transform-origin: bottom; }
   .policy { transition: transform .18s ease, box-shadow .2s ease, border-color .2s ease; }
   .policy:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
@@ -1321,4 +1322,82 @@ dialog::backdrop {
   @keyframes reveal { from { opacity: 0; transform: translateY(8px); } }
   @keyframes grow { from { transform: scaleY(.1); opacity: .3; } }
   @keyframes spin { to { transform: rotate(360deg); } }
+}
+
+/* Daily Passcodes (Phase 2) */
+.passcodes-view {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1rem;
+}
+.passcodes-toolbar {
+  display: grid;
+  gap: .75rem;
+}
+.passcodes-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  justify-content: flex-end;
+}
+.passcodes-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+.passcodes-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+}
+@media (min-width: 680px) {
+  .passcodes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.passcode-card {
+  display: grid;
+  gap: .65rem;
+  align-content: start;
+}
+.passcode-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: .16em;
+  padding: .5rem .75rem;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  text-align: center;
+  color: var(--text-primary);
+}
+.passcode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .8rem;
+  font-size: .88rem;
+  color: var(--text-secondary);
+}
+.passcode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-top: .25rem;
+}
+.passcode-actions button {
+  flex: 1 1 auto;
+  min-width: 4.5rem;
+}
+.passcode-enabled-row {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.danger-btn {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+.danger-btn:hover:enabled {
+  filter: brightness(1.06);
 }

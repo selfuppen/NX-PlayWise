@@ -55,10 +55,15 @@ ACTIONS = {
     "status", "add_today_minutes", "set_today_limit", "disable_today_limit", "restore_today_policy",
     "skip_bedtime", "clear_bedtime_skip", "skip_school", "clear_school_skip",
     "skip_eye_care_break", "waive_dock_policy_today",
+    "upsert_daily_passcode", "set_daily_passcode_enabled", "delete_daily_passcode",
     *RULE_EDIT_ACTIVITY,
 }
 ERRORS = {
     101: (400, "bad_request"), 103: (409, "request_expired"),
+    209: (200, "passcode_used_today"), 210: (200, "passcode_disabled"),
+    211: (200, "passcode_expired"), 212: (200, "passcode_limit_reached"),
+    213: (200, "passcode_duplicate"), 214: (200, "passcode_not_found"),
+    215: (200, "passcode_conflicts_pin"),
     300: (200, "disabled"), 317: (200, "bedtime_active"),
     318: (200, "bedtime_instance_not_active"), 319: (200, "bedtime_confirmation_required"),
     321: (200, "overlay_unverified"), 322: (200, "eye_care_break_not_active"),
@@ -402,6 +407,13 @@ class Preview:
         self.eye_used = 12
         self.rest_end = time.monotonic() + 300 if scenario == "eye_care" else 0
         self.activity: list[Json] = []
+        self.next_passcode_id = 3
+        self.passcodes: list[Json] = [
+            {"id": 1, "label": "大宝", "code": "11223344", "minutes": 30, "enabled": True,
+             "start_day_index": self.day, "end_day_index": 0, "created_at": int(time.time()) - 86400, "used_today": True},
+            {"id": 2, "label": "二宝", "code": "55667788", "minutes": 20, "enabled": True,
+             "start_day_index": self.day, "end_day_index": self.day + 30, "created_at": int(time.time()) - 3600, "used_today": False},
+        ]
         self.record("today_add", 15, int(time.time()) - 1200)
 
     def check_lock(self, now: int) -> None:
@@ -742,6 +754,9 @@ class Preview:
         self.results[request_id] = Result(payload_raw, receipt, time.monotonic() + .2)
         return self.lookup(request_id, include_id=True)
 
+    def get_passcodes(self) -> Json:
+        return {"ok": True, "today": self.day, "max_count": 8, "passcodes": [dict(item) for item in self.passcodes]}
+
     @staticmethod
     def validate_args(kind: str, args: Json) -> Json:
         fields = {
@@ -791,12 +806,74 @@ class Preview:
             return {"force_docked": validated_bool(args.get("force_docked")),
                     "undocked_limit_enabled": validated_bool(args.get("undocked_limit_enabled")),
                     "undocked_daily_minutes": validated_int(args.get("undocked_daily_minutes"), 0, 1440)}
+        if kind == "upsert_daily_passcode":
+            pid = validated_int(args.get("id", 0), 0, 0xFFFFFFFF)
+            label = args.get("label")
+            code = args.get("code")
+            if not isinstance(label, str) or not label or len(label.encode("utf-8")) > 24:
+                raise ProtocolError(101)
+            if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch in {'"', "\\"} for ch in label):
+                raise ProtocolError(101)
+            if not isinstance(code, str) or len(code) != 8 or not code.isascii() or not code.isdigit():
+                raise ProtocolError(101)
+            minutes = validated_int(args.get("minutes"), 1, 240)
+            enabled = validated_bool(args.get("enabled"))
+            start_day = validated_int(args.get("start_day_index", 0), 0, 65535)
+            end_day = validated_int(args.get("end_day_index", 0), 0, 65535)
+            if end_day != 0 and end_day < start_day:
+                raise ProtocolError(101)
+            return {"id": pid, "label": label, "code": code, "minutes": minutes,
+                    "enabled": enabled, "start_day_index": start_day, "end_day_index": end_day}
+        if kind == "set_daily_passcode_enabled":
+            return {"id": validated_int(args.get("id"), 1, 0xFFFFFFFF),
+                    "enabled": validated_bool(args.get("enabled"))}
+        if kind == "delete_daily_passcode":
+            return {"id": validated_int(args.get("id"), 1, 0xFFFFFFFF)}
         return {}
 
     def apply(self, kind: str, args: Json, now: int, changes: Json) -> int:
         if self.disabled and kind not in {"status", "skip_bedtime", "skip_school",
                                          "waive_dock_policy_today", "skip_eye_care_break"}:
-            return 300
+            if not (kind == "set_daily_passcode_enabled" and args.get("enabled") is False):
+                return 300
+        if kind == "upsert_daily_passcode":
+            candidate_hash = hmac.digest(
+                changes["code"].encode("ascii"), b"PTC-PIN1" + self.pin_salt, "sha256"
+            ).hex()
+            if hmac.compare_digest(candidate_hash, self.pin_hash):
+                return 215
+            target_id = changes["id"]
+            if target_id == 0:
+                if len(self.passcodes) >= 8:
+                    return 212
+                if any(item["code"] == changes["code"] for item in self.passcodes):
+                    return 213
+                item = dict(changes, id=self.next_passcode_id, created_at=now, used_today=False)
+                self.next_passcode_id += 1
+                self.passcodes.append(item)
+            else:
+                match = next((item for item in self.passcodes if item["id"] == target_id), None)
+                if match is None:
+                    return 214
+                if any(item["id"] != target_id and item["code"] == changes["code"] for item in self.passcodes):
+                    return 213
+                match.update({k: v for k, v in changes.items() if k != "id"})
+            self.record("passcode_update", 0, now)
+            return 0
+        if kind == "set_daily_passcode_enabled":
+            match = next((item for item in self.passcodes if item["id"] == changes["id"]), None)
+            if match is None:
+                return 214
+            match["enabled"] = changes["enabled"]
+            self.record("passcode_update", 0, now)
+            return 0
+        if kind == "delete_daily_passcode":
+            idx = next((i for i, item in enumerate(self.passcodes) if item["id"] == changes["id"]), None)
+            if idx is None:
+                return 214
+            del self.passcodes[idx]
+            self.record("passcode_update", 0, now)
+            return 0
         rules = self.rule_model
         if kind in RULE_EDIT_ACTIVITY:
             bedtime_was_active = kind == "set_bedtime_policy" and self.bedtime_state()["active"]
@@ -943,7 +1020,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.preview
         page = path in {"/", "/index.html"}
         post = path in {API + "/actions", API + "/session", API + "/pin-session"}
-        known_get = path in {API + "/health", API + "/challenge", API + "/dashboard", API + "/usage-timeline"} or path.startswith(RESULTS)
+        known_get = path in {API + "/health", API + "/challenge", API + "/dashboard", API + "/usage-timeline", API + "/passcodes"} or path.startswith(RESULTS)
         if not (page or post or known_get):
             self.reply(404, encode({"ok": False, "reason": "not_found"}))
             return
@@ -1002,6 +1079,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, app.dashboard(now)
         if path == API + "/usage-timeline":
             return 200, app.usage_timeline(now)
+        if path == API + "/passcodes":
+            return 200, app.get_passcodes()
         if path == API + "/actions":
             return app.action(session, body, now)
         request_id = path[len(RESULTS):]

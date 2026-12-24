@@ -127,7 +127,7 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
             if (ptc_ui_rect_contains(ptc_ui_config_backup_shoulder_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_CONFIG_BACKUP_FIELD, 16 + i);
         }
-        for (int i = 0; i <= 20; ++i) {
+        for (int i = 0; i <= 21; ++i) {
             if (model->config_backup_tab == 0) {
                 if (i != 16 && i != 17 && i != 13 && i != 15 && i != 18) continue;
             } else {

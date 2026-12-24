@@ -14,6 +14,7 @@ static unsigned available_groups(const PtcUiModel *model)
     if (!model->config_today_available) groups &= ~PTC_CONFIG_TODAY;
     if (!model->config_pin_available) groups &= ~PTC_CONFIG_PIN;
     if (!model->config_school_available) groups &= ~PTC_CONFIG_SCHOOL;
+    if (!model->config_passcodes_available) groups &= ~PTC_CONFIG_PASSCODES;
     return groups;
 }
 
@@ -91,6 +92,8 @@ void open_config_backup(UiState *ui)
     ui->model.config_backup_ready = false;
     ui->model.config_today_available = false;
     ui->model.config_pin_available = false;
+    ui->model.config_school_available = false;
+    ui->model.config_passcodes_available = false;
     ui->model.config_groups = PTC_CONFIG_BACKUP_DEFAULT;
     ui->model.config_metadata[0] = '\0'; ui->model.config_preview[0] = '\0';
     make_next_request_id(ui->config_stage_id, sizeof(ui->config_stage_id));
@@ -105,6 +108,11 @@ void open_config_backup(UiState *ui)
     cJSON *manifest = ptc_config_read_json(ui->client.storage, stage, "manifest.json", PTC_CONFIG_BACKUP_MANIFEST_SIZE);
     cJSON *rules = ptc_config_read_json(ui->client.storage, stage, "rules.json", 6144);
     ui->model.config_school_available = cJSON_HasObjectItem(rules, "school");
+    {
+        char pc_path[320];
+        snprintf(pc_path, sizeof(pc_path), "%s/passcodes.json", stage);
+        ui->model.config_passcodes_available = ui->client.storage->vtable->exists(ui->client.storage, pc_path);
+    }
     cJSON *pin = ptc_config_read_json(ui->client.storage, stage, "auth.json", 1024);
     const cJSON *date = cJSON_GetObjectItemCaseSensitive(rules, "today_override_day_index");
     const char *hash = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pin, "pin_hash"));
@@ -194,6 +202,8 @@ void config_backup_action(UiState *ui, int index)
     }
     if (index == 20 && ui->model.config_backup_ready && ui->model.config_school_available)
         ui->model.config_groups ^= PTC_CONFIG_SCHOOL;
+    else if (index == 21 && ui->model.config_backup_ready && ui->model.config_passcodes_available)
+        ui->model.config_groups ^= PTC_CONFIG_PASSCODES;
     else if (index < 11 && index >= 0 && ui->model.config_backup_ready && (available_groups(&ui->model) & (1u << index)))
         ui->model.config_groups ^= (1u << index);
     else if (index == 19 && ui->model.config_backup_ready) {
@@ -257,6 +267,7 @@ void config_backup_result(UiState *ui)
     } else {
         ui->model.weekly_dirty = ui->model.holiday_dirty = ui->model.bedtime_dirty = ui->model.dock_dirty = false;
         load_rule_drafts(ui); load_ui_preferences(ui); refresh_theme(ui); refresh_language(ui); refresh_security_state(ui);
+        load_daily_passcodes(ui);
         memset(ui->model.credential_current, 0, sizeof(ui->model.credential_current));
         memset(ui->model.credential_new, 0, sizeof(ui->model.credential_new));
         ui->model.credential_revealed = ui->model.credential_new_revealed = false;

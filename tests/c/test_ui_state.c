@@ -15,6 +15,7 @@
 #include "../../common/update/update.h"
 #include "../../common/version.h"
 #include "../../companion/result_summary.h"
+#include "../../platform/config_backup.h"
 #include "../../third_party/cjson/cJSON.h"
 
 static int failures;
@@ -5565,8 +5566,16 @@ static void test_config_backup_layout(void)
         check_true(!rects_overlap(section, ptc_ui_config_backup_field_rect(14)),
             "restore action is separate from selection sections");
     }
+    check_int(PTC_CONFIG_BACKUP_GROUPS, 13, "config backup has 13 groups");
+    check_int(PTC_CONFIG_BACKUP_ALL, 8191, "config backup all mask covers 13 groups");
+    PtcUiRect pc_sec = ptc_ui_config_backup_group_rect(2);
+    PtcUiRect pc_rect = ptc_ui_config_backup_field_rect(21);
+    check_true(pc_rect.y >= pc_sec.y + 38 && pc_rect.y + pc_rect.h <= pc_sec.y + pc_sec.h &&
+        pc_rect.x >= pc_sec.x && pc_rect.x + pc_rect.w <= pc_sec.x + pc_sec.w,
+        "passcodes backup checkbox stays inside security section card");
     PtcUiModel model = {0}; model.view = PTC_UI_PARENT; model.overlay = PTC_UI_OVERLAY_CONFIG_BACKUP;
     model.config_backup_ready = model.config_today_available = model.config_pin_available = true;
+    model.config_school_available = model.config_passcodes_available = true;
     model.config_backup_tab = 1;
     for (int i = 0; i < 2; ++i) {
         PtcUiRect key = ptc_ui_config_backup_shoulder_rect(i);
@@ -5574,7 +5583,7 @@ static void test_config_backup_layout(void)
         check_true(!rects_overlap(key, ptc_ui_config_backup_field_rect(16)), "backup shoulder does not overlap tab 0");
         check_true(!rects_overlap(key, ptc_ui_config_backup_field_rect(17)), "backup shoulder does not overlap tab 1");
     }
-    int tab1_indices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19};
+    int tab1_indices[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21};
     int n_tab1 = sizeof(tab1_indices) / sizeof(tab1_indices[0]);
     for (int idx = 0; idx < n_tab1; ++idx) {
         int i = tab1_indices[idx];

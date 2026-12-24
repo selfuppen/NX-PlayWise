@@ -15,7 +15,7 @@
     bedtime_skip: "skip_bedtime", bedtime_skip_cleared: "clear_bedtime_skip",
     school_skip: "skip_school", school_skip_cleared: "clear_school_skip",
     eye_care_skip: "skip_eye_care_break", dock_waive: "waive_dock_policy_today"};
-  const GRANT_ACTIONS = new Set(["offline_grant", "daily_buffer", "today_add"]);
+  const GRANT_ACTIONS = new Set(["offline_grant", "daily_buffer", "today_add", "passcode_redeem"]);
   const SAFETY_ACTIONS = new Set(["protection", "emergency_disabled", "control_resumed", "install_restored"]);
   const CONTROL_ACTIONS = new Set([
     "eye_care_rest_start", "eye_care_rest_end", "eye_care_skip",
@@ -32,7 +32,9 @@
     autonomy: "autonomy", bedtime: "bedtime", school: "schoolPlan", eye_care: "eye_care", dock: "dock"};
   const ruleActionLabels = {set_weekly_template: "weekly", set_scheduled_override: "scheduled_override",
     set_holiday_policy: "holidayPlan", set_autonomy_policy: "autonomy", set_bedtime_policy: "bedtime",
-    set_school_policy: "schoolPlan", set_eye_care_policy: "eye_care", set_dock_policy: "dock"};
+    set_school_policy: "schoolPlan", set_eye_care_policy: "eye_care", set_dock_policy: "dock",
+    upsert_daily_passcode: "upsert_daily_passcode", set_daily_passcode_enabled: "set_daily_passcode_enabled",
+    delete_daily_passcode: "delete_daily_passcode"};
   const weekdays = [1, 2, 3, 4, 5, 6, 0];
   const quotaModes = [["limit", "limited"], ["unlimited", "unlimited"]];
   const exceptions = [["inherit", "inherit"], ["disabled", "suspend"], ["custom", "custom"]];
@@ -45,7 +47,7 @@
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const activityKind = action =>
     ["protection", "emergency_disabled", "install_restored", "daily_limit_reached"].includes(action) ? "danger" :
-    ["today_add", "daily_buffer", "offline_grant", "control_resumed",
+    ["today_add", "daily_buffer", "offline_grant", "passcode_redeem", "control_resumed",
       "eye_care_rest_end", "eye_care_skip", "bedtime_end", "school_end",
       "dock_limit_end", "dock_waive", "daily_limit_cleared", "today_restore"].includes(action) ? "add" :
     ["today_limit", "today_unlimited", "eye_care_rest_start", "dock_limit_start"].includes(action) ? "limit" :
@@ -80,6 +82,10 @@
   let usagePeriod = 7;
   let usageTimeline = new Map();
   let selectedUsageDay = null;
+  let passcodesData = null;
+  let passcodeDigitsVisible = false;
+  let editingPasscodeId = 0;
+  let deletingPasscode = null;
   const expandedDays = new Map();
 
   function load(key) {
@@ -365,6 +371,18 @@
     }
   }
 
+  async function readPasscodes() {
+    if (!canConnect()) return;
+    try {
+      const {data} = await signedRequest("GET", API + "/passcodes");
+      if (!data?.ok || !Array.isArray(data.passcodes)) return;
+      passcodesData = data;
+      renderPasscodes();
+    } catch {
+      // Keep dashboard usable if addon predates passcodes API.
+    }
+  }
+
   async function readDashboard() {
     const {data} = await signedRequest("GET", API + "/dashboard");
     if (!data.ok || !data.state || data.remote?.device_id !== activeDeviceId()) {
@@ -378,6 +396,7 @@
     connection = "connected";
     maintenance = false;
     await readUsageTimeline();
+    if (activeView === "passcodes" || passcodesData !== null) await readPasscodes();
   }
 
   async function refresh() {
@@ -912,7 +931,13 @@
   }
 
   async function submitAction(type, payload = {}, kind = null) {
-    if (!canAct()) return;
+    const allowWhenDisabled = type === "set_daily_passcode_enabled" && payload.enabled === false;
+    const day = snapshot?.state.day_index;
+    const canSubmit = allowWhenDisabled
+      ? (canConnect() && !busy && !pending && !maintenance && connection === "connected" &&
+         snapshotFresh() && Number.isInteger(day) && day > 0 && day <= 65535)
+      : canAct();
+    if (!canSubmit) return;
     busy = true;
     notice = null;
     const action = {day: snapshot.state.day_index, hash: snapshot.rules_sha256, kind,
@@ -995,6 +1020,10 @@
     selectedRule = "weekly";
     activeView = "today";
     selectedDate = null;
+    passcodesData = null;
+    passcodeDigitsVisible = false;
+    editingPasscodeId = 0;
+    deletingPasscode = null;
     maintenance = false;
     connection = value ? "connecting" : "unpaired";
     save(PAIRING_KEY, pairing);
@@ -1160,15 +1189,104 @@
     if (focus) $("month-grid").querySelector('[aria-pressed="true"]').focus({preventScroll: true});
   }
 
+  function passcodeStatus(item, today) {
+    if (!item.enabled) return ["passcodeStatusDisabled", ""];
+    if (item.start_day_index > 0 && today < item.start_day_index) return ["passcodeStatusPending", "warning"];
+    if (item.end_day_index > 0 && today > item.end_day_index) return ["passcodeStatusExpired", "danger"];
+    if (item.used_today) return ["passcodeStatusUsed", "warning"];
+    return ["passcodeStatusReady", "success"];
+  }
+
+  function utf8ByteLength(text) {
+    let bytes = 0;
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      bytes += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
+    }
+    return bytes;
+  }
+
+  function renderPasscodes() {
+    const items = Array.isArray(passcodesData?.passcodes) ? passcodesData.passcodes : [];
+    const maxCount = Number.isInteger(passcodesData?.max_count) ? passcodesData.max_count : 8;
+    const today = Number.isInteger(passcodesData?.today) ? passcodesData.today : (snapshot?.state.day_index ?? 0);
+    const disabledFlag = Boolean(snapshot?.disable_flag_present);
+    const baseAllowed = canConnect() && !busy && !pending && !maintenance && connection === "connected" && snapshotFresh();
+    setText("passcodes-count", t("passcodesCount", {count: items.length, max: maxCount}));
+    const toggleBtn = $("passcodes-toggle-digits");
+    toggleBtn.dataset.i18n = passcodeDigitsVisible ? "passcodesHideDigits" : "passcodesShowDigits";
+    setText("passcodes-toggle-digits", t(toggleBtn.dataset.i18n));
+    $("passcodes-new").disabled = !baseAllowed || disabledFlag || items.length >= maxCount;
+    $("passcodes-empty").hidden = items.length > 0;
+    const list = $("passcodes-list");
+    list.replaceChildren(...items.map(item => {
+      const card = element("section", "card passcode-card");
+      const head = element("div", "card-heading");
+      const title = element("h3", "", item.label);
+      const [statusKey, tone] = passcodeStatus(item, today);
+      head.append(title, ruleBadge(t(statusKey), tone));
+      const codeText = passcodeDigitsVisible ? item.code : "••••••••";
+      const codeEl = element("div", "passcode-code", codeText);
+      const meta = element("div", "passcode-meta");
+      const validity = item.end_day_index > 0
+        ? t("passcodeValidityRange", {
+            start: dayIndexToDateStr(item.start_day_index) || String(item.start_day_index),
+            end: dayIndexToDateStr(item.end_day_index) || String(item.end_day_index)
+          })
+        : t("passcodeValidityForever");
+      meta.append(element("span", "", "+" + minutes(item.minutes)), element("span", "", validity));
+      const actions = element("div", "passcode-actions");
+      const editBtn = ruleButton(t("passcodeBtnEdit"), () => openPasscodeEditor(item));
+      editBtn.disabled = !baseAllowed || disabledFlag;
+      const toggleItemBtn = ruleButton(t(item.enabled ? "passcodeBtnDisable" : "passcodeBtnEnable"), () => {
+        submitAction("set_daily_passcode_enabled", {id: item.id, enabled: !item.enabled});
+      });
+      toggleItemBtn.disabled = !baseAllowed || (!item.enabled && disabledFlag);
+      const delBtn = ruleButton(t("passcodeBtnDelete"), () => {
+        deletingPasscode = item;
+        setText("passcode-delete-help", t("passcodeDeleteBody", {label: item.label}));
+        showDialog($("passcode-delete-dialog"));
+      });
+      delBtn.classList.add("danger-btn");
+      delBtn.disabled = !baseAllowed || disabledFlag;
+      actions.append(editBtn, toggleItemBtn, delBtn);
+      card.append(head, codeEl, meta, actions);
+      return card;
+    }));
+  }
+
+  function openPasscodeEditor(item = null) {
+    const today = snapshot?.state.day_index ?? 0;
+    editingPasscodeId = item ? item.id : 0;
+    const titleKey = item ? "passcodesEdit" : "passcodesNew";
+    $("passcode-dialog-title").dataset.i18n = titleKey;
+    setText("passcode-dialog-title", t(titleKey));
+    $("passcode-label").value = item ? item.label : "";
+    $("passcode-code").value = item ? item.code : "";
+    $("passcode-minutes").value = String(item ? item.minutes : 30);
+    const hasRange = Boolean(item && item.end_day_index > 0);
+    $("passcode-validity").value = hasRange ? "range" : "forever";
+    $("passcode-dates").hidden = !hasRange;
+    const startDay = item && item.start_day_index > 0 ? item.start_day_index : today;
+    const endDay = item && item.end_day_index > 0 ? item.end_day_index : today + 29;
+    $("passcode-start").value = dayIndexToDateStr(startDay) || "";
+    $("passcode-end").value = dayIndexToDateStr(endDay) || "";
+    $("passcode-enabled").checked = item ? Boolean(item.enabled) : true;
+    $("passcode-error").hidden = true;
+    showDialog($("passcode-dialog"));
+    $("passcode-label").focus();
+  }
+
   function renderRuleView() {
     const plannerAvailable = Boolean(dayIndexToDateStr(snapshot?.state.day_index));
     if (activeView === "planner" && !plannerAvailable) activeView = "today";
-    for (const view of ["today", "planner", "rules"]) {
+    for (const view of ["today", "planner", "rules", "passcodes"]) {
       $(view + "-view").hidden = activeView !== view;
       $(view + "-tab").setAttribute("aria-pressed", String(activeView === view));
     }
     $("planner-tab").disabled = !plannerAvailable;
     if (activeView === "planner") selectDate(selectedDate ?? snapshot.state.day_index);
+    if (activeView === "passcodes") renderPasscodes();
     setLandscapeAnimation($("scene"), Boolean(snapshot) && !reducedMotion.matches && activeView === "today");
     if (activeView === "rules" && snapshot) {
       const entry = ruleEntries[selectedRule];
@@ -1695,12 +1813,75 @@
     }
   }
 
-  for (const view of ["today", "planner", "rules"]) {
+  for (const view of ["today", "planner", "rules", "passcodes"]) {
     $(view + "-tab").addEventListener("click", () => {
       activeView = view;
       renderRuleView();
+      if (view === "passcodes") readPasscodes();
     });
   }
+  $("passcodes-toggle-digits").addEventListener("click", () => {
+    passcodeDigitsVisible = !passcodeDigitsVisible;
+    renderPasscodes();
+  });
+  $("passcodes-new").addEventListener("click", () => openPasscodeEditor(null));
+  $("passcode-random").addEventListener("click", () => {
+    const n = parseInt(randomHex(4), 16) % 100000000;
+    $("passcode-code").value = String(n).padStart(8, "0");
+  });
+  for (const button of document.querySelectorAll("[data-pc-min]")) {
+    button.addEventListener("click", () => {
+      $("passcode-minutes").value = button.dataset.pcMin;
+    });
+  }
+  $("passcode-validity").addEventListener("change", () => {
+    $("passcode-dates").hidden = $("passcode-validity").value !== "range";
+  });
+  for (const id of ["passcode-cancel", "passcode-cancel-bottom"]) {
+    $(id).addEventListener("click", () => closeDialog($("passcode-dialog")));
+  }
+  $("passcode-dialog").addEventListener("close", () => { $("passcode-code").value = ""; });
+  $("passcode-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const errEl = $("passcode-error");
+    const label = $("passcode-label").value.trim();
+    const code = $("passcode-code").value.trim();
+    const mins = Number($("passcode-minutes").value);
+    const hasRange = $("passcode-validity").value === "range";
+    const today = snapshot?.state.day_index ?? 0;
+    let startDay = today;
+    let endDay = 0;
+    const fail = key => {
+      errEl.hidden = false;
+      setText("passcode-error", t(key));
+    };
+    if (!label || utf8ByteLength(label) > 24 || /["\\\x00-\x1f\x7f]/.test(label)) { fail("invalidPasscodeLabel"); return; }
+    if (!/^\d{8}$/.test(code)) { fail("invalidPasscodeCode"); return; }
+    if (!Number.isInteger(mins) || mins < 1 || mins > 240) { fail("invalidPasscodeMinutes"); return; }
+    if (hasRange) {
+      startDay = dateStrToDayIndex($("passcode-start").value);
+      endDay = dateStrToDayIndex($("passcode-end").value);
+      if (startDay === null || endDay === null || startDay <= 0 || endDay < startDay) { fail("invalidPasscodeDates"); return; }
+    }
+    errEl.hidden = true;
+    const payload = {
+      id: editingPasscodeId, label, code, minutes: mins,
+      enabled: Boolean($("passcode-enabled").checked),
+      start_day_index: startDay, end_day_index: endDay
+    };
+    closeDialog($("passcode-dialog"));
+    submitAction("upsert_daily_passcode", payload);
+  });
+  $("passcode-delete-cancel").addEventListener("click", () => {
+    deletingPasscode = null;
+    closeDialog($("passcode-delete-dialog"));
+  });
+  $("passcode-delete-confirm").addEventListener("click", () => {
+    const target = deletingPasscode;
+    deletingPasscode = null;
+    closeDialog($("passcode-delete-dialog"));
+    if (target) submitAction("delete_daily_passcode", {id: target.id});
+  });
   $("go-today").addEventListener("click", () => selectDate(snapshot.state.day_index));
   $("prev-month").addEventListener("click", () => selectDate(monthBounds(selectedDate).first - 1));
   $("next-month").addEventListener("click", () => selectDate(monthBounds(selectedDate).last + 1));

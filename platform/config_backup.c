@@ -3,6 +3,7 @@
 #include "../common/protocol/request_schema.h"
 #include "../common/crypto/sha256.h"
 #include "../common/security/credential_policy.h"
+#include "../common/token/passcode.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -273,9 +274,9 @@ bool ptc_config_preferences_valid(const cJSON *o)
 
 static bool allowed_path(const char *p)
 {
-    static const char *fixed[] = {"config.json", "rules.json", "auth.json", "credentials.json", "calendars/catalog.json", "calendars/active.json"};
+    static const char *fixed[] = {"config.json", "rules.json", "auth.json", "credentials.json", "calendars/catalog.json", "calendars/active.json", "passcodes.json"};
     if (!p) return false;
-    for (size_t i = 0; i < 6; ++i) if (!strcmp(p, fixed[i])) return true;
+    for (size_t i = 0; i < 7; ++i) if (!strcmp(p, fixed[i])) return true;
     return ptc_calendar_library_path_valid(p);
 }
 
@@ -364,6 +365,7 @@ bool ptc_config_stage_create(PtcStorage *s, const char *root, const char *stage,
     ok = ok && cJSON_AddStringToObject(m, "format", "playwise-config-backup") && cJSON_AddNumberToObject(m, "version", 1) &&
         cJSON_AddNumberToObject(m, "created_at", (double)now) && cJSON_AddStringToObject(m, "source_device", device);
     for (size_t i = 0; ok && i < 6; ++i) ok = add_file(s, root, stage, files, fixed[i]);
+    if (ok) ok = add_file(s, root, stage, files, "passcodes.json");
     for (size_t i = 4; ok && i < 6; ++i) {
         PtcCalendarIndex *index = malloc(sizeof(*index));
         char digest[65];
@@ -414,6 +416,10 @@ bool ptc_config_stage_validate(PtcStorage *s, const char *stage, const char *exp
             !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "device_id")),
                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(m, "source_device")));
         if (ok && !strcmp(relative, "auth.json")) ok = ptc_config_pin_valid(o);
+        if (ok && !strcmp(relative, "passcodes.json")) {
+            PtcDailyPasscodeStore passcodes;
+            ok = ptc_passcode_store_parse(text, &passcodes);
+        }
         if (ok && !strcmp(relative, "credentials.json")) {
             const char *secret = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "grant_secret"));
             ok = number(o, "version", 1, 1, false) && ptc_grant_secret_valid(secret);

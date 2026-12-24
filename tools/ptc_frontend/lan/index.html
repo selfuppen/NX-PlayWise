@@ -85,6 +85,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 12h4m4 0h8M4 17h12m4 0h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
           <span data-i18n="rulesTab"></span>
         </button>
+        <button type="button" id="passcodes-tab" aria-controls="passcodes-view" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><path d="M12 12h9m-3 0v3m-3-3v2"/></svg>
+          <span data-i18n="passcodesTab"></span>
+        </button>
       </nav>
       <div class="dashboard" id="today-view">
       <section class="card hero" aria-labelledby="today-title">
@@ -264,6 +268,21 @@
           </form>
         </div>
       </div>
+      <div id="passcodes-view" class="passcodes-view" hidden>
+        <section class="card passcodes-toolbar" aria-labelledby="passcodes-title">
+          <div class="card-heading">
+            <h2 id="passcodes-title" data-i18n="passcodesTitle"></h2>
+            <span class="badge" id="passcodes-count" data-tone="accent"></span>
+          </div>
+          <p class="quiet" data-i18n="passcodesHelp"></p>
+          <div class="passcodes-toolbar-actions">
+            <button type="button" id="passcodes-toggle-digits" data-i18n="passcodesShowDigits"></button>
+            <button type="button" id="passcodes-new" class="primary" data-i18n="passcodesNew"></button>
+          </div>
+        </section>
+        <p class="quiet passcodes-empty" id="passcodes-empty" data-i18n="passcodesEmpty" hidden></p>
+        <div class="passcodes-grid" id="passcodes-list"></div>
+      </div>
       <div class="card receipt" id="receipt" hidden>
         <strong data-i18n="latestReceipt">最近一次操作</strong>
         <p id="receipt-text" role="status"></p>
@@ -319,6 +338,55 @@
     <div class="action-grid">
       <button type="button" id="cancel-unlimited" data-i18n="cancel" autofocus>取消</button>
       <button type="button" id="confirm-unlimited" class="primary" data-i18n="confirm">确认</button>
+    </div>
+  </dialog>
+  <dialog id="passcode-dialog" class="drawer" aria-labelledby="passcode-dialog-title">
+    <div class="card-heading drawer-head">
+      <h2 id="passcode-dialog-title" data-i18n="passcodesNew"></h2>
+      <button type="button" id="passcode-cancel" data-i18n="cancel"></button>
+    </div>
+    <form id="passcode-form" class="rule-stack" novalidate>
+      <label for="passcode-label" data-i18n="passcodeLabelField"></label>
+      <input id="passcode-label" maxlength="24" autocomplete="off" spellcheck="false">
+      <label for="passcode-code" data-i18n="passcodeCodeField"></label>
+      <div class="input-row">
+        <input id="passcode-code" type="text" inputmode="numeric" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="00000000">
+        <button type="button" id="passcode-random" data-i18n="passcodeRandom"></button>
+      </div>
+      <label for="passcode-minutes" data-i18n="passcodeMinutesField"></label>
+      <div class="limit-presets" id="passcode-minute-presets">
+        <button type="button" data-pc-min="15">15</button>
+        <button type="button" data-pc-min="30">30</button>
+        <button type="button" data-pc-min="45">45</button>
+        <button type="button" data-pc-min="60">60</button>
+      </div>
+      <input id="passcode-minutes" type="number" inputmode="numeric" min="1" max="240" value="30" required>
+      <label for="passcode-validity" data-i18n="passcodeValidityField"></label>
+      <select id="passcode-validity">
+        <option value="forever" data-i18n="passcodeForever"></option>
+        <option value="range" data-i18n="passcodeDateRange"></option>
+      </select>
+      <div class="rule-pair" id="passcode-dates" hidden>
+        <label class="rule-field"><span data-i18n="startDate"></span><input id="passcode-start" type="date"></label>
+        <label class="rule-field"><span data-i18n="endDate"></span><input id="passcode-end" type="date"></label>
+      </div>
+      <label class="passcode-enabled-row">
+        <input id="passcode-enabled" type="checkbox" checked>
+        <span data-i18n="passcodeEnabledField"></span>
+      </label>
+      <p id="passcode-error" class="form-error" role="alert" hidden></p>
+      <div class="action-grid">
+        <button type="button" id="passcode-cancel-bottom" data-i18n="cancel"></button>
+        <button type="submit" id="passcode-save" class="primary" data-i18n="savePasscode"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="passcode-delete-dialog" class="confirm" aria-labelledby="passcode-delete-title" aria-describedby="passcode-delete-help">
+    <h2 id="passcode-delete-title" data-i18n="passcodeDeleteTitle"></h2>
+    <p id="passcode-delete-help"></p>
+    <div class="action-grid">
+      <button type="button" id="passcode-delete-cancel" data-i18n="cancel" autofocus></button>
+      <button type="button" id="passcode-delete-confirm" class="danger-btn" data-i18n="passcodeDeleteConfirm"></button>
     </div>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>

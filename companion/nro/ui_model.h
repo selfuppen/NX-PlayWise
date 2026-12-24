@@ -624,6 +624,7 @@ typedef struct {
     PtcSchoolPolicy draft_school_policy;
     PtcSchoolStatus school_status;
     bool config_school_available;
+    bool config_passcodes_available;
     bool school_dirty;
     bool school_edit_date;
     bool school_copy_active;

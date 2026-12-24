@@ -4,6 +4,7 @@
 
 #include "net_json.h"
 #include "../common/protocol/remote_auth.h"
+#include "../common/token/passcode.h"
 
 static const char *const RULE_KEYS[] = {
     "week", "today_override_present", "today_override_day_index", "today_override_mode",
@@ -396,6 +397,106 @@ bool ptc_net_build_usage_timeline_json(PtcStorage *storage, const char *app_root
         if (!row.ok || json.length + row.length + 3u >= json.capacity) break;
         net_json_text(&json, entry, row.length);
         first_day = false;
+    }
+    net_json_put(&json, "]}");
+    return json.ok;
+}
+
+static void net_json_escaped_string(PtcNetJson *out, const char *text)
+{
+    static const char hex[] = "0123456789abcdef";
+    const unsigned char *p = (const unsigned char *)(text ? text : "");
+    net_json_put(out, "\"");
+    while (*p && out->ok) {
+        unsigned char c = *p++;
+        if (c == '"' || c == '\\') {
+            char esc[2] = {'\\', (char)c};
+            net_json_text(out, esc, 2u);
+        } else if (c < 0x20u) {
+            char esc[6] = {'\\', 'u', '0', '0', hex[(c >> 4) & 0x0fu], hex[c & 0x0fu]};
+            net_json_text(out, esc, 6u);
+        } else {
+            char ch = (char)c;
+            net_json_text(out, &ch, 1u);
+        }
+    }
+    net_json_put(out, "\"");
+}
+
+bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size)
+{
+    char path[320];
+    char line[PTC_PASSCODE_LEDGER_LINE_SIZE];
+    PtcDailyPasscodeStore store;
+    bool used_today[PTC_PASSCODE_MAX_COUNT] = {false};
+    PtcNetJson json = net_json_output(out, size);
+    if (!storage || !app_root || !scratch || !out || size < 64u) return false;
+    ptc_passcode_store_init(&store);
+    if (!net_path(path, app_root, "passcodes.json")) return false;
+    if (storage->vtable->exists(storage, path)) {
+        if (storage->vtable->read_range) {
+            size_t count = 0;
+            if (!storage->vtable->read_range(storage, path, 0, scratch->chunk, sizeof(scratch->chunk), &count) ||
+                count >= sizeof(scratch->chunk)) return false;
+            scratch->chunk[count] = '\0';
+        } else if (!storage->vtable->read_text(storage, path, scratch->chunk, sizeof(scratch->chunk))) {
+            return false;
+        }
+        if (!ptc_passcode_store_parse(scratch->chunk, &store)) return false;
+    }
+    if (today > 0 && store.count > 0 && net_path(path, app_root, "ledger/used_passcodes.jsonl") &&
+        storage->vtable->exists(storage, path)) {
+        if (storage->vtable->read_range) {
+            size_t offset = 0, used = 0, count = 0;
+            bool discard = false;
+            do {
+                if (!storage->vtable->read_range(storage, path, offset, scratch->chunk, sizeof(scratch->chunk), &count) ||
+                    count > sizeof(scratch->chunk) || offset + count > PTC_PASSCODE_LEDGER_MAX_BYTES) return false;
+                for (size_t i = 0; i < count; ++i) {
+                    char c = scratch->chunk[i];
+                    if (c == '\n') {
+                        line[used] = '\0';
+                        if (!discard && used > 0) {
+                            PtcPasscodeUsageRecord rec;
+                            if (ptc_passcode_usage_parse_line(line, &rec) && rec.day_index == today) {
+                                int idx = ptc_passcode_store_find_by_id(&store, rec.passcode_id);
+                                if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT) used_today[idx] = true;
+                            }
+                        }
+                        used = 0;
+                        discard = false;
+                    } else if (!discard && c && used < sizeof(line) - 1u) {
+                        line[used++] = c;
+                    } else {
+                        discard = true;
+                    }
+                }
+                offset += count;
+            } while (count == sizeof(scratch->chunk));
+            if (!discard && used > 0) {
+                PtcPasscodeUsageRecord rec;
+                line[used] = '\0';
+                if (ptc_passcode_usage_parse_line(line, &rec) && rec.day_index == today) {
+                    int idx = ptc_passcode_store_find_by_id(&store, rec.passcode_id);
+                    if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT) used_today[idx] = true;
+                }
+            }
+        }
+    }
+    net_json_format(&json, "{\"ok\":true,\"today\":%u,\"max_count\":%u,\"passcodes\":[",
+        (unsigned)today, (unsigned)PTC_PASSCODE_MAX_COUNT);
+    for (size_t i = 0; i < store.count && json.ok; ++i) {
+        const PtcDailyPasscode *item = &store.items[i];
+        if (i > 0) net_json_put(&json, ",");
+        net_json_format(&json, "{\"id\":%" PRIu32 ",\"label\":", item->id);
+        net_json_escaped_string(&json, item->label);
+        net_json_format(&json,
+            ",\"code\":\"%s\",\"minutes\":%u,\"enabled\":%s,\"start_day_index\":%u,"
+            "\"end_day_index\":%u,\"created_at\":%" PRId64 ",\"used_today\":%s}",
+            item->code, (unsigned)item->minutes, net_bool(item->enabled),
+            (unsigned)item->start_day_index, (unsigned)item->end_day_index,
+            item->created_at, net_bool(used_today[i]));
     }
     net_json_put(&json, "]}");
     return json.ok;

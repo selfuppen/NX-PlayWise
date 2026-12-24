@@ -515,6 +515,9 @@ bool ptc_remote_request_allowed_lan_v1(PtcRequestType type)
     case PTC_REQUEST_CLEAR_SCHOOL_SKIP:
     case PTC_REQUEST_SKIP_EYE_CARE_BREAK:
     case PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY:
+    case PTC_REQUEST_UPSERT_DAILY_PASSCODE:
+    case PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED:
+    case PTC_REQUEST_DELETE_DAILY_PASSCODE:
         return true;
     default:
         return ptc_remote_request_requires_rules_hash(type);

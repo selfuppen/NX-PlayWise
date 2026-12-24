@@ -28,6 +28,8 @@ bool ptc_net_build_dashboard_json(PtcStorage *storage, const char *app_root,
     int64_t server_time, PtcNetSnapshotScratch *scratch, char *out, size_t size);
 bool ptc_net_build_usage_timeline_json(PtcStorage *storage, const char *app_root,
     uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size);
+bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size);
 bool ptc_net_receipt_validate(const char *receipt, const char *request_id, bool raw, PtcRequestType *type);
 
 #endif

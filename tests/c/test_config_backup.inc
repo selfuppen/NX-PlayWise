@@ -245,6 +245,91 @@ static void test_config_backup(void)
         PtcRules r; check_true(load_rules(core, &r) && r.week[0].minutes == 60 &&
             mem->storage.vtable->read_text(&mem->storage,"app/auth.json",text,sizeof(text)) && ptc_companion_auth_backup_pin_matches(text,"1234"), "restart restores every config preimage");
     }
+
+    /* Phase 2: 13th group (daily passcodes) archive, restore, PIN conflict, rollback and legacy compat. */
+    {
+        PtcDailyPasscodeStore pc_store;
+        char pc_json[PTC_PASSCODE_STORE_FILE_SIZE];
+        char pc_orig[PTC_PASSCODE_STORE_FILE_SIZE];
+        backup_fixture(mem, &pctl, &clock, core);
+        ptc_passcode_store_init(&pc_store);
+        pc_store.next_id = 2u;
+        pc_store.count = 1u;
+        pc_store.items[0].id = 1u;
+        snprintf(pc_store.items[0].label, sizeof(pc_store.items[0].label), "大宝");
+        snprintf(pc_store.items[0].code, sizeof(pc_store.items[0].code), "11223344");
+        pc_store.items[0].minutes = 30u;
+        pc_store.items[0].enabled = true;
+        pc_store.items[0].start_day_index = 2380u;
+        pc_store.items[0].end_day_index = 0u;
+        pc_store.items[0].created_at = 1;
+        check_true(ptc_passcode_store_format(&pc_store, pc_json, sizeof(pc_json)), "format passcode backup fixture");
+        check_true(mem->storage.vtable->write_text_atomic(&mem->storage, "app/passcodes.json", pc_json),
+            "seed passcodes.json for backup");
+        check_true(mem->storage.vtable->write_text_atomic(&mem->storage, "app/ledger/used_passcodes.jsonl",
+            "{\"day_index\":2380,\"passcode_id\":1,\"used_at\":1,\"effective_minutes\":30}\n"),
+            "seed used_passcodes ledger");
+        process_request_text(core,
+            "{\"version\":1,\"request_id\":\"backup-pc\",\"type\":\"create_config_backup\",\"created_at\":1,\"payload\":{}}", "backup-pc");
+        check_true(ptc_config_stage_path(stage, sizeof(stage), "app", "backup-pc") &&
+            ptc_config_stage_validate(&mem->storage, stage, NULL) &&
+            ptc_config_manifest_digest(&mem->storage, stage, digest) &&
+            ptc_config_archive_save(&mem->storage, stage, "app/backups/pc-backup.json"),
+            "archive passcodes group");
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/backups/pc-backup.json", text, sizeof(text)) &&
+            strstr(text, "passcodes.json") && strstr(text, "11223344") && !strstr(text, "used_passcodes"),
+            "passcode archive includes passcodes.json and excludes daily usage ledger");
+
+        /* Restore passcodes independently without overwriting used_passcodes.jsonl */
+        check_true(mem->storage.vtable->remove_path(&mem->storage, "app/passcodes.json"), "clear destination passcodes");
+        backup_restore_request(core, "restore-pc-ok", "backup-pc", digest, PTC_CONFIG_PASSCODES);
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/results/restore-pc-ok.json", text, sizeof(text)) &&
+            strstr(text, "\"status\":\"ok\""), "restore passcodes succeeds");
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/passcodes.json", text, sizeof(text)) &&
+            strstr(text, "11223344"), "passcodes.json restored");
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/ledger/used_passcodes.jsonl", text, sizeof(text)) &&
+            strstr(text, "\"passcode_id\":1"), "passcode restore preserves daily usage ledger");
+
+        /* Fault during write rolls passcodes.json back */
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/passcodes.json", pc_orig, sizeof(pc_orig)), "save passcodes preimage");
+        process_request_text(core,
+            "{\"version\":1,\"request_id\":\"backup-pc2\",\"type\":\"create_config_backup\",\"created_at\":1,\"payload\":{}}", "backup-pc2");
+        check_true(ptc_config_stage_path(stage, sizeof(stage), "app", "backup-pc2") &&
+            ptc_config_manifest_digest(&mem->storage, stage, digest), "stage rollback passcodes");
+        mem->fail_write_path_contains_once = "results/restore-pc-rb.json";
+        backup_restore_request(core, "restore-pc-rb", "backup-pc2", digest, PTC_CONFIG_PASSCODES);
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/passcodes.json", text, sizeof(text)) &&
+            !strcmp(text, pc_orig), "failed restore rolls passcodes.json back");
+
+        /* Reject restoring passcode matching destination parent PIN (215) */
+        {
+            uint8_t pin_seed = 12;
+            PtcCompanionAuth auth;
+            ptc_companion_auth_init(&auth, "app", &mem->storage);
+            check_int(ptc_companion_auth_set_pin(&auth, "11223344", 2, fixed_random, &pin_seed), PTC_AUTH_OK,
+                "set 8-digit parent PIN matching backup passcode");
+        }
+        process_request_text(core,
+            "{\"version\":1,\"request_id\":\"backup-pc3\",\"type\":\"create_config_backup\",\"created_at\":1,\"payload\":{}}", "backup-pc3");
+        check_true(ptc_config_stage_path(stage, sizeof(stage), "app", "backup-pc3") &&
+            ptc_config_manifest_digest(&mem->storage, stage, digest), "stage conflicting passcode backup");
+        check_true(mem->storage.vtable->remove_path(&mem->storage, "app/passcodes.json"), "remove passcodes before conflict test");
+        backup_restore_request(core, "restore-pc-pin", "backup-pc3", digest, PTC_CONFIG_PASSCODES);
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/results/restore-pc-pin.json", text, sizeof(text)) &&
+            strstr(text, "\"code\":215") && !mem->storage.vtable->exists(&mem->storage, "app/passcodes.json"),
+            "passcode restore conflicting with parent PIN returns 215 with no partial write");
+
+        /* Legacy backup without passcodes.json refuses PTC_CONFIG_PASSCODES */
+        backup_fixture(mem, &pctl, &clock, core);
+        check_true(!mem->storage.vtable->exists(&mem->storage, "app/passcodes.json"), "simulate legacy install without passcodes");
+        process_request_text(core,
+            "{\"version\":1,\"request_id\":\"backup-leg\",\"type\":\"create_config_backup\",\"created_at\":1,\"payload\":{}}", "backup-leg");
+        check_true(ptc_config_stage_path(stage, sizeof(stage), "app", "backup-leg") &&
+            ptc_config_manifest_digest(&mem->storage, stage, digest), "stage legacy backup");
+        backup_restore_request(core, "restore-leg-pc", "backup-leg", digest, PTC_CONFIG_PASSCODES);
+        check_true(mem->storage.vtable->read_text(&mem->storage, "app/results/restore-leg-pc.json", text, sizeof(text)) &&
+            strstr(text, "\"code\":507"), "legacy backup without passcodes rejects group 13");
+    }
 done:
     free(core); free(mem);
 }

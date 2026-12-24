@@ -586,7 +586,7 @@ bool recovery_begin(PtcSysmodule *sysmodule, const PtcRequest *request, PtcClock
     bool bedtime_active_existed;
     bool eye_snapshot_existed;
     bool dock_snapshot_existed;
-    bool config_existed, auth_existed, credentials_existed, catalog_existed;
+    bool config_existed, auth_existed, credentials_existed, catalog_existed, passcodes_existed;
     if (recovery_path_exists(sysmodule)) return recovery_owned_by(sysmodule, request);
     /* 事务前像与回滚都以磁盘上的 state.json 为准：合并落盘尚未写入的用量必须先
        提交，失败的控制写入才不会连同已观察到的消耗一起回滚。 */
@@ -599,6 +599,7 @@ bool recovery_begin(PtcSysmodule *sysmodule, const PtcRequest *request, PtcClock
         !backup_text_file(sysmodule, "auth.json", "recovery/active/auth.before", &auth_existed) ||
         !backup_text_file(sysmodule, "credentials.json", "recovery/active/credentials.before", &credentials_existed) ||
         !backup_text_file(sysmodule, "calendars/catalog.json", "recovery/active/catalog.before", &catalog_existed) ||
+        !backup_text_file(sysmodule, "passcodes.json", "recovery/active/passcodes.before", &passcodes_existed) ||
         !backup_text_file(sysmodule, "rules.json", "recovery/active/rules.before", &rules_existed) ||
         !backup_text_file(sysmodule, "state.json", "recovery/active/state.before", &state_existed) ||
         !backup_text_file(sysmodule, "ledger/used_nonces.jsonl", "recovery/active/ledger.before", &ledger_existed) ||
@@ -626,7 +627,8 @@ bool recovery_begin(PtcSysmodule *sysmodule, const PtcRequest *request, PtcClock
         "\"redemption_history_existed\":%s,\"activity_history_existed\":%s,"
         "\"calendar_active_existed\":%s,\"bedtime_snapshot_existed\":%s,"
         "\"bedtime_active_existed\":%s,\"eye_snapshot_existed\":%s,\"dock_snapshot_existed\":%s,"
-        "\"config_existed\":%s,\"auth_existed\":%s,\"credentials_existed\":%s,\"catalog_existed\":%s}\n",
+        "\"config_existed\":%s,\"auth_existed\":%s,\"credentials_existed\":%s,\"catalog_existed\":%s,"
+        "\"passcodes_existed\":%s}\n",
         request && ptc_request_id_is_valid(request->request_id) ? request->request_id : "enforce",
         (long long)now.unix_seconds,
         rules_existed ? "true" : "false",
@@ -640,7 +642,8 @@ bool recovery_begin(PtcSysmodule *sysmodule, const PtcRequest *request, PtcClock
         eye_snapshot_existed ? "true" : "false",
         dock_snapshot_existed ? "true" : "false",
         config_existed ? "true" : "false", auth_existed ? "true" : "false",
-        credentials_existed ? "true" : "false", catalog_existed ? "true" : "false");
+        credentials_existed ? "true" : "false", catalog_existed ? "true" : "false",
+        passcodes_existed ? "true" : "false");
     if (!sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, meta_path, meta)) {
         recovery_clear(sysmodule);
         return false;
@@ -733,9 +736,9 @@ bool recovery_rollback(PtcSysmodule *sysmodule)
     if (dock_snapshot_tracked)
         ok = restore_text_file(sysmodule, "backups/dock_pctl_snapshot.json",
             "recovery/active/dock-snapshot.before", dock_snapshot_existed) && ok;
-    const char *names[] = {"config", "auth", "credentials", "catalog"};
-    const char *files[] = {"config.json", "auth.json", "credentials.json", "calendars/catalog.json"};
-    for (unsigned i = 0; i < 4; ++i) {
+    const char *names[] = {"config", "auth", "credentials", "catalog", "passcodes"};
+    const char *files[] = {"config.json", "auth.json", "credentials.json", "calendars/catalog.json", "passcodes.json"};
+    for (unsigned i = 0; i < 5; ++i) {
         char key[40], before[80]; bool existed;
         snprintf(key, sizeof(key), "%s_existed", names[i]);
         snprintf(before, sizeof(before), "recovery/active/%s.before", names[i]);

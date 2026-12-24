@@ -295,6 +295,9 @@ static void test_action_allowlist(const uint8_t lan[32])
         {PTC_REQUEST_CLEAR_SCHOOL_SKIP, "\"window_instance_id\":274877906944", ALLOWED},
         {PTC_REQUEST_SKIP_EYE_CARE_BREAK, "\"break_id\":1", ALLOWED},
         {PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY, "\"expected_day_index\":2380", ALLOWED},
+        {PTC_REQUEST_UPSERT_DAILY_PASSCODE, "\"id\":0,\"label\":\"Alex\",\"code\":\"11223344\",\"minutes\":30,\"enabled\":true,\"start_day_index\":2380,\"end_day_index\":0", ALLOWED},
+        {PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED, "\"id\":1,\"enabled\":false", ALLOWED},
+        {PTC_REQUEST_DELETE_DAILY_PASSCODE, "\"id\":1", ALLOWED},
         {PTC_REQUEST_SET_WEEKLY_TEMPLATE, "\"days\":[" WEEK_DAY "," WEEK_DAY "," WEEK_DAY "," WEEK_DAY ","
             WEEK_DAY "," WEEK_DAY "," WEEK_DAY "]", RULE_EDIT},
         {PTC_REQUEST_SET_SCHEDULED_OVERRIDE, "\"enabled\":false", RULE_EDIT},

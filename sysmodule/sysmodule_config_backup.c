@@ -1,6 +1,7 @@
 #include "sysmodule_internal.h"
 #include "../platform/config_backup.h"
 #include "../common/security/credential_policy.h"
+#include "../common/token/passcode.h"
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
@@ -118,6 +119,37 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
     cJSON *source_config = ok ? ptc_config_read_json(sysmodule->storage, working, "config.json", 4096) : NULL;
     cJSON *merged_config = ok ? ptc_config_merge_preferences(current_config, source_config, groups) : NULL;
     ok = ok && merged_rules && merged_config;
+    if (ok && (groups & PTC_CONFIG_PASSCODES)) {
+        char passcodes_path[320], auth_path[320], auth_text[1024];
+        char *pc_text = (char *)calloc(PTC_PASSCODE_STORE_FILE_SIZE, 1);
+        PtcDailyPasscodeStore restored_passcodes;
+        bool has_auth = false;
+        snprintf(passcodes_path, sizeof(passcodes_path), "%s/passcodes.json", working);
+        if (!pc_text || !sysmodule->storage->vtable->exists(sysmodule->storage, passcodes_path) ||
+            !sysmodule->storage->vtable->read_text(sysmodule->storage, passcodes_path, pc_text, PTC_PASSCODE_STORE_FILE_SIZE) ||
+            !ptc_passcode_store_parse(pc_text, &restored_passcodes)) {
+            ok = false;
+            error = PTC_ERR_CONFIG_BACKUP_INVALID;
+        }
+        free(pc_text);
+        if (ok) {
+            snprintf(auth_path, sizeof(auth_path), "%s/auth.json",
+                (groups & PTC_CONFIG_PIN) ? working : sysmodule->app_root);
+            if (sysmodule->storage->vtable->exists(sysmodule->storage, auth_path) &&
+                sysmodule->storage->vtable->read_text(sysmodule->storage, auth_path, auth_text, sizeof(auth_text))) {
+                has_auth = true;
+            }
+            if (has_auth) {
+                for (size_t i = 0; i < restored_passcodes.count; ++i) {
+                    if (passcode_conflicts_pin_auth_json(auth_text, restored_passcodes.items[i].code)) {
+                        ok = false;
+                        error = PTC_ERR_PASSCODE_CONFLICTS_PIN;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if (ok && control) {
         ok = ptc_config_rules_decode(merged_rules, &restored);
         restored.calendar = previous.calendar;
@@ -173,6 +205,9 @@ static PtcErrorCode restore_config(PtcSysmodule *sysmodule, const PtcRequest *re
             ok = ptc_config_write_json(sysmodule->storage, sysmodule->app_root, "credentials.json", credentials);
         }
         memset(bytes, 0, sizeof(bytes)); memset(secret, 0, sizeof(secret)); cJSON_Delete(credentials);
+    }
+    if (ok && (groups & PTC_CONFIG_PASSCODES)) {
+        ok = copy_file(sysmodule->storage, working, sysmodule->app_root, "passcodes.json", true);
     }
     cJSON_Delete(manifest); cJSON_Delete(current_rules); cJSON_Delete(source_rules); cJSON_Delete(merged_rules);
     cJSON_Delete(current_config); cJSON_Delete(source_config); cJSON_Delete(merged_config);

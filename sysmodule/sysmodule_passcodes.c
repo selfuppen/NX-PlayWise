@@ -212,30 +212,17 @@ bool consume_passcode_today(
     return ok;
 }
 
-static bool passcode_conflicts_parent_pin(PtcSysmodule *sysmodule, const char *code)
+bool passcode_conflicts_pin_auth_json(const char *auth_text, const char *code)
 {
-    char path[320];
-    char text[1024];
     char salt_hex[64];
     char hash_hex[80];
     char computed_hex[65];
     uint8_t salt[16];
     uint8_t expected[32];
     uint8_t actual[32];
-    const PtcStorageVTable *io;
-    if (!sysmodule || !code) return false;
-    io = sysmodule->storage->vtable;
-    join_path(path, sizeof(path), sysmodule->app_root, "auth.json");
-    if (io->read_text_status) {
-        if (io->read_text_status(sysmodule->storage, path, text, sizeof(text)) != PTC_STORAGE_READ_OK) {
-            return false;
-        }
-    } else if (!io->exists(sysmodule->storage, path) ||
-               !io->read_text(sysmodule->storage, path, text, sizeof(text))) {
-        return false;
-    }
-    if (!json_string(text, "pin_salt", salt_hex, sizeof(salt_hex)) ||
-        !json_string(text, "pin_hash", hash_hex, sizeof(hash_hex)) ||
+    if (!auth_text || !code) return false;
+    if (!json_string(auth_text, "pin_salt", salt_hex, sizeof(salt_hex)) ||
+        !json_string(auth_text, "pin_hash", hash_hex, sizeof(hash_hex)) ||
         salt_hex[0] == '\0' || hash_hex[0] == '\0') {
         return false;
     }
@@ -248,6 +235,25 @@ static bool passcode_conflicts_parent_pin(PtcSysmodule *sysmodule, const char *c
         return false;
     }
     return ptc_remote_ct_equal(actual, expected, sizeof(actual));
+}
+
+static bool passcode_conflicts_parent_pin(PtcSysmodule *sysmodule, const char *code)
+{
+    char path[320];
+    char text[1024];
+    const PtcStorageVTable *io;
+    if (!sysmodule || !code) return false;
+    io = sysmodule->storage->vtable;
+    join_path(path, sizeof(path), sysmodule->app_root, "auth.json");
+    if (io->read_text_status) {
+        if (io->read_text_status(sysmodule->storage, path, text, sizeof(text)) != PTC_STORAGE_READ_OK) {
+            return false;
+        }
+    } else if (!io->exists(sysmodule->storage, path) ||
+               !io->read_text(sysmodule->storage, path, text, sizeof(text))) {
+        return false;
+    }
+    return passcode_conflicts_pin_auth_json(text, code);
 }
 
 bool process_passcode_management_request(

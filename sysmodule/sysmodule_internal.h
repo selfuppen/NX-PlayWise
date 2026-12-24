@@ -161,6 +161,7 @@ PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index
 bool consume_passcode_today(PtcSysmodule *sysmodule, const PtcRequest *request,
                             uint16_t day_index, uint32_t passcode_id,
                             int64_t used_at, uint16_t effective_minutes);
+bool passcode_conflicts_pin_auth_json(const char *auth_text, const char *code);
 bool process_passcode_management_request(PtcSysmodule *sysmodule, const PtcRequest *request,
                                          const PtcRuntimeConfig *config, bool disable_flag,
                                          PtcClockSnapshot now);

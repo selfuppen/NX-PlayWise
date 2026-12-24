@@ -111,7 +111,7 @@ def test_translations() -> None:
     assert all(dictionary.keys() == dictionaries[0].keys() for dictionary in dictionaries)
     for row in rows.values():
         assert all(set(re.findall(r"\{\w+\}", item)) == set(re.findall(r"\{\w+\}", row[0])) for item in row)
-    for code in [103, 300, 301, 317, 318, 319, 321, 322, 323, 324, 326, 327, 328, 329, 330,
+    for code in [103, *range(209, 216), 300, 301, 317, 318, 319, 321, 322, 323, 324, 326, 327, 328, 329, 330,
                  331, 332, 333, 500, 503, *range(600, 608)]:
         assert f"error{code}" in rows
     html = (SOURCE / "index.html").read_text(encoding="utf-8")
@@ -808,6 +808,51 @@ def test_preview(html: bytes, compressed: bytes) -> None:
                 assert client.get(DASH)["activity"][-1]["action"] == "dock_waive"
     test_pin_login()
     test_preview_rules()
+    test_preview_passcodes()
+
+
+def test_preview_passcodes() -> None:
+    with running_preview("normal") as details:
+        client = Client(*details)
+        client.handshake()
+        listed = client.get(API + "/passcodes")
+        assert listed["ok"] is True and listed["max_count"] == 8 and len(listed["passcodes"]) == 2
+        dash = client.get(DASH)
+        # Create passcode
+        client.action(dash, "pc-add", "upsert_daily_passcode", {
+            "id": 0, "label": "三宝", "code": "22334455", "minutes": 25,
+            "enabled": True, "start_day_index": dash["state"]["day_index"], "end_day_index": 0
+        })
+        assert client.receipt("pc-add", "upsert_daily_passcode")["status"] == "ok"
+        listed = client.get(API + "/passcodes")
+        assert len(listed["passcodes"]) == 3
+        new_id = listed["passcodes"][-1]["id"]
+        # Duplicate rejected with 213
+        client.action(dash, "pc-dup", "upsert_daily_passcode", {
+            "id": 0, "label": "重复", "code": "22334455", "minutes": 15,
+            "enabled": True, "start_day_index": dash["state"]["day_index"], "end_day_index": 0
+        })
+        assert client.receipt("pc-dup", "upsert_daily_passcode")["error"]["code"] == 213
+        # Disable & re-enable
+        client.action(dash, "pc-dis", "set_daily_passcode_enabled", {"id": new_id, "enabled": False})
+        assert client.receipt("pc-dis", "set_daily_passcode_enabled")["status"] == "ok"
+        listed = client.get(API + "/passcodes")
+        assert next(p for p in listed["passcodes"] if p["id"] == new_id)["enabled"] is False
+        # Delete
+        client.action(dash, "pc-del", "delete_daily_passcode", {"id": new_id})
+        assert client.receipt("pc-del", "delete_daily_passcode")["status"] == "ok"
+        assert len(client.get(API + "/passcodes")["passcodes"]) == 2
+    with running_preview("disabled") as details:
+        client = Client(*details)
+        client.handshake()
+        dash = client.get(DASH)
+        # Emergency disable stays allowed under disable.flag
+        client.action(dash, "pc-em-dis", "set_daily_passcode_enabled", {"id": 1, "enabled": False})
+        assert client.receipt("pc-em-dis", "set_daily_passcode_enabled")["status"] == "ok"
+        # Re-enabling or creating is blocked with 300
+        client.action(dash, "pc-em-en", "set_daily_passcode_enabled", {"id": 1, "enabled": True})
+        assert client.receipt("pc-em-en", "set_daily_passcode_enabled")["error"]["code"] == 300
+    print("PASS: LAN preview passcodes")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

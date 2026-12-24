@@ -793,7 +793,7 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
     case PTC_REQUEST_CREATE_CONFIG_BACKUP:
         return PTC_ERR_OK;
     case PTC_REQUEST_RESTORE_CONFIG_BACKUP:
-        return json_u16(text, "groups", &out->config_groups) && out->config_groups > 0 && out->config_groups <= 4095 &&
+        return json_u16(text, "groups", &out->config_groups) && out->config_groups > 0 && out->config_groups <= 8191 &&
             json_string(text, "stage_id", out->config_stage_id, sizeof(out->config_stage_id)) &&
             ptc_request_id_is_valid(out->config_stage_id) &&
             json_string(text, "sha256", out->config_sha256, sizeof(out->config_sha256)) && strlen(out->config_sha256) == 64

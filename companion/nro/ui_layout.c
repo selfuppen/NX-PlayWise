@@ -2248,7 +2248,10 @@ PtcUiRect ptc_ui_config_backup_field_rect(int index)
     if (index >= 0 && index < 4) return (PtcUiRect){70 + (index % 2) * 364, 210 + (index / 2) * 44, 348, 38};
     if (index >= 4 && index < 9) return (PtcUiRect){70 + ((index - 4) % 2) * 364, 354 + ((index - 4) / 2) * 44, 348, 38};
     if (index == 20) return (PtcUiRect){434, 442, 348, 38};
-    if (index == 9 || index == 10) return (PtcUiRect){70 + (index - 9) * 364, 542, 348, 38};
+    if (index == 9 || index == 10 || index == 21) {
+        int col = (index == 21 ? 2 : index - 9);
+        return (PtcUiRect){70 + col * 241, 542, 229, 38};
+    }
     if (index == 19) return (PtcUiRect){54, 602, 170, 38};
     if (index == 11) return (PtcUiRect){236, 602, 170, 38};
     if (index == 12) return (PtcUiRect){418, 602, 170, 38};
