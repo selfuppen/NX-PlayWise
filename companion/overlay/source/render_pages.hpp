@@ -1514,15 +1514,32 @@
             const bool hide_digits = code_masked_ || code_stick_mode_;
             const auto r_mask = ptc_overlay_code_mask_rect(cx, cy, cw);
             const auto r_stick = ptc_overlay_code_stick_rect(cx, cy, cw);
-            draw_button(renderer, r_mask,
+            auto draw_compact_toggle = [&](const PtcOverlayRect &rect, const char *label,
+                                           bool active, bool disabled) {
+                const auto bg = disabled ? pal.card_bg : (active ? pal.accent_soft : pal.card_raised);
+                const auto border = disabled ? pal.border_decorative : (active ? pal.accent : pal.border_control);
+                const auto fg = disabled ? pal.text_secondary : (active ? pal.accent : pal.text_primary);
+                draw_round_rect_surface(renderer, rect.x, rect.y, rect.w, rect.h, 6, bg, border, active ? 2 : 1);
+                int font = 20;
+                const int max_w = rect.w - 16;
+                float text_w = measure_localized(renderer, label, font).first;
+                while (font > 15 && text_w > max_w) {
+                    --font;
+                    text_w = measure_localized(renderer, label, font).first;
+                }
+                const int draw_x = rect.x + std::max(8, (rect.w - static_cast<int>(text_w)) / 2);
+                const int base_y = rect.y + static_cast<int>((rect.h + font * 0.72f) / 2.0f);
+                renderer->enableScissoring(rect.x + 6, rect.y + 2, rect.w - 12, rect.h - 4);
+                draw_localized(renderer, label, false, draw_x, base_y, font, renderer->a(fg));
+                renderer->disableScissoring();
+            };
+            draw_compact_toggle(r_mask,
                 ptc_ui_text(code_stick_mode_ ? PTC_UI_T_CODE_MASK_LOCKED_BTN
                     : (hide_digits ? PTC_UI_T_CODE_SHOW_DIGITS_BTN : PTC_UI_T_CODE_HIDE_DIGITS_BTN)),
-                code_stick_mode_ ? pal.text_secondary : (hide_digits ? pal.accent : pal.text_primary),
-                false, PTC_OVERLAY_FONT_CAPTION, false, !code_stick_mode_);
-            draw_button(renderer, r_stick,
+                hide_digits && !code_stick_mode_, code_stick_mode_);
+            draw_compact_toggle(r_stick,
                 ptc_ui_text(code_stick_mode_ ? PTC_UI_T_CODE_KEYPAD_MODE_BTN : PTC_UI_T_CODE_STICK_MODE_BTN),
-                code_stick_mode_ ? pal.accent : pal.text_primary,
-                code_stick_mode_, PTC_OVERLAY_FONT_CAPTION, false, true);
+                code_stick_mode_, false);
         }
         if (code_stick_mode_) {
             // Static 8-way radial stick compass (identical to ParentView::Pin, zero live highlight).

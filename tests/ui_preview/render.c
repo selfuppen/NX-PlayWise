@@ -2564,6 +2564,7 @@ static int render_config_backup_previews(const char *directory, const PtcUiModel
         failed |= save_preview(directory, "settings", "config-backup-create", &model, dark);
         model.config_backup_tab = 1; model.overlay_selection = 14;
         model.config_today_available = model.config_pin_available = true;
+        model.config_passcodes_available = true;
         model.config_groups = 511;
         snprintf(model.config_preview, sizeof(model.config_preview), ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_PREVIEW),
             120u, ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_APPLY));
@@ -3490,7 +3491,7 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         draw_parent(preview_pixels, 1280, &model);
         action_trace.enabled = false;
-        for (int m = 0; m < 3; ++m)
+        for (int m = 0; m < 4; ++m)
             failed += check_action_text(to_uirect(ptc_ui_grant_hub_mode_rect(m)), NULL);
         for (int a = 0; a < 2; ++a)
             failed += check_action_text(to_uirect(ptc_ui_grant_aux_rect(a)), NULL);
@@ -3527,6 +3528,72 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
             failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(0)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_grant_offline_source_rect(1)), NULL);
         }
+    }
+
+    /* Phase 2: in-memory bounds checks for passcode hub, editor overlay and blind stick keypad */
+    {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_GRANT;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NONE;
+        model.grant_hub_mode = 3;
+        model.selected_index = 14;
+        model.passcodes_loaded = true;
+        model.passcodes.count = 2;
+        model.passcodes.next_id = 3;
+        model.passcodes.items[0].id = 1;
+        snprintf(model.passcodes.items[0].label, sizeof(model.passcodes.items[0].label), "Kid A");
+        snprintf(model.passcodes.items[0].code, sizeof(model.passcodes.items[0].code), "11223344");
+        model.passcodes.items[0].minutes = 30;
+        model.passcodes.items[0].enabled = true;
+        model.passcodes.items[0].start_day_index = model.day_index;
+        model.passcodes.items[1].id = 2;
+        snprintf(model.passcodes.items[1].label, sizeof(model.passcodes.items[1].label), "Kid B");
+        snprintf(model.passcodes.items[1].code, sizeof(model.passcodes.items[1].code), "55667788");
+        model.passcodes.items[1].minutes = 20;
+        model.passcodes.items[1].enabled = false;
+        model.passcodes.items[1].start_day_index = model.day_index;
+        model.passcode_used_today[0] = true;
+        for (int revealed = 0; revealed < 2; ++revealed) {
+            model.passcodes_revealed = revealed != 0;
+            ptc_ui_graphics_draw(&model, &theme);
+            memset(&action_trace, 0, sizeof(action_trace));
+            action_trace.enabled = true;
+            draw_parent(preview_pixels, 1280, &model);
+            action_trace.enabled = false;
+            failed += check_action_text(to_uirect(ptc_ui_passcode_action_rect(0)), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_passcode_action_rect(1)), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_passcode_row_rect(0)), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_passcode_row_rect(1)), NULL);
+        }
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_PASSCODE_EDITOR;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        memset(&model.passcode_draft, 0, sizeof(model.passcode_draft));
+        model.passcode_draft.id = 0;
+        snprintf(model.passcode_draft.label, sizeof(model.passcode_draft.label), "Kid A");
+        snprintf(model.passcode_draft.code, sizeof(model.passcode_draft.code), "11223344");
+        model.passcode_draft.minutes = 30;
+        model.passcode_draft.enabled = true;
+        model.passcode_draft.start_day_index = model.day_index;
+        model.passcode_editor_field = 0;
+        model.passcode_validity_preset = 0;
+        ptc_ui_graphics_draw(&model, &theme);
+        draw_overlay(preview_pixels, SCREEN_WIDTH, &model);
+
+        model.view = PTC_UI_CHILD;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NUMPAD;
+        model.numpad_purpose = PTC_UI_NUMPAD_OFFLINE_CODE;
+        model.numpad_max_digits = 8;
+        snprintf(model.numpad_text, sizeof(model.numpad_text), "1234");
+        model.numpad_code_masked = true;
+        model.numpad_code_stick_mode = true;
+        ptc_ui_graphics_draw(&model, &theme);
+        memset(&action_trace, 0, sizeof(action_trace));
+        action_trace.enabled = true;
+        draw_overlay(preview_pixels, SCREEN_WIDTH, &model);
+        action_trace.enabled = false;
+        failed += check_action_text(to_uirect(ptc_ui_numpad_mode_toggle_rect(0)), NULL);
+        failed += check_action_text(to_uirect(ptc_ui_numpad_mode_toggle_rect(1)), NULL);
     }
 
     for (int state = 0; state < 3; ++state) {

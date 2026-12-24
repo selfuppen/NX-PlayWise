@@ -187,11 +187,62 @@ async function checkConflict(first, second) {
   await first.locator('#rule-fields [aria-pressed="true"]').filter({hasText: "10 分钟"}).waitFor();
 }
 
+async function checkPasscodes(page, disabled = false) {
+  await page.locator("#passcodes-tab").click();
+  await page.locator("#passcodes-view").waitFor();
+  assert.equal((await page.locator("#passcodes-count").innerText()).trim(), "2 / 8");
+  const initialText = await page.locator("#passcodes-list").innerText();
+  assert.ok(initialText.includes("••••••••"), "passcode digits must be masked by default");
+  assert.ok(!initialText.includes("11223344"), "passcode digits must not leak while masked");
+
+  if (disabled) {
+    assert.ok(await page.locator("#passcodes-new").isDisabled(), "new passcode must be disabled under protection");
+    const firstCard = page.locator("#passcodes-list .passcode-card").first();
+    assert.ok(await firstCard.getByRole("button", {name: "编辑"}).isDisabled());
+    assert.ok(await firstCard.getByRole("button", {name: "删除"}).isDisabled());
+    const disableBtn = firstCard.getByRole("button", {name: "停用"});
+    assert.ok(await disableBtn.isEnabled(), "emergency disable must stay enabled under protection");
+    await Promise.all([
+      page.waitForResponse(res => res.url().includes(actions) && res.status() === 200),
+      disableBtn.click(),
+    ]);
+    await firstCard.locator(".badge", {hasText: "已停用"}).waitFor();
+    return;
+  }
+
+  await page.locator("#passcodes-toggle-digits").click();
+  assert.ok((await page.locator("#passcodes-list").innerText()).includes("11223344"));
+  await page.locator("#passcodes-toggle-digits").click();
+  assert.ok(!(await page.locator("#passcodes-list").innerText()).includes("11223344"));
+
+  await page.locator("#passcodes-new").click();
+  await page.locator("#passcode-dialog").waitFor();
+  await page.locator("#passcode-label").fill("三宝");
+  await page.locator("#passcode-code").fill("1234567");
+  await page.locator("#passcode-save").click();
+  await page.locator("#passcode-error").waitFor();
+  await page.locator("#passcode-code").fill("22334455");
+  await submit(page, "#passcode-save", "upsert_daily_passcode");
+  await page.locator("#passcodes-count", {hasText: "3 / 8"}).waitFor();
+
+  const card = page.locator("#passcodes-list .passcode-card").filter({hasText: "三宝"});
+  await submit(page, '#passcodes-list .passcode-card:has-text("三宝") button:has-text("停用")', "set_daily_passcode_enabled");
+  await card.locator(".badge", {hasText: "已停用"}).waitFor();
+  await submit(page, '#passcodes-list .passcode-card:has-text("三宝") button:has-text("启用")', "set_daily_passcode_enabled");
+  await card.locator(".badge", {hasText: "今日可用"}).waitFor();
+  await card.getByRole("button", {name: "删除"}).click();
+  await page.locator("#passcode-delete-dialog").waitFor();
+  await submit(page, "#passcode-delete-confirm", "delete_daily_passcode");
+  await page.locator("#passcodes-count", {hasText: "2 / 8"}).waitFor();
+}
+
 export async function runSmoke(browser, links, errors) {
   const paired = (scenario, width) => pairedPage(browser, links[scenario], "preview-switch", errors, width);
   const first = await paired("normal");
   await checkRecovery(first);
   console.log("PASS pairing, cancellation, interrupted receipt recovery and reload");
+  await checkPasscodes(first, false);
+  console.log("PASS daily passcodes CRUD, mask toggle and validation");
   const second = await paired("normal", 1280);
   await checkConflict(first, second);
   await first.locator("#settings").click();
@@ -227,8 +278,9 @@ export async function runSmoke(browser, links, errors) {
   assert.ok(await page.locator(add).isDisabled());
   await editBuffer(page, 5);
   assert.ok(await page.locator("#save-rule").isDisabled());
+  await checkPasscodes(page, true);
   await page.close();
-  console.log("PASS disabled controls and rule save");
+  console.log("PASS disabled controls, rule save and emergency passcode disable");
 
   await checkPinLogin(browser, links, errors);
 }

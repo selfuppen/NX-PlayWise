@@ -16,8 +16,8 @@ INCLUDES := . .. ../build/generated
 
 ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS := -std=gnu99 -g -O2 -Wall -Wextra -Werror -Wformat -Wformat-security \
-	-ffunction-sections $(ARCH) $(INCLUDE) -D__SWITCH__ -DPTC_IPC_CLIENT_NET
-LDFLAGS = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+	-ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -D__SWITCH__ -DPTC_IPC_CLIENT_NET
+LDFLAGS = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map),--gc-sections
 LIBS := -lnx -lm
 LIBDIRS := $(LIBNX)
 

@@ -1169,6 +1169,95 @@ def test_pin_session_e2e(client: Client) -> None:
     client.request("GET", DASHBOARD, signed=True).json(200)
 
 
+def test_daily_passcodes_e2e(client: Client) -> None:
+    client.handshake()
+    initial = client.request("GET", f"{API}/passcodes", signed=True)
+    assert_redacted(initial)
+    listed = initial.json(200)
+    assert listed == {"ok": True, "today": DAY, "max_count": 8, "passcodes": []}, listed
+
+    # Create two passcodes
+    created_a = client.action("pc-add-a", "upsert_daily_passcode", {
+        "id": 0, "label": "大宝", "code": "11223344", "minutes": 30,
+        "enabled": True, "start_day_index": DAY, "end_day_index": 0,
+    })
+    assert receipt(created_a, "pc-add-a", "upsert_daily_passcode")["status"] == "ok"
+    created_b = client.action("pc-add-b", "upsert_daily_passcode", {
+        "id": 0, "label": "二宝", "code": "55667788", "minutes": 20,
+        "enabled": True, "start_day_index": DAY, "end_day_index": DAY + 30,
+    })
+    assert receipt(created_b, "pc-add-b", "upsert_daily_passcode")["status"] == "ok"
+
+    listed_resp = client.request("GET", f"{API}/passcodes", signed=True)
+    assert_redacted(listed_resp)
+    listed = listed_resp.json(200)
+    assert len(listed["passcodes"]) == 2
+    assert listed["passcodes"][0]["label"] == "大宝" and listed["passcodes"][0]["used_today"] is False
+    assert listed["passcodes"][1]["label"] == "二宝" and listed["passcodes"][1]["used_today"] is False
+    id_a, id_b = listed["passcodes"][0]["id"], listed["passcodes"][1]["id"]
+
+    # Reflect today's usage ledger accurately
+    (client.root / "ledger").mkdir(exist_ok=True)
+    (client.root / "ledger" / "used_passcodes.jsonl").write_bytes(
+        json_bytes({"day_index": DAY, "passcode_id": id_a, "used_at": NOW, "effective_minutes": 30}) + b"\n"
+    )
+    listed = client.request("GET", f"{API}/passcodes", signed=True).json(200)
+    by_id = {item["id"]: item for item in listed["passcodes"]}
+    assert by_id[id_a]["used_today"] is True and by_id[id_b]["used_today"] is False
+
+    # Duplicate code rejected with 213
+    dup = client.action("pc-dup", "upsert_daily_passcode", {
+        "id": 0, "label": "重码", "code": "11223344", "minutes": 15,
+        "enabled": True, "start_day_index": DAY, "end_day_index": 0,
+    })
+    assert receipt(dup, "pc-dup", "upsert_daily_passcode", error=True)["error"]["code"] == 213
+
+    # Edit existing passcode
+    edit = client.action("pc-edit-b", "upsert_daily_passcode", {
+        "id": id_b, "label": "二宝改", "code": "55667799", "minutes": 25,
+        "enabled": True, "start_day_index": DAY, "end_day_index": DAY + 15,
+    })
+    assert receipt(edit, "pc-edit-b", "upsert_daily_passcode")["status"] == "ok"
+
+    # Conflict with 8-digit parent PIN returns 215
+    salt = bytes.fromhex("00112233445566778899aabbccddeeff")
+    pin_hash = hmac.digest(b"88776655", b"PTC-PIN1" + salt, "sha256").hex()
+    replace_bytes(client.root / "auth.json", json_bytes({
+        "version": 1, "pin_hash": pin_hash, "pin_salt": salt.hex(),
+        "hash": "hmac-sha256", "updated_at": 1, "failed_attempts": 0, "cooldown_until": 0,
+    }))
+    pin_conflict = client.action("pc-pin", "upsert_daily_passcode", {
+        "id": 0, "label": "PIN冲突", "code": "88776655", "minutes": 15,
+        "enabled": True, "start_day_index": DAY, "end_day_index": 0,
+    })
+    assert receipt(pin_conflict, "pc-pin", "upsert_daily_passcode", error=True)["error"]["code"] == 215
+
+    # Emergency disable allowed under disable.flag, re-enable/create/delete blocked with 300
+    (client.root / "flags" / "disable.flag").write_bytes(b"e2e\n")
+    em_dis = client.action("pc-em-dis", "set_daily_passcode_enabled", {"id": id_a, "enabled": False})
+    assert receipt(em_dis, "pc-em-dis", "set_daily_passcode_enabled")["status"] == "ok"
+    em_en = client.action("pc-em-en", "set_daily_passcode_enabled", {"id": id_a, "enabled": True})
+    assert receipt(em_en, "pc-em-en", "set_daily_passcode_enabled", error=True)["error"]["code"] == 300
+    em_add = client.action("pc-em-add", "upsert_daily_passcode", {
+        "id": 0, "label": "禁用期", "code": "22334455", "minutes": 15,
+        "enabled": True, "start_day_index": DAY, "end_day_index": 0,
+    })
+    assert receipt(em_add, "pc-em-add", "upsert_daily_passcode", error=True)["error"]["code"] == 300
+    em_del = client.action("pc-em-del", "delete_daily_passcode", {"id": id_b})
+    assert receipt(em_del, "pc-em-del", "delete_daily_passcode", error=True)["error"]["code"] == 300
+    (client.root / "flags" / "disable.flag").unlink()
+
+    # Delete and repeat delete (214)
+    deleted = client.action("pc-del-b", "delete_daily_passcode", {"id": id_b})
+    assert receipt(deleted, "pc-del-b", "delete_daily_passcode")["status"] == "ok"
+    deleted_again = client.action("pc-del-b2", "delete_daily_passcode", {"id": id_b})
+    assert receipt(deleted_again, "pc-del-b2", "delete_daily_passcode", error=True)["error"]["code"] == 214
+
+    final_list = client.request("GET", f"{API}/passcodes", signed=True).json(200)
+    assert len(final_list["passcodes"]) == 1 and final_list["passcodes"][0]["id"] == id_a
+    assert final_list["passcodes"][0]["enabled"] is False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the PlayWise LAN v1 TCP/HTTP black-box suite")
     parser.add_argument("host_server", type=Path)
@@ -1188,7 +1277,7 @@ def main() -> int:
         tests = (test_health_and_page, test_handshake, test_dashboard_and_actions,
                  test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip,
                  test_deferred_result, test_security_and_operations, test_tcp_boundaries,
-                 test_pin_session_e2e, *time_tests)
+                 test_pin_session_e2e, test_daily_passcodes_e2e, *time_tests)
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)

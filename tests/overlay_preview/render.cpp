@@ -1383,11 +1383,67 @@ static void test_dynamic_footer_hints(const char *font_path)
     std::puts("PASS: Dynamic overlay host footer fits all three languages and clears x<150 touch-back");
 }
 
+static void test_code_mask_and_blind_stick(tsl::gfx::Renderer &renderer)
+{
+    const auto saved_language = ptc_ui_language_get_resolved();
+    for (const auto language : {PTC_UI_LANGUAGE_SIMPLIFIED, PTC_UI_LANGUAGE_TRADITIONAL, PTC_UI_LANGUAGE_ENGLISH}) {
+        ptc_ui_language_set_resolved(language);
+        for (int dark = 0; dark < 2; ++dark) {
+            PreviewView view;
+            PtcOverlayBridge bridge{};
+            PtcOverlayInput input{};
+            ptc_overlay_input_init(&input);
+            input.length = 4;
+            std::snprintf(input.symbols, sizeof(input.symbols), "5829");
+            view.bridge_ = &bridge;
+            view.input_ = &input;
+            view.preview_clock_ = true;
+            view.theme_ = dark ? PTC_UI_RESOLVED_DARK : PTC_UI_RESOLVED_LIGHT;
+            view.keypad_active_ = true;
+            view.code_masked_ = true;
+            view.code_stick_mode_ = false;
+            view.displayed_summary_.valid = true;
+            view.displayed_summary_.ok = true;
+            view.displayed_summary_.remaining_available = true;
+            view.displayed_summary_.remaining_minutes = 30;
+            renderer.text_runs.clear();
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            std::string drawn;
+            for (const auto &run : renderer.text_runs) drawn += run.text + " ";
+            require(drawn.find("5829") == std::string::npos,
+                "masked offline code keypad must never draw entered digits");
+            require(drawn.find("•") != std::string::npos,
+                "masked offline code keypad must render bullet placeholders");
+            require(drawn.find(ptc_ui_text(PTC_UI_T_CODE_SHOW_DIGITS_BTN)) != std::string::npos &&
+                drawn.find(ptc_ui_text(PTC_UI_T_CODE_STICK_MODE_BTN)) != std::string::npos,
+                "masked offline code keypad must visibly draw L/ZR toggle labels");
+
+            view.code_stick_mode_ = true;
+            renderer.text_runs.clear();
+            view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+            drawn.clear();
+            for (const auto &run : renderer.text_runs) drawn += run.text + " ";
+            require(drawn.find("5829") == std::string::npos,
+                "blind stick offline code mode must never draw entered digits");
+            require(drawn.find("•") != std::string::npos,
+                "blind stick offline code mode must keep bullet placeholders");
+            require(drawn.find(ptc_ui_text(PTC_UI_T_CODE_MASK_LOCKED_BTN)) != std::string::npos &&
+                drawn.find(ptc_ui_text(PTC_UI_T_CODE_KEYPAD_MODE_BTN)) != std::string::npos,
+                "blind stick offline code mode must visibly draw locked mask and keypad switch labels");
+        }
+    }
+    ptc_ui_language_set_resolved(saved_language);
+    std::puts("PASS: Overlay masked and blind stick code entry in three languages and both themes");
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
     try {
         tsl::gfx::Renderer renderer(argv[1]);
         const bool no_write = std::strcmp(argv[2], "--check-all-scenes") == 0;
+        test_code_mask_and_blind_stick(renderer);
         if (!no_write) {
             test_child_policy_freshness();
             test_school_confirmation();
