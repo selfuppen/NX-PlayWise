@@ -884,6 +884,8 @@ typedef struct {
     int code_actual_add_minutes;
     bool code_is_passcode;
     char code_passcode_label[PTC_PASSCODE_LABEL_SIZE];
+    int code_passcode_used_count;
+    int code_passcode_max_uses;
     int credential_kind;
     bool credential_revealed;
     bool credential_new_revealed;
@@ -894,6 +896,9 @@ typedef struct {
     char pending_pairing_base_url[PTC_PAIRING_BASE_URL_MAX_LEN + 1];
     char pairing_url[768];
     int grant_hub_mode;
+    int grant_last_onetime_mode;
+    int grant_date_mode; /* 0 = today, 1 = tomorrow, 2 = custom */
+    uint16_t grant_target_day_index;
     uint8_t grant_offline_html_source; /* 0 = auto by language, 1 = GitHub, 2 = Gitee */
     uint16_t grant_minutes;
     uint16_t grant_max_minutes;
@@ -911,6 +916,7 @@ typedef struct {
     PtcDailyPasscodeStore passcodes;
     bool passcodes_loaded;
     bool passcode_used_today[PTC_PASSCODE_MAX_COUNT];
+    uint8_t passcode_used_count[PTC_PASSCODE_MAX_COUNT];
     int64_t passcode_used_at[PTC_PASSCODE_MAX_COUNT];
     bool passcodes_revealed;
     int passcode_selected_index;

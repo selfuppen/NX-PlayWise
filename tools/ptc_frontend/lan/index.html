@@ -361,6 +361,32 @@
         <button type="button" data-pc-min="60">60</button>
       </div>
       <input id="passcode-minutes" type="number" inputmode="numeric" min="1" max="240" value="30" required>
+      <div class="rule-pair">
+        <label class="rule-field"><span data-i18n="passcodePeriodField"></span>
+          <select id="passcode-period">
+            <option value="daily" data-i18n="passcodePeriodDaily"></option>
+            <option value="weekly" data-i18n="passcodePeriodWeekly"></option>
+            <option value="monthly" data-i18n="passcodePeriodMonthly"></option>
+            <option value="interval" data-i18n="passcodePeriodInterval"></option>
+            <option value="total" data-i18n="passcodePeriodTotal"></option>
+          </select>
+        </label>
+        <label class="rule-field"><span data-i18n="passcodeMaxUsesField"></span>
+          <input id="passcode-max-uses" type="number" inputmode="numeric" min="1" max="99" value="1" required>
+        </label>
+      </div>
+      <div class="rule-pair">
+        <label class="rule-field" id="passcode-interval-wrap" hidden><span data-i18n="passcodeIntervalField"></span>
+          <input id="passcode-interval" type="number" inputmode="numeric" min="2" max="365" value="2">
+        </label>
+        <label class="rule-field"><span data-i18n="passcodeDayFilterField"></span>
+          <select id="passcode-day-filter">
+            <option value="any" data-i18n="passcodeDaysAny"></option>
+            <option value="weekday" data-i18n="passcodeDaysWeekday"></option>
+            <option value="weekend" data-i18n="passcodeDaysWeekend"></option>
+          </select>
+        </label>
+      </div>
       <label for="passcode-validity" data-i18n="passcodeValidityField"></label>
       <select id="passcode-validity">
         <option value="forever" data-i18n="passcodeForever"></option>

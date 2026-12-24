@@ -1033,6 +1033,8 @@ const char *ptc_ui_code_failure_guidance(int error_code)
         return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_NOT_FOUND);
     case PTC_ERR_PASSCODE_CONFLICTS_PIN:
         return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_PIN_CONFLICT);
+    case PTC_ERR_PASSCODE_DAY_NOT_ALLOWED:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_DAY_NOT_ALLOWED);
     case PTC_ERR_DOCK_ACTIVE:
         return ptc_ui_text(PTC_UI_T_DOCK_CONNECT);
     case PTC_ERR_SCHOOL_ACTIVE:

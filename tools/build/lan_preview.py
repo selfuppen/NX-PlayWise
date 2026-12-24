@@ -410,9 +410,13 @@ class Preview:
         self.next_passcode_id = 3
         self.passcodes: list[Json] = [
             {"id": 1, "label": "大宝", "code": "11223344", "minutes": 30, "enabled": True,
-             "start_day_index": self.day, "end_day_index": 0, "created_at": int(time.time()) - 86400, "used_today": True},
+             "start_day_index": self.day, "end_day_index": 0, "created_at": int(time.time()) - 86400,
+             "period": "daily", "interval_days": 1, "max_uses": 1, "day_filter": "any",
+             "used_count": 1, "day_allowed": True, "used_today": True},
             {"id": 2, "label": "二宝", "code": "55667788", "minutes": 20, "enabled": True,
-             "start_day_index": self.day, "end_day_index": self.day + 30, "created_at": int(time.time()) - 3600, "used_today": False},
+             "start_day_index": self.day, "end_day_index": self.day + 30, "created_at": int(time.time()) - 3600,
+             "period": "weekly", "interval_days": 1, "max_uses": 2, "day_filter": "weekend",
+             "used_count": 0, "day_allowed": weekday(self.day) in (0, 6), "used_today": False},
         ]
         self.record("today_add", 15, int(time.time()) - 1200)
 
@@ -520,9 +524,12 @@ class Preview:
         self.nonces[nonce.lower()] = now + 600
         return session
 
-    def record(self, action: str, minutes: int, now: int) -> None:
-        self.activity.append({"version": 1, "day_index": self.day, "occurred_at": now,
-                              "action": action, "minutes": minutes, "effective_minutes": minutes})
+    def record(self, action: str, minutes: int, now: int, label: str = "") -> None:
+        item: Json = {"version": 1, "day_index": self.day, "occurred_at": now,
+                      "action": action, "minutes": minutes, "effective_minutes": minutes}
+        if label:
+            item["label"] = label
+        self.activity.append(item)
         del self.activity[:-30]
 
     def allowance(self, day: int) -> Json:
@@ -822,8 +829,23 @@ class Preview:
             end_day = validated_int(args.get("end_day_index", 0), 0, 65535)
             if end_day != 0 and end_day < start_day:
                 raise ProtocolError(101)
+            period = args.get("period", "daily")
+            if period not in {"daily", "weekly", "monthly", "interval", "total"}:
+                raise ProtocolError(101)
+            interval_days = validated_int(args.get("interval_days", 1), 1, 365)
+            if period == "interval" and interval_days < 2:
+                raise ProtocolError(101)
+            if period != "interval":
+                interval_days = 1
+            max_limit = 99 if period == "total" else 10
+            max_uses = validated_int(args.get("max_uses", 1), 1, max_limit)
+            day_filter = args.get("day_filter", "any")
+            if day_filter not in {"any", "weekday", "weekend"}:
+                raise ProtocolError(101)
             return {"id": pid, "label": label, "code": code, "minutes": minutes,
-                    "enabled": enabled, "start_day_index": start_day, "end_day_index": end_day}
+                    "enabled": enabled, "start_day_index": start_day, "end_day_index": end_day,
+                    "period": period, "interval_days": interval_days,
+                    "max_uses": max_uses, "day_filter": day_filter}
         if kind == "set_daily_passcode_enabled":
             return {"id": validated_int(args.get("id"), 1, 0xFFFFFFFF),
                     "enabled": validated_bool(args.get("enabled"))}
@@ -848,31 +870,43 @@ class Preview:
                     return 212
                 if any(item["code"] == changes["code"] for item in self.passcodes):
                     return 213
-                item = dict(changes, id=self.next_passcode_id, created_at=now, used_today=False)
+                wd = weekday(self.day)
+                day_allowed = (changes["day_filter"] == "any" or
+                               (changes["day_filter"] == "weekday" and 1 <= wd <= 5) or
+                               (changes["day_filter"] == "weekend" and wd in (0, 6)))
+                item = dict(changes, id=self.next_passcode_id, created_at=now,
+                            used_count=0, day_allowed=day_allowed, used_today=False)
                 self.next_passcode_id += 1
                 self.passcodes.append(item)
+                self.record("passcode_create", 0, now, changes["label"])
             else:
                 match = next((item for item in self.passcodes if item["id"] == target_id), None)
                 if match is None:
                     return 214
                 if any(item["id"] != target_id and item["code"] == changes["code"] for item in self.passcodes):
                     return 213
+                wd = weekday(self.day)
                 match.update({k: v for k, v in changes.items() if k != "id"})
-            self.record("passcode_update", 0, now)
+                match["day_allowed"] = (match["day_filter"] == "any" or
+                                        (match["day_filter"] == "weekday" and 1 <= wd <= 5) or
+                                        (match["day_filter"] == "weekend" and wd in (0, 6)))
+                match["used_today"] = match.get("used_count", 0) >= match.get("max_uses", 1)
+                self.record("passcode_update", 0, now, match["label"])
             return 0
         if kind == "set_daily_passcode_enabled":
             match = next((item for item in self.passcodes if item["id"] == changes["id"]), None)
             if match is None:
                 return 214
             match["enabled"] = changes["enabled"]
-            self.record("passcode_update", 0, now)
+            self.record("passcode_enable" if changes["enabled"] else "passcode_disable", 0, now, match["label"])
             return 0
         if kind == "delete_daily_passcode":
             idx = next((i for i, item in enumerate(self.passcodes) if item["id"] == changes["id"]), None)
             if idx is None:
                 return 214
+            removed_label = self.passcodes[idx]["label"]
             del self.passcodes[idx]
-            self.record("passcode_update", 0, now)
+            self.record("passcode_delete", 0, now, removed_label)
             return 0
         rules = self.rule_model
         if kind in RULE_EDIT_ACTIVITY:

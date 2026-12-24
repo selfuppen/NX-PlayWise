@@ -429,7 +429,7 @@ bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
     char path[320];
     char line[PTC_PASSCODE_LEDGER_LINE_SIZE];
     PtcDailyPasscodeStore store;
-    bool used_today[PTC_PASSCODE_MAX_COUNT] = {false};
+    uint8_t used_count[PTC_PASSCODE_MAX_COUNT] = {0};
     PtcNetJson json = net_json_output(out, size);
     if (!storage || !app_root || !scratch || !out || size < 64u) return false;
     ptc_passcode_store_init(&store);
@@ -459,9 +459,13 @@ bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
                         line[used] = '\0';
                         if (!discard && used > 0) {
                             PtcPasscodeUsageRecord rec;
-                            if (ptc_passcode_usage_parse_line(line, &rec) && rec.day_index == today) {
+                            if (ptc_passcode_usage_parse_line(line, &rec)) {
                                 int idx = ptc_passcode_store_find_by_id(&store, rec.passcode_id);
-                                if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT) used_today[idx] = true;
+                                if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT &&
+                                    ptc_passcode_same_period(&store.items[idx], rec.day_index, today) &&
+                                    used_count[idx] < 255u) {
+                                    ++used_count[idx];
+                                }
                             }
                         }
                         used = 0;
@@ -477,9 +481,13 @@ bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
             if (!discard && used > 0) {
                 PtcPasscodeUsageRecord rec;
                 line[used] = '\0';
-                if (ptc_passcode_usage_parse_line(line, &rec) && rec.day_index == today) {
+                if (ptc_passcode_usage_parse_line(line, &rec)) {
                     int idx = ptc_passcode_store_find_by_id(&store, rec.passcode_id);
-                    if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT) used_today[idx] = true;
+                    if (idx >= 0 && (size_t)idx < PTC_PASSCODE_MAX_COUNT &&
+                        ptc_passcode_same_period(&store.items[idx], rec.day_index, today) &&
+                        used_count[idx] < 255u) {
+                        ++used_count[idx];
+                    }
                 }
             }
         }
@@ -488,15 +496,26 @@ bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
         (unsigned)today, (unsigned)PTC_PASSCODE_MAX_COUNT);
     for (size_t i = 0; i < store.count && json.ok; ++i) {
         const PtcDailyPasscode *item = &store.items[i];
+        uint8_t limit = item->max_uses == 0u ? 1u : item->max_uses;
+        bool day_allowed = today > 0 ? ptc_passcode_matches_day_filter(item, today) : true;
         if (i > 0) net_json_put(&json, ",");
         net_json_format(&json, "{\"id\":%" PRIu32 ",\"label\":", item->id);
         net_json_escaped_string(&json, item->label);
         net_json_format(&json,
             ",\"code\":\"%s\",\"minutes\":%u,\"enabled\":%s,\"start_day_index\":%u,"
-            "\"end_day_index\":%u,\"created_at\":%" PRId64 ",\"used_today\":%s}",
+            "\"end_day_index\":%u,\"created_at\":%" PRId64 ",\"period\":\"%s\","
+            "\"interval_days\":%u,\"max_uses\":%u,\"day_filter\":\"%s\","
+            "\"used_count\":%u,\"day_allowed\":%s,\"used_today\":%s}",
             item->code, (unsigned)item->minutes, net_bool(item->enabled),
             (unsigned)item->start_day_index, (unsigned)item->end_day_index,
-            item->created_at, net_bool(used_today[i]));
+            item->created_at,
+            ptc_passcode_period_to_string(item->period_kind),
+            (unsigned)(item->period_kind == PTC_PASSCODE_PERIOD_INTERVAL ? item->interval_days : 1u),
+            (unsigned)limit,
+            ptc_passcode_day_filter_to_string(item->day_filter),
+            (unsigned)used_count[i],
+            net_bool(day_allowed),
+            net_bool(used_count[i] >= limit));
     }
     net_json_put(&json, "]}");
     return json.ok;

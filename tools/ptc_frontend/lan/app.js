@@ -46,8 +46,8 @@
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const activityKind = action =>
-    ["protection", "emergency_disabled", "install_restored", "daily_limit_reached"].includes(action) ? "danger" :
-    ["today_add", "daily_buffer", "offline_grant", "passcode_redeem", "control_resumed",
+    ["passcode_delete", "protection", "emergency_disabled", "install_restored", "daily_limit_reached"].includes(action) ? "danger" :
+    ["today_add", "daily_buffer", "offline_grant", "passcode_redeem", "passcode_enable", "control_resumed",
       "eye_care_rest_end", "eye_care_skip", "bedtime_end", "school_end",
       "dock_limit_end", "dock_waive", "daily_limit_cleared", "today_restore"].includes(action) ? "add" :
     ["today_limit", "today_unlimited", "eye_care_rest_start", "dock_limit_start"].includes(action) ? "limit" :
@@ -804,7 +804,8 @@
       const name = document.createElement("strong");
       const time = document.createElement("time");
       const key = activityNames[record.action] || record.action;
-      const label = Object.prototype.hasOwnProperty.call(LAN_MESSAGES, key) ? t(key) : t("otherActivity");
+      const baseLabel = Object.prototype.hasOwnProperty.call(LAN_MESSAGES, key) ? t(key) : t("otherActivity");
+      const label = record.label ? baseLabel + " · " + record.label : baseLabel;
       name.textContent = Number.isFinite(record.minutes) && record.minutes > 0 ? label + " · " + minutes(record.minutes) : label;
       time.textContent = formatDate(record.occurred_at, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
       row.append(name, time);
@@ -1190,11 +1191,30 @@
   }
 
   function passcodeStatus(item, today) {
-    if (!item.enabled) return ["passcodeStatusDisabled", ""];
-    if (item.start_day_index > 0 && today < item.start_day_index) return ["passcodeStatusPending", "warning"];
-    if (item.end_day_index > 0 && today > item.end_day_index) return ["passcodeStatusExpired", "danger"];
-    if (item.used_today) return ["passcodeStatusUsed", "warning"];
-    return ["passcodeStatusReady", "success"];
+    if (!item.enabled) return [t("passcodeStatusDisabled"), ""];
+    if (item.start_day_index > 0 && today < item.start_day_index) return [t("passcodeStatusPending"), "warning"];
+    if (item.end_day_index > 0 && today > item.end_day_index) return [t("passcodeStatusExpired"), "danger"];
+    const maxUses = Number.isInteger(item.max_uses) && item.max_uses > 0 ? item.max_uses : 1;
+    const usedCount = Number.isInteger(item.used_count) ? item.used_count : (item.used_today ? maxUses : 0);
+    if (usedCount >= maxUses || item.used_today) {
+      return [t(item.period === "total" ? "passcodeStatusExhausted" : "passcodeStatusUsed"), "warning"];
+    }
+    if (item.day_allowed === false) return [t("passcodeStatusNotToday"), "warning"];
+    if (maxUses > 1) return [t("passcodeStatusUsesLeft", {left: maxUses - usedCount, max: maxUses}), "success"];
+    return [t("passcodeStatusReady"), "success"];
+  }
+
+  function passcodePeriodText(item) {
+    const period = item.period || "daily";
+    const maxUses = Number.isInteger(item.max_uses) && item.max_uses > 0 ? item.max_uses : 1;
+    const pText = period === "weekly" ? t("passcodePeriodWeekly")
+      : period === "monthly" ? t("passcodePeriodMonthly")
+      : period === "interval" ? t("passcodePeriodIntervalFmt", {days: item.interval_days || 2})
+      : period === "total" ? t("passcodePeriodTotal")
+      : t("passcodePeriodDaily");
+    const filter = item.day_filter === "weekday" ? " · " + t("passcodeDaysWeekday")
+      : item.day_filter === "weekend" ? " · " + t("passcodeDaysWeekend") : "";
+    return `${pText} ×${maxUses}${filter}`;
   }
 
   function utf8ByteLength(text) {
@@ -1223,8 +1243,8 @@
       const card = element("section", "card passcode-card");
       const head = element("div", "card-heading");
       const title = element("h3", "", item.label);
-      const [statusKey, tone] = passcodeStatus(item, today);
-      head.append(title, ruleBadge(t(statusKey), tone));
+      const [statusLabel, tone] = passcodeStatus(item, today);
+      head.append(title, ruleBadge(statusLabel, tone));
       const codeText = passcodeDigitsVisible ? item.code : "••••••••";
       const codeEl = element("div", "passcode-code", codeText);
       const meta = element("div", "passcode-meta");
@@ -1234,7 +1254,9 @@
             end: dayIndexToDateStr(item.end_day_index) || String(item.end_day_index)
           })
         : t("passcodeValidityForever");
-      meta.append(element("span", "", "+" + minutes(item.minutes)), element("span", "", validity));
+      meta.append(element("span", "", "+" + minutes(item.minutes)),
+        element("span", "", passcodePeriodText(item)),
+        element("span", "", validity));
       const actions = element("div", "passcode-actions");
       const editBtn = ruleButton(t("passcodeBtnEdit"), () => openPasscodeEditor(item));
       editBtn.disabled = !baseAllowed || disabledFlag;
@@ -1264,6 +1286,12 @@
     $("passcode-label").value = item ? item.label : "";
     $("passcode-code").value = item ? item.code : "";
     $("passcode-minutes").value = String(item ? item.minutes : 30);
+    const period = item && item.period ? item.period : "daily";
+    $("passcode-period").value = period;
+    $("passcode-interval-wrap").hidden = period !== "interval";
+    $("passcode-interval").value = String(item && item.interval_days >= 2 ? item.interval_days : 2);
+    $("passcode-max-uses").value = String(item && item.max_uses >= 1 ? item.max_uses : 1);
+    $("passcode-day-filter").value = item && item.day_filter ? item.day_filter : "any";
     const hasRange = Boolean(item && item.end_day_index > 0);
     $("passcode-validity").value = hasRange ? "range" : "forever";
     $("passcode-dates").hidden = !hasRange;
@@ -1834,6 +1862,9 @@
       $("passcode-minutes").value = button.dataset.pcMin;
     });
   }
+  $("passcode-period").addEventListener("change", () => {
+    $("passcode-interval-wrap").hidden = $("passcode-period").value !== "interval";
+  });
   $("passcode-validity").addEventListener("change", () => {
     $("passcode-dates").hidden = $("passcode-validity").value !== "range";
   });
@@ -1847,6 +1878,10 @@
     const label = $("passcode-label").value.trim();
     const code = $("passcode-code").value.trim();
     const mins = Number($("passcode-minutes").value);
+    const period = $("passcode-period").value || "daily";
+    const maxUses = Number($("passcode-max-uses").value);
+    const intervalDays = period === "interval" ? Number($("passcode-interval").value) : 1;
+    const dayFilter = $("passcode-day-filter").value || "any";
     const hasRange = $("passcode-validity").value === "range";
     const today = snapshot?.state.day_index ?? 0;
     let startDay = today;
@@ -1858,6 +1893,11 @@
     if (!label || utf8ByteLength(label) > 24 || /["\\\x00-\x1f\x7f]/.test(label)) { fail("invalidPasscodeLabel"); return; }
     if (!/^\d{8}$/.test(code)) { fail("invalidPasscodeCode"); return; }
     if (!Number.isInteger(mins) || mins < 1 || mins > 240) { fail("invalidPasscodeMinutes"); return; }
+    const maxAllowed = period === "total" ? 99 : 10;
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > maxAllowed) { fail("invalidPasscodePeriod"); return; }
+    if (period === "interval" && (!Number.isInteger(intervalDays) || intervalDays < 2 || intervalDays > 365)) {
+      fail("invalidPasscodePeriod"); return;
+    }
     if (hasRange) {
       startDay = dateStrToDayIndex($("passcode-start").value);
       endDay = dateStrToDayIndex($("passcode-end").value);
@@ -1867,7 +1907,8 @@
     const payload = {
       id: editingPasscodeId, label, code, minutes: mins,
       enabled: Boolean($("passcode-enabled").checked),
-      start_day_index: startDay, end_day_index: endDay
+      start_day_index: startDay, end_day_index: endDay,
+      period, interval_days: intervalDays, max_uses: maxUses, day_filter: dayFilter
     };
     closeDialog($("passcode-dialog"));
     submitAction("upsert_daily_passcode", payload);

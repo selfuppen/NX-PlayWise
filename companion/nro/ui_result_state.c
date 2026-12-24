@@ -445,6 +445,7 @@ void ptc_ui_change_redemption_history_page(PtcUiModel *model, int direction)
 static bool activity_is_grant(const char *action)
 {
     return strcmp(action, "offline_grant") == 0 ||
+           strcmp(action, "passcode_redeem") == 0 ||
            strcmp(action, "daily_buffer") == 0 ||
            strcmp(action, "today_add") == 0;
 }

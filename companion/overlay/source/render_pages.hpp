@@ -665,6 +665,7 @@
             result_failed_ ? (bridge_->summary.error_code == PTC_ERR_PASSCODE_USED_TODAY ? PTC_UI_T_PASSCODE_ERR_USED_TODAY :
                 bridge_->summary.error_code == PTC_ERR_PASSCODE_DISABLED ? PTC_UI_T_PASSCODE_ERR_DISABLED :
                 bridge_->summary.error_code == PTC_ERR_PASSCODE_EXPIRED ? PTC_UI_T_PASSCODE_ERR_EXPIRED :
+                bridge_->summary.error_code == PTC_ERR_PASSCODE_DAY_NOT_ALLOWED ? PTC_UI_T_PASSCODE_ERR_DAY_NOT_ALLOWED :
                 PTC_UI_T_VERIFICATION_FAILED_CODE_NOT_CONSUMED_CAN_RETRY) :
             (preview_summary_.preview_is_passcode ? PTC_UI_T_PASSCODE_REDEEM_SUCCESS_MSG :
                 PTC_UI_T_THIS_GRANT_CODE_HAS_ALREADY_BEEN_USED)),

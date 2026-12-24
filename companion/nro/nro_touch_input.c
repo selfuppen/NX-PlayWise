@@ -1220,6 +1220,27 @@ void handle_touch(UiState *ui, int x, int y)
         ui->model.header_language_focused = false;
         ui->model.grant_offline_html_source = (hit.index == 1) ? 2u : 1u;
         break;
+    case PTC_UI_HIT_GRANT_TYPE_TAB:
+        ptc_audio_play(PTC_SE_TAB);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        if (hit.index == 1) {
+            ui->model.selected_index = 12;
+            select_grant_hub_mode(ui, 3);
+        } else {
+            int back_mode = ui->model.grant_last_onetime_mode;
+            if (back_mode < 0 || back_mode > 2) back_mode = 0;
+            ui->model.selected_index = back_mode;
+            select_grant_hub_mode(ui, back_mode);
+        }
+        break;
+    case PTC_UI_HIT_GRANT_LOCAL_DATE:
+        ptc_audio_play(PTC_SE_STEP);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 24 + hit.index;
+        select_grant_local_date_mode(ui, hit.index);
+        break;
     case PTC_UI_HIT_GRANT_HUB_MODE:
         ptc_audio_play(PTC_SE_TAB);
         ui->model.header_language_focused = false;
@@ -1230,13 +1251,18 @@ void handle_touch(UiState *ui, int x, int y)
     case PTC_UI_HIT_PASSCODE_ACTION:
         ui->model.header_language_focused = false;
         ui->model.parent_footer_focused = false;
-        ui->model.selected_index = 13 + hit.index;
         if (hit.index == 0) {
+            ui->model.selected_index = 13;
             ptc_audio_play(PTC_SE_TOGGLE);
             toggle_passcode_reveal(ui);
-        } else {
+        } else if (hit.index == 1) {
+            ui->model.selected_index = 14;
             ptc_audio_play(PTC_SE_POPUP);
             open_passcode_editor(ui, -1);
+        } else if (hit.index == 2) {
+            ui->model.selected_index = 27;
+            ptc_audio_play(PTC_SE_POPUP);
+            open_redemption_history(ui);
         }
         break;
     case PTC_UI_HIT_PASSCODE_ROW:
@@ -1254,6 +1280,14 @@ void handle_touch(UiState *ui, int x, int y)
     case PTC_UI_HIT_PASSCODE_EDITOR_PRESET:
         ptc_audio_play(PTC_SE_STEP);
         handle_passcode_editor_preset(ui, hit.index);
+        break;
+    case PTC_UI_HIT_PASSCODE_EDITOR_PERIOD:
+        ptc_audio_play(PTC_SE_STEP);
+        handle_passcode_editor_period(ui, hit.index);
+        break;
+    case PTC_UI_HIT_PASSCODE_EDITOR_DAY_FILTER:
+        ptc_audio_play(PTC_SE_STEP);
+        handle_passcode_editor_day_filter(ui, hit.index);
         break;
     case PTC_UI_HIT_NUMPAD_MODE_TOGGLE:
         ptc_audio_play(PTC_SE_TOGGLE);

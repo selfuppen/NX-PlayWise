@@ -172,6 +172,10 @@ typedef enum {
     PTC_UI_HIT_PASSCODE_ROW,
     PTC_UI_HIT_PASSCODE_EDITOR_FIELD,
     PTC_UI_HIT_PASSCODE_EDITOR_PRESET,
+    PTC_UI_HIT_PASSCODE_EDITOR_PERIOD,
+    PTC_UI_HIT_PASSCODE_EDITOR_DAY_FILTER,
+    PTC_UI_HIT_GRANT_TYPE_TAB,
+    PTC_UI_HIT_GRANT_LOCAL_DATE,
     PTC_UI_HIT_NUMPAD_MODE_TOGGLE
 } PtcUiHitKind;
 
@@ -274,12 +278,17 @@ PtcUiRect ptc_ui_qr_panel_rect(int index);
 PtcUiRect ptc_ui_qr_code_rect(void);
 PtcUiRect ptc_ui_qr_address_rect(void);
 PtcUiRect ptc_ui_qr_warning_rect(void);
+PtcUiRect ptc_ui_grant_type_tab_rect(int index);
+PtcUiRect ptc_ui_grant_local_date_rect(int index);
 PtcUiRect ptc_ui_grant_hub_mode_rect(int index);
 PtcUiRect ptc_ui_grant_aux_rect(int index);
+PtcUiRect ptc_ui_passcode_workbench_rect(void);
 PtcUiRect ptc_ui_passcode_action_rect(int index);
 PtcUiRect ptc_ui_passcode_row_rect(int index);
 PtcUiRect ptc_ui_passcode_editor_field_rect(int index);
 PtcUiRect ptc_ui_passcode_editor_preset_rect(int index);
+PtcUiRect ptc_ui_passcode_editor_period_rect(int index);
+PtcUiRect ptc_ui_passcode_editor_day_filter_rect(int index);
 PtcUiRect ptc_ui_numpad_mode_toggle_rect(int index);
 PtcUiRect ptc_ui_grant_preset_rect(int index);
 uint16_t ptc_ui_grant_preset_minutes(int index);

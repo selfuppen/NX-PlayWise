@@ -15,7 +15,7 @@ SOURCES := source . ../common/crypto ../common/protocol ../common/token ../commo
 INCLUDES := . .. ../build/generated
 
 ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-CFLAGS := -std=gnu99 -g -O2 -Wall -Wextra -Werror -Wformat -Wformat-security \
+CFLAGS := -std=gnu99 -g -Os -Wall -Wextra -Werror -Wformat -Wformat-security \
 	-ffunction-sections -fdata-sections $(ARCH) $(INCLUDE) -D__SWITCH__ -DPTC_IPC_CLIENT_NET
 LDFLAGS = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map),--gc-sections,-u,PLAYWISE_EMBEDDED_MANIFEST
 LIBS := -lnx -lm

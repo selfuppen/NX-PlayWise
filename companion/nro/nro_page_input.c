@@ -609,7 +609,11 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_POPUP);
         ptc_ui_open_home_details_page(&ui->model, 1);
     } else if ((down & (HidNpadButton_ZL | HidNpadButton_ZR)) &&
-               ptc_ui_header_language_visible(&ui->model)) {
+               ptc_ui_header_language_visible(&ui->model) &&
+               !(ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+                 ptc_ui_grant_hub_active_mode(&ui->model) == 3 &&
+                 !ui->model.parent_footer_focused &&
+                 !ui->model.header_language_focused)) {
         ptc_audio_play(PTC_SE_POPUP);
         open_language_overlay(ui);
     } else if (ui->model.parent_footer_focused) {

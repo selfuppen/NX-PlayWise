@@ -493,6 +493,21 @@ void handle_parent_action(UiState *ui)
             select_grant_hub_mode(ui, 3);
             ui->model.selected_index = 14;
             break;
+        case 23: {
+            int back_mode = ui->model.grant_last_onetime_mode;
+            if (back_mode < 0 || back_mode > 2) back_mode = 0;
+            select_grant_hub_mode(ui, back_mode);
+            ui->model.selected_index = back_mode;
+            break;
+        }
+        case 24:
+        case 25:
+        case 26:
+            if (active_mode == 2) select_grant_local_date_mode(ui, index - 24);
+            break;
+        case 27:
+            if (active_mode == 3) open_redemption_history(ui);
+            break;
         case 13:
             if (active_mode == 3) toggle_passcode_reveal(ui);
             break;

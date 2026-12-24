@@ -186,7 +186,8 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
                     : (model->error_code == PTC_ERR_PASSCODE_USED_TODAY ? PTC_UI_T_PASSCODE_ERR_USED_TODAY
                     : (model->error_code == PTC_ERR_PASSCODE_DISABLED ? PTC_UI_T_PASSCODE_ERR_DISABLED
                     : (model->error_code == PTC_ERR_PASSCODE_EXPIRED ? PTC_UI_T_PASSCODE_ERR_EXPIRED
-                    : PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED))))
+                    : (model->error_code == PTC_ERR_PASSCODE_DAY_NOT_ALLOWED ? PTC_UI_T_PASSCODE_ERR_DAY_NOT_ALLOWED
+                    : PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED)))))
                 : (model->code_is_passcode
                     ? ptc_ui_text(PTC_UI_T_PASSCODE_REDEEM_SUCCESS_MSG)
                     : (model->code_actual_add_available && model->code_actual_add_minutes < model->code_grant_minutes
@@ -506,7 +507,15 @@ const char *activity_label(const char *action)
     if (strcmp(action, "autonomy_update") == 0) return ptc_ui_text(PTC_UI_T_MODIFY_AUTONOMOUS_BUFFERING);
     if (strcmp(action, "offline_grant") == 0) return ptc_ui_text(PTC_UI_T_REDEEM_EXTRA_TIME_CODE);
     if (strcmp(action, "passcode_redeem") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_REDEEM);
+    if (strcmp(action, "passcode_create") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_CREATE);
     if (strcmp(action, "passcode_update") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_UPDATE);
+    if (strcmp(action, "passcode_enable") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_ENABLE);
+    if (strcmp(action, "passcode_disable") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_DISABLE);
+    if (strcmp(action, "passcode_delete") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_DELETE);
+    if (strcmp(action, "grant_local_issue") == 0) return ptc_ui_text(PTC_UI_T_GRANT_ACTIVITY_LOCAL_ISSUE);
+    if (strcmp(action, "grant_device_update") == 0) return ptc_ui_text(PTC_UI_T_GRANT_ACTIVITY_DEVICE_UPDATE);
+    if (strcmp(action, "grant_secret_update") == 0) return ptc_ui_text(PTC_UI_T_GRANT_ACTIVITY_SECRET_UPDATE);
+    if (strcmp(action, "grant_url_update") == 0) return ptc_ui_text(PTC_UI_T_GRANT_ACTIVITY_URL_UPDATE);
     if (strcmp(action, "daily_buffer") == 0) return ptc_ui_text(PTC_UI_T_RECEIVE_INDEPENDENT_BUFFERING);
     if (strcmp(action, "protection") == 0) return ptc_ui_text(PTC_UI_T_PROTECTION_EVENT);
     return ptc_ui_text(PTC_UI_T_ACTIVITY_RECORD);
@@ -1001,7 +1010,9 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             bool is_safety = ptc_ui_activity_matches_filter(record, 4);
             bool is_control = ptc_ui_activity_matches_filter(record, 1);
             bool is_buffer = (strcmp(record->action, "daily_buffer") == 0);
-            bool is_grant = (strcmp(record->action, "offline_grant") == 0 || strcmp(record->action, "today_add") == 0);
+            bool is_grant = (strcmp(record->action, "offline_grant") == 0 ||
+                             strcmp(record->action, "passcode_redeem") == 0 ||
+                             strcmp(record->action, "today_add") == 0);
             bool is_resumed = (strcmp(record->action, "control_resumed") == 0);
             bool is_danger_row = (is_safety && !is_resumed) || strcmp(record->action, "daily_limit_reached") == 0;
             bool is_night_row = strncmp(record->action, "bedtime_", 8) == 0 ||
@@ -1067,7 +1078,15 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             int lx = bpill.x + bpill.width + 14;
             int lmax = mx - lx - 16;
             if (lmax > 60) {
-                fit_text(fitted, sizeof(fitted), activity_label(record->action), 15, lmax);
+                char row_title[160];
+                if (record->label[0] != '\0') {
+                    snprintf(row_title, sizeof(row_title), "%s - %s",
+                             activity_label(record->action), record->label);
+                } else {
+                    snprintf(row_title, sizeof(row_title), "%s",
+                             activity_label(record->action));
+                }
+                fit_text(fitted, sizeof(fitted), row_title, 15, lmax);
                 draw_text_bold(pixels, stride, lx, item.y + 26, fitted, 15, is_danger_row ? UI_DANGER : UI_INK);
             }
             ++drawn;
@@ -1134,89 +1153,133 @@ static void draw_grant_hub_step_badge(uint32_t *pixels, uint32_t stride, UiRect 
 
 void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    static const PtcUiTextId MODE_TITLES[4] = {
+    static const PtcUiTextId MODE_TITLES[3] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE,
         PTC_UI_T_GRANT_HUB_MODE_PC,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL,
-        PTC_UI_T_GRANT_HUB_MODE_PASSCODE
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL
     };
-    static const PtcUiTextId MODE_TAGS[4] = {
+    static const PtcUiTextId MODE_TAGS[3] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE_TAG,
         PTC_UI_T_GRANT_HUB_MODE_PC_TAG,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL_TAG,
-        PTC_UI_T_GRANT_HUB_MODE_PASSCODE_TAG
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL_TAG
     };
-    static const PtcUiTextId MODE_DESCS[4] = {
+    static const PtcUiTextId MODE_DESCS[3] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE_DESC,
         PTC_UI_T_GRANT_HUB_MODE_PC_DESC,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL_DESC,
-        PTC_UI_T_GRANT_HUB_MODE_PASSCODE_DESC
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL_DESC
     };
     int active_mode = ptc_ui_grant_hub_active_mode(model);
+    bool is_recurring = (active_mode == 3);
+    bool nav_active = (!model->parent_footer_focused && !model->header_language_focused);
     int64_t now = ptc_ui_render_now();
     char fitted[192], buf[192];
+    unsigned enabled_passcodes = 0;
 
-    /* ================= Left Column: 4 Mode Cards (90px) + 2 Auxiliary Cards (76px) ================= */
-    for (int m = 0; m < 4; ++m) {
+    for (size_t i = 0; i < model->passcodes.count && i < PTC_PASSCODE_MAX_COUNT; ++i) {
+        if (model->passcodes.items[i].enabled) ++enabled_passcodes;
+    }
+
+    /* ================= Top Segmented Bar: One-Time Codes vs Recurring Codes ================= */
+    {
+        UiRect track = {54, 172, 1172, 42};
+        fill_round_rect(pixels, stride, track, 12, UI_SURFACE);
+        draw_rect_outline(pixels, stride, track, 12, 1, UI_BORDER);
+        for (int t = 0; t < 2; ++t) {
+            UiRect seg = to_uirect(ptc_ui_grant_type_tab_rect(t));
+            bool active = (t == 1) ? is_recurring : !is_recurring;
+            bool focused = nav_active && model->selected_index == (t == 1 ? 12 : 23);
+            const char *title = ptc_ui_text(t == 0 ? PTC_UI_T_GRANT_TYPE_ONETIME : PTC_UI_T_GRANT_TYPE_RECURRING);
+            const char *sub = ptc_ui_text(t == 0 ? PTC_UI_T_GRANT_TYPE_ONETIME_SUB : PTC_UI_T_GRANT_TYPE_RECURRING_SUB);
+            fill_round_rect(pixels, stride, seg, 9, active ? UI_ACCENT : UI_SURFACE);
+            if (focused) draw_rect_outline(pixels, stride, seg, 9, 2, active ? UI_INK : UI_ACCENT);
+
+            char badge_txt[24] = "";
+            int badge_w = 0;
+            if (t == 1) {
+                snprintf(badge_txt, sizeof(badge_txt), "%u/%u", enabled_passcodes, (unsigned)PTC_PASSCODE_MAX_COUNT);
+                badge_w = measure_text(badge_txt, 11) + 16;
+            }
+            int title_w = measure_text(title, 15);
+            int sub_w = measure_text(sub, 12);
+            int total_w = title_w + 12 + sub_w + (badge_w ? badge_w + 10 : 0);
+            int avail_w = seg.width - 24;
+            if (total_w <= avail_w) {
+                int sx = seg.x + (seg.width - total_w) / 2;
+                draw_text_bold(pixels, stride, sx, seg.y + 22, title, 15, active ? UI_ON_ACCENT : UI_INK);
+                sx += title_w + 12;
+                draw_text(pixels, stride, sx, seg.y + 22, sub, 12, active ? UI_ON_ACCENT : UI_MUTED);
+                if (badge_w) {
+                    sx += sub_w + 10;
+                    UiRect bp = {sx, seg.y + 7, badge_w, 20};
+                    fill_round_rect(pixels, stride, bp, 10, active ? UI_SURFACE : UI_ACCENT_SOFT);
+                    draw_text_center(pixels, stride, bp, badge_txt, 11, UI_ACCENT);
+                }
+            } else {
+                int max_tw = avail_w - (badge_w ? badge_w + 10 : 0);
+                fit_text(fitted, sizeof(fitted), title, 15, max_tw);
+                int fw = measure_text(fitted, 15);
+                int sx = seg.x + (seg.width - (fw + (badge_w ? badge_w + 10 : 0))) / 2;
+                draw_text_bold(pixels, stride, sx, seg.y + 22, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
+                if (badge_w) {
+                    UiRect bp = {sx + fw + 10, seg.y + 7, badge_w, 20};
+                    fill_round_rect(pixels, stride, bp, 10, active ? UI_SURFACE : UI_ACCENT_SOFT);
+                    draw_text_center(pixels, stride, bp, badge_txt, 11, UI_ACCENT);
+                }
+            }
+        }
+    }
+
+    if (is_recurring) {
+        draw_grant_passcode_workbench(pixels, stride, model);
+        return;
+    }
+
+    /* ================= Left Column: 3 Channel Cards (102px) + 2 Auxiliary Cards (82px) ================= */
+    for (int m = 0; m < 3; ++m) {
         UiRect card = to_uirect(ptc_ui_grant_hub_mode_rect(m));
         bool active = (m == active_mode);
-        int mode_focus_id = (m == 3) ? 12 : m;
-        bool focused = (!model->parent_footer_focused && !model->header_language_focused &&
-                        model->selected_index == mode_focus_id);
+        bool focused = nav_active && model->selected_index == m;
         draw_plan_card(pixels, stride, card, focused);
         if (active && !focused) {
             draw_rect_outline(pixels, stride, card, 14, 2, UI_ACCENT);
         }
 
-        /* Radio indicator circle */
         int rx = card.x + 20;
-        int ry = card.y + 24;
+        int ry = card.y + 26;
         draw_circle_outline(pixels, stride, rx, ry, 8, 2, active ? UI_ACCENT : UI_CONTROL);
         if (active) {
             fill_round_rect(pixels, stride, (UiRect){rx - 4, ry - 4, 8, 8}, 4, UI_ACCENT);
         }
 
-        /* Compact right illustration (skipped for mode 3, drawn as key glyph) */
-        int text_w = card.width - 52;
-        if (m < 3) {
-            UiRect illus = {card.x + card.width - 80, card.y + 20, 66, 50};
-            draw_grant_mode_illustration(pixels, stride, illus, m, active);
-            text_w = illus.x - (card.x + 36) - 8;
-        } else {
-            UiRect key_box = {card.x + card.width - 68, card.y + 22, 46, 46};
-            fill_round_rect(pixels, stride, key_box, 12, active ? UI_ACCENT_SOFT : UI_PAGE);
-            draw_rect_outline(pixels, stride, key_box, 12, 1, active ? UI_ACCENT : UI_BORDER);
-            draw_card_action_icon(pixels, stride, key_box.x + key_box.width / 2,
-                                  key_box.y + key_box.height / 2,
-                                  UI_ACTION_ICON_KEY, active ? UI_ACCENT : UI_MUTED);
-            text_w = key_box.x - (card.x + 36) - 8;
-        }
+        UiRect illus = {card.x + card.width - 80, card.y + 26, 66, 50};
+        draw_grant_mode_illustration(pixels, stride, illus, m, active);
+        int text_w = illus.x - (card.x + 36) - 8;
 
         fit_text(fitted, sizeof(fitted), ptc_ui_text(MODE_TITLES[m]), 16, text_w);
-        draw_text_bold(pixels, stride, card.x + 36, card.y + 28, fitted, 16, active ? UI_ACCENT : UI_INK);
+        draw_text_bold(pixels, stride, card.x + 36, card.y + 30, fitted, 16, active ? UI_ACCENT : UI_INK);
 
         const char *tag = ptc_ui_text(MODE_TAGS[m]);
         int tw = measure_text(tag, 10) + 14;
         if (tw > text_w) tw = text_w;
-        UiRect tag_pill = {card.x + 36, card.y + 34, tw, 18};
+        UiRect tag_pill = {card.x + 36, card.y + 38, tw, 18};
         fill_round_rect(pixels, stride, tag_pill, 9, active ? UI_ACCENT : UI_RAISED);
         fit_text(fitted, sizeof(fitted), tag, 10, tag_pill.width - 8);
         draw_text_center(pixels, stride, tag_pill, fitted, 10, active ? UI_ON_ACCENT : UI_MUTED);
 
         fit_text(fitted, sizeof(fitted), ptc_ui_text(MODE_DESCS[m]), 11, text_w);
-        draw_text(pixels, stride, card.x + 36, card.y + 72, fitted, 11, UI_MUTED);
+        draw_text(pixels, stride, card.x + 36, card.y + 80, fitted, 11, UI_MUTED);
     }
 
     for (int a = 0; a < 2; ++a) {
         UiRect aux = to_uirect(ptc_ui_grant_aux_rect(a));
-        bool focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 3 + a);
+        bool focused = nav_active && model->selected_index == 3 + a;
         draw_plan_card(pixels, stride, aux, focused);
         if (a == 0) {
             bool fresh_hist = model->redemption_history_available && ptc_ui_status_is_fresh(model, now);
-            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 24,
+            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 26,
                                   UI_ACTION_ICON_HISTORY, focused ? UI_ACCENT : UI_MUTED);
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_USAGE_HISTORY), 14, aux.width - 48);
-            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 29, fitted, 14, focused ? UI_ACCENT : UI_INK);
+            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 31, fitted, 14, focused ? UI_ACCENT : UI_INK);
             if (fresh_hist) {
                 unsigned count = 0, added = 0;
                 for (int row = 0; row < model->redemption_history_count; ++row) {
@@ -1227,31 +1290,31 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                 }
                 snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_GRANT_AUX_TODAY_FMT), count, added);
                 fit_text(fitted, sizeof(fitted), buf, 12, aux.width - 24);
-                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, count > 0 ? UI_ACCENT : UI_MUTED);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 60, fitted, 12, count > 0 ? UI_ACCENT : UI_MUTED);
             } else {
                 fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAST_100), 12, aux.width - 24);
-                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, UI_MUTED);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 60, fitted, 12, UI_MUTED);
             }
         } else {
             bool demo = model->demo_secret_enabled;
-            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 24,
+            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 26,
                                   UI_ACTION_ICON_SLIDERS, demo ? UI_DANGER : (focused ? UI_ACCENT : UI_MUTED));
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_SETTINGS), 14, aux.width - 48);
-            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 29, fitted, 14, focused ? UI_ACCENT : UI_INK);
+            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 31, fitted, 14, focused ? UI_ACCENT : UI_INK);
             if (demo) {
-                UiRect pill = {aux.x + 12, aux.y + 42, aux.width - 24, 22};
+                UiRect pill = {aux.x + 12, aux.y + 46, aux.width - 24, 22};
                 fill_round_rect(pixels, stride, pill, 6, UI_DANGER_SOFT);
                 draw_rect_outline(pixels, stride, pill, 6, 1, UI_DANGER_BORDER);
                 fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_DEMO_BADGE), 11, pill.width - 10);
                 draw_text_center(pixels, stride, pill, fitted, 11, UI_DANGER);
             } else {
                 fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DEVICE_AND_KEY_CONFIGURED), 12, aux.width - 24);
-                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, UI_SUCCESS);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 60, fitted, 12, UI_SUCCESS);
             }
         }
     }
 
-    /* ================= Right Column: Focused Active Mode Workbench ================= */
+    /* ================= Right Column: Focused Active Channel Workbench ================= */
     UiRect right = to_uirect(ptc_ui_qr_panel_rect(1));
     draw_plan_card(pixels, stride, right, false);
 
@@ -1261,41 +1324,39 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         UiRect address = to_uirect(ptc_ui_qr_address_rect());
         UiRect warning = to_uirect(ptc_ui_qr_warning_rect());
         bool qr_visible = ptc_ui_pairing_qr_visible(model);
-        bool btn_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5);
+        bool btn_focused = nav_active && model->selected_index == 5;
 
         const char *badge_txt = model->demo_secret_enabled
             ? ptc_ui_text(PTC_UI_T_GRANT_HUB_DEMO_BADGE)
             : ptc_ui_text(PTC_UI_T_GRANT_HUB_MODE_PHONE_TAG);
         int bw = measure_text(badge_txt, 12) + 22;
         if (bw > 200) bw = 200;
-        UiRect bpill = {right.x + right.width - 24 - bw, right.y + 18, bw, 26};
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_QR_TITLE_ONLINE), 21,
+        UiRect bpill = {right.x + right.width - 24 - bw, right.y + 16, bw, 24};
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_QR_TITLE_ONLINE), 20,
                  bpill.x - (right.x + 24) - 12);
-        draw_text_bold(pixels, stride, right.x + 24, right.y + 38, fitted, 21, UI_INK);
-        fill_round_rect(pixels, stride, bpill, 13, model->demo_secret_enabled ? UI_DANGER_SOFT : UI_ACCENT_SOFT);
-        draw_rect_outline(pixels, stride, bpill, 13, 1, model->demo_secret_enabled ? UI_DANGER_BORDER : UI_ACCENT);
+        draw_text_bold(pixels, stride, right.x + 24, right.y + 36, fitted, 20, UI_INK);
+        fill_round_rect(pixels, stride, bpill, 12, model->demo_secret_enabled ? UI_DANGER_SOFT : UI_ACCENT_SOFT);
+        draw_rect_outline(pixels, stride, bpill, 12, 1, model->demo_secret_enabled ? UI_DANGER_BORDER : UI_ACCENT);
         fit_text(fitted, sizeof(fitted), badge_txt, 12, bpill.width - 12);
         draw_text_center(pixels, stride, bpill, fitted, 12, model->demo_secret_enabled ? UI_DANGER : UI_ACCENT);
 
         if (qr_visible) {
             draw_qr_matrix(pixels, stride, canvas, model->qr_code);
         } else {
-            /* Anti-shoulder-surfing mask until parent presses A / touches reveal. */
             draw_control_surface(pixels, stride, canvas, 12, UI_RAISED, UI_CONTROL, false, false);
             {
                 int cx = canvas.x + canvas.width / 2;
-                int cy = canvas.y + 78;
-                fill_round_rect(pixels, stride, (UiRect){cx - 32, cy - 32, 64, 64}, 32, UI_ACCENT_SOFT);
-                draw_circle_outline(pixels, stride, cx, cy - 8, 11, 3, UI_ACCENT);
-                fill_round_rect(pixels, stride, (UiRect){cx - 15, cy - 4, 30, 22}, 5, UI_ACCENT);
-                fill_round_rect(pixels, stride, (UiRect){cx - 2, cy + 4, 4, 8}, 2, UI_ON_ACCENT);
+                int cy = canvas.y + 72;
+                fill_round_rect(pixels, stride, (UiRect){cx - 30, cy - 30, 60, 60}, 30, UI_ACCENT_SOFT);
+                draw_circle_outline(pixels, stride, cx, cy - 8, 10, 3, UI_ACCENT);
+                fill_round_rect(pixels, stride, (UiRect){cx - 14, cy - 4, 28, 20}, 5, UI_ACCENT);
+                fill_round_rect(pixels, stride, (UiRect){cx - 2, cy + 4, 4, 7}, 2, UI_ON_ACCENT);
             }
-            draw_wrapped_text_centered(pixels, stride, canvas.x + canvas.width / 2, canvas.y + 146,
-                                       ptc_ui_text(PTC_UI_T_GRANT_HUB_QR_LOCKED_HINT), 14,
-                                       canvas.width - 36, 20, 3, UI_MUTED);
+            draw_wrapped_text_centered(pixels, stride, canvas.x + canvas.width / 2, canvas.y + 136,
+                                       ptc_ui_text(PTC_UI_T_GRANT_HUB_QR_LOCKED_HINT), 13,
+                                       canvas.width - 32, 19, 3, UI_MUTED);
         }
 
-        /* Right-side numbered steps beside QR */
         {
             static const PtcUiTextId P_STEPS[3] = {
                 PTC_UI_T_GRANT_HUB_PHONE_STEP_1,
@@ -1303,47 +1364,42 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                 PTC_UI_T_GRANT_HUB_PHONE_STEP_3
             };
             int sx = address.x;
-            int sy = canvas.y + 14;
+            int sy = canvas.y + 12;
             for (int s = 0; s < 3; ++s) {
                 sy = draw_wrapped_text(pixels, stride, sx, sy, ptc_ui_text(P_STEPS[s]),
-                                       14, address.width, 19, 2, UI_INK);
-                sy += 6;
+                                       13, address.width, 17, 2, UI_INK);
+                sy += 4;
             }
         }
 
         fill_round_rect(pixels, stride, address, 10, UI_PAGE);
         draw_rect_outline(pixels, stride, address, 10, 1, UI_BORDER);
         int url_width = address.width - 24;
-        int url_size = 13;
-        int url_y = address.y + 40;
+        int url_size = 12;
+        int url_y = address.y + 38;
         int url_lines = 2;
-        int url_spacing = 16;
+        int url_spacing = 15;
         if (count_wrapped_lines(model->pairing_base_url, url_size, url_width, 3) > 2) {
-            url_y = address.y + 34;
-            url_spacing = 14;
-            url_lines = 3;
+            url_y = address.y + 30;
+            url_spacing = 10;
+            url_lines = 5;
             while (url_size > 8 &&
                    count_wrapped_lines(model->pairing_base_url, url_size, url_width, url_lines + 1) > url_lines)
                 --url_size;
-            if (count_wrapped_lines(model->pairing_base_url, url_size, url_width, url_lines + 1) > url_lines) {
-                url_y = address.y + 24;
-                url_lines = 5;
-                url_spacing = 10;
-            }
         }
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_PAIRING_PAGE_ADDRESS), 12, url_width);
-        draw_text(pixels, stride, address.x + 12, address.y + (url_lines > 3 ? 13 : 20), fitted, 12, UI_MUTED);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_PAIRING_PAGE_ADDRESS), 11, url_width);
+        draw_text(pixels, stride, address.x + 12, address.y + 17, fitted, 11, UI_MUTED);
         draw_wrapped_text(pixels, stride, address.x + 12, url_y, model->pairing_base_url,
                           url_size, url_width, url_spacing, url_lines, UI_ACCENT);
 
         fill_round_rect(pixels, stride, warning, 10, UI_DANGER_SOFT);
         draw_rect_outline(pixels, stride, warning, 10, 1, UI_DANGER_BORDER);
-        draw_wrapped_text(pixels, stride, warning.x + 12, warning.y + 22,
+        draw_wrapped_text(pixels, stride, warning.x + 12, warning.y + 21,
                           ptc_ui_text(PTC_UI_T_THE_QR_CODE_CONTAINS_A_TIME_CODE), 12,
-                          warning.width - 24, 16, 2, UI_DANGER);
+                          warning.width - 24, 15, 2, UI_DANGER);
 
-        draw_line(pixels, stride, right.x + 24, right.y + 384, right.x + right.width - 24, right.y + 384, 1, UI_BORDER);
-        draw_wrapped_text(pixels, stride, right.x + 24, right.y + 412,
+        draw_line(pixels, stride, right.x + 24, right.y + 334, right.x + right.width - 24, right.y + 334, 1, UI_BORDER);
+        draw_wrapped_text(pixels, stride, right.x + 24, right.y + 368,
                           ptc_ui_text(PTC_UI_T_GRANT_QR_FILE_HINT), 12,
                           ui_leading_width(right.width - 48, ptc_ui_qr_reveal_rect().w, 16), 16, 2, UI_MUTED);
         draw_candidate_button(pixels, stride, ptc_ui_qr_reveal_rect(),
@@ -1355,62 +1411,56 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
     } else if (active_mode == 1) {
         /* Mode 1: PC / Phone Offline Single-File Flow + Scannable Offline HTML Download QR */
         const char *tag = ptc_ui_text(PTC_UI_T_GRANT_HUB_MODE_PC_TAG);
-        bool btn_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5);
+        bool btn_focused = nav_active && model->selected_index == 5;
         int bw = measure_text(tag, 12) + 22;
         if (bw > 180) bw = 180;
-        UiRect bpill = {right.x + right.width - 24 - bw, right.y + 18, bw, 26};
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_QR_TITLE_OFFLINE), 21,
+        UiRect bpill = {right.x + right.width - 24 - bw, right.y + 16, bw, 24};
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_QR_TITLE_OFFLINE), 20,
                  bpill.x - (right.x + 24) - 12);
-        draw_text_bold(pixels, stride, right.x + 24, right.y + 38, fitted, 21, UI_INK);
-        fill_round_rect(pixels, stride, bpill, 13, UI_SUCCESS_SOFT);
-        draw_rect_outline(pixels, stride, bpill, 13, 1, UI_SUCCESS_BORDER);
+        draw_text_bold(pixels, stride, right.x + 24, right.y + 36, fitted, 20, UI_INK);
+        fill_round_rect(pixels, stride, bpill, 12, UI_SUCCESS_SOFT);
+        draw_rect_outline(pixels, stride, bpill, 12, 1, UI_SUCCESS_BORDER);
         fit_text(fitted, sizeof(fitted), tag, 12, bpill.width - 12);
         draw_text_center(pixels, stride, bpill, fitted, 12, UI_SUCCESS);
 
-        /* Left Steps Column (W=434) beside Right Offline HTML QR Card (W=250) */
         const int step_w = 434;
-        /* Step 1 Card with embedded SD path chip */
-        UiRect s1 = {right.x + 24, right.y + 60, step_w, 84};
+        UiRect s1 = {right.x + 24, right.y + 56, step_w, 76};
         fill_round_rect(pixels, stride, s1, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s1, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s1.x + 12, s1.y + 12, 24, 24}, 1);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP1_TITLE), 15, s1.width - 54);
-        draw_text_bold(pixels, stride, s1.x + 44, s1.y + 29, fitted, 15, UI_INK);
-        UiRect path_chip = {s1.x + 44, s1.y + 42, s1.width - 56, 30};
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s1.x + 12, s1.y + 10, 22, 22}, 1);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP1_TITLE), 14, s1.width - 50);
+        draw_text_bold(pixels, stride, s1.x + 42, s1.y + 26, fitted, 14, UI_INK);
+        UiRect path_chip = {s1.x + 42, s1.y + 38, s1.width - 54, 28};
         fill_round_rect(pixels, stride, path_chip, 8, UI_PAGE);
         draw_rect_outline(pixels, stride, path_chip, 8, 1, UI_BORDER);
-        fit_text(fitted, sizeof(fitted), PLAYWISE_SD_ROOT "/parent-import.json", 12, path_chip.width - 16);
-        draw_text(pixels, stride, path_chip.x + 8, path_chip.y + 20, fitted, 12, UI_ACCENT);
+        fit_text(fitted, sizeof(fitted), PLAYWISE_SD_ROOT "/parent-import.json", 12, path_chip.width - 14);
+        draw_text(pixels, stride, path_chip.x + 8, path_chip.y + 18, fitted, 12, UI_ACCENT);
 
-        /* Step 2 Card */
-        UiRect s2 = {right.x + 24, right.y + 152, step_w, 72};
+        UiRect s2 = {right.x + 24, right.y + 140, step_w, 64};
         fill_round_rect(pixels, stride, s2, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s2, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s2.x + 12, s2.y + 12, 24, 24}, 2);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP2_TITLE), 15, s2.width - 54);
-        draw_text_bold(pixels, stride, s2.x + 44, s2.y + 29, fitted, 15, UI_INK);
-        draw_wrapped_text(pixels, stride, s2.x + 44, s2.y + 49,
-                          ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_EXPORT_BOTH), 12, s2.width - 56, 16, 2, UI_MUTED);
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s2.x + 12, s2.y + 10, 22, 22}, 2);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP2_TITLE), 14, s2.width - 50);
+        draw_text_bold(pixels, stride, s2.x + 42, s2.y + 26, fitted, 14, UI_INK);
+        draw_wrapped_text(pixels, stride, s2.x + 42, s2.y + 44,
+                          ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_EXPORT_BOTH), 11, s2.width - 54, 15, 2, UI_MUTED);
 
-        /* Step 3 Card */
-        UiRect s3 = {right.x + 24, right.y + 232, step_w, 72};
+        UiRect s3 = {right.x + 24, right.y + 212, step_w, 64};
         fill_round_rect(pixels, stride, s3, 12, UI_RAISED);
         draw_rect_outline(pixels, stride, s3, 12, 1, UI_BORDER);
-        draw_grant_hub_step_badge(pixels, stride, (UiRect){s3.x + 12, s3.y + 12, 24, 24}, 3);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_TITLE), 15, s3.width - 54);
-        draw_text_bold(pixels, stride, s3.x + 44, s3.y + 29, fitted, 15, UI_INK);
-        draw_wrapped_text(pixels, stride, s3.x + 44, s3.y + 49,
-                          ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_DESC), 12, s3.width - 56, 16, 2, UI_SUCCESS);
+        draw_grant_hub_step_badge(pixels, stride, (UiRect){s3.x + 12, s3.y + 10, 22, 22}, 3);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_TITLE), 14, s3.width - 50);
+        draw_text_bold(pixels, stride, s3.x + 42, s3.y + 26, fitted, 14, UI_INK);
+        draw_wrapped_text(pixels, stride, s3.x + 42, s3.y + 44,
+                          ptc_ui_text(PTC_UI_T_GRANT_HUB_OFFLINE_STEP3_DESC), 11, s3.width - 54, 15, 2, UI_SUCCESS);
 
-        /* Security Warning Strip */
-        UiRect warn = {right.x + 24, right.y + 312, step_w, 62};
+        UiRect warn = {right.x + 24, right.y + 284, step_w, 56};
         fill_round_rect(pixels, stride, warn, 10, UI_DANGER_SOFT);
         draw_rect_outline(pixels, stride, warn, 10, 1, UI_DANGER_BORDER);
         draw_wrapped_text(pixels, stride, warn.x + 12, warn.y + 22,
                           ptc_ui_text(PTC_UI_T_THE_CONFIGURATION_FILE_CONTAINS_A_TIME_CODED), 12,
-                          warn.width - 24, 17, 2, UI_DANGER);
+                          warn.width - 24, 16, 2, UI_DANGER);
 
-        /* Right Subcard: Public Offline HTML Download QR (no secrets, no privacy mask needed) */
         {
             UiRect qr_card = to_uirect(ptc_ui_grant_offline_qr_card_rect());
             UiRect qr_canvas = to_uirect(ptc_ui_grant_offline_qr_rect());
@@ -1423,10 +1473,10 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 
             fill_round_rect(pixels, stride, qr_card, 12, UI_RAISED);
             draw_rect_outline(pixels, stride, qr_card, 12, 1, UI_BORDER);
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_TITLE), 14, qr_card.width - 24);
-            draw_text_bold(pixels, stride, qr_card.x + 14, qr_card.y + 24, fitted, 14, UI_INK);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_TITLE), 13, qr_card.width - 24);
+            draw_text_bold(pixels, stride, qr_card.x + 14, qr_card.y + 22, fitted, 13, UI_INK);
 
-            UiRect src_track = {qr_card.x + 14, qr_card.y + 36, 222, 28};
+            UiRect src_track = {qr_card.x + 14, qr_card.y + 34, 222, 26};
             fill_round_rect(pixels, stride, src_track, 8, UI_PAGE);
             draw_rect_outline(pixels, stride, src_track, 8, 1, UI_BORDER);
             for (int s = 0; s < 2; ++s) {
@@ -1436,34 +1486,44 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                     fill_round_rect(pixels, stride, (UiRect){btn.x + 2, btn.y + 2, btn.width - 4, btn.height - 4},
                                     6, UI_ACCENT);
                 }
-                draw_text_center(pixels, stride, btn, SRC_LABELS[s], 12, active ? UI_ON_ACCENT : UI_MUTED);
+                draw_text_center(pixels, stride, btn, SRC_LABELS[s], 11, active ? UI_ON_ACCENT : UI_MUTED);
             }
 
             draw_url_qr_code(pixels, stride, qr_canvas, dl_url);
 
-            draw_wrapped_text_centered(pixels, stride, qr_card.x + qr_card.width / 2, qr_card.y + 256,
-                                       ptc_ui_text(download_hint), 12,
-                                       qr_card.width - 20, 16, 2, UI_INK);
+            draw_wrapped_text_centered(pixels, stride, qr_card.x + qr_card.width / 2, qr_card.y + 234,
+                                       ptc_ui_text(download_hint), 11,
+                                       qr_card.width - 20, 15, 2, UI_INK);
             fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_OFFLINE_QR_SWITCH), 11, qr_card.width - 16);
-            draw_text_center(pixels, stride, (UiRect){qr_card.x + 8, qr_card.y + qr_card.height - 22, qr_card.width - 16, 18},
+            draw_text_center(pixels, stride, (UiRect){qr_card.x + 8, qr_card.y + qr_card.height - 20, qr_card.width - 16, 16},
                              fitted, 11, UI_ACCENT);
         }
 
-        draw_line(pixels, stride, right.x + 24, right.y + 384, right.x + right.width - 24, right.y + 384, 1, UI_BORDER);
-        draw_wrapped_text(pixels, stride, right.x + 24, right.y + 412,
+        draw_line(pixels, stride, right.x + 24, right.y + 348, right.x + right.width - 24, right.y + 348, 1, UI_BORDER);
+        draw_wrapped_text(pixels, stride, right.x + 24, right.y + 374,
                           ptc_ui_text(PTC_UI_T_PLEASE_SAVE_THE_FILE_ON_YOUR_MOBILE), 12, 430, 16, 2, UI_MUTED);
         draw_candidate_button(pixels, stride, ptc_ui_qr_export_rect(),
                               ptc_ui_text(PTC_UI_T_A_EXPORT_CONFIGURATION_FILE),
                               UI_ACCENT, UI_ON_ACCENT, btn_focused, false);
-    } else if (active_mode == 3) {
-        draw_grant_passcode_workbench(pixels, stride, model);
     } else {
-        /* Mode 2: On-Console 8-Digit Grant Code Generation */
-        char remaining[48], estimate[48], code[16], freshness[80], played[48];
+        /* Mode 2: On-Console 8-Digit One-Time Grant Code Generation (with target date picker) */
+        char remaining[48], estimate[48], code[16], freshness[80], played[48], target_date_str[16];
         bool capped = false;
         bool reliable = ptc_ui_status_is_fresh(model, now) && !model->grant_status_refresh_failed;
-        int expected = reliable ? ptc_ui_grant_estimate_remaining(model, model->grant_minutes, &capped) : -1;
+        uint16_t today = model->day_index > 0 ? model->day_index : 1u;
+        uint16_t target_day = today;
+        bool is_future = false;
+        int expected;
         uint16_t year; uint8_t month, day;
+
+        if (model->grant_date_mode == 1) {
+            target_day = today < UINT16_MAX ? (uint16_t)(today + 1u) : today;
+        } else if (model->grant_date_mode == 2 && model->grant_target_day_index >= today) {
+            target_day = model->grant_target_day_index;
+        }
+        is_future = (target_day > today);
+        if (!ptc_format_date(target_day, target_date_str)) snprintf(target_date_str, sizeof(target_date_str), "--");
+        expected = (!is_future && reliable) ? ptc_ui_grant_estimate_remaining(model, model->grant_minutes, &capped) : -1;
 
         if (reliable && model->unrestricted_today == 1) snprintf(remaining, sizeof(remaining), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
         else format_duration(reliable && model->remaining_available ? model->remaining_minutes : -1, remaining, sizeof(remaining));
@@ -1472,68 +1532,84 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         format_status_age(model, freshness, sizeof(freshness));
         if (model->grant_status_refresh_failed) snprintf(freshness, sizeof(freshness), "%s", ptc_ui_text(PTC_UI_T_REFRESH_FAILED_REFRESH_AND_TRY_AGAIN_AFTER));
 
-        /* Top header + live today balance pill */
         snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_S_LEFT_TODAY_S), remaining, freshness);
-        int bw = measure_text(buf, 12) + 22;
-        if (bw > 340) bw = 340;
-        UiRect status_pill = {right.x + right.width - 24 - bw, right.y + 18, bw, 26};
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NATIVELY_GENERATES_8_BIT_PLUS_TIME_CODE), 20,
-                 status_pill.x - (right.x + 24) - 12);
-        draw_text_bold(pixels, stride, right.x + 24, right.y + 38, fitted, 20, UI_INK);
-        fill_round_rect(pixels, stride, status_pill, 13,
+        int bw = measure_text(buf, 11) + 20;
+        if (bw > 330) bw = 330;
+        UiRect status_pill = {right.x + right.width - 24 - bw, right.y + 14, bw, 24};
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_NATIVELY_GENERATES_8_BIT_PLUS_TIME_CODE), 19,
+                 status_pill.x - (right.x + 24) - 10);
+        draw_text_bold(pixels, stride, right.x + 24, right.y + 33, fitted, 19, UI_INK);
+        fill_round_rect(pixels, stride, status_pill, 12,
                         model->grant_status_refresh_failed ? UI_DANGER_SOFT : (reliable ? UI_ACCENT_SOFT : UI_WARNING_SOFT));
-        fit_text(fitted, sizeof(fitted), buf, 12, status_pill.width - 12);
-        draw_text_center(pixels, stride, status_pill, fitted, 12,
+        fit_text(fitted, sizeof(fitted), buf, 11, status_pill.width - 12);
+        draw_text_center(pixels, stride, status_pill, fitted, 11,
                          model->grant_status_refresh_failed ? UI_DANGER : (reliable ? UI_ACCENT : UI_WARNING_TEXT));
 
-        /* Upper Config Panel: 5 Quick Presets + Custom Duration + Live Estimate */
-        UiRect cfg_box = {right.x + 24, right.y + 60, right.width - 48, 150};
+        /* Upper Config Panel: Target Date + 5 Presets + Custom Duration + Live Estimate */
+        UiRect cfg_box = {right.x + 24, right.y + 50, right.width - 48, 150};
         fill_round_rect(pixels, stride, cfg_box, 14, UI_RAISED);
         draw_rect_outline(pixels, stride, cfg_box, 14, 1, UI_BORDER);
 
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_THE_NEXT_GRANT_DURATION), 14, 382);
-        draw_text_bold(pixels, stride, cfg_box.x + 14, cfg_box.y + 24, fitted, 14, UI_INK);
+        for (int dm = 0; dm < 3; ++dm) {
+            UiRect drect = to_uirect(ptc_ui_grant_local_date_rect(dm));
+            bool d_active = (model->grant_date_mode == dm);
+            bool d_focus = nav_active && model->selected_index == 24 + dm;
+            const char *d_lbl = dm == 0 ? ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_TODAY)
+                : (dm == 1 ? ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_TOMORROW)
+                    : (d_active ? target_date_str : ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_CUSTOM)));
+            draw_control_surface(pixels, stride, drect, 9, d_active ? UI_ACCENT : UI_SURFACE,
+                                 d_active ? UI_ACCENT : UI_CONTROL, d_focus, false);
+            fit_text(fitted, sizeof(fitted), d_lbl, 12, drect.width - 10);
+            draw_text_center(pixels, stride, drect, fitted, 12, d_active ? UI_ON_ACCENT : UI_INK);
+        }
 
         for (int p = 0; p < 5; ++p) {
             uint16_t preset = ptc_ui_grant_preset_minutes(p);
             UiRect chip = to_uirect(ptc_ui_grant_preset_rect(p));
             bool active = (model->grant_minutes == preset);
-            bool chip_focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == 7 + p);
+            bool chip_focused = nav_active && model->selected_index == 7 + p;
             bool disabled = (model->grant_max_minutes > 0 && preset > model->grant_max_minutes);
             snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN), (unsigned)preset);
             draw_control_surface(pixels, stride, chip, 9, active ? UI_ACCENT : UI_SURFACE,
                                  active ? UI_ACCENT : UI_CONTROL, chip_focused && !disabled, disabled);
-            fit_text(fitted, sizeof(fitted), buf, 13, chip.width - 8);
-            draw_text_center(pixels, stride, chip, fitted, 13,
+            fit_text(fitted, sizeof(fitted), buf, 12, chip.width - 8);
+            draw_text_center(pixels, stride, chip, fitted, 12,
                              disabled ? UI_DISABLED : (active ? UI_ON_ACCENT : UI_INK));
         }
 
         snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_U_MIN_A_ENTER), (unsigned)model->grant_minutes);
         draw_candidate_button(pixels, stride, ptc_ui_grant_adjust_rect(0), buf,
                               UI_ACCENT_SOFT, UI_ACCENT,
-                              !model->parent_footer_focused && !model->header_language_focused && model->selected_index == 5, false);
+                              nav_active && model->selected_index == 5, false);
 
-        /* Right-side preview inside cfg_box */
-        UiRect est_box = {right.x + 422, cfg_box.y + 14, right.x + right.width - 38 - (right.x + 422), cfg_box.height - 28};
+        UiRect est_box = {914, cfg_box.y + 12, right.x + right.width - 38 - 914, cfg_box.height - 24};
         fill_round_rect(pixels, stride, est_box, 10, UI_SURFACE);
         draw_rect_outline(pixels, stride, est_box, 10, 1, UI_BORDER);
-        snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_ESTIMATED_USED_S), played);
-        fit_text(fitted, sizeof(fitted), buf, 13, est_box.width - 20);
-        draw_text(pixels, stride, est_box.x + 12, est_box.y + 26, fitted, 13, UI_MUTED);
-        snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_EST_AFTER_REDEMPTION_S_S), estimate,
-                 capped ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
-        draw_wrapped_text(pixels, stride, est_box.x + 12, est_box.y + 52, buf,
-                          15, est_box.width - 24, 20, 2, reliable ? UI_ACCENT : UI_WARNING_TEXT);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_ADJUSTING_THIS_WILL_NOT_CHANGE_THE_DURATION), 11, est_box.width - 20);
-        draw_text(pixels, stride, est_box.x + 12, est_box.y + est_box.height - 12, fitted, 11, UI_MUTED);
+        if (is_future) {
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_LABEL), 12, est_box.width - 20);
+            draw_text(pixels, stride, est_box.x + 12, est_box.y + 24, fitted, 12, UI_MUTED);
+            draw_text_bold(pixels, stride, est_box.x + 12, est_box.y + 52, target_date_str, 20, UI_ACCENT);
+            draw_wrapped_text(pixels, stride, est_box.x + 12, est_box.y + 78,
+                              ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_FUTURE_NOTE),
+                              12, est_box.width - 24, 16, 2, UI_WARNING_TEXT);
+        } else {
+            snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_ESTIMATED_USED_S), played);
+            fit_text(fitted, sizeof(fitted), buf, 12, est_box.width - 20);
+            draw_text(pixels, stride, est_box.x + 12, est_box.y + 24, fitted, 12, UI_MUTED);
+            snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_EST_AFTER_REDEMPTION_S_S), estimate,
+                     capped ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
+            draw_wrapped_text(pixels, stride, est_box.x + 12, est_box.y + 48, buf,
+                              14, est_box.width - 24, 19, 2, reliable ? UI_ACCENT : UI_WARNING_TEXT);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_ADJUSTING_THIS_WILL_NOT_CHANGE_THE_DURATION), 11, est_box.width - 20);
+            draw_text(pixels, stride, est_box.x + 12, est_box.y + est_box.height - 12, fitted, 11, UI_MUTED);
+        }
 
-        /* Lower Voucher Ticket Card (High-Contrast Independent Issued Code) */
-        UiRect ticket = {right.x + 24, right.y + 220, right.width - 48, 158};
+        /* Lower Voucher Ticket Card */
+        UiRect ticket = {right.x + 24, right.y + 210, right.width - 48, 130};
         fill_round_rect(pixels, stride, ticket, 14, model->grant_has_code ? UI_ACCENT_SOFT : UI_PAGE);
         draw_rect_outline(pixels, stride, ticket, 14, model->grant_has_code ? 2 : 1,
                           model->grant_has_code ? UI_ACCENT : UI_BORDER);
         if (model->grant_has_code) {
-            /* Ticket notch cutouts on left & right edges */
             fill_round_rect(pixels, stride, (UiRect){ticket.x - 8, ticket.y + ticket.height / 2 - 8, 16, 16}, 8, UI_SURFACE);
             fill_round_rect(pixels, stride, (UiRect){ticket.x + ticket.width - 8, ticket.y + ticket.height / 2 - 8, 16, 16}, 8, UI_SURFACE);
 
@@ -1541,57 +1617,55 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             if (ptc_date_from_day_index(model->grant_day_index, &year, &month, &day))
                 snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_VALID_ON_U_02U_02U_ONE_USE), (unsigned)year, (unsigned)month, (unsigned)day);
             else snprintf(buf, sizeof(buf), "%s", ptc_ui_text(PTC_UI_T_THE_ISSUANCE_DATE_NEEDS_TO_BE_CONFIRMED));
-            int dw = measure_text(buf, 12) + 18;
+            int dw = measure_text(buf, 11) + 18;
             if (dw > 300) dw = 300;
-            UiRect date_pill = {ticket.x + ticket.width - 18 - dw, ticket.y + 12, dw, 24};
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_TICKET_ISSUED), 14,
+            UiRect date_pill = {ticket.x + ticket.width - 18 - dw, ticket.y + 10, dw, 22};
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_TICKET_ISSUED), 13,
                      date_pill.x - (ticket.x + 20) - 10);
-            draw_text_bold(pixels, stride, ticket.x + 20, ticket.y + 30, fitted, 14, UI_ACCENT);
-            fill_round_rect(pixels, stride, date_pill, 12, UI_SURFACE);
-            fit_text(fitted, sizeof(fitted), buf, 12, date_pill.width - 10);
-            draw_text_center(pixels, stride, date_pill, fitted, 12, UI_MUTED);
+            draw_text_bold(pixels, stride, ticket.x + 20, ticket.y + 26, fitted, 13, UI_ACCENT);
+            fill_round_rect(pixels, stride, date_pill, 11, UI_SURFACE);
+            fit_text(fitted, sizeof(fitted), buf, 11, date_pill.width - 10);
+            draw_text_center(pixels, stride, date_pill, fitted, 11, UI_MUTED);
 
-            /* Large 42px formatted code */
-            draw_text_bold(pixels, stride, ticket.x + 22, ticket.y + 88, code, 42, UI_INK);
+            draw_text_bold(pixels, stride, ticket.x + 22, ticket.y + 82, code, 40, UI_INK);
 
             snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_CODE_DURATION_U_MIN), (unsigned)model->grant_issued_minutes);
-            draw_text_bold(pixels, stride, ticket.x + 340, ticket.y + 72, buf, 22, UI_ACCENT);
+            draw_text_bold(pixels, stride, ticket.x + 340, ticket.y + 66, buf, 20, UI_ACCENT);
             format_duration(model->grant_estimate_available ? model->grant_estimate_minutes : -1, estimate, sizeof(estimate));
             snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_EST_REMAINING_WHEN_GENERATED_S_S), estimate,
                      model->grant_estimate_capped ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
-            fit_text(fitted, sizeof(fitted), buf, 13, ticket.width - 356);
-            draw_text(pixels, stride, ticket.x + 340, ticket.y + 98, fitted, 13, UI_MUTED);
+            fit_text(fitted, sizeof(fitted), buf, 12, ticket.width - 356);
+            draw_text(pixels, stride, ticket.x + 340, ticket.y + 90, fitted, 12, UI_MUTED);
 
             if (model->grant_minutes != model->grant_issued_minutes) {
-                UiRect diff_bar = {ticket.x + 20, ticket.y + 116, ticket.width - 40, 30};
+                UiRect diff_bar = {ticket.x + 20, ticket.y + 96, ticket.width - 40, 26};
                 snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_GRANT_HUB_DRAFT_DIFF_FMT), (unsigned)model->grant_minutes);
-                fill_round_rect(pixels, stride, diff_bar, 8, UI_WARNING_SOFT);
-                draw_rect_outline(pixels, stride, diff_bar, 8, 1, UI_WARNING_BORDER);
-                fit_text(fitted, sizeof(fitted), buf, 12, diff_bar.width - 16);
-                draw_text_center(pixels, stride, diff_bar, fitted, 12, UI_WARNING_TEXT);
+                fill_round_rect(pixels, stride, diff_bar, 7, UI_WARNING_SOFT);
+                draw_rect_outline(pixels, stride, diff_bar, 7, 1, UI_WARNING_BORDER);
+                fit_text(fitted, sizeof(fitted), buf, 11, diff_bar.width - 14);
+                draw_text_center(pixels, stride, diff_bar, fitted, 11, UI_WARNING_TEXT);
             }
         } else {
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_AFTER_SELECTING_THE_DURATION_PRESS_TO_GENERATE), 22, ticket.width - 40);
-            draw_text_center(pixels, stride, (UiRect){ticket.x + 20, ticket.y + 42, ticket.width - 40, 32},
-                             fitted, 22, UI_INK);
-            draw_wrapped_text_centered(pixels, stride, ticket.x + ticket.width / 2, ticket.y + 96,
-                                       ptc_ui_text(PTC_UI_T_PIN_WILL_BE_VERIFIED_AGAIN_BEFORE_GENERATION), 14,
-                                       ticket.width - 60, 20, 2, UI_MUTED);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_AFTER_SELECTING_THE_DURATION_PRESS_TO_GENERATE), 20, ticket.width - 40);
+            draw_text_center(pixels, stride, (UiRect){ticket.x + 20, ticket.y + 34, ticket.width - 40, 30},
+                             fitted, 20, UI_INK);
+            draw_wrapped_text_centered(pixels, stride, ticket.x + ticket.width / 2, ticket.y + 82,
+                                       ptc_ui_text(PTC_UI_T_PIN_WILL_BE_VERIFIED_AGAIN_BEFORE_GENERATION), 13,
+                                       ticket.width - 60, 18, 2, UI_MUTED);
         }
 
-        /* Bottom action row inside right card */
         if (model->grant_notice[0]) {
-            fit_text(fitted, sizeof(fitted), model->grant_notice, 14, 420);
-            draw_text(pixels, stride, right.x + 24, right.y + 428, fitted, 14, UI_DANGER);
+            fit_text(fitted, sizeof(fitted), model->grant_notice, 13, 420);
+            draw_text(pixels, stride, right.x + 24, right.y + 382, fitted, 13, UI_DANGER);
         } else {
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DIRECTION_KEY_SELECTION_A_EDIT_CODE_DURATION), 13, 420);
-            draw_text(pixels, stride, right.x + 24, right.y + 428, fitted, 13, UI_MUTED);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DIRECTION_KEY_SELECTION_A_EDIT_CODE_DURATION), 12, 420);
+            draw_text(pixels, stride, right.x + 24, right.y + 382, fitted, 12, UI_MUTED);
         }
         draw_candidate_button(pixels, stride, ptc_ui_grant_generate_rect(),
                               model->grant_has_code ? ptc_ui_text(PTC_UI_T_GENERATE_ANOTHER_ONE)
                                                     : ptc_ui_text(PTC_UI_T_GENERATE_EXTRA_TIME_CODE),
                               UI_ACCENT, UI_ON_ACCENT,
-                              !model->parent_footer_focused && !model->header_language_focused && model->selected_index == 6, model->waiting);
+                              nav_active && model->selected_index == 6, model->waiting);
     }
 }
 

@@ -94,50 +94,165 @@ static void load_consumed_nonces(uint16_t day_index, bool used[PTC_TOKEN_V2_MAX_
     }
     fclose(file);
 }
-static bool load_issued_nonces(UiState *ui, uint16_t day_index, bool issued[PTC_TOKEN_V2_MAX_NONCE + 1U])
+static bool load_issued_nonces_map(UiState *ui, uint16_t target_day, uint16_t today,
+                                   bool issued[PTC_TOKEN_V2_MAX_NONCE + 1U], cJSON **map_out)
 {
-    char text[8192];
+    char text[16384];
     cJSON *root;
-    const cJSON *stored_day;
-    const cJSON *nonces;
-    const cJSON *item;
-    if (!ui->client.storage->vtable->exists(ui->client.storage, ISSUED_NONCES_PATH)) return true;
-    if (!ui->client.storage->vtable->read_text(ui->client.storage, ISSUED_NONCES_PATH, text, sizeof(text))) return false;
+    cJSON *days;
+    const cJSON *version;
+    if (map_out) *map_out = NULL;
+    if (!ui->client.storage->vtable->exists(ui->client.storage, ISSUED_NONCES_PATH)) {
+        if (map_out) *map_out = cJSON_CreateObject();
+        return true;
+    }
+    if (!ui->client.storage->vtable->read_text(ui->client.storage, ISSUED_NONCES_PATH, text, sizeof(text))) {
+        return false;
+    }
     root = cJSON_Parse(text);
-    stored_day = cJSON_GetObjectItemCaseSensitive(root, "day_index");
-    nonces = cJSON_GetObjectItemCaseSensitive(root, "nonces");
-    if (!cJSON_IsObject(root) || !cJSON_IsNumber(stored_day) || !cJSON_IsArray(nonces)) {
+    if (!cJSON_IsObject(root)) {
         cJSON_Delete(root);
         return false;
     }
-    if (stored_day->valueint == day_index) {
-        cJSON_ArrayForEach(item, nonces) {
-            if (cJSON_IsNumber(item) && item->valueint >= 0 &&
-                (unsigned int)item->valueint <= PTC_TOKEN_V2_MAX_NONCE) {
-                issued[item->valueint] = true;
+    version = cJSON_GetObjectItemCaseSensitive(root, "version");
+    days = cJSON_GetObjectItemCaseSensitive(root, "days");
+    if (cJSON_IsNumber(version) && version->valueint == 2 && cJSON_IsObject(days)) {
+        char day_key[16];
+        const cJSON *arr;
+        cJSON *clean = cJSON_CreateObject();
+        cJSON *entry = NULL;
+        cJSON_ArrayForEach(entry, days) {
+            if (!entry->string || !cJSON_IsArray(entry)) continue;
+            unsigned long d = strtoul(entry->string, NULL, 10);
+            if (d < today || d > UINT16_MAX) continue;
+            if (cJSON_GetArraySize(clean) < 16) {
+                cJSON_AddItemToObject(clean, entry->string, cJSON_Duplicate(entry, true));
             }
         }
+        snprintf(day_key, sizeof(day_key), "%u", (unsigned int)target_day);
+        arr = cJSON_GetObjectItemCaseSensitive(clean, day_key);
+        if (cJSON_IsArray(arr)) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, arr) {
+                if (cJSON_IsNumber(item) && item->valueint >= 0 &&
+                    (unsigned int)item->valueint <= PTC_TOKEN_V2_MAX_NONCE) {
+                    issued[item->valueint] = true;
+                }
+            }
+        }
+        cJSON_Delete(root);
+        if (map_out) *map_out = clean;
+        else cJSON_Delete(clean);
+        return true;
     }
-    cJSON_Delete(root);
-    return true;
+    /* Backward compatibility: read legacy v1 single-day format. */
+    {
+        const cJSON *stored_day = cJSON_GetObjectItemCaseSensitive(root, "day_index");
+        const cJSON *nonces = cJSON_GetObjectItemCaseSensitive(root, "nonces");
+        cJSON *clean = cJSON_CreateObject();
+        if (!cJSON_IsNumber(stored_day) || !cJSON_IsArray(nonces)) {
+            cJSON_Delete(clean);
+            cJSON_Delete(root);
+            return false;
+        }
+        if (stored_day->valueint >= today && stored_day->valueint <= UINT16_MAX) {
+            char old_key[16];
+            snprintf(old_key, sizeof(old_key), "%d", stored_day->valueint);
+            cJSON_AddItemToObject(clean, old_key, cJSON_Duplicate(nonces, true));
+        }
+        if (stored_day->valueint == target_day) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, nonces) {
+                if (cJSON_IsNumber(item) && item->valueint >= 0 &&
+                    (unsigned int)item->valueint <= PTC_TOKEN_V2_MAX_NONCE) {
+                    issued[item->valueint] = true;
+                }
+            }
+        }
+        cJSON_Delete(root);
+        if (map_out) *map_out = clean;
+        else cJSON_Delete(clean);
+        return true;
+    }
 }
-static bool save_issued_nonces(UiState *ui, uint16_t day_index, const bool issued[PTC_TOKEN_V2_MAX_NONCE + 1U])
+
+static bool save_issued_nonces_map(UiState *ui, uint16_t target_day,
+                                   const bool issued[PTC_TOKEN_V2_MAX_NONCE + 1U], cJSON *days_map)
 {
     cJSON *root = cJSON_CreateObject();
-    cJSON *nonces = cJSON_AddArrayToObject(root, "nonces");
+    cJSON *days = days_map ? days_map : cJSON_CreateObject();
+    cJSON *nonces = cJSON_CreateArray();
+    char day_key[16];
     char *rendered;
     bool ok;
     unsigned int nonce;
-    cJSON_AddNumberToObject(root, "version", 1);
-    cJSON_AddNumberToObject(root, "day_index", day_index);
+    if (!root || !days || !nonces) {
+        cJSON_Delete(root);
+        if (!days_map) cJSON_Delete(days);
+        cJSON_Delete(nonces);
+        return false;
+    }
     for (nonce = 0; nonce <= PTC_TOKEN_V2_MAX_NONCE; ++nonce) {
         if (issued[nonce]) cJSON_AddItemToArray(nonces, cJSON_CreateNumber(nonce));
     }
+    snprintf(day_key, sizeof(day_key), "%u", (unsigned int)target_day);
+    cJSON_DeleteItemFromObject(days, day_key);
+    cJSON_AddItemToObject(days, day_key, nonces);
+    cJSON_AddNumberToObject(root, "version", 2);
+    cJSON_AddItemToObject(root, "days", days);
     rendered = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     ok = rendered && ui->client.storage->vtable->write_text_atomic(ui->client.storage, ISSUED_NONCES_PATH, rendered);
     free(rendered);
     return ok;
+}
+
+void submit_audit_activity_log(UiState *ui, const char *action, uint16_t minutes, const char *label)
+{
+    char req_id[80];
+    if (!ui || !action || !action[0]) return;
+    make_next_request_id(req_id, sizeof(req_id));
+    (void)ptc_companion_transport_submit_log_activity_bg(
+        &ui->transport, req_id, (int64_t)time(NULL), action, minutes, label);
+}
+
+void select_grant_local_date_mode(UiState *ui, int mode)
+{
+    uint16_t today;
+    if (!ui || mode < 0 || mode > 2) return;
+    today = ui->model.day_index > 0 ? ui->model.day_index : 1u;
+    if (mode == 0) {
+        ui->model.grant_date_mode = 0;
+        ui->model.grant_target_day_index = today;
+        ui->model.grant_notice[0] = '\0';
+    } else if (mode == 1) {
+        ui->model.grant_date_mode = 1;
+        ui->model.grant_target_day_index = today < UINT16_MAX ? (uint16_t)(today + 1u) : today;
+        ui->model.grant_notice[0] = '\0';
+    } else {
+        char buf[16];
+        uint16_t init_day = ui->model.grant_target_day_index >= today
+            ? ui->model.grant_target_day_index : today;
+        uint16_t y, parsed_day;
+        uint8_t m, d;
+        if (ptc_date_from_day_index(init_day, &y, &m, &d)) {
+            snprintf(buf, sizeof(buf), "%04u%02u%02u", (unsigned)y, (unsigned)m, (unsigned)d);
+        } else {
+            buf[0] = '\0';
+        }
+        if (keyboard_input(ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_LABEL),
+                ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_INVALID),
+                buf, sizeof(buf), false, true, false)) {
+            if (strlen(buf) == 8 && ptc_ui_parse_date_yyyymmdd(buf, today, &parsed_day) && parsed_day >= today) {
+                ui->model.grant_date_mode = 2;
+                ui->model.grant_target_day_index = parsed_day;
+                ui->model.grant_notice[0] = '\0';
+            } else {
+                snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s",
+                         ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_INVALID));
+            }
+        }
+    }
 }
 void refresh_security_state(UiState *ui)
 {
@@ -172,9 +287,14 @@ bool commit_credential(UiState *ui)
         ? PTC_UI_GRANT_MANAGER_DEVICE : PTC_UI_GRANT_MANAGER_SECRET);
     refresh_security_state(ui);
     if (ui->model.credential_kind == 1) {
+        char short_dev[PTC_PASSCODE_LABEL_MAX_BYTES + 1];
+        snprintf(short_dev, sizeof(short_dev), "%.24s", ui->model.credential_new);
+        submit_audit_activity_log(ui, "grant_device_update", 0u, short_dev);
         snprintf(ui->model.message, sizeof(ui->model.message),
                  "%s", ptc_ui_text(PTC_UI_T_THE_DEVICE_NAME_HAS_BEEN_UPDATED_THE));
     } else {
+        submit_audit_activity_log(ui, "grant_secret_update", 0u,
+                                  ptc_grant_secret_is_demo(ui->model.credential_new) ? "demo" : "");
         snprintf(ui->model.message, sizeof(ui->model.message),
                  "%s", ptc_ui_text(PTC_UI_T_THE_GRANT_CODE_KEY_HAS_BEEN_UPDATED));
     }
@@ -279,6 +399,9 @@ void enter_grant_page(UiState *ui)
         ui->model.grant_minutes = legal_grant_minutes(20U, maximum);
     }
     ui->model.grant_hub_mode = 0;
+    ui->model.grant_last_onetime_mode = 0;
+    ui->model.grant_date_mode = 0;
+    ui->model.grant_target_day_index = ui->model.day_index;
     ui->model.selected_index = 0;
     ui->model.grant_notice[0] = '\0';
     ui->model.grant_status_refresh_failed = false;
@@ -316,6 +439,9 @@ void select_grant_hub_mode(UiState *ui, int mode)
             refresh_status_on_navigation(ui);
         }
     }
+    if (mode != 3) {
+        ui->model.grant_last_onetime_mode = mode;
+    }
     ui->model.grant_hub_mode = mode;
 }
 void edit_pairing_base_url(UiState *ui)
@@ -349,6 +475,7 @@ bool commit_pairing_base_url(UiState *ui)
     snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", ui->model.pending_pairing_base_url);
     ui->model.pending_pairing_base_url[0] = '\0';
     ptc_ui_clear_pairing_qr(&ui->model);
+    submit_audit_activity_log(ui, "grant_url_update", 0u, "");
     snprintf(ui->model.message, sizeof(ui->model.message),
              "%s", ptc_ui_text(PTC_UI_T_THE_QR_CODE_JUMP_ADDRESS_HAS_BEEN));
     show_grant_manager(ui, PTC_UI_GRANT_MANAGER_EDIT_URL);
@@ -361,6 +488,7 @@ void apply_default_pairing_base_url(UiState *ui)
     } else {
         snprintf(ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), "%s", PTC_PAIRING_BASE_URL);
         ptc_ui_clear_pairing_qr(&ui->model);
+        submit_audit_activity_log(ui, "grant_url_update", 0u, "default");
         snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_DEFAULT_ADDRESS_FOR_QR_CODE_JUMP));
     }
     show_grant_manager(ui, PTC_UI_GRANT_MANAGER_RESET_URL);
@@ -376,10 +504,13 @@ void generate_local_grant_code(UiState *ui)
 {
     bool consumed[PTC_TOKEN_V2_MAX_NONCE + 1U] = {false};
     bool issued[PTC_TOKEN_V2_MAX_NONCE + 1U] = {false};
+    cJSON *days_map = NULL;
     char device[PTC_DEVICE_ID_MAX_LEN + 1];
     char secret[PTC_GRANT_SECRET_MAX_LEN + 1];
     char next_code[9];
+    char date_label[16] = "";
     uint16_t start;
+    uint16_t target_day;
     uint16_t nonce = 0;
     uint8_t tier;
     bool found = false;
@@ -389,44 +520,62 @@ void generate_local_grant_code(UiState *ui)
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_UNABLE_TO_CONFIRM_THE_DEVICE_DATE_PLEASE));
         return;
     }
+    target_day = ui->model.grant_target_day_index >= ui->model.day_index
+        ? ui->model.grant_target_day_index : ui->model.day_index;
+    if (ui->model.grant_date_mode == 0) target_day = ui->model.day_index;
+    else if (ui->model.grant_date_mode == 1) {
+        target_day = ui->model.day_index < UINT16_MAX
+            ? (uint16_t)(ui->model.day_index + 1u) : ui->model.day_index;
+    }
     if (!read_pairing_values(ui, device, sizeof(device), secret, sizeof(secret)) ||
         ptc_token_v2_tier_for_minutes(ui->model.grant_minutes, &tier) != PTC_ERR_OK) {
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_THE_PAIRING_INFORMATION_IS_INVALID_PLEASE_RETURN));
         return;
     }
-    load_consumed_nonces(ui->model.day_index, consumed);
-    if (!load_issued_nonces(ui, ui->model.day_index, issued)) {
+    load_consumed_nonces(target_day, consumed);
+    if (!load_issued_nonces_map(ui, target_day, ui->model.day_index, issued, &days_map)) {
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_READ_THE_ISSUANCE_RECORD_PLEASE));
         return;
     }
     randomGet(&start, sizeof(start));
     found = ptc_token_v2_find_available_nonce(consumed, issued, start, &nonce);
     if (!found) {
+        cJSON_Delete(days_map);
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice),
                  "%s", ptc_ui_text(PTC_UI_T_THE_UPPER_LIMIT_OF_512_COINS_HAS));
         return;
     }
-    if (ptc_token_v2_encode(tier, nonce, device, secret, ui->model.day_index, next_code) != PTC_ERR_OK) {
+    if (ptc_token_v2_encode(tier, nonce, device, secret, target_day, next_code) != PTC_ERR_OK) {
+        cJSON_Delete(days_map);
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s", ptc_ui_text(PTC_UI_T_GENERATION_FAILED_PLEASE_GO_BACK_AND_CHECK));
         return;
     }
     issued[nonce] = true;
-    if (!save_issued_nonces(ui, ui->model.day_index, issued)) {
+    if (!save_issued_nonces_map(ui, target_day, issued, days_map)) {
         snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice),
                  "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_SAVE_PLEASE_GO_BACK_AND));
         return;
     }
     snprintf(ui->model.grant_code, sizeof(ui->model.grant_code), "%s", next_code);
-    ui->model.grant_day_index = ui->model.day_index;
+    ui->model.grant_day_index = target_day;
+    ui->model.grant_target_day_index = target_day;
     ui->model.grant_has_code = true;
     ui->model.grant_issued_minutes = ui->model.grant_minutes;
-    ui->model.grant_estimate_minutes = ptc_ui_grant_estimate_remaining(
-        &ui->model, ui->model.grant_minutes, &ui->model.grant_estimate_capped);
-    ui->model.grant_estimate_available = ui->model.grant_estimate_minutes >= 0 &&
-        ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL));
+    if (target_day == ui->model.day_index) {
+        ui->model.grant_estimate_minutes = ptc_ui_grant_estimate_remaining(
+            &ui->model, ui->model.grant_minutes, &ui->model.grant_estimate_capped);
+        ui->model.grant_estimate_available = ui->model.grant_estimate_minutes >= 0 &&
+            ptc_ui_status_is_fresh(&ui->model, (int64_t)time(NULL));
+    } else {
+        ui->model.grant_estimate_minutes = -1;
+        ui->model.grant_estimate_available = false;
+        ui->model.grant_estimate_capped = false;
+    }
     ui->model.grant_estimate_unrestricted = ui->model.unrestricted_today == 1;
     ui->model.grant_estimated_at = (int64_t)time(NULL);
     ui->model.selected_index = 6;
+    (void)ptc_format_date(target_day, date_label);
+    submit_audit_activity_log(ui, "grant_local_issue", ui->model.grant_minutes, date_label);
     snprintf(ui->model.message, sizeof(ui->model.message), ptc_ui_text(PTC_UI_T_GENERATED_A_U_MIN_CODE_VALID_TODAY),
              (unsigned int)ui->model.grant_minutes);
 }
