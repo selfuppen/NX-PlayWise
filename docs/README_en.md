@@ -67,6 +67,7 @@ Directory: `调研/`. Use the [research index](调研/README.md) (Chinese) to se
 | [Eden and Tesla overlay loading capabilities](调研/Eden与Tesla浮窗加载能力调研.md) | Missing CFW/sysmodule support, VI and HID measurements, emulator-only limits | 2026-10-24 |
 | [Minimum HOS and Atmosphère version dependencies](调研/系统与大气层最低版本依赖调研.md) | Core parental-control feature dependencies and minimum HOS (`21.0.0+`) / Atmosphère (`1.10.0+`) requirements | 2026-11-24 |
 | [Standalone lightweight VI restriction popup feasibility](调研/独立轻量VI受限原因弹窗可行性评估.md) | Independent read-only VI restriction popup architecture, memory budget, and hardware experiment gates | 2026-11-25 |
+| [Per-title playtime control feasibility](调研/指定游戏使用时间控制可行性评估.md) | Per-title playtime limit identification, metering, dynamic PCTL blocking architecture, memory/IPC budgets, and hardware experiment gates | 2026-12-24 |
 | [PCTL1952 feature impact analysis](调研/专题分析/PCTL1952功能影响分析.md) | Cross-feature analysis bound to its original source baseline (historical reference) | 2026-10-14 |
 | [In-app online update proposal](调研/专题分析/应用内在线更新方案.md) | Store source inspection, version checks, signed installation, configuration backup and recovery gaps | 2026-10-28 |
 | [LAN and WAN Web control research & execution plan](调研/专题分析/局域网与互联网Web管控方案.md) | LAN/WAN difficulty assessment, sleep-wake and `nifm`/`psc:m` boundaries, companion network sysmodule architecture, and phased plan | 2026-12-09 |
