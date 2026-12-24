@@ -190,7 +190,8 @@ async function checkConflict(first, second) {
 async function checkPasscodes(page, disabled = false) {
   await page.locator("#passcodes-tab").click();
   await page.locator("#passcodes-view").waitFor();
-  assert.equal((await page.locator("#passcodes-count").innerText()).trim(), "2 / 8");
+  await page.locator("#passcodes-count", {hasText: "2 / 8"}).waitFor();
+  await page.locator("#passcodes-list .passcode-card").first().waitFor();
   const initialText = await page.locator("#passcodes-list").innerText();
   assert.ok(initialText.includes("••••••••"), "passcode digits must be masked by default");
   assert.ok(!initialText.includes("11223344"), "passcode digits must not leak while masked");
@@ -202,10 +203,7 @@ async function checkPasscodes(page, disabled = false) {
     assert.ok(await firstCard.getByRole("button", {name: "删除"}).isDisabled());
     const disableBtn = firstCard.getByRole("button", {name: "停用"});
     assert.ok(await disableBtn.isEnabled(), "emergency disable must stay enabled under protection");
-    await Promise.all([
-      page.waitForResponse(res => res.url().includes(actions) && res.status() === 200),
-      disableBtn.click(),
-    ]);
+    await submit(page, '#passcodes-list .passcode-card >> nth=0 >> button:has-text("停用")', "set_daily_passcode_enabled");
     await firstCard.locator(".badge", {hasText: "已停用"}).waitFor();
     return;
   }
