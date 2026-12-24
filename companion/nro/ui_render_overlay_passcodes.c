@@ -59,17 +59,25 @@ void draw_grant_passcode_workbench(uint32_t *pixels, uint32_t stride, const PtcU
         }
     }
 
-    draw_candidate_button(
-        pixels, stride, ptc_ui_passcode_action_rect(0),
-        ptc_ui_text(model->passcodes_revealed ? PTC_UI_T_PASSCODE_HIDE_BTN : PTC_UI_T_PASSCODE_REVEAL_BTN),
-        UI_RAISED, UI_INK,
-        nav_active && model->selected_index == 13, false);
-    draw_candidate_button(
-        pixels, stride, ptc_ui_passcode_action_rect(1),
-        ptc_ui_text(PTC_UI_T_PASSCODE_NEW_BTN),
-        UI_ACCENT, UI_ON_ACCENT,
-        nav_active && model->selected_index == 14,
-        model->passcodes.count >= PTC_PASSCODE_MAX_COUNT || model->waiting);
+    {
+        UiRect rev = to_uirect(ptc_ui_passcode_action_rect(0));
+        bool rev_focus = nav_active && model->selected_index == 13;
+        fill_round_rect(pixels, stride, rev, 10, rev_focus ? UI_ACCENT_SOFT : UI_RAISED);
+        draw_rect_outline(pixels, stride, rev, 10, rev_focus ? 2 : 1, rev_focus ? UI_ACCENT : UI_CONTROL);
+        fit_text(fitted, sizeof(fitted),
+            ptc_ui_text(model->passcodes_revealed ? PTC_UI_T_PASSCODE_HIDE_BTN : PTC_UI_T_PASSCODE_REVEAL_BTN),
+            15, rev.width - 20);
+        draw_text_center(pixels, stride, rev, fitted, 15, rev_focus ? UI_ACCENT : UI_INK);
+
+        UiRect add = to_uirect(ptc_ui_passcode_action_rect(1));
+        bool add_disabled = model->passcodes.count >= PTC_PASSCODE_MAX_COUNT || model->waiting;
+        bool add_focus = nav_active && model->selected_index == 14;
+        fill_round_rect(pixels, stride, add, 10, add_disabled ? UI_RAISED : UI_ACCENT);
+        draw_rect_outline(pixels, stride, add, 10, add_focus ? 2 : 1,
+            add_disabled ? UI_BORDER : (add_focus ? UI_INK : UI_ACCENT));
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_PASSCODE_NEW_BTN), 15, add.width - 20);
+        draw_text_center(pixels, stride, add, fitted, 15, add_disabled ? UI_DISABLED : UI_ON_ACCENT);
+    }
 
     if (model->passcodes.count == 0) {
         UiRect empty_box = {right.x + 24, right.y + 84, right.width - 48, 300};

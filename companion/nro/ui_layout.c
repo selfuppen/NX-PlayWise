@@ -544,7 +544,7 @@ PtcUiRect ptc_ui_grant_aux_rect(int index)
 PtcUiRect ptc_ui_passcode_action_rect(int index)
 {
     PtcUiRect panel = ptc_ui_qr_panel_rect(1);
-    if (index == 0) return (PtcUiRect){panel.x + 416, panel.y + 18, 152, 36};
+    if (index == 0) return (PtcUiRect){panel.x + 384, panel.y + 18, 184, 36};
     if (index == 1) return (PtcUiRect){panel.x + 578, panel.y + 18, 144, 36};
     return (PtcUiRect){0, 0, 0, 0};
 }
