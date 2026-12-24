@@ -1176,7 +1176,7 @@ def test_daily_passcodes_e2e(client: Client) -> None:
     listed = initial.json(200)
     assert listed == {"ok": True, "today": DAY, "max_count": 8, "passcodes": []}, listed
 
-    # Create two passcodes
+    # Create two passcodes (one default daily, one enhanced weekly multi-use weekend)
     created_a = client.action("pc-add-a", "upsert_daily_passcode", {
         "id": 0, "label": "大宝", "code": "11223344", "minutes": 30,
         "enabled": True, "start_day_index": DAY, "end_day_index": 0,
@@ -1185,6 +1185,7 @@ def test_daily_passcodes_e2e(client: Client) -> None:
     created_b = client.action("pc-add-b", "upsert_daily_passcode", {
         "id": 0, "label": "二宝", "code": "55667788", "minutes": 20,
         "enabled": True, "start_day_index": DAY, "end_day_index": DAY + 30,
+        "period": "weekly", "interval_days": 1, "max_uses": 3, "day_filter": "weekend",
     })
     assert receipt(created_b, "pc-add-b", "upsert_daily_passcode")["status"] == "ok"
 
@@ -1192,18 +1193,23 @@ def test_daily_passcodes_e2e(client: Client) -> None:
     assert_redacted(listed_resp)
     listed = listed_resp.json(200)
     assert len(listed["passcodes"]) == 2
-    assert listed["passcodes"][0]["label"] == "大宝" and listed["passcodes"][0]["used_today"] is False
-    assert listed["passcodes"][1]["label"] == "二宝" and listed["passcodes"][1]["used_today"] is False
-    id_a, id_b = listed["passcodes"][0]["id"], listed["passcodes"][1]["id"]
+    p0, p1 = listed["passcodes"][0], listed["passcodes"][1]
+    assert p0["label"] == "大宝" and p0["used_today"] is False
+    assert p0["period"] == "daily" and p0["max_uses"] == 1 and p0["day_filter"] == "any" and p0["used_count"] == 0
+    assert p1["label"] == "二宝" and p1["used_today"] is False
+    assert p1["period"] == "weekly" and p1["max_uses"] == 3 and p1["day_filter"] == "weekend" and p1["used_count"] == 0
+    id_a, id_b = p0["id"], p1["id"]
 
     # Reflect today's usage ledger accurately
     (client.root / "ledger").mkdir(exist_ok=True)
     (client.root / "ledger" / "used_passcodes.jsonl").write_bytes(
-        json_bytes({"day_index": DAY, "passcode_id": id_a, "used_at": NOW, "effective_minutes": 30}) + b"\n"
+        json_bytes({"day_index": DAY, "passcode_id": id_a, "used_at": NOW, "effective_minutes": 30}) + b"\n" +
+        json_bytes({"day_index": DAY, "passcode_id": id_b, "used_at": NOW, "effective_minutes": 20}) + b"\n"
     )
     listed = client.request("GET", f"{API}/passcodes", signed=True).json(200)
     by_id = {item["id"]: item for item in listed["passcodes"]}
-    assert by_id[id_a]["used_today"] is True and by_id[id_b]["used_today"] is False
+    assert by_id[id_a]["used_today"] is True and by_id[id_a]["used_count"] == 1
+    assert by_id[id_b]["used_today"] is False and by_id[id_b]["used_count"] == 1
 
     # Duplicate code rejected with 213
     dup = client.action("pc-dup", "upsert_daily_passcode", {

@@ -3491,11 +3491,17 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         memset(&action_trace, 0, sizeof(action_trace)); action_trace.enabled = true;
         draw_parent(preview_pixels, 1280, &model);
         action_trace.enabled = false;
-        for (int m = 0; m < 4; ++m)
+        for (int m = 0; m < 3; ++m)
             failed += check_action_text(to_uirect(ptc_ui_grant_hub_mode_rect(m)), NULL);
+        for (int t = 0; t < 2; ++t)
+            failed += check_action_text(to_uirect(ptc_ui_grant_type_tab_rect(t)), NULL);
         for (int a = 0; a < 2; ++a)
             failed += check_action_text(to_uirect(ptc_ui_grant_aux_rect(a)), NULL);
         failed += check_action_text(to_uirect(ptc_ui_qr_panel_rect(1)), NULL);
+        if (model.grant_hub_mode == 2) {
+            for (int d = 0; d < 3; ++d)
+                failed += check_action_text(to_uirect(ptc_ui_grant_local_date_rect(d)), NULL);
+        }
         if (model.grant_hub_mode == 0) {
             PtcUiRect qr = ptc_ui_qr_code_rect();
             PtcUiRect address = ptc_ui_qr_address_rect();
@@ -3563,6 +3569,7 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
             action_trace.enabled = false;
             failed += check_action_text(to_uirect(ptc_ui_passcode_action_rect(0)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_passcode_action_rect(1)), NULL);
+            failed += check_action_text(to_uirect(ptc_ui_passcode_action_rect(2)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_passcode_row_rect(0)), NULL);
             failed += check_action_text(to_uirect(ptc_ui_passcode_row_rect(1)), NULL);
         }

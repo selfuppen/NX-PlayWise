@@ -220,14 +220,18 @@ async function checkPasscodes(page, disabled = false) {
   await page.locator("#passcode-save").click();
   await page.locator("#passcode-error").waitFor();
   await page.locator("#passcode-code").fill("22334455");
+  await page.locator("#passcode-period").selectOption("weekly");
+  await page.locator("#passcode-max-uses").fill("3");
+  await page.locator("#passcode-day-filter").selectOption("any");
   await submit(page, "#passcode-save", "upsert_daily_passcode");
   await page.locator("#passcodes-count", {hasText: "3 / 8"}).waitFor();
 
   const card = page.locator("#passcodes-list .passcode-card").filter({hasText: "三宝"});
+  await card.locator(".badge", {hasText: "可用 3/3"}).waitFor();
   await submit(page, '#passcodes-list .passcode-card:has-text("三宝") button:has-text("停用")', "set_daily_passcode_enabled");
   await card.locator(".badge", {hasText: "已停用"}).waitFor();
   await submit(page, '#passcodes-list .passcode-card:has-text("三宝") button:has-text("启用")', "set_daily_passcode_enabled");
-  await card.locator(".badge", {hasText: "今日可用"}).waitFor();
+  await card.locator(".badge", {hasText: "可用 3/3"}).waitFor();
   await card.getByRole("button", {name: "删除"}).click();
   await page.locator("#passcode-delete-dialog").waitFor();
   await submit(page, "#passcode-delete-confirm", "delete_daily_passcode");

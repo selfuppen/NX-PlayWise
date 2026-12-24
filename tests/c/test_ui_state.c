@@ -327,6 +327,7 @@ static void test_release_navigation(void)
             check_hit(hit_center(&hdr, ptc_ui_header_language_rect()), PTC_UI_HIT_LANGUAGE_SWITCH, 0,
                       "parent root tab header language switcher is touchable");
             if (p == PTC_UI_PARENT_TODAY) hdr.selected_index = 1;
+            if (p == PTC_UI_PARENT_GRANT) hdr.selected_index = 23;
             ptc_ui_move_parent_selection(&hdr, 0, -1);
             check_true(hdr.header_language_focused, "up from top row of parent root tab focuses header language");
             ptc_ui_move_parent_selection(&hdr, 0, 1);
@@ -4932,23 +4933,40 @@ static void test_language_and_short_weekly_limits(void)
         "Grant Hub mode 1 (offline file pairing) is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(2)), PTC_UI_HIT_GRANT_HUB_MODE, 2,
         "Grant Hub mode 2 (local voucher) is touchable");
-    check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(3)), PTC_UI_HIT_GRANT_HUB_MODE, 3,
-        "Grant Hub mode 3 (daily passcodes) is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_type_tab_rect(0)), PTC_UI_HIT_GRANT_TYPE_TAB, 0,
+        "Grant type tab 0 (one-time) is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_type_tab_rect(1)), PTC_UI_HIT_GRANT_TYPE_TAB, 1,
+        "Grant type tab 1 (recurring passcodes) is touchable");
+    model.grant_hub_mode = 2;
+    for (int d = 0; d < 3; ++d) {
+        check_hit(hit_center(&model, ptc_ui_grant_local_date_rect(d)), PTC_UI_HIT_GRANT_LOCAL_DATE, d,
+            "Grant local date chip is touchable");
+    }
     model.grant_hub_mode = 3;
     model.passcodes.count = 2;
     check_hit(hit_center(&model, ptc_ui_passcode_action_rect(0)), PTC_UI_HIT_PASSCODE_ACTION, 0,
-        "Grant Hub passcode reveal toggle is touchable");
+        "Grant Hub passcode history button is touchable");
     check_hit(hit_center(&model, ptc_ui_passcode_action_rect(1)), PTC_UI_HIT_PASSCODE_ACTION, 1,
+        "Grant Hub passcode reveal toggle is touchable");
+    check_hit(hit_center(&model, ptc_ui_passcode_action_rect(2)), PTC_UI_HIT_PASSCODE_ACTION, 2,
         "Grant Hub passcode new button is touchable");
     check_hit(hit_center(&model, ptc_ui_passcode_row_rect(0)), PTC_UI_HIT_PASSCODE_ROW, 0,
         "Grant Hub passcode row 0 is touchable");
     check_hit(hit_center(&model, ptc_ui_passcode_row_rect(1)), PTC_UI_HIT_PASSCODE_ROW, 1,
         "Grant Hub passcode row 1 is touchable");
     model.selected_index = 12;
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    check_int(model.selected_index, 23, "recurring tab moves left to one-time tab");
     ptc_ui_move_parent_selection(&model, 1, 0);
-    check_int(model.selected_index, 14, "passcode mode card moves right to new button");
+    check_int(model.selected_index, 12, "one-time tab moves right to recurring tab");
     ptc_ui_move_parent_selection(&model, 0, 1);
-    check_int(model.selected_index, 16, "passcode new button moves down to row 1");
+    check_int(model.selected_index, 15, "recurring tab moves down to card 0");
+    model.selected_index = 14;
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_int(model.selected_index, 16, "passcode new button moves down to card 1");
+    model.selected_index = 13;
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    check_int(model.selected_index, 27, "passcode reveal moves left to history button");
     model.grant_hub_mode = 0;
     model.selected_index = 0;
     model.overlay = PTC_UI_OVERLAY_NUMPAD;
@@ -4962,8 +4980,17 @@ static void test_language_and_short_weekly_limits(void)
     check_true(strcmp(ptc_ui_code_failure_guidance(209), "") != 0 &&
                strcmp(ptc_ui_code_failure_guidance(210), "") != 0 &&
                strcmp(ptc_ui_code_failure_guidance(211), "") != 0 &&
-               strcmp(ptc_ui_code_failure_guidance(215), "") != 0,
+               strcmp(ptc_ui_code_failure_guidance(215), "") != 0 &&
+               strcmp(ptc_ui_code_failure_guidance(216), "") != 0,
         "passcode error codes map to localized guidance");
+    {
+        PtcActivityHistoryRecord rec;
+        memset(&rec, 0, sizeof(rec));
+        snprintf(rec.action, sizeof(rec.action), "passcode_redeem");
+        rec.minutes = 20;
+        check_true(ptc_ui_activity_matches_filter(&rec, 2),
+            "activity filter grant(2) includes passcode_redeem");
+    }
     check_hit(hit_center(&model, ptc_ui_grant_aux_rect(0)), PTC_UI_HIT_GRANT_AUX, 0,
         "Grant auxiliary history card is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_aux_rect(1)), PTC_UI_HIT_GRANT_AUX, 1,
@@ -5025,9 +5052,10 @@ static void test_language_and_short_weekly_limits(void)
         PtcUiRect aux0 = ptc_ui_grant_aux_rect(0);
         PtcUiRect aux1 = ptc_ui_grant_aux_rect(1);
         check_true(!rects_overlap(left, right), "Grant Hub mode list and right workbench do not overlap");
-        check_true(!rects_overlap(ptc_ui_grant_hub_mode_rect(2), ptc_ui_grant_hub_mode_rect(3)) &&
-            !rects_overlap(ptc_ui_grant_hub_mode_rect(3), aux0) && !rects_overlap(aux0, aux1),
-            "Grant Hub modes and auxiliary cards do not overlap");
+        check_true(!rects_overlap(ptc_ui_grant_type_tab_rect(0), ptc_ui_grant_type_tab_rect(1)) &&
+            !rects_overlap(ptc_ui_grant_type_tab_rect(0), left) &&
+            !rects_overlap(ptc_ui_grant_hub_mode_rect(2), aux0) && !rects_overlap(aux0, aux1),
+            "Grant Hub type tabs, modes and auxiliary cards do not overlap");
         check_true(code.x >= right.x && code.y >= right.y && code.x + code.w <= right.x + right.w &&
             code.y + code.h <= right.y + right.h, "QR canvas stays inside the right workbench");
         check_true(!rects_overlap(code, address) && !rects_overlap(address, warning) &&

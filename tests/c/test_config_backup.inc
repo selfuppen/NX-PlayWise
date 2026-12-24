@@ -263,6 +263,10 @@ static void test_config_backup(void)
         pc_store.items[0].start_day_index = 2380u;
         pc_store.items[0].end_day_index = 0u;
         pc_store.items[0].created_at = 1;
+        pc_store.items[0].period_kind = PTC_PASSCODE_PERIOD_WEEKLY;
+        pc_store.items[0].interval_days = 1u;
+        pc_store.items[0].max_uses = 3u;
+        pc_store.items[0].day_filter = PTC_PASSCODE_DAYS_WEEKEND;
         check_true(ptc_passcode_store_format(&pc_store, pc_json, sizeof(pc_json)), "format passcode backup fixture");
         check_true(mem->storage.vtable->write_text_atomic(&mem->storage, "app/passcodes.json", pc_json),
             "seed passcodes.json for backup");

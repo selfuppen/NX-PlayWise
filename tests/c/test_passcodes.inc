@@ -293,4 +293,261 @@ static void test_daily_passcodes(void)
         "\"payload\":{\"code\":\"11223344\"}}");
     submit_and_process(&sysmodule, &mem, "pc-cool", req, res, sizeof(res));
     check_true(strstr(res, "\"code\":208") != NULL, "5 invalid codes trigger 208 cooldown");
+
+    /* 4. Phase 2 enhanced recurring passcodes: periods, max_uses, day_filter (216), compaction, legacy JSON & log_activity */
+    {
+        PtcMemStorage emem;
+        PtcPctlStub epctl;
+        PtcFakeTime etime;
+        PtcSysmodule esys;
+        PtcDailyPasscodeStore legacy;
+        char hist[8192];
+        char ledger_text[4096];
+        /* Day 2380 = 2026-07-08? Check weekday helper directly so test is calendar-accurate */
+        uint16_t base_day = 2380u;
+        uint8_t base_wd = ptc_weekday_from_day_index(base_day);
+        /* Find a Monday */
+        uint16_t mon_day = (uint16_t)(base_day + (uint16_t)((8u - base_wd) % 7u));
+        uint16_t sun_day = (uint16_t)(mon_day + 6u);
+        uint16_t next_mon = (uint16_t)(mon_day + 7u);
+        /* Confirm weekday/weekend day indices */
+        check_int((long)ptc_weekday_from_day_index(mon_day), 1, "mon_day is Monday");
+        check_int((long)ptc_weekday_from_day_index(sun_day), 0, "sun_day is Sunday");
+
+        /* Legacy v1 JSON without period/interval_days/max_uses/day_filter loads with safe defaults */
+        check_true(ptc_passcode_store_parse(
+            "{\"version\":1,\"next_id\":2,\"items\":[{\"id\":1,\"label\":\"Legacy\",\"code\":\"12121212\","
+            "\"minutes\":15,\"enabled\":true,\"start_day_index\":2380,\"end_day_index\":0,\"created_at\":1}]}",
+            &legacy), "parse legacy v1 passcode store");
+        check_int((long)legacy.items[0].period_kind, PTC_PASSCODE_PERIOD_DAILY, "legacy default period=daily");
+        check_int((long)legacy.items[0].interval_days, 1, "legacy default interval_days=1");
+        check_int((long)legacy.items[0].max_uses, 1, "legacy default max_uses=1");
+        check_int((long)legacy.items[0].day_filter, PTC_PASSCODE_DAYS_ANY, "legacy default day_filter=any");
+
+        /* Pure helper checks for period windows and day filters */
+        {
+            PtcDailyPasscode pc;
+            ptc_passcode_init_defaults(&pc);
+            pc.start_day_index = mon_day;
+            pc.period_kind = PTC_PASSCODE_PERIOD_WEEKLY;
+            check_true(ptc_passcode_same_period(&pc, mon_day, sun_day), "weekly same Mon..Sun");
+            check_true(!ptc_passcode_same_period(&pc, sun_day, next_mon), "weekly resets on next Monday");
+
+            pc.period_kind = PTC_PASSCODE_PERIOD_INTERVAL;
+            pc.interval_days = 3u;
+            check_true(ptc_passcode_same_period(&pc, mon_day, (uint16_t)(mon_day + 2u)), "interval(3) same bucket");
+            check_true(!ptc_passcode_same_period(&pc, mon_day, (uint16_t)(mon_day + 3u)), "interval(3) resets at +3");
+
+            pc.period_kind = PTC_PASSCODE_PERIOD_TOTAL;
+            check_true(ptc_passcode_same_period(&pc, mon_day, (uint16_t)(mon_day + 400u)), "total never resets");
+
+            pc.period_kind = PTC_PASSCODE_PERIOD_MONTHLY;
+            {
+                uint16_t y1, y2, jan_end = 0, feb_start = 0;
+                uint8_t m1, d1, m2, d2;
+                for (uint16_t d = mon_day; d < (uint16_t)(mon_day + 40u); ++d) {
+                    if (ptc_date_from_day_index(d, &y1, &m1, &d1) &&
+                        ptc_date_from_day_index((uint16_t)(d + 1u), &y2, &m2, &d2) &&
+                        m1 != m2) {
+                        jan_end = d;
+                        feb_start = (uint16_t)(d + 1u);
+                        break;
+                    }
+                }
+                check_true(jan_end > 0 && ptc_passcode_same_period(&pc, (uint16_t)(jan_end - 1u), jan_end),
+                    "monthly same within month");
+                check_true(feb_start > 0 && !ptc_passcode_same_period(&pc, jan_end, feb_start),
+                    "monthly resets across month boundary");
+            }
+
+            pc.day_filter = PTC_PASSCODE_DAYS_WEEKDAY;
+            check_true(ptc_passcode_matches_day_filter(&pc, mon_day), "weekday allows Monday");
+            check_true(!ptc_passcode_matches_day_filter(&pc, sun_day), "weekday rejects Sunday");
+            pc.day_filter = PTC_PASSCODE_DAYS_WEEKEND;
+            check_true(ptc_passcode_matches_day_filter(&pc, sun_day), "weekend allows Sunday");
+            check_true(!ptc_passcode_matches_day_filter(&pc, mon_day), "weekend rejects Monday");
+        }
+
+        /* Sysmodule end-to-end for multi-use weekly, weekend filter (216), compaction, activity labels & log_activity */
+        ptc_mem_storage_init(&emem);
+        ptc_pctl_stub_init(&epctl);
+        epctl.model_elapsed_time = true;
+        epctl.configured_minutes = 1;
+        epctl.played_minutes_today = 1;
+        epctl.status.limited_today = true;
+        epctl.status.unrestricted_today = false;
+        epctl.status.remaining_available = true;
+        epctl.status.remaining_minutes = 0;
+        epctl.status.configured_minutes_available = true;
+        epctl.status.configured_minutes = 1;
+        epctl.status.play_timer_enabled = true;
+        epctl.status.restricted_now = true;
+        ptc_fake_time_init(&etime, 1783526401, mon_day, 720);
+        ptc_sysmodule_init(&esys, "app", &emem.storage, &epctl.pctl, &etime.provider);
+        seed_release_setup(&emem);
+        check_true(emem.storage.vtable->write_text_atomic(&emem.storage, "app/setup.json",
+            "{\"version\":1,\"phase\":\"active\",\"compatibility_status\":\"verified\",\"restriction_cleared\":true,"
+            "\"snapshot_available\":true,\"activate_after\":0,\"last_error\":\"\"}"), "seed active setup e2e");
+        check_true(emem.storage.vtable->write_text_atomic(&emem.storage, "app/rules.json",
+            "{\"version\":2,\"week\":[{\"mode\":\"limit\",\"minutes\":1},{\"mode\":\"limit\",\"minutes\":1},"
+            "{\"mode\":\"limit\",\"minutes\":1},{\"mode\":\"limit\",\"minutes\":1},{\"mode\":\"limit\",\"minutes\":1},"
+            "{\"mode\":\"limit\",\"minutes\":1},{\"mode\":\"limit\",\"minutes\":1}],\"today_override_present\":false}"),
+            "seed 1-min rules e2e");
+        seed_passcode_auth(&emem, "99887766");
+
+        /* Weekly 2-use card (id=1, label=WeekCard) */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk\",\"type\":\"upsert_daily_passcode\",\"created_at\":1783526401,"
+            "\"payload\":{\"id\":0,\"label\":\"WeekCard\",\"code\":\"33445566\",\"minutes\":10,\"enabled\":true,"
+            "\"start_day_index\":%u,\"end_day_index\":0,\"period\":\"weekly\",\"interval_days\":1,\"max_uses\":2,\"day_filter\":\"any\"}}",
+            (unsigned)mon_day);
+        submit_and_process(&esys, &emem, "epc-wk", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "create weekly 2-use passcode");
+
+        /* Weekend-only total card (id=2, label=WkndCard) */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-we\",\"type\":\"upsert_daily_passcode\",\"created_at\":1783526401,"
+            "\"payload\":{\"id\":0,\"label\":\"WkndCard\",\"code\":\"44556677\",\"minutes\":15,\"enabled\":true,"
+            "\"start_day_index\":%u,\"end_day_index\":0,\"period\":\"total\",\"interval_days\":1,\"max_uses\":2,\"day_filter\":\"weekend\"}}",
+            (unsigned)mon_day);
+        submit_and_process(&esys, &emem, "epc-we", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "create weekend total passcode");
+
+        /* On Monday, weekend-only passcode returns 216 without consuming a use or triggering cooldown */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-we-mon\",\"type\":\"offline_code\",\"created_at\":1783526402,"
+            "\"payload\":{\"code\":\"44556677\"}}");
+        submit_and_process(&esys, &emem, "epc-we-mon", req, res, sizeof(res));
+        check_true(strstr(res, "\"code\":216") != NULL, "weekend passcode rejected with 216 on Monday");
+
+        /* Weekly 2-use card: preview reports used=0/max=2, redeem twice same day succeeds, 3rd returns 209 */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-p0\",\"type\":\"preview_offline_code\",\"created_at\":1783526403,"
+            "\"payload\":{\"code\":\"33445566\"}}");
+        submit_and_process(&esys, &emem, "epc-wk-p0", req, res, sizeof(res));
+        check_true(strstr(res, "\"passcode_used_count\":0") != NULL &&
+                   strstr(res, "\"passcode_max_uses\":2") != NULL, "preview reports 0/2 uses");
+
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-u1\",\"type\":\"offline_code\",\"created_at\":1783526404,"
+            "\"payload\":{\"code\":\"33445566\"}}");
+        submit_and_process(&esys, &emem, "epc-wk-u1", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "weekly 1st use ok");
+
+        epctl.played_minutes_today = epctl.configured_minutes;
+        epctl.status.remaining_minutes = 0;
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-u2\",\"type\":\"offline_code\",\"created_at\":1783526405,"
+            "\"payload\":{\"code\":\"33445566\"}}");
+        submit_and_process(&esys, &emem, "epc-wk-u2", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "weekly 2nd use ok same day (no folding loss)");
+
+        /* Ensure both ledger lines survived compaction */
+        check_true(emem.storage.vtable->read_text(&emem.storage, "app/ledger/used_passcodes.jsonl",
+            ledger_text, sizeof(ledger_text)), "read passcode ledger");
+        {
+            const char *p1 = strstr(ledger_text, "\"passcode_id\":1");
+            const char *p2 = p1 ? strstr(p1 + 1, "\"passcode_id\":1") : NULL;
+            check_true(p1 != NULL && p2 != NULL, "ledger retains both uses within period window");
+        }
+
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-u3\",\"type\":\"offline_code\",\"created_at\":1783526406,"
+            "\"payload\":{\"code\":\"33445566\"}}");
+        submit_and_process(&esys, &emem, "epc-wk-u3", req, res, sizeof(res));
+        check_true(strstr(res, "\"code\":209") != NULL, "weekly 3rd use blocked with 209");
+
+        /* Advance to Sunday: weekly still exhausted (209), weekend-only now allowed */
+        ptc_fake_time_init(&etime, 1783526401 + 6 * 86400, sun_day, 720);
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-sun\",\"type\":\"offline_code\",\"created_at\":%lld,"
+            "\"payload\":{\"code\":\"33445566\"}}", (long long)(1783526401 + 6 * 86400));
+        submit_and_process(&esys, &emem, "epc-wk-sun", req, res, sizeof(res));
+        check_true(strstr(res, "\"code\":209") != NULL, "weekly stays exhausted on Sunday");
+
+        epctl.played_minutes_today = epctl.configured_minutes;
+        epctl.status.remaining_minutes = 0;
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-we-sun\",\"type\":\"offline_code\",\"created_at\":%lld,"
+            "\"payload\":{\"code\":\"44556677\"}}", (long long)(1783526401 + 6 * 86400));
+        submit_and_process(&esys, &emem, "epc-we-sun", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "weekend passcode succeeds on Sunday");
+
+        /* Advance to next Monday: weekly resets! */
+        ptc_fake_time_init(&etime, 1783526401 + 7 * 86400, next_mon, 720);
+        epctl.played_minutes_today = epctl.configured_minutes;
+        epctl.status.remaining_minutes = 0;
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-wk-nmon\",\"type\":\"offline_code\",\"created_at\":%lld,"
+            "\"payload\":{\"code\":\"33445566\"}}", (long long)(1783526401 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-wk-nmon", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "weekly passcode resets on next Monday");
+
+        /* Fine-grained activity records: edit/disable/enable/delete with label and zero digit leaks */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-upd\",\"type\":\"upsert_daily_passcode\",\"created_at\":%lld,"
+            "\"payload\":{\"id\":1,\"label\":\"WeekNew\",\"code\":\"33445566\",\"minutes\":12,\"enabled\":true,"
+            "\"start_day_index\":%u,\"end_day_index\":0,\"period\":\"weekly\",\"interval_days\":1,\"max_uses\":3,\"day_filter\":\"any\"}}",
+            (long long)(1783526402 + 7 * 86400), (unsigned)mon_day);
+        submit_and_process(&esys, &emem, "epc-upd", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "update passcode records passcode_update");
+
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-dis\",\"type\":\"set_daily_passcode_enabled\",\"created_at\":%lld,\"payload\":{\"id\":1,\"enabled\":false}}",
+            (long long)(1783526403 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-dis", req, res, sizeof(res));
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-en\",\"type\":\"set_daily_passcode_enabled\",\"created_at\":%lld,\"payload\":{\"id\":1,\"enabled\":true}}",
+            (long long)(1783526404 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-en", req, res, sizeof(res));
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-del\",\"type\":\"delete_daily_passcode\",\"created_at\":%lld,\"payload\":{\"id\":2}}",
+            (long long)(1783526405 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-del", req, res, sizeof(res));
+
+        /* log_activity: normal, allowed under disable.flag, rejects invalid action, rejects remote_auth */
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-log-ok\",\"type\":\"log_activity\",\"created_at\":%lld,"
+            "\"payload\":{\"action\":\"grant_local_issue\",\"minutes\":30,\"label\":\"2026-07-15\"}}",
+            (long long)(1783526406 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-log-ok", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "log_activity accepts grant_local_issue");
+
+        check_true(emem.storage.vtable->write_text_atomic(&emem.storage, "app/flags/disable.flag", "test\n"),
+            "set disable.flag for log_activity");
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-log-dis\",\"type\":\"log_activity\",\"created_at\":%lld,"
+            "\"payload\":{\"action\":\"grant_device_update\",\"minutes\":0,\"label\":\"kid-switch\"}}",
+            (long long)(1783526407 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-log-dis", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"ok\"") != NULL, "log_activity allowed under disable.flag");
+        (void)emem.storage.vtable->remove_path(&emem.storage, "app/flags/disable.flag");
+
+        snprintf(req, sizeof(req),
+            "{\"version\":1,\"request_id\":\"epc-log-bad\",\"type\":\"log_activity\",\"created_at\":%lld,"
+            "\"payload\":{\"action\":\"offline_grant\",\"minutes\":30,\"label\":\"spoof\"}}",
+            (long long)(1783526408 + 7 * 86400));
+        submit_and_process(&esys, &emem, "epc-log-bad", req, res, sizeof(res));
+        check_true(strstr(res, "\"status\":\"error\"") != NULL, "log_activity rejects non-audit action");
+
+        check_true(!ptc_remote_request_allowed_lan_v1(PTC_REQUEST_LOG_ACTIVITY),
+            "log_activity is denied on LAN v1 remote_auth boundary");
+
+        check_true(emem.storage.vtable->read_text(&emem.storage, "app/activity/history.jsonl", hist, sizeof(hist)),
+            "read activity history jsonl");
+        check_true(strstr(hist, "\"action\":\"passcode_create\"") != NULL &&
+                   strstr(hist, "\"action\":\"passcode_update\"") != NULL &&
+                   strstr(hist, "\"action\":\"passcode_enable\"") != NULL &&
+                   strstr(hist, "\"action\":\"passcode_disable\"") != NULL &&
+                   strstr(hist, "\"action\":\"passcode_delete\"") != NULL &&
+                   strstr(hist, "\"action\":\"passcode_redeem\"") != NULL &&
+                   strstr(hist, "\"action\":\"grant_local_issue\"") != NULL &&
+                   strstr(hist, "\"action\":\"grant_device_update\"") != NULL &&
+                   strstr(hist, "\"label\":\"WeekCard\"") != NULL &&
+                   strstr(hist, "\"label\":\"WeekNew\"") != NULL &&
+                   strstr(hist, "\"label\":\"2026-07-15\"") != NULL &&
+                   strstr(hist, "33445566") == NULL &&
+                   strstr(hist, "44556677") == NULL,
+            "activity history records fine-grained actions and labels without leaking passcode digits");
+    }
 }

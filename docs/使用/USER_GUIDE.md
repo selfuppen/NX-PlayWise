@@ -438,7 +438,7 @@ Grant codes are 8-digit numbers determined by parents and valid only for the cur
 
 ### Generating on Switch
 
-1. In Parent Zone, go to "Offline Grants → Generate Grant Code Now", verify PlayWise PIN, select desired duration, and generate.
+1. In Parent Zone, open **Offline Grants → One-time Code → Issue on Console**, optionally pick the effective date (Today / Tomorrow / Custom Date) and duration, then generate. Switch to the **Recurring Passcode** tab at the top to manage up to 8 reusable 8-digit passcodes with period rules (daily, weekly Mon–Sun, monthly, every N days, or total uses), use limits (1–10 per period or 1–99 total), and weekday filters (any / weekdays / weekends). All passcode actions and local one-time issuances are recorded in Family Activity with sanitized labels only (never digits or secrets).
 2. Verify the valid date and duration, then share the 8-digit code with your child. Generating a new code on the same day does not invalidate previously issued codes; changing "Next Grant Duration" does not modify issued codes.
 3. If generation fails, follow on-screen hints to inspect configuration, SD card, and system clock. Never assume previous codes are revoked.
 
