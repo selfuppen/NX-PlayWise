@@ -1,4 +1,5 @@
 #include "input_model.h"
+#include "../pin_stick_input.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -57,18 +58,7 @@ bool ptc_overlay_pin_mask(size_t length, char *out, size_t out_size)
 
 int ptc_overlay_pin_digit_from_vector(int x, int y, int deadzone)
 {
-    int ax = x < 0 ? -x : x;
-    int ay = y < 0 ? -y : y;
-    long long radius = (long long)x * x + (long long)y * y;
-    if (deadzone < 0) deadzone = 0;
-    if (radius < (long long)deadzone * deadzone) return -1;
-    if ((long long)ax * 1000 < (long long)ay * 414) return y > 0 ? 1 : 5;
-    if ((long long)ay * 1000 < (long long)ax * 414) return x > 0 ? 3 : 7;
-    if (x > 0 && y > 0) return 2;
-    if (x > 0 && y < 0) return 4;
-    if (x < 0 && y < 0) return 6;
-    if (x < 0 && y > 0) return 8;
-    return y > 0 ? 1 : 5;
+    return ptc_pin_stick_digit_from_vector(x, y, deadzone);
 }
 
 int ptc_overlay_pin_digit_from_direction(unsigned int buttons_down)

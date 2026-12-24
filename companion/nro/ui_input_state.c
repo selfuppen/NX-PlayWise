@@ -1,5 +1,6 @@
 #include "ui_input_state.h"
 #include "ptc_audio.h"
+#include "../pin_stick_input.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -744,19 +745,7 @@ void ptc_ui_pin_finish(PtcUiModel *model)
 
 int ptc_ui_pin_digit_from_vector(int x, int y, int deadzone)
 {
-    int ax = x < 0 ? -x : x;
-    int ay = y < 0 ? -y : y;
-    long long radius;
-    if (deadzone < 0) deadzone = 0;
-    radius = (long long)x * x + (long long)y * y;
-    if (radius < (long long)deadzone * deadzone) return -1;
-    if ((long long)ax * 1000 < (long long)ay * 414) return y > 0 ? 1 : 5;
-    if ((long long)ay * 1000 < (long long)ax * 414) return x > 0 ? 3 : 7;
-    if (x > 0 && y > 0) return 2;
-    if (x > 0 && y < 0) return 4;
-    if (x < 0 && y < 0) return 6;
-    if (x < 0 && y > 0) return 8;
-    return y > 0 ? 1 : 5;
+    return ptc_pin_stick_digit_from_vector(x, y, deadzone);
 }
 
 int ptc_ui_pin_digit_from_button(int direction)

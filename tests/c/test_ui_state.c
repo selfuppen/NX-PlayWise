@@ -1166,6 +1166,11 @@ static void test_pin_input(void)
     check_int(ptc_ui_pin_digit_from_vector(0, 20000, 16000), 1, "stick up maps to one");
     check_int(ptc_ui_pin_digit_from_vector(20000, 20000, 16000), 2, "stick upper-right maps to two");
     check_int(ptc_ui_pin_digit_from_vector(20000, 0, 16000), 3, "stick right maps to three");
+    check_int(ptc_ui_pin_digit_from_vector(22000, 8000, 16000), 2, "stick 20-degree upper-right maps to two");
+    check_int(ptc_ui_pin_digit_from_vector(22000, 6000, 16000), 3, "stick 15-degree right maps to three");
+    check_int(ptc_ui_pin_digit_from_vector(8000, -22000, 16000), 4, "stick widened lower-right maps to four");
+    check_int(ptc_ui_pin_digit_from_vector(-22000, -8000, 16000), 6, "stick widened lower-left maps to six");
+    check_int(ptc_ui_pin_digit_from_vector(-8000, 22000, 16000), 8, "stick widened upper-left maps to eight");
     check_int(ptc_ui_pin_digit_from_vector(0, 0, 16000), -1, "stick deadzone produces no digit");
     check_int(ptc_ui_pin_digit_from_button(0), 1, "dpad up maps to one");
     check_int(ptc_ui_pin_digit_from_button(1), 3, "dpad right maps to three");

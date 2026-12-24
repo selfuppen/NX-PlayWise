@@ -22,6 +22,7 @@ extern "C" {
 #include "../../auth.h"
 #include "../../auth_clock.h"
 #include "../input_model.h"
+#include "../../pin_stick_input.h"
 #include "../../ui_language.h"
 #include "../../ui_status_trace.h"
 #include "../../input_owner.h"
@@ -320,6 +321,10 @@ public:
     void on_child_hidden()
     {
         cancel_child_open();
+        ptc_pin_stick_init(&left_pin_stick_);
+        ptc_pin_stick_init(&right_pin_stick_);
+        left_pin_stick_.wait_neutral = true;
+        right_pin_stick_.wait_neutral = true;
         finish_refresh_while_hidden_ = bridge_->waiting &&
             (active_request_kind_ == OverlayRequestKind::OverlayReady ||
              (active_request_kind_ == OverlayRequestKind::Status && status_for_open_));
@@ -764,7 +769,7 @@ public:
         return true;
     }
 
-    void open_parent_pin()
+    void open_parent_pin(HidAnalogStickState left = {}, HidAnalogStickState right = {})
     {
         parent_view_ = ParentView::Pin;
         clear_locked_parent_windows();
@@ -776,8 +781,8 @@ public:
         std::memset(pin_, 0, sizeof(pin_));
         pin_length_ = 0;
         pin_message_[0] = '\0';
-        left_pin_latched_ = -1;
-        right_pin_latched_ = -1;
+        ptc_pin_stick_latch_current(&left_pin_stick_, left.x, left.y);
+        ptc_pin_stick_latch_current(&right_pin_stick_, right.x, right.y);
         int64_t retry_after = 0;
         PtcAuthStatus cooldown_status = ptc_companion_auth_check_cooldown_now(&auth_, &retry_after);
         if (cooldown_status == PTC_AUTH_COOLDOWN && retry_after > 0) {
@@ -882,8 +887,8 @@ public:
         if (!standard) {
             /* Latch sticks currently held off-center so switching back from
                navigating the numpad never emits a phantom PIN digit. */
-            left_pin_latched_ = ptc_overlay_pin_digit_from_vector(left.x, left.y, 16000);
-            right_pin_latched_ = ptc_overlay_pin_digit_from_vector(right.x, right.y, 16000);
+            ptc_pin_stick_latch_current(&left_pin_stick_, left.x, left.y);
+            ptc_pin_stick_latch_current(&right_pin_stick_, right.x, right.y);
         }
     }
 
@@ -910,16 +915,14 @@ public:
                 return true;
             }
             if (!parent_pin_standard_keypad_) {
-                const int left_digit = ptc_overlay_pin_digit_from_vector(left.x, left.y, 16000);
-                const int right_digit = ptc_overlay_pin_digit_from_vector(right.x, right.y, 16000);
-                if (left_digit < 0) left_pin_latched_ = -1;
-                if (right_digit < 0) right_pin_latched_ = -1;
-                if (left_digit >= 0 && left_pin_latched_ < 0) {
+                const int left_digit = ptc_pin_stick_update(
+                    &left_pin_stick_, left.x, left.y, elapsed_ms);
+                const int right_digit = ptc_pin_stick_update(
+                    &right_pin_stick_, right.x, right.y, elapsed_ms);
+                if (left_digit >= 0) {
                     append_pin_digit(left_digit);
-                    left_pin_latched_ = left_digit;
-                } else if (left_digit < 0 && right_digit >= 0 && right_pin_latched_ < 0) {
+                } else if (right_digit >= 0 && !left_pin_stick_.active) {
                     append_pin_digit(right_digit);
-                    right_pin_latched_ = right_digit;
                 }
                 const int direction_digit = ptc_overlay_pin_digit_from_direction(
                     to_overlay_buttons(dpad_down));
@@ -1278,7 +1281,7 @@ public:
                 error_ = false;
                 (void)maybe_refresh_on_nav(PTC_UI_STATUS_RESUME);
             } else if (result_focus_ == 1 && can_reverify && !bridge_->waiting) {
-                open_parent_pin();
+                open_parent_pin(left, right);
             }
         } else if ((keysDown & HidNpadButton_Y) && !bridge_->waiting) {
             if (!can_reverify) {
@@ -1286,7 +1289,7 @@ public:
                 error_ = false;
                 (void)maybe_refresh_on_nav(PTC_UI_STATUS_RESUME);
             } else {
-                open_parent_pin();
+                open_parent_pin(left, right);
             }
         }
         return true;
@@ -1445,8 +1448,8 @@ private:
     bool parent_action_succeeded_ = false;
     int parent_action_ = 0;
     int daily_add_minutes_ = 15;
-    int left_pin_latched_ = -1;
-    int right_pin_latched_ = -1;
+    PtcPinStickState left_pin_stick_{};
+    PtcPinStickState right_pin_stick_{};
     PtcOverlayDirectionRepeat action_repeat_{};
     char pin_[PTC_AUTH_PIN_MAX_LEN + 1]{};
     size_t pin_length_ = 0;

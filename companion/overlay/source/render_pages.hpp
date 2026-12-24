@@ -842,56 +842,67 @@
 
                 const int hub_cx = card_x + card_w / 2;
                 const int hub_cy = compass_y + 30 + (compass_h - 34) / 2;
-                const int node_w = 54;
-                const int node_h = 34;
-                const int rx = 142;
-                const int ry = std::max(54, (compass_h - 34 - node_h - 10) / 2);
-                const int dx_diag = 104;
-                const int dy_diag = (ry * 72) / 100;
+                const int node_w = compass_h < 210 ? 36 : 42;
+                const int node_h = compass_h < 210 ? 30 : 34;
+                const int max_ry = std::max(54, (compass_h - 34 - node_h - 6) / 2);
+                const int max_rx = (card_w - node_w - 28) / 2;
+                const int radius = std::min(max_rx, max_ry);
+                const int diag = (radius * 707 + 500) / 1000;
 
                 // Order matches main.cpp touch wheel_digits[8] = {8, 1, 2, 7, 3, 6, 5, 4}
-                const int off_x[8] = {-dx_diag, 0, dx_diag, -rx, rx, -dx_diag, 0, dx_diag};
-                const int off_y[8] = {-dy_diag, -ry, -dy_diag, 0, 0, dy_diag, ry, dy_diag};
+                const int off_x[8] = {-diag, 0, diag, -radius, radius, -diag, 0, diag};
+                const int off_y[8] = {-diag, -radius, -diag, 0, 0, diag, radius, diag};
                 const char *digit_lbl[8] = {"8", "1", "2", "7", "3", "6", "5", "4"};
-                const bool is_cardinal[8] = {false, true, false, true, true, false, true, false};
 
-                // Subtle outer octagonal compass ring connecting clockwise neighbors
-                static const int ring_order[8] = {1, 2, 4, 7, 6, 5, 3, 0};
-                for (int r_i = 0; r_i < 8; ++r_i) {
-                    const int a = ring_order[r_i];
-                    const int b = ring_order[(r_i + 1) % 8];
-                    draw_line_2px(renderer, hub_cx + off_x[a], hub_cy + off_y[a],
-                        hub_cx + off_x[b], hub_cy + off_y[b], pal.border_decorative);
-                }
+                // True circular reference ring matching the physical stick gate
+                renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(radius), false,
+                    renderer->a(pal.border_decorative));
 
-                // 8 radial spokes from Joy-Con left stick hub
+                // 8 equal-length radial spokes at exact 45-degree intervals
                 for (unsigned i = 0; i < 8; ++i) {
                     draw_line_2px(renderer, hub_cx, hub_cy,
                         hub_cx + off_x[i], hub_cy + off_y[i],
-                        is_cardinal[i] ? pal.border_control : pal.border_decorative);
+                        pal.border_control);
                 }
 
-                // Center Left-Stick hub badge
-                const int hub_w = 88;
-                const int hub_h = 42;
-                draw_round_rect_surface(renderer, hub_cx - hub_w / 2, hub_cy - hub_h / 2,
-                    hub_w, hub_h, 21, pal.accent_soft, pal.accent, 2);
-                draw_localized_center(renderer, ptc_ui_text(PTC_UI_T_OVERLAY_PIN_STICK_HUB),
-                    hub_cx - hub_w / 2 + 4, hub_cy - hub_h / 2, hub_w - 8, hub_h,
-                    PTC_OVERLAY_FONT_CAPTION, pal.accent);
+                // True circular center stick hub
+                const int hub_r = std::clamp((radius * 36) / 100, 22, 34);
+                renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r), true,
+                    renderer->a(pal.accent_soft));
+                renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r), false,
+                    renderer->a(pal.accent));
+                renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r - 1), false,
+                    renderer->a(pal.accent));
+                const char *hub_label = ptc_ui_text(PTC_UI_T_OVERLAY_PIN_STICK_HUB);
+                const int hub_max_w = hub_r * 2 - 6;
+                float hub_font = 14.0f;
+                bool hub_fits = false;
+                for (const float candidate : {20.0f, 18.0f, 16.0f, 14.0f}) {
+                    if (static_cast<int>(measure_localized(renderer, hub_label, candidate).first) <= hub_max_w) {
+                        hub_font = candidate;
+                        hub_fits = true;
+                        break;
+                    }
+                }
+                if (!hub_fits) {
+                    hub_label = "L/R";
+                    hub_font = hub_r >= 26 ? 18.0f : 14.0f;
+                }
+                draw_localized_center(renderer, hub_label,
+                    hub_cx - hub_r + 2, hub_cy - hub_r, hub_r * 2 - 4, hub_r * 2,
+                    hub_font, pal.accent);
 
-                // 8 directional digit nodes
+                // 8 directional digit nodes with equal visual weight
+                const int node_font = compass_h < 210 ? PTC_OVERLAY_FONT_SECONDARY : PTC_OVERLAY_FONT_BODY;
                 for (unsigned i = 0; i < 8; ++i) {
                     const int nx = hub_cx + off_x[i] - node_w / 2;
                     const int ny_screen = hub_cy + off_y[i] - node_h / 2;
                     const int ny_raw = ny_screen + static_cast<int>(page_scroll_);
                     page_layout_.pin_keys[i] = ptc_overlay_rect(nx, ny_raw, node_w, node_h);
                     draw_round_rect_surface(renderer, nx, ny_screen, node_w, node_h, 10,
-                        is_cardinal[i] ? pal.accent_soft : pal.card_raised,
-                        is_cardinal[i] ? pal.accent : pal.border_control,
-                        is_cardinal[i] ? 2 : 1);
+                        pal.card_raised, pal.border_control, 1);
                     draw_localized_center(renderer, digit_lbl[i], nx, ny_screen, node_w, node_h,
-                        PTC_OVERLAY_FONT_BODY, is_cardinal[i] ? pal.accent : pal.text_primary);
+                        node_font, pal.text_primary);
                 }
 
                 flow_y_ += compass_h + 6;

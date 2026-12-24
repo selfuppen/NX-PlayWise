@@ -1,5 +1,6 @@
 #include "nro_app_internal.h"
 #include "eden_observe.h"
+#include "../pin_stick_input.h"
 
 static bool keyboard_input_initial(
     const char *header,
@@ -150,11 +151,25 @@ static bool pin_keyboard_fallback(UiState *ui)
     return false;
 }
 
+static void pin_latch_current_sticks(PtcPinStickState *left_state,
+                                     PtcPinStickState *right_state)
+{
+    HidAnalogStickState current_left;
+    HidAnalogStickState current_right;
+    padUpdate(g_active_pad);
+    current_left = padGetStickPos(g_active_pad, 0);
+    current_right = padGetStickPos(g_active_pad, 1);
+    ptc_pin_stick_latch_current(left_state, current_left.x, current_left.y);
+    ptc_pin_stick_latch_current(right_state, current_right.x, current_right.y);
+}
+
 bool pin_input(UiState *ui, const char *title, const char *guide,
                       char *out, size_t out_size)
 {
-    int left_latched = -1;
-    int right_latched = -1;
+    PtcPinStickState left_stick_state;
+    PtcPinStickState right_stick_state;
+    HidAnalogStickState initial_left;
+    HidAnalogStickState initial_right;
     int plus_samples = 0;
     int touch_plus_samples = 0;
     bool plus_was_held = false;
@@ -170,6 +185,10 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
     if (!ui || !out || out_size == 0 || !g_active_pad) return false;
     out[0] = '\0';
     ptc_ui_pin_open(&ui->model, title, guide);
+    initial_left = padGetStickPos(g_active_pad, 0);
+    initial_right = padGetStickPos(g_active_pad, 1);
+    ptc_pin_stick_latch_current(&left_stick_state, initial_left.x, initial_left.y);
+    ptc_pin_stick_latch_current(&right_stick_state, initial_right.x, initial_right.y);
     /* A touch that opened this PIN flow belongs to the previous page.  Do not
      * reinterpret it as a PIN digit, cancel, confirm, or keyboard action. */
     ignore_touch_until_release =
@@ -187,6 +206,7 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
         int left_digit;
         int right_digit;
         int digit;
+        int elapsed_ms = ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms());
         padUpdate(g_active_pad);
         buttons_down = padGetButtonsDown(g_active_pad);
         buttons_held = padGetButtons(g_active_pad);
@@ -201,25 +221,22 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
             memset(&right, 0, sizeof(right));
             touch_active = touch_was_active = touch_plus_was_held = false;
             ignore_touch_until_release = true;
-            left_latched = right_latched = -1;
+            ptc_pin_stick_init(&left_stick_state);
+            ptc_pin_stick_init(&right_stick_state);
             plus_samples = touch_plus_samples = 0;
             plus_was_held = plus_keyboard = false;
         }
 #ifdef PLAYWISE_EDEN
         ptc_eden_observe_input(buttons_held != 0 || touch_active);
 #endif
-        left_digit = ptc_ui_pin_digit_from_vector(left.x, left.y, STICK_DEADZONE);
-        right_digit = ptc_ui_pin_digit_from_vector(right.x, right.y, STICK_DEADZONE);
-        if (left_digit < 0) left_latched = -1;
-        if (right_digit < 0) right_latched = -1;
-        if (left_digit >= 0 && left_latched < 0) {
+        left_digit = ptc_pin_stick_update(&left_stick_state, left.x, left.y, elapsed_ms);
+        right_digit = ptc_pin_stick_update(&right_stick_state, right.x, right.y, elapsed_ms);
+        if (left_digit >= 0) {
             ptc_ui_pin_append(&ui->model, left_digit);
             ptc_audio_play(PTC_SE_KEYSTROKE);
-            left_latched = left_digit;
-        } else if (left_digit < 0 && right_digit >= 0 && right_latched < 0) {
+        } else if (right_digit >= 0 && !left_stick_state.active) {
             ptc_ui_pin_append(&ui->model, right_digit);
             ptc_audio_play(PTC_SE_KEYSTROKE);
-            right_latched = right_digit;
         }
         digit = -1;
         if (buttons_down & HidNpadButton_Up) digit = ptc_ui_pin_digit_from_button(0);
@@ -254,6 +271,8 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
             if (plus_samples >= PIN_KEYBOARD_HOLD_TICKS && !plus_keyboard) {
                 plus_keyboard = true;
                 (void)pin_keyboard_fallback(ui);
+                pin_latch_current_sticks(&left_stick_state, &right_stick_state);
+                loop_at_ms = ptc_ui_anim_now_ms();
                 /* The system keyboard may leave a finger down on the PIN workbench. */
                 ignore_touch_until_release = true;
                 touch_plus_was_held = false;
@@ -288,6 +307,8 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
                 touch_plus_was_held = true;
                 if (++touch_plus_samples >= PIN_KEYBOARD_HOLD_TICKS) {
                     (void)pin_keyboard_fallback(ui);
+                    pin_latch_current_sticks(&left_stick_state, &right_stick_state);
+                    loop_at_ms = ptc_ui_anim_now_ms();
                     touch_plus_samples = 0;
                     touch_plus_was_held = false;
                     ignore_touch_until_release = true;
@@ -314,6 +335,8 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
                         ptc_ui_note_touch(ptc_ui_pin_keyboard_rect());
                         ptc_audio_play(PTC_SE_POPUP);
                         (void)pin_keyboard_fallback(ui);
+                        pin_latch_current_sticks(&left_stick_state, &right_stick_state);
+                        loop_at_ms = ptc_ui_anim_now_ms();
                         ignore_touch_until_release = true;
                     }
                 }
@@ -330,7 +353,6 @@ bool pin_input(UiState *ui, const char *title, const char *guide,
             touch_plus_was_held = false;
         }
         if (touch_allowed) touch_was_active = touch_active;
-        int elapsed_ms = ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms());
         audio_elapsed_ms = ptc_loop_add_ms(audio_elapsed_ms, elapsed_ms);
         if (audio_elapsed_ms >= BACKGROUND_POLL_INTERVAL_MS) {
             ptc_audio_poll();

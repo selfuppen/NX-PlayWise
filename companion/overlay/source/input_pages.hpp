@@ -236,7 +236,7 @@
             }
             if (page_hit(page_layout_.parent, tx, ty)) {
                 child_overview_focus_ = restricted ? 0 : 2;
-                open_parent_pin();
+                open_parent_pin(left, right);
                 return true;
             }
             if (restricted) {
@@ -302,7 +302,7 @@
                     static_cast<int>(page_scroll_target_), page_layout_.scroll_max));
             }
             if (keysDown & HidNpadButton_A) {
-                if (child_overview_focus_ == 0) open_parent_pin();
+                if (child_overview_focus_ == 0) open_parent_pin(left, right);
                 else if (child_overview_focus_ == 2) open_status_details();
                 else if (child_overview_focus_ == 3 && requests_enabled) (void)begin_status_refresh();
                 return true;
@@ -313,7 +313,7 @@
                 return true;
             }
             if (keysDown & HidNpadButton_Minus) { open_status_details(); return true; }
-            if (keysDown & HidNpadButton_R) { open_parent_pin(); return true; }
+            if (keysDown & HidNpadButton_R) { open_parent_pin(left, right); return true; }
             if (keysDown & HidNpadButton_Y) {
                 if (requests_enabled) (void)begin_status_refresh();
                 return true;
@@ -354,7 +354,7 @@
                     if (requests_enabled && displayed_summary_.valid && displayed_summary_.daily_buffer_available)
                         (void)begin_claim_daily_buffer();
                 } else if (child_overview_focus_ == 2) {
-                    open_parent_pin();
+                    open_parent_pin(left, right);
                 } else if (child_overview_focus_ == 3) {
                     open_status_details();
                 } else if (child_overview_focus_ == 4 && requests_enabled) {
@@ -368,7 +368,7 @@
                 return true;
             }
             if (keysDown & HidNpadButton_Minus) { open_status_details(); return true; }
-            if (keysDown & HidNpadButton_R) { open_parent_pin(); return true; }
+            if (keysDown & HidNpadButton_R) { open_parent_pin(left, right); return true; }
             if (keysDown & HidNpadButton_L) {
                 if (requests_enabled && displayed_summary_.valid && displayed_summary_.daily_buffer_available)
                     (void)begin_claim_daily_buffer();
@@ -393,7 +393,7 @@
             ptc_overlay_input_init(input_);
             return true;
         }
-        if (keysDown & HidNpadButton_R) { open_parent_pin(); return true; }
+        if (keysDown & HidNpadButton_R) { open_parent_pin(left, right); return true; }
         if (keysDown & HidNpadButton_Y) {
             (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_Y, 0, 0);
             return true;
@@ -418,7 +418,7 @@
                 } else if (keypad_nav_focus_ == 11) {
                     (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_Y, 0, 0);
                 } else if (keypad_nav_focus_ == 12) {
-                    open_parent_pin();
+                    open_parent_pin(left, right);
                 } else if (keypad_nav_focus_ == 13 && requests_enabled) {
                     (void)begin_code_preview();
                 }

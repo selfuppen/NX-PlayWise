@@ -32,6 +32,7 @@
 #include "../../companion/result_summary.h"
 #include "../../companion/policy_status.h"
 #include "../../companion/ui_status_trace.h"
+#include "../../companion/pin_stick_input.h"
 #include "../../companion/overlay/bridge.h"
 #include "../../companion/overlay/input_model.h"
 #include "../../companion/overlay/layout.h"
@@ -1338,6 +1339,55 @@ static void test_overlay_parent_actions_and_input(void)
         "overlay PIN stick diagonal enters six");
     check_int(ptc_overlay_pin_digit_from_vector(0, 1000, 16000), -1,
         "overlay PIN stick deadzone prevents accidental entry");
+    check_int(ptc_overlay_pin_digit_from_vector(22000, 8000, 16000), 2,
+        "overlay PIN widened diagonal sector accepts 20-degree upper-right push as two");
+    check_int(ptc_overlay_pin_digit_from_vector(22000, 6000, 16000), 3,
+        "overlay PIN cardinal sector keeps 15-degree right push as three");
+    check_int(ptc_overlay_pin_digit_from_vector(8000, 22000, 16000), 2,
+        "overlay PIN widened diagonal sector accepts 70-degree upper-right push as two");
+    check_int(ptc_overlay_pin_digit_from_vector(6000, 22000, 16000), 1,
+        "overlay PIN cardinal sector keeps 75-degree up push as one");
+
+    {
+        PtcPinStickState stick;
+        ptc_pin_stick_init(&stick);
+        /* Curved push toward diagonal 2: crosses ENGAGE near horizontal, peaks at 45 deg, commits on release. */
+        check_int(ptc_pin_stick_update(&stick, 21500, 4000, 20), -1,
+            "initial curved push past engage does not prematurely commit cardinal digit");
+        check_int(ptc_pin_stick_update(&stick, 23000, 23000, 20), -1,
+            "reaching 45-degree peak updates tracked peak without committing while held");
+        check_int(ptc_pin_stick_update(&stick, 15000, 12000, 20), -1,
+            "hysteresis holds stroke above release threshold without jitter commit");
+        check_int(ptc_pin_stick_update(&stick, 19000, 14000, 20), -1,
+            "mid-release jitter back up does not overwrite higher peak or double commit");
+        check_int(ptc_pin_stick_update(&stick, 4000, 2000, 20), 2,
+            "returning below release commits peak diagonal digit two");
+
+        /* Immediate opposite-direction snap-back within 80ms guard is suppressed. */
+        check_int(ptc_pin_stick_update(&stick, -23000, -23000, 20), -1,
+            "opposite-hemisphere snapback within guard does not start a stroke");
+        check_int(ptc_pin_stick_update(&stick, 0, 0, 20), -1,
+            "snapback settling to neutral does not emit opposite digit");
+
+        /* Intentional opposite push after guard expires commits normally. */
+        check_int(ptc_pin_stick_update(&stick, 0, 0, 80), -1,
+            "guard window expires in neutral");
+        check_int(ptc_pin_stick_update(&stick, -24000, -24000, 20), -1,
+            "intentional opposite diagonal engages after guard");
+        check_int(ptc_pin_stick_update(&stick, 0, 0, 20), 6,
+            "intentional opposite diagonal commits six on release");
+
+        /* Opening PIN with stick already tilted requires neutral before accepting input. */
+        ptc_pin_stick_latch_current(&stick, 24000, 0);
+        check_int(ptc_pin_stick_update(&stick, 24000, 0, 20), -1,
+            "pre-latched off-center stick does not engage");
+        check_int(ptc_pin_stick_update(&stick, 0, 0, 20), -1,
+            "pre-latched stick returning to neutral emits no phantom digit");
+        check_int(ptc_pin_stick_update(&stick, -24000, 24000, 20), -1,
+            "fresh stroke after neutral engages normally");
+        check_int(ptc_pin_stick_update(&stick, 0, 0, 20), 8,
+            "fresh stroke commits eight on release");
+    }
     check_int(ptc_overlay_pin_digit_from_direction(PTC_OVERLAY_BUTTON_LEFT), 7,
         "overlay PIN dpad left enters seven");
     check_int(ptc_overlay_pin_digit_from_direction(

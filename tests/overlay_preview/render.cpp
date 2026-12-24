@@ -1320,20 +1320,62 @@ static void test_dynamic_footer_hints(const char *font_path)
             require(std::strcmp(pin_footer.action_text, ptc_ui_text(PTC_UI_T_OVERLAY_NAV_INPUT)) == 0,
                 "numpad PIN footer advertises A Input while focused on keypad");
             pin_view.parent_pin_standard_keypad_ = false;
-            pin_view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
-                PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
-            require(pin_view.page_layout_.scroll_max == 0,
-                "dial-pad PIN must fit on one screen without scrolling");
-            const auto &dial_vp = pin_view.page_layout_.viewport;
-            const auto &dial_toggle = pin_view.page_layout_.pin_keys[10];
-            require(dial_toggle.w > 0 && dial_toggle.h > 0 &&
-                dial_toggle.x >= dial_vp.x && dial_toggle.y >= dial_vp.y &&
-                dial_toggle.x + dial_toggle.w <= dial_vp.x + dial_vp.w &&
-                dial_toggle.y + dial_toggle.h <= dial_vp.y + dial_vp.h,
-                "dial-pad PIN toggle button must fit inside viewport");
+            auto verify_dial_compass = [&](const char *scene_label) {
+                pin_view.draw_overlay(&renderer, PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y,
+                    PTC_OVERLAY_CONTENT_W, PTC_OVERLAY_CONTENT_H);
+                require(pin_view.page_layout_.scroll_max == 0,
+                    (std::string("dial-pad PIN must fit on one screen without scrolling: ") + scene_label).c_str());
+                const auto &dial_vp = pin_view.page_layout_.viewport;
+                const auto &dial_toggle = pin_view.page_layout_.pin_keys[10];
+                require(dial_toggle.w > 0 && dial_toggle.h > 0 &&
+                    dial_toggle.x >= dial_vp.x && dial_toggle.y >= dial_vp.y &&
+                    dial_toggle.x + dial_toggle.w <= dial_vp.x + dial_vp.w &&
+                    dial_toggle.y + dial_toggle.h <= dial_vp.y + dial_vp.h,
+                    (std::string("dial-pad PIN toggle button must fit inside viewport: ") + scene_label).c_str());
+                auto rect_cx = [](PtcOverlayRect rect) { return rect.x + rect.w / 2; };
+                auto rect_cy = [](PtcOverlayRect rect) { return rect.y + rect.h / 2; };
+                const auto &keys = pin_view.page_layout_.pin_keys;
+                // pin_keys[0..7] order: {8, 1, 2, 7, 3, 6, 5, 4}
+                for (int idx = 0; idx < 8; ++idx) {
+                    require(keys[idx].w > 0 && keys[idx].h > 0 &&
+                        keys[idx].x >= dial_vp.x && keys[idx].y >= dial_vp.y &&
+                        keys[idx].x + keys[idx].w <= dial_vp.x + dial_vp.w &&
+                        keys[idx].y + keys[idx].h <= dial_vp.y + dial_vp.h,
+                        (std::string("compass node must stay inside viewport: ") + scene_label).c_str());
+                    for (int other = idx + 1; other < 8; ++other) {
+                        const bool overlaps =
+                            keys[idx].x < keys[other].x + keys[other].w &&
+                            keys[other].x < keys[idx].x + keys[idx].w &&
+                            keys[idx].y < keys[other].y + keys[other].h &&
+                            keys[other].y < keys[idx].y + keys[idx].h;
+                        require(!overlaps,
+                            (std::string("compass nodes must not overlap: ") + scene_label).c_str());
+                    }
+                }
+                const int hub_cx = (rect_cx(keys[3]) + rect_cx(keys[4])) / 2;
+                const int hub_cy = (rect_cy(keys[1]) + rect_cy(keys[6])) / 2;
+                const int rx = (rect_cx(keys[4]) - rect_cx(keys[3])) / 2;
+                const int ry = (rect_cy(keys[6]) - rect_cy(keys[1])) / 2;
+                require(rx > 0 && rx == ry,
+                    (std::string("dial-pad PIN compass must be a true 1:1 circle: ") + scene_label).c_str());
+                for (const int diag_idx : {0, 2, 5, 7}) {
+                    const int dx = std::abs(rect_cx(keys[diag_idx]) - hub_cx);
+                    const int dy = std::abs(rect_cy(keys[diag_idx]) - hub_cy);
+                    require(dx > 0 && dx == dy,
+                        (std::string("dial-pad PIN diagonals must lie at exact 45 degrees: ") + scene_label).c_str());
+                }
+            };
+            verify_dial_compass("normal");
             const auto dial_footer = pin_view.current_footer_spec();
             require(std::strcmp(dial_footer.action_text, ptc_ui_text(PTC_UI_T_OVERLAY_NAV_VERIFY)) == 0,
                 "dial-pad PIN footer advertises + Verify instead of misleading A OK");
+            pin_view.displayed_summary_.remaining_minutes = 0;
+            pin_view.displayed_summary_.restricted_now = 1;
+            verify_dial_compass("restricted");
+            std::snprintf(pin_view.pin_message_, sizeof(pin_view.pin_message_), "%s",
+                ptc_ui_text(PTC_UI_T_PIN_INVALID));
+            verify_dial_compass("error");
+            pin_view.pin_message_[0] = '\0';
         }
     }
     ptc_ui_language_set_resolved(saved_language);
