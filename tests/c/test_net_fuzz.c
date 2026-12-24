@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "net_companion/http_parser.h"
+#include "net_companion/lan_api.h"
 #include "net_companion/snapshot_reader.h"
 #include "platform/host/mem_storage.h"
 
@@ -641,12 +642,107 @@ static void fuzz_local_data(void)
     }
 }
 
+static int64_t fuzz_now_unix(void *ctx) { (void)ctx; return NOW; }
+static uint16_t fuzz_day_index(void *ctx) { (void)ctx; return 2380u; }
+static bool fuzz_random(void *ctx, uint8_t *out, size_t size)
+{
+    size_t i;
+    (void)ctx;
+    for (i = 0; i < size; ++i) out[i] = (uint8_t)(0x42u + i);
+    return true;
+}
+
+static void fuzz_pin_session(void)
+{
+    static const PtcNetBackendOps ops = {
+        NULL, NULL, fuzz_now_unix, fuzz_day_index, fuzz_random
+    };
+    static const char *const bad_auth[] = {
+        "{}",
+        "{\"version\":1,\"pin_hash\":\"bad\",\"pin_salt\":\"00\"}",
+        "{\"version\":1,\"pin_hash\":\"" RULES_HASH "\",\"pin_salt\":\"00112233445566778899aabbccddeeff\",\"cooldown_until\":\"x\"}",
+        "{\"version\":1,\"pin_hash\":\"" RULES_HASH "\",\"pin_salt\":\"zz112233445566778899aabbccddeeff\",\"cooldown_until\":0}",
+        "{\"version\":1,\"pin_hash\":\"" RULES_HASH "\",\"pin_salt\":\"00112233445566778899aabbccddeeff\",\"cooldown_until\":-1}",
+    };
+    static const char *const bodies[] = {
+        "",
+        "{}",
+        "{\"pin\":\"\"}",
+        "{\"pin\":\"110\"}",
+        "{\"pin\":\"12ab\"}",
+        "{\"pin\":\"1234\",\"extra\":1}",
+        "{\"pin\":\"1234\",\"pin\":\"5678\"}",
+        "{\"pin\":\"12345678901234567890123456789012345678901234567890123456789012345\"}",
+        "{\"pin\":\"\\uDFFF\"}",
+        "{\"pin\":\"9999\"}",
+    };
+    static const char valid_auth[] =
+        "{\"version\":1,\"pin_hash\":\"" RULES_HASH "\","
+        "\"pin_salt\":\"00112233445566778899aabbccddeeff\",\"hash\":\"hmac-sha256\",\"cooldown_until\":0}\n";
+    PtcNetApi *api = calloc(1, sizeof(*api));
+    PtcNetResponse *response = calloc(1, sizeof(*response));
+    PtcNetHttpRequest req;
+    PtcNetPinAuth parsed_auth;
+    char body[256];
+    char readback[512];
+
+    CHECK(api && response);
+    suite = "PIN session";
+    seed = UINT64_C(0x5a7f3c1e9d0b4411);
+    ptc_mem_storage_init(&storage);
+    ptc_net_api_init(api, &storage.storage, "app", &ops, NULL);
+    api->backend_ready = true;
+    CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, "app/config.json",
+        "{\"version\":1,\"device_id\":\"" DEVICE "\"}"));
+    CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, "app/credentials.json",
+        "{\"remote_secret\":\"" SECRET "\"}"));
+    CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, "app/remote.json",
+        "{\"version\":1,\"lan_enabled\":true,\"lan_port\":8787,\"key_epoch\":1}"));
+
+    for (iteration = 0; iteration < 600; ++iteration) {
+        if (iteration < COUNT(bad_auth)) {
+            CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, "app/auth.json", bad_auth[iteration]));
+            CHECK(!ptc_net_load_pin_auth(&storage.storage, "app", &parsed_auth));
+            continue;
+        }
+        CHECK(storage.storage.vtable->write_text_atomic(&storage.storage, "app/auth.json", valid_auth));
+        (void)ptc_net_api_sync_config(api);
+        memset(&req, 0, sizeof(req));
+        req.method = (iteration % 17u == 0) ? "GET" : "POST";
+        req.path = "/api/v1/pin-session";
+        if (iteration % 3u == 0) {
+            size_t len = 1u + pick(sizeof(body) - 1u);
+            random_bytes(body, len);
+            body[len] = '\0';
+            req.body = (const uint8_t *)body;
+            req.body_len = len;
+        } else {
+            const char *sample = bodies[iteration % COUNT(bodies)];
+            req.body = (const uint8_t *)sample;
+            req.body_len = strlen(sample);
+        }
+        memset(response, 0, sizeof(*response));
+        ptc_net_api_route(api, &req, response);
+        CHECK(response->status == 400 || response->status == 401 ||
+              response->status == 405 || response->status == 429);
+        CHECK(memchr(response->body, '\0', sizeof(response->body)));
+        CHECK(!strstr(response->body, SECRET) && !strstr(response->body, RULES_HASH) &&
+              !strstr(response->body, "00112233445566778899aabbccddeeff") &&
+              !strstr(response->body, "pin_hash") && !strstr(response->body, "remote_secret"));
+        CHECK(storage.storage.vtable->read_text(&storage.storage, "app/auth.json", readback, sizeof(readback)) &&
+              strcmp(readback, valid_auth) == 0);
+    }
+    free(response);
+    free(api);
+}
+
 int main(void)
 {
     fuzz_http();
     fuzz_json();
     fuzz_local_data();
     fuzz_stage2_rules();
-    puts("PASS: net fuzz (2400 HTTP, 2400 JSON/action, 1200 local data, 1280 stage 2 rules)");
+    fuzz_pin_session();
+    puts("PASS: net fuzz (2400 HTTP, 2400 JSON/action, 1200 local data, 1280 stage 2 rules, 600 PIN session)");
     return 0;
 }

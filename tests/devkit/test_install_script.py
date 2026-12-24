@@ -187,6 +187,38 @@ def test_dbi_mtp_install_script_preview() -> None:
         require(unsafe_package.returncode != 0, "package containing credentials must be rejected")
         require("credentials.json must not be installed" in strip_crlf(unsafe_package.stderr),
                 "credential rejection must identify the unsafe seed")
+        credentials.unlink()
+
+        remote_cfg = pkg / "switch" / "playwise" / "remote.json"
+        remote_cfg.write_text('{"lan_enabled":true}', encoding="utf-8")
+        res_remote = run_powershell_script(MTP_INSTALL_SCRIPT, "-SourceFolder", str(pkg))
+        require(res_remote.returncode != 0 and "remote.json must not be installed" in strip_crlf(res_remote.stderr),
+                "MTP installer must reject package containing remote.json")
+        remote_cfg.unlink()
+
+        net_boot2 = pkg / "atmosphere" / "contents" / "4200000000BD2301" / "flags" / "boot2.flag"
+        net_boot2.parent.mkdir(parents=True, exist_ok=True)
+        net_boot2.write_bytes(b"")
+        res_boot2 = run_powershell_script(MTP_INSTALL_SCRIPT, "-SourceFolder", str(pkg))
+        require(res_boot2.returncode != 0 and "boot2.flag" in strip_crlf(res_boot2.stderr),
+                "MTP installer must reject package containing BD2301 boot2.flag")
+        net_boot2.unlink()
+
+        net_exefs = pkg / "atmosphere" / "contents" / "4200000000BD2301" / "exefs.nsp"
+        net_backup = net_exefs.read_bytes()
+        net_exefs.unlink()
+        res_missing_net = run_powershell_script(MTP_INSTALL_SCRIPT, "-SourceFolder", str(pkg))
+        require(res_missing_net.returncode != 0 and "4200000000BD2301" in strip_crlf(res_missing_net.stderr),
+                "MTP installer must reject package missing BD2301 exefs.nsp")
+        net_exefs.write_bytes(net_backup)
+
+        lan_web = pkg / "switch" / "playwise" / "web" / "index.html.gz"
+        web_backup = lan_web.read_bytes()
+        lan_web.unlink()
+        res_missing_web = run_powershell_script(MTP_INSTALL_SCRIPT, "-SourceFolder", str(pkg))
+        require(res_missing_web.returncode != 0 and "index.html.gz" in strip_crlf(res_missing_web.stderr),
+                "MTP installer must reject package missing LAN web bundle")
+        lan_web.write_bytes(web_backup)
 
 
 def test_dbi_mtp_install_script_safety_contract() -> None:
@@ -312,6 +344,38 @@ def test_ftp_install_safety_contract() -> None:
         )
         require(res_unsafe.returncode != 0, "Package with credentials.json must be rejected")
         require("credentials.json must not be installed" in strip_crlf(res_unsafe.stderr), "Error message must mention credentials.json")
+        cred_file.unlink()
+
+        remote_file = std_pkg / "switch" / "playwise" / "remote.json"
+        remote_file.write_text('{"lan_enabled":true}', encoding="utf-8")
+        res_remote = subprocess.run([sys.executable, str(FTP_INSTALL_PY), "--source", str(std_pkg)], capture_output=True, text=True)
+        require(res_remote.returncode != 0 and "remote.json must not be installed" in strip_crlf(res_remote.stderr),
+                "FTP installer must reject package with remote.json")
+        remote_file.unlink()
+
+        net_boot2 = std_pkg / "atmosphere" / "contents" / "4200000000BD2301" / "flags" / "boot2.flag"
+        net_boot2.parent.mkdir(parents=True, exist_ok=True)
+        net_boot2.write_bytes(b"")
+        res_boot2 = subprocess.run([sys.executable, str(FTP_INSTALL_PY), "--source", str(std_pkg)], capture_output=True, text=True)
+        require(res_boot2.returncode != 0 and "boot2.flag" in strip_crlf(res_boot2.stderr),
+                "FTP installer must reject package with BD2301 boot2.flag")
+        net_boot2.unlink()
+
+        net_exefs = std_pkg / "atmosphere" / "contents" / "4200000000BD2301" / "exefs.nsp"
+        net_backup = net_exefs.read_bytes()
+        net_exefs.unlink()
+        res_missing_net = subprocess.run([sys.executable, str(FTP_INSTALL_PY), "--source", str(std_pkg)], capture_output=True, text=True)
+        require(res_missing_net.returncode != 0 and "4200000000BD2301" in strip_crlf(res_missing_net.stderr),
+                "FTP installer must reject package missing BD2301 exefs.nsp")
+        net_exefs.write_bytes(net_backup)
+
+        lan_web = std_pkg / "switch" / "playwise" / "web" / "index.html.gz"
+        web_backup = lan_web.read_bytes()
+        lan_web.unlink()
+        res_missing_web = subprocess.run([sys.executable, str(FTP_INSTALL_PY), "--source", str(std_pkg)], capture_output=True, text=True)
+        require(res_missing_web.returncode != 0 and "index.html.gz" in strip_crlf(res_missing_web.stderr),
+                "FTP installer must reject package missing LAN web bundle")
+        lan_web.write_bytes(web_backup)
 
     # Safety checks in script contents
     py_code = FTP_INSTALL_PY.read_text(encoding="utf-8")

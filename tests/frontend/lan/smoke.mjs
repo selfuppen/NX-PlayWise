@@ -20,6 +20,16 @@ async function checkPlanner(page) {
   assert.equal(await selected.getAttribute("data-date"), today);
   assert.match(await page.locator("#day-detail").innerText(), /35 分钟/);
   assert.equal(await page.locator(".schedule-row.selected").count(), 1);
+  assert.ok(await page.locator('#month-grid button.past[style*="--usage-pct"]').count() > 0,
+    "past days with recorded usage should expose --usage-pct bar");
+  const targetRow = page.locator(".schedule-row").nth(2);
+  await targetRow.click();
+  assert.ok((await targetRow.getAttribute("class")).includes("selected"),
+    "clicking a schedule row selects that weekday");
+  const syncedDate = await selected.getAttribute("data-date");
+  assert.equal(new Date(syncedDate + "T00:00:00Z").getUTCDay(), 3,
+    "schedule row click syncs calendar selection to Wednesday");
+  await page.locator("#go-today").click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.locator("#next-month").click();
   await page.locator("#month-grid button").nth(2).click();
@@ -85,12 +95,23 @@ async function checkRecovery(page) {
   assert.equal(await page.locator(".usage-month").count(), 2);
   assert.deepEqual(await page.locator(".usage-stats").last().locator("dd").allTextContents(), ["136 分钟", "45 分钟", "60 分钟"]);
   assert.equal(await page.locator(".usage-month button").count(), 60);
+  const heatLevels = await page.locator(".usage-month button[data-level]").evaluateAll(
+    nodes => [...new Set(nodes.map(n => n.dataset.level))]);
+  assert.ok(heatLevels.length >= 2, "30-day heatmap should render multiple intensity levels");
   await page.locator(".usage-month button").first().click();
   assert.ok(await page.locator(".usage-timeline .timeline-empty").isVisible());
   await page.locator("#week-range").click();
+  assert.ok(await page.locator("#quota-meter").isVisible(), "quota progress bar should be visible");
+  assert.ok(await page.locator("#eye-meter").isVisible(), "eye-care progress bar should be visible");
+  await page.locator('#limit-presets button[data-limit="90"]').click();
+  assert.equal(await page.locator("#limit-minutes").inputValue(), "90");
+  assert.equal(await page.locator('#limit-presets button[data-limit="90"]').getAttribute("aria-pressed"), "true");
   await page.locator('[data-add="30"]').click();
   assert.equal(await page.locator("#custom-minutes").inputValue(), "30");
   assert.match(await page.locator("#add-preview").innerText(), /55.*85/);
+  assert.ok(await page.locator("#add-sim").isVisible(), "3-segment add simulation bar should be visible");
+  assert.ok(await page.locator("#add-sim .add-sim-delta").evaluate(el => parseFloat(el.style.width) > 0),
+    "add simulation delta segment should have positive width");
   await page.locator("#custom-minutes").fill("241");
   await page.locator(add).click();
   assert.equal(await page.locator("#add-preview").innerText(), "");
@@ -114,10 +135,21 @@ async function checkRecovery(page) {
   assert.equal(posts.length, 1);
   assert.deepEqual(queries, [posts[0], posts[0]]);
   assert.equal(await page.locator("#activity-list li").count(), history + 1);
-  await page.locator('#activity-filters button[data-activity-filter="control"]').click();
-  assert.equal(await page.locator('#activity-filters button[data-activity-filter="control"]').getAttribute("aria-pressed"), "true");
-  await page.locator('#activity-filters button[data-activity-filter="all"]').click();
-  assert.equal(await page.locator("#activity-list li").count(), history + 1);
+  for (const [filter, expected] of [
+    ["grant", history + 1],
+    ["control", 0],
+    ["rule", 0],
+    ["safety", 0],
+    ["all", history + 1],
+  ]) {
+    const btn = page.locator(`#activity-filters button[data-activity-filter="${filter}"]`);
+    await btn.click();
+    assert.equal(await btn.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#activity-list li").count(), expected,
+      `activity filter "${filter}" row count`);
+    assert.equal(await page.locator("#no-activity").isVisible(), expected === 0,
+      `activity empty notice for filter "${filter}"`);
+  }
   await page.reload();
   await page.locator("#dashboard").waitFor();
   assert.equal(await page.locator("#balance").innerText(), String(balance + 15));

@@ -121,6 +121,13 @@ bool ptc_update_journal_net_changed(const PtcUpdateJournal *j)
     return !j->files[idx].existed || strcmp(j->files[idx].before_sha256, j->files[idx].after_sha256) != 0;
 }
 
+bool ptc_update_requires_reboot(bool offer_requires_reboot, bool has_journal,
+                                const PtcUpdateJournal *journal, bool lan_active)
+{
+    return offer_requires_reboot || (has_journal && journal &&
+        (journal->requires_reboot || (lan_active && ptc_update_journal_net_changed(journal))));
+}
+
 bool ptc_update_path(char *out, size_t size, const PtcUpdateJournal *j, const char *part, int file)
 {
     if (!j || !ptc_update_hex(j->transaction_id, 32) ||

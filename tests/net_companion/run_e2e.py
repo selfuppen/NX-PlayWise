@@ -1119,6 +1119,56 @@ def test_tcp_boundaries(client: Client) -> None:
     client.request("GET", HEALTH).json(200)
 
 
+def test_pin_session_e2e(client: Client) -> None:
+    salt = bytes.fromhex("00112233445566778899aabbccddeeff")
+    salt_hex = salt.hex()
+    pin_ok = "246810"
+    pin_hash = hmac.digest(pin_ok.encode(), b"PTC-PIN1" + salt, "sha256").hex()
+    new_pin_hash = hmac.digest(b"135791", b"PTC-PIN1" + salt, "sha256").hex()
+    auth_bytes = json_bytes({
+        "version": 1, "pin_hash": pin_hash, "pin_salt": salt_hex,
+        "hash": "hmac-sha256", "updated_at": 1, "failed_attempts": 0, "cooldown_until": 0,
+    })
+    replace_bytes(client.root / "auth.json", auth_bytes)
+    client.handshake()
+    paired_sid, paired_key = client.session_id, client.key
+
+    for bad in ({}, {"pin": "110"}, {"pin": "12ab"}, {"pin": pin_ok, "extra": 1}):
+        client.request("POST", f"{API}/pin-session", json_bytes(bad)).json(400, 101, "bad_request")
+    for attempt in range(3):
+        resp = client.request("POST", f"{API}/pin-session", json_bytes({"pin": "9999"}))
+        payload = resp.json(429 if attempt == 2 else 401, 604 if attempt == 2 else 601)
+    assert int(resp.headers["retry-after"]) == payload["retry_after"] == 60
+    assert (client.root / "auth.json").read_bytes() == auth_bytes
+
+    client.set_clock(60)
+    login = client.request("POST", f"{API}/pin-session", json_bytes({"pin": pin_ok}))
+    data = login.json(200)
+    assert data["ok"] is True and data["device_id"] == DEVICE
+    for secret in SECRETS:
+        assert secret.encode() not in login.wire, "PIN login response contains a fixture secret"
+    for forbidden in ("remote_secret", "grant_secret", "pin_hash", "pin_salt", "lan_key"):
+        assert f'"{forbidden}"'.encode() not in login.wire, f"PIN login response contains {forbidden}"
+    assert pin_hash.encode() not in login.wire and salt_hex.encode() not in login.wire
+
+    pin_client = Client(client.port, client.root, nonce_namespace=9)
+    pin_client.now = client.now
+    pin_client.session_id = data["session_id"]
+    pin_client.key = bytes.fromhex(data["session_key"])
+    before = pin_client.dashboard()
+    assert before["state"]["remaining_minutes"] == 60
+    added = pin_client.action("pin-e2e-add", "add_today_minutes", {"minutes": 15})
+    assert receipt(added, "pin-e2e-add", "add_today_minutes")["state"]["remaining_minutes"] == 75
+
+    replace_bytes(client.root / "auth.json", json_bytes({
+        "version": 1, "pin_hash": new_pin_hash, "pin_salt": salt_hex,
+        "hash": "hmac-sha256", "updated_at": 2, "failed_attempts": 0, "cooldown_until": 0,
+    }))
+    pin_client.request("GET", DASHBOARD, signed=True).json(401)
+    client.session_id, client.key = paired_sid, paired_key
+    client.request("GET", DASHBOARD, signed=True).json(200)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the PlayWise LAN v1 TCP/HTTP black-box suite")
     parser.add_argument("host_server", type=Path)
@@ -1137,7 +1187,8 @@ def main() -> int:
     if args.suite == "all":
         tests = (test_health_and_page, test_handshake, test_dashboard_and_actions,
                  test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip,
-                 test_deferred_result, test_security_and_operations, test_tcp_boundaries, *time_tests)
+                 test_deferred_result, test_security_and_operations, test_tcp_boundaries,
+                 test_pin_session_e2e, *time_tests)
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)

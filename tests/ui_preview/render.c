@@ -3734,6 +3734,77 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         failed += check_action_text((UiRect){54, 116, 1172, 46}, NULL);
         failed += check_action_text((UiRect){54, 172, 1172, 468}, NULL);
     }
+    /* 4c. 7-day average dashed line clears bar-top label safety zone */
+    {
+        static const uint16_t mins7[7] = {120, 120, 60, 40, 40, 20, 20};
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_SETTINGS;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+        model.activity_overlay_tab = 0;
+        model.usage_history_range = 0;
+        model.usage_history_selected_offset = 0;
+        model.usage_history_today = 2380;
+        model.usage_history_available = true;
+        for (int i = 0; i < 7; ++i) {
+            int off = 6 - i;
+            model.usage_days[off].day_index = (uint16_t)(2380 - off);
+            model.usage_days[off].total_known = true;
+            model.usage_days[off].direct_source = true;
+            model.usage_days[off].total_minutes = mins7[i];
+        }
+        ptc_ui_graphics_draw(&model, &theme);
+        draw_account_overlay_surface(preview_pixels, 1280, &model);
+        /* max=120, avg=60, baseline_y=386, max_bar_h=72 => avg_y=350.
+         * Slot 3 has mins=40 => bar_h=24, label_y=343 => safety y=[341,361].
+         * draw_line(width=1) applies 1.25px SDF feathering, so blended pixels are close
+         * to UI_SUCCESS rather than bit-equal. */
+        const int avg_y = 350;
+        const uint32_t dash_color = resolve_color(UI_SUCCESS);
+        PtcUiRect slot3 = ptc_ui_usage_day_bar_rect(0, 3);
+        const uint32_t bg_color = preview_pixels[(avg_y + 3) * 1280 + slot3.x];
+        int tw = measure_text("40", 12);
+        int cx = slot3.x + slot3.w / 2;
+        int safe_x0 = cx - tw / 2 - 6;
+        int safe_x1 = cx + (tw + 1) / 2 + 6;
+        int safe_left_end = cx - tw / 2 - 2;
+        int safe_right_start = cx + (tw + 1) / 2 + 2;
+        for (int x = safe_x0; x <= safe_x1; ++x) {
+            if (x > safe_left_end && x < safe_right_start) continue;
+            uint32_t px = preview_pixels[avg_y * 1280 + x];
+            int dr = (int)((px >> 16) & 255) - (int)((dash_color >> 16) & 255);
+            int dg = (int)((px >> 8) & 255) - (int)((dash_color >> 8) & 255);
+            int db = (int)(px & 255) - (int)(dash_color & 255);
+            int br = (int)((px >> 16) & 255) - (int)((bg_color >> 16) & 255);
+            int bg = (int)((px >> 8) & 255) - (int)((bg_color >> 8) & 255);
+            int bb = (int)(px & 255) - (int)(bg_color & 255);
+            if (dr * dr + dg * dg + db * db < br * br + bg * bg + bb * bb) {
+                fprintf(stderr, "FAIL: 7-day average dashed line crossed label safety zone at x=%d (dark=%d style=%d)\n",
+                        x, dark, style);
+                ++failed;
+                break;
+            }
+        }
+        bool saw_dash = false;
+        for (int x = slot3.x; x < safe_x0; ++x) {
+            uint32_t px = preview_pixels[avg_y * 1280 + x];
+            int dr = (int)((px >> 16) & 255) - (int)((dash_color >> 16) & 255);
+            int dg = (int)((px >> 8) & 255) - (int)((dash_color >> 8) & 255);
+            int db = (int)(px & 255) - (int)(dash_color & 255);
+            int br = (int)((px >> 16) & 255) - (int)((bg_color >> 16) & 255);
+            int bg = (int)((px >> 8) & 255) - (int)((bg_color >> 8) & 255);
+            int bb = (int)(px & 255) - (int)(bg_color & 255);
+            if (dr * dr + dg * dg + db * db < br * br + bg * bg + bb * bb) {
+                saw_dash = true;
+                break;
+            }
+        }
+        if (!saw_dash) {
+            fprintf(stderr, "FAIL: 7-day average dashed line missing outside label safety zone (dark=%d style=%d)\n",
+                    dark, style);
+            ++failed;
+        }
+    }
     {
         PtcUiModel model = *baseline;
         model.view = PTC_UI_PARENT;

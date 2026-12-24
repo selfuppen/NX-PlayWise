@@ -44,6 +44,7 @@
 #include "../../platform/switch/play_timer_settings_layout.h"
 #include "../../platform/switch/usage_stats_adapter.h"
 #include "../../sysmodule/sysmodule_core.h"
+#include "../../sysmodule/sysmodule_internal.h"
 bool save_activity_history(PtcSysmodule *sysmodule, const PtcActivityHistoryRecord *record);
 
 static int failures;
@@ -2404,6 +2405,181 @@ static void test_usage_timeline(void)
     check_int((long)parsed.slot_seconds[33], 30, "merge keeps slot 33");
     check_int((long)parsed.slot_seconds[35], 60, "merge keeps slot 35");
     check_int((long)parsed.total_seconds, 360, "merge takes max total");
+
+    /* 时钟回退与累计用量倒退保护：墙钟倒退但 total_ns 升高时不丢弃累计值，保守记入 unattributed_s 且不污染槽位；
+     * total_ns 下降时不降低累计值。 */
+    {
+        PtcUsageTimelineDay guarded = day;
+        uint32_t before_slot32 = guarded.slot_seconds[32];
+        uint32_t before_unattr = guarded.unattributed_seconds;
+        check_true(ptc_usage_timeline_apply_sample(&tracker, &guarded, 2380, 1005, 0,
+            UINT64_C(360) * UINT64_C(1000000000), 3400, 3400),
+            "timeline records higher total as unattributed on backward captured_at");
+        check_int((long)guarded.slot_seconds[32], (long)before_slot32, "slot 32 not polluted on backward clock");
+        check_int((long)guarded.total_seconds, 360, "total advances monotonically on backward clock");
+        check_int((long)guarded.unattributed_seconds, (long)(before_unattr + 60u),
+            "delta under backward clock goes to unattributed");
+
+        before_unattr = guarded.unattributed_seconds;
+        check_true(!ptc_usage_timeline_apply_sample(&tracker, &guarded, 2380, 1005, 0,
+            UINT64_C(240) * UINT64_C(1000000000), 3400, 3400),
+            "timeline ignores decreasing total_ns");
+        check_int((long)guarded.slot_seconds[32], (long)before_slot32, "slot 32 preserved on decreasing total_ns");
+        check_int((long)guarded.total_seconds, 360, "total preserved on decreasing total_ns");
+        check_int((long)guarded.unattributed_seconds, (long)before_unattr,
+            "unattributed preserved on decreasing total_ns");
+    }
+}
+
+static int count_substring(const char *haystack, const char *needle)
+{
+    int count = 0;
+    size_t len = strlen(needle);
+    const char *cursor = haystack;
+    while (len > 0 && (cursor = strstr(cursor, needle)) != NULL) {
+        ++count;
+        cursor += len;
+    }
+    return count;
+}
+
+static PtcOperationModeStatus test_activity_op_mode_read(void *ctx)
+{
+    PtcOperationModeStatus status = {0};
+    status.mode = *(const PtcOperationMode *)ctx;
+    status.dock_supported_available = true;
+    status.dock_supported = true;
+    return status;
+}
+
+static void test_sysmodule_usage_timeline_persistence(void)
+{
+    PtcMemStorage mem;
+    PtcPctlStub pctl;
+    PtcFakeTime fake_time;
+    PtcSysmodule sysmodule;
+    char *text = (char *)calloc(PTC_USAGE_TIMELINE_FILE_SIZE, 1);
+    char current_text[PTC_USAGE_TIMELINE_CURRENT_FILE_SIZE];
+    char archive_seed[PTC_USAGE_TIMELINE_FILE_SIZE];
+    size_t used = 0;
+    int i;
+    check_true(text != NULL, "allocate timeline persistence buffer");
+    if (!text) return;
+
+    /* 1. 非合并模式：即时落盘 stats/daily-timeline-current.jsonl 并记录对应半小时槽 */
+    seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 120, 0, true);
+    pctl.direct_usage_model = true;
+    pctl.played_minutes_today = 20;
+    pctl.usage_fraction_ns = 0;
+    fake_time.snapshot.minute_of_day = 960; /* 16:00 -> slot 32 */
+    fake_time.snapshot.second_of_minute = 0;
+    pctl.status.usage_day_index = fake_time.snapshot.day_index;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "timeline immediate baseline tick succeeds");
+    fake_time.snapshot.unix_seconds += 60;
+    fake_time.snapshot.minute_of_day = 961;
+    pctl.played_minutes_today = 21;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "timeline immediate delta tick succeeds");
+    check_true(mem.storage.vtable->read_text(&mem.storage,
+        "app/stats/daily-timeline-current.jsonl", current_text, sizeof(current_text)) &&
+        strstr(current_text, "\"day_index\":2380") &&
+        strstr(current_text, "[32,60]"),
+        "non-coalesced tick writes slot 32 seconds to daily-timeline-current.jsonl");
+
+    /* 2. 合并模式：首次基线零写盘、未满 300s 仅置脏、刷盘失败置 retry、清除故障后刷盘成功 */
+    seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 120, 0, true);
+    sysmodule.coalesce_summary = true;
+    pctl.direct_usage_model = true;
+    pctl.played_minutes_today = 10;
+    fake_time.snapshot.minute_of_day = 600; /* 10:00 -> slot 20 */
+    fake_time.snapshot.second_of_minute = 0;
+    pctl.status.usage_day_index = fake_time.snapshot.day_index;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "coalesced baseline tick succeeds");
+    check_true(!mem.storage.vtable->exists(&mem.storage, "app/stats/daily-timeline-current.jsonl"),
+        "coalesced fresh baseline performs no SD write");
+    fake_time.snapshot.unix_seconds += 60;
+    fake_time.snapshot.minute_of_day = 601;
+    pctl.played_minutes_today = 11;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "coalesced delta before 300s succeeds");
+    check_true(sysmodule.timeline_dirty &&
+        !mem.storage.vtable->exists(&mem.storage, "app/stats/daily-timeline-current.jsonl"),
+        "coalesced delta stays dirty without writing before 300s");
+    mem.fail_write_path_contains_once = "daily-timeline-current.jsonl";
+    check_true(!ptc_sysmodule_flush_timeline(&sysmodule) && sysmodule.timeline_retry && sysmodule.timeline_dirty,
+        "failed timeline flush keeps dirty and sets retry");
+    mem.fail_write_path_contains_once = NULL;
+    check_true(ptc_sysmodule_flush_timeline(&sysmodule) && !sysmodule.timeline_retry && !sysmodule.timeline_dirty,
+        "subsequent timeline flush clears retry and dirty");
+    check_true(mem.storage.vtable->read_text(&mem.storage,
+        "app/stats/daily-timeline-current.jsonl", current_text, sizeof(current_text)) &&
+        strstr(current_text, "[20,60]"),
+        "flushed timeline persists slot 20 seconds");
+
+    /* 3. 满 300s 自动落盘与跨日滚动归档（30 天上限淘汰最旧一天） */
+    archive_seed[0] = '\0';
+    for (i = 0; i < (int)PTC_USAGE_TIMELINE_MAX_DAYS; ++i) {
+        PtcUsageTimelineDay old_day;
+        char row[PTC_USAGE_TIMELINE_LINE_SIZE];
+        size_t len;
+        memset(&old_day, 0, sizeof(old_day));
+        old_day.day_index = (uint16_t)(2350 + i); /* 2350..2379 */
+        old_day.total_seconds = 60u;
+        old_day.slot_seconds[10] = 60u;
+        old_day.last_captured_at = 1000 + i;
+        old_day.updated_at = 1000 + i;
+        check_true(ptc_usage_timeline_format_line(row, sizeof(row), &old_day), "format archive seed day");
+        len = strlen(row);
+        check_true(used + len + 2u <= sizeof(archive_seed), "archive seed fits buffer");
+        memcpy(archive_seed + used, row, len);
+        used += len;
+        archive_seed[used++] = '\n';
+        archive_seed[used] = '\0';
+    }
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/stats/daily-timeline.jsonl", archive_seed), "seed 30-day timeline archive");
+    fake_time.snapshot.unix_seconds += 300;
+    fake_time.snapshot.minute_of_day = 606;
+    pctl.played_minutes_today = 12;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "coalesced tick after 300s auto-flushes");
+    check_true(!sysmodule.timeline_dirty &&
+        mem.storage.vtable->read_text(&mem.storage,
+            "app/stats/daily-timeline-current.jsonl", current_text, sizeof(current_text)) &&
+        strstr(current_text, "\"total_s\":720") &&
+        strstr(current_text, "[20,60]"),
+        "coalesced 300s tick writes updated current timeline");
+
+    /* 跨日到 2381：旧的 2380 必须归档并淘汰最旧的 2350，保持 30 天 */
+    fake_time.snapshot.day_index = 2381;
+    fake_time.snapshot.unix_seconds += 86400;
+    fake_time.snapshot.minute_of_day = 600;
+    pctl.played_minutes_today = 5;
+    pctl.status.usage_day_index = 2381;
+    pctl.status.usage_captured_at = fake_time.snapshot.unix_seconds;
+    sysmodule.coalesce_summary = false;
+    check_int(usage_summary_tick(&sysmodule, fake_time.snapshot, NULL), 1,
+        "rollover tick writes new day timeline");
+    check_true(mem.storage.vtable->read_text(&mem.storage,
+        "app/stats/daily-timeline.jsonl", text, PTC_USAGE_TIMELINE_FILE_SIZE) &&
+        count_lines(text) == (int)PTC_USAGE_TIMELINE_MAX_DAYS &&
+        strstr(text, "\"day_index\":2350,") == NULL &&
+        strstr(text, "\"day_index\":2351,") != NULL &&
+        strstr(text, "\"day_index\":2380,") != NULL,
+        "rollover archives previous day and evicts oldest beyond 30-day cap");
+    check_true(mem.storage.vtable->read_text(&mem.storage,
+        "app/stats/daily-timeline-current.jsonl", current_text, sizeof(current_text)) &&
+        strstr(current_text, "\"day_index\":2381,") != NULL &&
+        strstr(current_text, "\"day_index\":2380,") == NULL,
+        "current timeline file contains only the new day after rollover");
+    free(text);
 }
 
 static void test_activity_history_retention_and_clear_rollback(void)
@@ -2646,6 +2822,173 @@ static void test_control_enforcement_activity_records(void)
         check_true(!mem.storage.vtable->exists(&mem.storage, "app/flags/disable.flag"),
             "best-effort auto activity failure never triggers disable.flag");
     }
+}
+
+static void test_control_enforcement_activity_transitions(void)
+{
+    PtcMemStorage mem;
+    PtcPctlStub pctl;
+    PtcFakeTime fake_time;
+    PtcSysmodule sysmodule;
+    PtcOperationMode mode = PTC_OPERATION_MODE_DOCKED;
+    PtcOperationModeProvider op_provider = {test_activity_op_mode_read, &mode};
+    PtcRules rules;
+    char *history = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+    char result_text[8192];
+    int d;
+    check_true(history != NULL, "allocate activity transitions buffer");
+    if (!history) return;
+
+    /* 1. bedtime_start / bedtime_end 与重复轮次去重 */
+    seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 120, 0, true);
+    ptc_rules_default(&rules);
+    for (d = 0; d < 7; ++d) {
+        rules.week[d].mode = PTC_RULE_MODE_LIMIT;
+        rules.week[d].minutes = 120;
+        rules.bedtime.week[d].enabled = true;
+        rules.bedtime.week[d].start_minute = 1320; /* 22:00 */
+        rules.bedtime.week[d].end_minute = 420;    /* 07:00 next morning (must be overnight) */
+        rules.school.week[d].count = 1;
+        rules.school.week[d].windows[0].start_minute = 600;
+        rules.school.week[d].windows[0].end_minute = 660;
+    }
+    rules.bedtime.enabled = true;
+    rules.school.enabled = true;
+    rules.eye_care.enabled = true;
+    rules.eye_care.play_minutes = 30;
+    rules.eye_care.rest_minutes = 10;
+    check_true(save_rules(&sysmodule, &rules), "seed bedtime/school/eye_care rules");
+    fake_time.snapshot.minute_of_day = 1325; /* inside bedtime 22:00..07:00 */
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "bedtime start enforce succeeds");
+    (void)ptc_sysmodule_enforce_tick(&sysmodule);
+    fake_time.snapshot.day_index = 2381;
+    fake_time.snapshot.minute_of_day = 430; /* 07:10 next morning, past bedtime end */
+    fake_time.snapshot.unix_seconds += 32700;
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "bedtime end enforce succeeds");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        count_substring(history, "\"action\":\"bedtime_start\"") == 1 &&
+        count_substring(history, "\"action\":\"bedtime_end\"") == 1,
+        "bedtime transition records start and end exactly once");
+
+    /* 2. school_start / school_end 与重复轮次去重 */
+    fake_time.snapshot.minute_of_day = 610; /* inside school 10:00..11:00 */
+    fake_time.snapshot.unix_seconds += 10800;
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "school start enforce succeeds");
+    (void)ptc_sysmodule_enforce_tick(&sysmodule);
+    fake_time.snapshot.minute_of_day = 670; /* past school end */
+    fake_time.snapshot.unix_seconds += 3600;
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "school end enforce succeeds");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        count_substring(history, "\"action\":\"school_start\"") == 1 &&
+        count_substring(history, "\"action\":\"school_end\"") == 1,
+        "school transition records start and end exactly once");
+
+    /* 3. eye_care_rest_start / eye_care_rest_end 与重复轮次去重 */
+    fake_time.snapshot.minute_of_day = 720; /* outside school & bedtime */
+    fake_time.snapshot.unix_seconds += 3000;
+    pctl.played_minutes_today = 10;
+    (void)ptc_sysmodule_enforce_tick(&sysmodule);
+    pctl.played_minutes_today = 40; /* +30m reaches threshold */
+    fake_time.snapshot.unix_seconds += 1800;
+    fake_time.snapshot.minute_of_day = 750;
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "eye care rest start enforce succeeds");
+    (void)ptc_sysmodule_enforce_tick(&sysmodule);
+    fake_time.snapshot.unix_seconds += 660; /* past 10m rest deadline */
+    fake_time.snapshot.minute_of_day = 761;
+    check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "eye care rest end enforce succeeds");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        count_substring(history, "\"action\":\"eye_care_rest_start\"") == 1 &&
+        count_substring(history, "\"action\":\"eye_care_rest_end\"") == 1,
+        "eye care transition records rest start and end exactly once");
+
+    /* 4. dock_update / dock_limit_start / dock_limit_end / dock_waive */
+    {
+        static const char ENVIRONMENT[] =
+            "{\"read_ok\":true,\"hos\":\"22.5.0\",\"firmware_hash\":\"test-hash\","
+            "\"model\":\"mariko-oled\",\"atmosphere\":true,\"atmosphere_version\":\"1.11.2\"}";
+        char fingerprint[65];
+        char request[4096];
+        history[0] = '\0';
+        seed_active_buffer_fixture(&mem, &pctl, &fake_time, &sysmodule, 120, 0, true);
+        sysmodule.operation_mode_provider = &op_provider;
+        mode = PTC_OPERATION_MODE_DOCKED;
+        sha256_hex(ENVIRONMENT, fingerprint);
+        check_true(ptc_companion_confirm_bedtime_requirements_request_json(request, sizeof(request),
+            "dock-confirm", 1, true, true, 1, fingerprint) > 0 &&
+            mem.storage.vtable->write_text_atomic(&mem.storage,
+                "app/inbox/pending/dock-confirm.json", request),
+            "queue confirmation before enabling dock policy");
+        check_int(ptc_sysmodule_process_all(&sysmodule), 1, "dock confirmation succeeds");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/dock-confirm.json", result_text, sizeof(result_text)) &&
+            strstr(result_text, "\"status\":\"ok\""), "dock confirmation receipt ok");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/dock-set.json",
+            "{\"version\":1,\"request_id\":\"dock-set\",\"type\":\"set_dock_policy\",\"created_at\":2,"
+            "\"payload\":{\"force_docked\":true,\"undocked_limit_enabled\":false,\"undocked_daily_minutes\":30}}"),
+            "queue set_dock_policy");
+        check_int(ptc_sysmodule_process_all(&sysmodule), 1, "set_dock_policy succeeds");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/dock-set.json", result_text, sizeof(result_text)) &&
+            strstr(result_text, "\"status\":\"ok\""), "set_dock_policy receipt ok");
+        mode = PTC_OPERATION_MODE_UNDOCKED;
+        fake_time.snapshot.unix_seconds += 5;
+        check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "undocked triggers dock limit");
+        (void)ptc_sysmodule_enforce_tick(&sysmodule);
+        mode = PTC_OPERATION_MODE_DOCKED;
+        fake_time.snapshot.unix_seconds += 5;
+        check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "redocked ends dock limit");
+        mode = PTC_OPERATION_MODE_UNDOCKED;
+        fake_time.snapshot.unix_seconds += 5;
+        check_int(ptc_sysmodule_enforce_tick(&sysmodule), 1, "undocked triggers dock limit before waive");
+        check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/dock-waive.json",
+            "{\"version\":1,\"request_id\":\"dock-waive\",\"type\":\"waive_dock_policy_today\",\"created_at\":3,"
+            "\"payload\":{\"expected_day_index\":2380}}"),
+            "queue waive_dock_policy_today");
+        check_int(ptc_sysmodule_process_all(&sysmodule), 1, "waive_dock_policy_today succeeds");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/dock-waive.json", result_text, sizeof(result_text)) &&
+            strstr(result_text, "\"status\":\"ok\""), "dock waive receipt ok");
+        check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+            count_substring(history, "\"action\":\"dock_update\"") == 1 &&
+            count_substring(history, "\"action\":\"dock_limit_start\"") == 2 &&
+            count_substring(history, "\"action\":\"dock_limit_end\"") == 1 &&
+            count_substring(history, "\"action\":\"dock_waive\"") == 1,
+            "dock policy update, limit start/end and waive all emit activity records");
+    }
+
+    /* 5. install_restored */
+    history[0] = '\0';
+    ptc_mem_storage_init(&mem);
+    ptc_pctl_stub_init(&pctl);
+    pctl.model_elapsed_time = true;
+    pctl.configured_minutes = 120;
+    pctl.played_minutes_today = 10;
+    pctl.status.unrestricted_today = false;
+    pctl.status.limited_today = true;
+    pctl.status.configured_minutes_available = true;
+    pctl.status.configured_minutes = 120;
+    pctl.status.remaining_available = true;
+    pctl.status.remaining_minutes = 110;
+    pctl.status.play_timer_enabled = true;
+    ptc_fake_time_init(&fake_time, 1783526401, 2380, 720);
+    ptc_sysmodule_init(&sysmodule, "app", &mem.storage, &pctl.pctl, &fake_time.provider);
+    seed_release_setup(&mem);
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/setup-act.json",
+        "{\"version\":1,\"request_id\":\"setup-act\",\"type\":\"complete_setup\",\"created_at\":1,\"payload\":{}}"),
+        "queue setup activation for install_restored");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "setup activation processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/setup-act.json", result_text, sizeof(result_text)) &&
+        strstr(result_text, "\"status\":\"ok\""), "setup activation receipt ok");
+    fake_time.snapshot.unix_seconds += 5;
+    check_int(ptc_sysmodule_bootstrap_setup(&sysmodule), 0, "direct takeover needs no delayed activation");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/inbox/pending/restore-act.json",
+        "{\"version\":1,\"request_id\":\"restore-act\",\"type\":\"restore_install_snapshot\",\"created_at\":2,\"payload\":{}}"),
+        "queue restore_install_snapshot");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "restore_install_snapshot processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/restore-act.json", result_text, sizeof(result_text)) &&
+        strstr(result_text, "\"status\":\"ok\""), "restore_install_snapshot receipt ok");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl", history, PTC_ACTIVITY_HISTORY_FILE_SIZE) &&
+        strstr(history, "\"action\":\"install_restored\""),
+        "restore_install_snapshot records install_restored");
+
+    free(history);
 }
 
 static void test_setup_preflight_and_recovery(void)
@@ -5299,8 +5642,10 @@ int main(void)
     test_daily_buffer_transactions();
     test_daily_buffer_failure_rollbacks();
     test_usage_timeline();
+    test_sysmodule_usage_timeline_persistence();
     test_activity_history_retention_and_clear_rollback();
     test_control_enforcement_activity_records();
+    test_control_enforcement_activity_transitions();
     test_serial_rules_cas();
     test_setup_direct_takeover_recovers_exhausted_failed_release();
     test_setup_direct_takeover_zero_with_temporary_unlock();

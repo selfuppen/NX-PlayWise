@@ -44,8 +44,8 @@ static void sync_model(UiState *ui)
         (u->status == PTC_UPDATE_AWAITING_REOPEN || u->status == PTC_UPDATE_BACKEND_PENDING ||
          u->status == PTC_UPDATE_RECONFIRM || u->status == PTC_UPDATE_COMPLETED);
     bool lan_active = ui->model.lan_enabled || ui->model.lan_boot2_enabled || ui->model.lan_running;
-    bool net_reboot = has_journal && lan_active && ptc_update_journal_net_changed(&u->journal);
-    ui->model.update_requires_reboot = u->offer.requires_reboot || (has_journal && u->journal.requires_reboot) || net_reboot;
+    ui->model.update_requires_reboot = ptc_update_requires_reboot(
+        u->offer.requires_reboot, has_journal, &u->journal, lan_active);
     ui->model.update_overlay_changed = has_journal && ptc_update_journal_overlay_changed(&u->journal);
 }
 

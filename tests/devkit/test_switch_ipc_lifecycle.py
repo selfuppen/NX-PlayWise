@@ -197,9 +197,30 @@ def main() -> None:
     quiesce_pos = sysmodule.index("sysmodule->quiescing = true;")
     require(sysmodule.rfind("ptc_sysmodule_flush_state(sysmodule)", 0, quiesce_pos) != -1 and
             sysmodule.rfind("ptc_sysmodule_flush_summary(sysmodule)", 0, quiesce_pos) != -1 and
+            sysmodule.rfind("ptc_sysmodule_flush_timeline(sysmodule)", 0, quiesce_pos) != -1 and
             sysmodule.index("ptc_sysmodule_flush_summary(&sysmodule)") > sysmodule.index("while (!exit_for_handoff)") and
+            sysmodule.index("ptc_sysmodule_flush_timeline(&sysmodule)") > sysmodule.index("while (!exit_for_handoff)") and
             sysmodule.index("ptc_sysmodule_flush_state(&sysmodule)") > sysmodule.index("while (!exit_for_handoff)"),
-            "coalesced samples must be flushed before quiescing and after the control loop")
+            "coalesced samples and timeline must be flushed before quiescing and after the control loop")
+    nro_online = (ROOT / "companion/nro/nro_online_update.c").read_text(encoding="utf-8")
+    require("refresh_lan_remote_state(ui);" in nro_online and
+            "ptc_update_requires_reboot(" in nro_online and
+            "lan_active" in nro_online,
+            "online update UI must refresh LAN state and delegate reboot decision to ptc_update_requires_reboot")
+    nro_dialogs = (ROOT / "companion/nro/nro_input_dialogs.c").read_text(encoding="utf-8")
+    require("ptc_pin_stick_latch_current(&left_stick_state" in nro_dialogs and
+            "pin_latch_current_sticks(&left_stick_state, &right_stick_state);" in nro_dialogs and
+            "ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms())" in nro_dialogs and
+            "else if (right_digit >= 0 && !left_stick_state.active)" in nro_dialogs,
+            "NRO PIN dialog must latch sticks on open/keyboard return, track elapsed ms and gate right stick")
+    overlay_bridge = (ROOT / "companion/overlay/bridge.c").read_text(encoding="utf-8")
+    require("ptc_pin_stick_init(&left_pin_stick_);" in overlay and
+            "ptc_pin_stick_init(&right_pin_stick_);" in overlay and
+            "ptc_pin_stick_latch_current(&left_pin_stick_, left.x, left.y);" in overlay and
+            "language_confirm_active_" not in input_pages and
+            "disable_bedtime" not in overlay_bridge and
+            "restore_install_snapshot" not in overlay_bridge,
+            "Overlay must reset/latch PIN sticks and keep simplified NRO/Overlay separation")
     lab_guard = sysmodule.rfind("#ifndef PLAYWISE_DEVICE_LAB", 0, sysmodule.index("sysmodule.state_persist_interval_s = 30;"))
     require(lab_guard != -1 and "#endif" not in sysmodule[lab_guard:sysmodule.index("sysmodule.state_persist_interval_s = 30;")],
             "Device Lab must keep immediate state persistence")

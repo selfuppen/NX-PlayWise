@@ -130,6 +130,10 @@ def test_risk_selection() -> None:
         assert "--with-net-companion" not in addon["package"]["argv"]
         overlay = preview("--path", "companion/overlay/source/main.cpp")
         assert "device-overlay" in overlay["real-device"]["details"]["risks"]
+        pin_stick = preview("--path", "companion/pin_stick_input.h")
+        assert "device-overlay" in pin_stick["real-device"]["details"]["risks"]
+        usage = preview("--path", "common/usage/usage_timeline.c")
+        assert usage["lan-browser"]["details"]["suites"] == ["smoke", "visual", "c-host"]
         quick = preview("--profile", "quick", "--path", "net_companion/http_parser.c")
         assert quick["host-python"]["argv"] and quick["package"]["status"] == "not_executed"
         assert not quick["lan-browser"]["argv"]

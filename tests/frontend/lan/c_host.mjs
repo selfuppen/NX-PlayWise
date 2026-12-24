@@ -89,6 +89,22 @@ export async function runCBackend(browser, links, errors, device, armPending) {
   assert.equal(await balance.innerText(), "75");
   assert.equal(await activity.count(), beforeAdd + 1);
   const weekly = await saveWeeklyRule(page, armPending);
+  await page.locator("#today-tab").click();
+  const totalAfter = await page.locator("#activity-list li").count();
+  for (const [filter, checkCount] of [
+    ["grant", n => n >= 1],
+    ["rule", n => n >= 1],
+    ["control", n => n >= 1],
+    ["safety", n => n === 0],
+    ["all", n => n === totalAfter],
+  ]) {
+    const btn = page.locator(`#activity-filters button[data-activity-filter="${filter}"]`);
+    await btn.click();
+    assert.equal(await btn.getAttribute("aria-pressed"), "true");
+    const count = await page.locator("#activity-list li").count();
+    assert.ok(checkCount(count), `C Host activity filter "${filter}" unexpected count: ${count}`);
+    assert.equal(await page.locator("#no-activity").isVisible(), count === 0);
+  }
   await page.close();
   return {
     request_ids: [...[denied, skipped, added].map(({envelope}) => envelope.request_id), weekly.id],

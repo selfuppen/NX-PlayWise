@@ -14,6 +14,8 @@
 #include "../../companion/nro/nro_action_dispatch.c"
 enum { HidNpadButton_StickR = 16384 };
 #include "../../companion/nro/nro_input.c"
+#include "../../companion/nro/nro_overlay_account_input.c"
+#include "../../companion/nro/nro_history.c"
 
 static int failures;
 static int sound_count;
@@ -60,11 +62,8 @@ int64_t ptc_ui_anim_now_ms(void) { return fixed_time * 1000 + monotonic_offset_m
 void show_pending_redemption(UiState *ui) { (void)ui; }
 void calendar_manager_refresh(UiState *ui) { (void)ui; }
 void calendar_manager_update_schedule(UiState *ui) { (void)ui; }
-void open_redemption_history(UiState *ui) { (void)ui; }
-void open_activity_history(UiState *ui) { (void)ui; }
 static int code_opens;
 void open_offline_code_input(UiState *ui) { (void)ui; ++code_opens; }
-bool load_redemption_history(UiState *ui) { (void)ui; return false; }
 void submit_eye_care_policy(UiState *ui) { (void)ui; }
 void save_dock_from_page(UiState *ui) { (void)ui; }
 void request_dock_waiver(UiState *ui) { (void)ui; }
@@ -72,9 +71,6 @@ void submit_bedtime_confirmation(UiState *ui) { (void)ui; }
 void submit_bedtime_policy(UiState *ui) { (void)ui; }
 void submit_school_policy(UiState *ui) { (void)ui; }
 /* Unrelated handlers referenced by the shared parent and confirmation dispatch. */
-void handle_config_backup_input(UiState *ui, u64 down) { (void)ui; (void)down; }
-
-bool handle_account_overlay_input(UiState *ui, u64 down) { (void)ui; (void)down; return false; }
 void retry_error(UiState *ui) { (void)ui; }
 void submit_autonomy_policy(UiState *ui) { (void)ui; }
 void holiday_calendar_view_step(UiState *ui, int direction) { (void)ui; (void)direction; }
@@ -114,8 +110,6 @@ bool keyboard_input(const char *header, const char *guide, char *out, size_t siz
     (void)header; (void)guide; (void)out; (void)size; (void)password; (void)numeric; (void)download_code;
     return false;
 }
-void request_clear_redemption_history(UiState *ui) { (void)ui; }
-void request_clear_activity_history(UiState *ui) { (void)ui; }
 void dock_page_action(UiState *ui, int action, int delta) { (void)ui; (void)action; (void)delta; }
 bool pin_input(UiState *ui, const char *title, const char *guide, char *out, size_t size)
 {
@@ -1113,11 +1107,15 @@ static void test_stage5_redemption_requests(void)
             check(ui.model.view == PTC_UI_ERROR && !ui.model.code_actual_add_available && !ui.waiting &&
                   pending_requests(&mem, "\"type\":\"offline_code\"") == 1, "S02 write failure does not credit time or retry");
         } else {
-            ui.model.redemption_history_available = true;
-            ui.model.redemption_history_count = 1;
-            ui.model.redemption_history[0] = (PtcRedemptionHistoryRecord){
-                .redeemed_at = fixed_time, .day_index = ui.model.day_index, .grant_minutes = 30,
-                .effective_add_minutes = 5, .remaining_after_available = true, .remaining_after_minutes = 25};
+            char ledger_line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
+            int n = snprintf(ledger_line, sizeof(ledger_line),
+                "{\"version\":1,\"redeemed_at\":%lld,\"day_index\":%u,\"token_version\":2,"
+                "\"grant_minutes\":30,\"effective_add_minutes\":5,"
+                "\"remaining_after_available\":true,\"remaining_after_minutes\":25}\n",
+                (long long)fixed_time, (unsigned int)ui.model.day_index);
+            check(n > 0 && (size_t)n < sizeof(ledger_line) &&
+                  mem.storage.vtable->write_text_atomic(&mem.storage, REDEMPTION_HISTORY_PATH, ledger_line),
+                  "S02 seed matching redemption ledger");
             stage5_code_receipt(&ui, "offline_code", NULL, PTC_ERR_OK);
             check(ui.model.overlay == PTC_UI_OVERLAY_CODE_RESULT && !ui.model.code_result_failed &&
                   ui.model.code_actual_add_available && ui.model.code_actual_add_minutes == 5 &&
@@ -2630,6 +2628,154 @@ int main(void)
         check(upd_ui.model.update_check_on_startup,
               "parent can re-enable startup update check");
         (void)reloaded_ui;
+    }
+    {
+        /* Unified NS shortcuts (L/R tabs, ZL/ZR page/day) + no accidental L/R exit + history file loading. */
+        static PtcMemStorage hist_mem;
+        UiState hist_ui;
+        char *activity_buf = (char *)calloc(PTC_ACTIVITY_HISTORY_FILE_SIZE, 1);
+        char *redemption_buf = (char *)calloc(PTC_REDEMPTION_HISTORY_FILE_SIZE, 1);
+        check(activity_buf && redemption_buf, "allocate history load fixture buffers");
+        if (activity_buf && redemption_buf) {
+            size_t a_used = 0, r_used = 0;
+            init(&hist_ui, &hist_mem);
+            hist_ui.model.day_index = 2380;
+            hist_ui.model.view = PTC_UI_PARENT;
+            for (int i = 0; i < 15; ++i) {
+                char row[256];
+                int n = snprintf(row, sizeof(row),
+                    "{\"version\":1,\"occurred_at\":%d,\"day_index\":2380,\"action\":\"today_add\",\"minutes\":5,\"effective_minutes\":5}\n",
+                    1000 + i);
+                if (n > 0 && a_used + (size_t)n + 1u <= PTC_ACTIVITY_HISTORY_FILE_SIZE) {
+                    memcpy(activity_buf + a_used, row, (size_t)n);
+                    a_used += (size_t)n;
+                }
+                n = snprintf(row, sizeof(row),
+                    "{\"version\":1,\"redeemed_at\":%d,\"day_index\":2380,\"token_version\":2,"
+                    "\"grant_minutes\":15,\"effective_add_minutes\":15,"
+                    "\"remaining_after_available\":true,\"remaining_after_minutes\":45}\n",
+                    2000 + i);
+                if (n > 0 && r_used + (size_t)n + 1u <= PTC_REDEMPTION_HISTORY_FILE_SIZE) {
+                    memcpy(redemption_buf + r_used, row, (size_t)n);
+                    r_used += (size_t)n;
+                }
+            }
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, ACTIVITY_HISTORY_PATH, activity_buf);
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, REDEMPTION_HISTORY_PATH, redemption_buf);
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, DAILY_SUMMARY_HISTORY_PATH,
+                "{\"version\":1,\"day_index\":2379,\"direct_source\":true,\"total_ns\":1800000000000,\"observed_at\":100,\"captured_at\":100,\"consumed_minutes\":30,\"consumed_available\":true,\"limited\":true,\"configured_minutes\":60,\"remaining_available\":true,\"remaining_minutes\":30,\"granted_minutes\":0,\"rule_source\":\"weekly\"}\n");
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, DAILY_SUMMARY_CURRENT_PATH,
+                "{\"version\":1,\"day_index\":2380,\"direct_source\":true,\"total_ns\":2400000000000,\"observed_at\":200,\"captured_at\":200,\"consumed_minutes\":40,\"consumed_available\":true,\"limited\":true,\"configured_minutes\":60,\"remaining_available\":true,\"remaining_minutes\":20,\"granted_minutes\":0,\"rule_source\":\"weekly\"}\n");
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, DAILY_TIMELINE_HISTORY_PATH,
+                "{\"version\":1,\"day_index\":2379,\"total_s\":1800,\"unattributed_s\":0,\"captured_at\":100,\"updated_at\":100,\"slots\":[[20,1800]]}\n");
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, DAILY_TIMELINE_CURRENT_PATH,
+                "{\"version\":1,\"day_index\":2380,\"total_s\":2400,\"unattributed_s\":120,\"captured_at\":200,\"updated_at\":200,\"slots\":[[32,1200],[33,1080]]}\n");
+
+            open_activity_history(&hist_ui);
+            check(hist_ui.model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY &&
+                  hist_ui.model.activity_overlay_tab == 0 &&
+                  hist_ui.model.usage_history_range == 0 &&
+                  hist_ui.model.usage_history_available &&
+                  hist_ui.model.usage_days[0].timeline_available &&
+                  hist_ui.model.usage_days[0].slot_seconds[32] == 1200 &&
+                  hist_ui.model.usage_days[1].timeline_available &&
+                  hist_ui.model.usage_days[1].slot_seconds[20] == 1800,
+                  "open_activity_history loads merged summaries and timelines on tab 0");
+
+            /* Usage tab: ZL/ZR step days, Y toggles 7/30 range, L/R switch tabs */
+            handle_overlay_input(&hist_ui, HidNpadButton_ZL);
+            check(hist_ui.model.usage_history_selected_offset == 1, "usage tab ZL moves to older day");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+            check(hist_ui.model.usage_history_selected_offset == 0, "usage tab ZR moves back to today");
+            handle_overlay_input(&hist_ui, HidNpadButton_Y);
+            check(hist_ui.model.usage_history_range == 1, "usage tab Y toggles to 30-day range");
+            handle_overlay_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.activity_overlay_tab == 1, "activity overlay R switches to log tab");
+            /* Log tab: ZL/ZR paginate, Y cycles 5 filters */
+            handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+            check(hist_ui.model.activity_history_page == 1, "activity log ZR advances page");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZL);
+            check(hist_ui.model.activity_history_page == 0, "activity log ZL returns to previous page");
+            for (int f = 1; f <= PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
+                handle_overlay_input(&hist_ui, HidNpadButton_Y);
+                check(hist_ui.model.activity_history_filter == (f % PTC_UI_ACTIVITY_FILTER_COUNT),
+                      "activity log Y cycles through all filter categories");
+            }
+            handle_overlay_input(&hist_ui, HidNpadButton_L);
+            check(hist_ui.model.activity_overlay_tab == 0, "activity overlay L switches back to usage tab");
+
+            /* Redemption history: loads records and paginates with ZL/ZR */
+            open_redemption_history(&hist_ui);
+            check(hist_ui.model.overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY &&
+                  hist_ui.model.redemption_history_available &&
+                  hist_ui.model.redemption_history_count == 15,
+                  "open_redemption_history loads records");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+            check(hist_ui.model.redemption_history_page == 1, "redemption history ZR advances page");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZL);
+            check(hist_ui.model.redemption_history_page == 0, "redemption history ZL returns page");
+
+            /* Corrupt timeline degrades cleanly without crashing */
+            hist_mem.storage.vtable->write_text_atomic(&hist_mem.storage, DAILY_TIMELINE_CURRENT_PATH, "not-json\n");
+            open_activity_history(&hist_ui);
+            check(hist_ui.model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY &&
+                  !hist_ui.model.usage_days[0].timeline_available,
+                  "corrupt current timeline degrades cleanly");
+
+            /* Config backup overlay: L/R switch tabs */
+            hist_ui.model.overlay = PTC_UI_OVERLAY_CONFIG_BACKUP;
+            hist_ui.model.config_backup_tab = 0;
+            handle_overlay_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.config_backup_tab == 1, "config backup R switches to tab 1");
+            handle_overlay_input(&hist_ui, HidNpadButton_L);
+            check(hist_ui.model.config_backup_tab == 0, "config backup L switches to tab 0");
+
+            /* Support guide & 7-day forecast: ZL/ZR navigate, L/R do not */
+            hist_ui.model.overlay = PTC_UI_OVERLAY_SUPPORT_GUIDE;
+            hist_ui.model.support_guide_page = 0;
+            handle_overlay_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.support_guide_page == 0, "support guide R no longer flips page");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+            check(hist_ui.model.support_guide_page == 1, "support guide ZR advances page");
+            handle_overlay_input(&hist_ui, HidNpadButton_L);
+            check(hist_ui.model.support_guide_page == 1, "support guide L no longer flips page");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZL);
+            check(hist_ui.model.support_guide_page == 0, "support guide ZL goes back page");
+
+            hist_ui.model.overlay = PTC_UI_OVERLAY_DAY_DECISION;
+            hist_ui.model.forecast_detail_day_offset = 0;
+            handle_overlay_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.forecast_detail_day_offset == 0, "forecast detail R no longer steps day");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+            check(hist_ui.model.forecast_detail_day_offset == 1, "forecast detail ZR advances day");
+            handle_overlay_input(&hist_ui, HidNpadButton_L);
+            check(hist_ui.model.forecast_detail_day_offset == 1, "forecast detail L no longer steps day");
+            handle_overlay_input(&hist_ui, HidNpadButton_ZL);
+            check(hist_ui.model.forecast_detail_day_offset == 0, "forecast detail ZL steps back day");
+
+            /* Weekly & eye care subpages: L/R must not exit or discard dirty drafts */
+            hist_ui.model.overlay = PTC_UI_OVERLAY_NONE;
+            hist_ui.model.parent_page = PTC_UI_PARENT_PLAN;
+            hist_ui.model.plan_page = PTC_UI_PLAN_PAGE_WEEKLY;
+            hist_ui.model.weekly_dirty = true;
+            handle_weekly_page_input(&hist_ui, HidNpadButton_L);
+            handle_weekly_page_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.plan_page == PTC_UI_PLAN_PAGE_WEEKLY && hist_ui.model.weekly_dirty,
+                  "weekly subpage L/R do not exit or discard draft");
+
+            hist_ui.model.plan_page = PTC_UI_PLAN_PAGE_EYE_CARE;
+            hist_ui.model.eye_care_dirty = true;
+            hist_ui.model.draft_eye_care_policy.play_minutes = 55;
+            hist_ui.model.eye_care_policy.play_minutes = 30;
+            handle_eye_care_page_input(&hist_ui, HidNpadButton_L);
+            handle_eye_care_page_input(&hist_ui, HidNpadButton_R);
+            check(hist_ui.model.plan_page == PTC_UI_PLAN_PAGE_EYE_CARE &&
+                  hist_ui.model.eye_care_dirty &&
+                  hist_ui.model.draft_eye_care_policy.play_minutes == 55,
+                  "eye care subpage L/R do not exit or discard draft");
+        }
+        free(activity_buf);
+        free(redemption_buf);
     }
     printf("%s: NRO setup integration\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

@@ -169,8 +169,10 @@ def path_impact(path: str) -> set[str]:
     if path.startswith(("common/", "companion/", "sysmodule/", "platform/", "data/",
                         "tests/", "third_party/", "device_lab/", "usage_probe/")):
         tags = {"package"} | eden_impact(path)
-        if path.startswith("companion/overlay/"):
+        if path.startswith("companion/overlay/") or path == "companion/pin_stick_input.h":
             tags.add("device-overlay")
+        if path.startswith("common/usage/"):
+            tags.update(("lan-page", "lan-c-host"))
         if path.startswith(("sysmodule/", "platform/switch/", "common/protocol/", "device_lab/",
                             "usage_probe/")) or name.startswith(("switch_ipc", "transport_", "file_protocol")):
             tags.update(("device-ipc", "device-pctl"))

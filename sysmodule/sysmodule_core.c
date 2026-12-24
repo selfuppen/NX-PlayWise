@@ -678,6 +678,12 @@ void ptc_sysmodule_init(
     sysmodule->summary_saved_at = 0;
     sysmodule->summary_saved_ns = 0;
     memset(&sysmodule->summary_latest, 0, sizeof(sysmodule->summary_latest));
+    memset(&sysmodule->timeline_tracker, 0, sizeof(sysmodule->timeline_tracker));
+    memset(&sysmodule->timeline_current, 0, sizeof(sysmodule->timeline_current));
+    sysmodule->timeline_loaded = false;
+    sysmodule->timeline_dirty = sysmodule->timeline_retry = false;
+    sysmodule->timeline_saved_at = 0;
+    sysmodule->timeline_saved_total_s = 0;
     sysmodule->state_dirty = false;
     sysmodule->state_persisted_valid = false;
     sysmodule->state_dirty_at = 0;

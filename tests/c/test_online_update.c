@@ -266,6 +266,21 @@ int main(void)
         unchanged.legacy_files = true;
         assert(!ptc_update_journal_net_changed(&unchanged));
     }
+    {
+        PtcUpdateJournal j_net = reopened;
+        int net_idx = ptc_update_asset_index("atmosphere/contents/4200000000BD2301/exefs.nsp");
+        assert(net_idx >= 0);
+        j_net.requires_reboot = false;
+        assert(!ptc_update_requires_reboot(false, true, &j_net, false));
+        assert(ptc_update_requires_reboot(false, true, &j_net, true));
+        assert(!ptc_update_requires_reboot(false, false, &j_net, true));
+        assert(ptc_update_requires_reboot(true, false, NULL, false));
+        j_net.requires_reboot = true;
+        assert(ptc_update_requires_reboot(false, true, &j_net, false));
+        j_net.requires_reboot = false;
+        strcpy(j_net.files[net_idx].before_sha256, j_net.files[net_idx].after_sha256);
+        assert(!ptc_update_requires_reboot(false, true, &j_net, true));
+    }
     assert(ptc_update_rollback(&ops, &reopened)); assert(ptc_update_files_match(&ops, &reopened, false)); untouched(f);
     char prior_text[PTC_UPDATE_JOURNAL_LIMIT];
     assert(read_file(f, "switch/playwise/updates/active.json", prior_text, sizeof(prior_text)));
