@@ -8,6 +8,10 @@ Create one UTF-8 JSON file per region and year. Save it in SD `/switch/playwise/
 
 `B` returns, `Y` refreshes files, saved regions and backend status, and `X` opens brief file-format help. All displayed buttons support touch. Use `L/R` to switch lists, Up/Down to select, Left/Right or `ZL/ZR` to page, and `A/+` to open confirmation. Close help with `A`, `B`, `+` or its touch back button; the selected list, page and item remain. Back and help remain available during refresh; repeated refresh, import and apply are blocked.
 
+| Import Files page preview | Format help dialog preview |
+| --- | --- |
+| ![Custom calendar import page preview](../images/usage-en/plan/calendar-import-light.png) | ![Custom calendar format help preview](../images/usage-en/plan/calendar-format-light.png) |
+
 ## Fields
 
 Import Files always shows brief steps, the SD directory, the separate apply step, and the full format-document URL, including when no files are available. Full field rules and JSON examples remain in this document: https://github.com/selfuppen/NX-PlayWise/blob/main/docs/使用/CUSTOM_HOLIDAY_CALENDAR_FORMAT.md (Gitee mirror: https://gitee.com/selfuppen/nx-playwise/blob/main/docs/使用/CUSTOM_HOLIDAY_CALENDAR_FORMAT.md)

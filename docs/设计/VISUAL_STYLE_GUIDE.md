@@ -192,7 +192,7 @@ The child hero uses `fill_round_rect_gradient` for a two-color gradient. Interpo
   * Rest Period: Warm amber (Graphite Light soft fill `#FFF1D8` and warning color `#9C5508`), displaying rest duration clearly.
   * Exhaustion Point: Pulsing micro-circle paired with an endpoint time balloon.
 
-![Today: plan and status composite control preview](../images/usage-en/parent/today-planning-light.png)
+![Today: plan and status composite control preview](../images/usage-en/today/today-planning-light.png)
 
 ### 4.4 Two-Stage Decision & Rule Matrix and Natural Guidance
 The view moves beyond rigid and cramped layouts, adopting conversational, parent-friendly wording and an expansive, breathing visual architecture:
@@ -216,9 +216,9 @@ The view moves beyond rigid and cramped layouts, adopting conversational, parent
   * **Long Convergence Leads & Master Injector Arrow**: Downward leads from all four cards drop 38px into a horizontal decision bus with status solder nodes. The bus center deploys a 50px vertical main channel and a bold 22x14px solid triangle downward arrow directly injecting into the centered master gate bar. Clear states show "All 4 gates green: healthy schedule clear, ready to play!", while any blockage displays a danger warning.
 * **Adaptive Multi-Context Scaling**: In tighter modal viewports such as Forecast Day Details, card heights smoothly compress, uniformly rendering the `① Determine daily quota ↓ Pass to ② 4 Guardians` bridge pill, solid downward arrow, and independent protection interactive row, with the calendar explanatory card featuring a 📅 Emoji, ensuring consistent visual elegance across all screen modes.
 
-![Decision and rules priority matrix preview](../images/usage-en/parent/parent-details-rules-light.png)
+![Decision and rules priority matrix preview](../images/usage-en/today/parent-details-rules-light.png)
 
-![Decision and rules restriction active preview](../images/usage-en/parent/parent-details-rules-restricted-light.png)
+![Decision and rules restriction active preview](../images/usage-en/today/parent-details-rules-restricted-light.png)
 
 ### 4.5 Tesla Overlay Current Design & Dark Baseline Contract
 * **Tesla Host Dark Background & Own Panel Base**: The Tesla host layer is a translucent dark background (`ColorFrameBackground = 0x000D` / RGBA(0, 0, 0, 0.85)), but PlayWise never renders text directly on it. The full 448×720 panel is filled with the palette `panel_bg` (black, alpha `0xE`, ~93%), so bare areas such as the top path bar, rule-chain and group labels, explanation rows and footer gaps leak only ~7% of the game and stay readable over bright scenes. Do not draw an extra page-level `panel_bg` rectangle: libtesla adds alpha, so `0xE` over the `0xE` fill saturates to fully opaque. To guarantee seamless integration without ocular strain, **the Tesla Overlay strictly locks to the Dark palette (`PTC_UI_RESOLVED_DARK`)**, never inheriting or following the Switch system Light theme.

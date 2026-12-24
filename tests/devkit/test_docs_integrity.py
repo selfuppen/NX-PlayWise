@@ -167,9 +167,66 @@ def test_detects_broken_links_anchors_and_orphans() -> None:
         assert orphans == ["docs/开发/orphan.md"], f"unexpected orphans: {orphans}"
 
 
+def test_docs_images_consistency() -> None:
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from tools.build.sync_doc_previews import PREVIEW_FILES
+
+    img_root = ROOT / "docs" / "images"
+    expected = set(PREVIEW_FILES)
+    for lang_dir in ("usage", "usage-en"):
+        base = img_root / lang_dir
+        actual = {
+            p.relative_to(base).as_posix()
+            for p in base.rglob("*")
+            if p.is_file()
+        }
+        missing = sorted(expected - actual)
+        extras = sorted(actual - expected)
+        assert not missing and not extras, (
+            f"{lang_dir}/ out of sync with PREVIEW_FILES: "
+            f"missing={missing} extras={extras}"
+        )
+
+    readme_text = (img_root / "README.md").read_text(encoding="utf-8")
+    unindexed: list[str] = []
+    for p in sorted(img_root.rglob("*")):
+        if not p.is_file() or p.name == "README.md":
+            continue
+        rel = p.relative_to(img_root).as_posix()
+        key = rel.split("/", 1)[1] if rel.startswith(("usage/", "usage-en/")) else rel
+        if key not in readme_text:
+            unindexed.append(rel)
+    assert not unindexed, "Unindexed files under docs/images/:\n  " + "\n  ".join(unindexed)
+
+    html_broken: list[str] = []
+    html_attr_re = re.compile(r"""(?:src|href)=["']([^"']+)["']""")
+    html_js_img_re = re.compile(r"""['"]([^'"]*images/[^'"]+\.(?:png|jpg|jpeg|svg|webp))['"]""")
+    for html_path in sorted((ROOT / "docs" / "设计" / "页面优化").rglob("*.html")):
+        content = html_path.read_text(encoding="utf-8", errors="ignore")
+        refs = [m.group(1).strip() for m in html_attr_re.finditer(content)]
+        refs += [m.group(1).strip() for m in html_js_img_re.finditer(content)]
+        for raw in refs:
+            if not raw or raw.startswith(("http://", "https://", "data:", "#")) or "${" in raw:
+                continue
+            path_part = raw.split("#", 1)[0]
+            if not any(path_part.lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".svg", ".webp")):
+                continue
+            decoded = urllib.parse.unquote(path_part)
+            resolved_ok = any(
+                (base / decoded).resolve().is_file()
+                for base in (html_path.parent, ROOT)
+            )
+            if not resolved_ok:
+                html_broken.append(f"{html_path.relative_to(ROOT).as_posix()} -> {raw}")
+    assert not html_broken, "Broken HTML image references found:\n  " + "\n  ".join(html_broken)
+
+
 def main() -> int:
     test_repo_docs_integrity()
     test_detects_broken_links_anchors_and_orphans()
+    test_docs_images_consistency()
     print("PASS: docs integrity")
     return 0
 

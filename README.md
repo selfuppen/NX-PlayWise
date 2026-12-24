@@ -49,11 +49,11 @@
 
 | 孩子查看今日余额与规则 | 家长查看全天安排与护眼休息推演 |
 | --- | --- |
-| ![孩子区首页](docs/images/usage/child/child-light.png) | ![深色全天安排预览](docs/images/usage/parent/today-planning-dark.png) |
+| ![孩子区首页](docs/images/usage/child/child-light.png) | ![深色全天安排预览](docs/images/usage/today/today-planning-dark.png) |
 
 | 四级额度来源与独立限制 | 多项限制并发时查看具体原因 |
 | --- | --- |
-| ![决策与规则流程预览](docs/images/usage/parent/parent-details-rules-light.png) | ![多项限制并发预览](docs/images/usage/parent/today-multiple-limits-light.png) |
+| ![决策与规则流程预览](docs/images/usage/today/parent-details-rules-light.png) | ![多项限制并发预览](docs/images/usage/today/today-multiple-limits-light.png) |
 
 | 提醒设置与详细说明示意（实验） | 左上方简要提示示意（实验） |
 | --- | --- |
@@ -117,7 +117,7 @@
 <details open>
 <summary>查看手机扫码配对与家长网页示意</summary>
 
-| ![手机或电脑扫码配对页面，二维码使用公开演示配置](docs/images/usage/parent/pairing-qr-demo-light.png) | ![家长网页生成加时码的历史界面示意](docs/images/usage/parent/web-code-demo.jpg) |
+| ![手机或电脑扫码配对页面，二维码使用公开演示配置](docs/images/usage/grant/pairing-qr-demo-light.png) | ![新版离线加时码家长网页（公开演示配置）](docs/images/web/offline-code-generator.png) |
 | :---------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------: |
 
 </details>
@@ -133,9 +133,9 @@
 <details open>
 <summary>查看游戏内浮窗操作示意</summary>
 
-| ![历史真机示意：在 Ultrahand 中选择任我玩浮窗](docs/images/usage/overlay/ultrahand-entry.jpg) | ![当前代码生成的浮窗输入预览](docs/images/usage/overlay/playwise-code-entry-snapshot.jpg) |
+| ![真机实拍：在 Ultrahand 中选择任我玩浮窗](docs/images/device/ultrahand-entry.jpg) | ![游戏内浮窗输入加时码预览](docs/images/usage/overlay/overlay-code-entry.png) |
 | :-------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------: |
-| ![游戏内浮窗护眼休息示意](docs/images/usage/overlay/overlay-eye-rest.jpg) | ![游戏内浮窗概览示意](docs/images/usage/overlay/overlay-general.jpg) |
+| ![游戏内浮窗护眼休息预览](docs/images/usage/overlay/overlay-eye-care.png) | ![游戏内浮窗游玩中概览预览](docs/images/usage/overlay/overlay-eye-playing.png) |
 
 </details>
 

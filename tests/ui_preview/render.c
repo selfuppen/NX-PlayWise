@@ -666,7 +666,7 @@ static int save_preview(const char *directory, const char *module, const char *n
        their assertions independent of whether a documentation file is needed. */
     bool sampled = (strcmp(module, "child") == 0 &&
         (strcmp(name, "child") == 0 || strcmp(name, "child-details") == 0)) ||
-        (strcmp(module, "parent") == 0 && (strcmp(name, "today-rules") == 0 ||
+        (strcmp(module, "today") == 0 && (strcmp(name, "today-rules") == 0 ||
         strcmp(name, "today-rules-stale") == 0 || strcmp(name, "today-rules-control-off") == 0 ||
         strcmp(name, "parent-details-rules-restricted") == 0));
     if (!selected && !sampled) return 0;
@@ -787,7 +787,7 @@ static int save_calendar_scene(const char *directory, const char *name, PtcUiMod
     const char *caption = strncmp(label, "A ", 2) == 0 ? label + 2 : label;
     memset(&action_trace, 0, sizeof(action_trace));
     action_trace.enabled = true;
-    failed = save_preview(directory, "holiday", name, model, dark);
+    failed = save_preview(directory, "plan", name, model, dark);
     action_trace.enabled = false;
     if (!action_trace.count) return failed; /* Scene omitted by preview selection. */
     if (model->overlay != PTC_UI_OVERLAY_NONE) {
@@ -1124,7 +1124,7 @@ static int render_visual_matrix(const char *directory, const PtcUiModel *baselin
         model.view = PTC_UI_ERROR;
         model.error_code = 306;
         snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(PTC_UI_T_SYSTEM_ENVIRONMENT_CHANGED_PARENT_RE_CHECK_REQUIRED));
-        failed |= save_preview(directory, "error", "error-page", &model, dark != 0);
+        failed |= save_preview(directory, "support", "error-page", &model, dark != 0);
     }
     return failed;
 }
@@ -1288,7 +1288,7 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     today.bedtime_next_start_minute = 21 * 60 + 30;
     today.bedtime_next_end_minute = 7 * 60;
     today.bedtime_next_window_instance_id = ptc_bedtime_window_instance_id(today.day_index, 21 * 60 + 30);
-    failed |= save_preview(directory, "parent", "today-planning", &today, dark);
+    failed |= save_preview(directory, "today", "today-planning", &today, dark);
     char expected_note[384];
     if (preview_no_write) {
         snprintf(expected_note, sizeof(expected_note), ptc_ui_text(PTC_UI_T_DETAIL_SIM_FOOTER_FMT), 33u);
@@ -1300,44 +1300,44 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     {
         PtcUiModel variant = today;
         snprintf(variant.operation_mode, sizeof(variant.operation_mode), "docked");
-        failed |= save_preview(directory, "parent", "today-tv", &variant, dark);
+        failed |= save_preview(directory, "today", "today-tv", &variant, dark);
         variant.forecast[0].mode = PTC_RULE_MODE_UNLIMITED;
         variant.current_week[ptc_weekday_from_day_index(variant.day_index)].mode = PTC_RULE_MODE_UNLIMITED;
         variant.unrestricted_today = 1;
         variant.daily_buffer_available = false;
-        failed |= save_preview(directory, "parent", "today-unlimited-tv", &variant, dark);
+        failed |= save_preview(directory, "today", "today-unlimited-tv", &variant, dark);
         variant = today;
         snprintf(variant.eye_care_phase, sizeof(variant.eye_care_phase), "resting");
         variant.eye_care_rest_remaining_seconds = 600; variant.eye_care_break_id = 99;
         variant.remaining_minutes = 0; variant.restricted_now = variant.blocked_today = 1;
-        failed |= save_preview(directory, "parent", "today-resting", &variant, dark);
+        failed |= save_preview(directory, "today", "today-resting", &variant, dark);
         variant = today;
         variant.bedtime_skipped_window_available = true;
         variant.bedtime_skipped_window_instance_id = ptc_bedtime_window_instance_id(variant.day_index, 21 * 60 + 30);
-        failed |= save_preview(directory, "parent", "today-skipped", &variant, dark);
+        failed |= save_preview(directory, "today", "today-skipped", &variant, dark);
         variant = today;
         variant.recovery_active = true;
-        failed |= save_preview(directory, "parent", "today-recovery", &variant, dark);
+        failed |= save_preview(directory, "today", "today-recovery", &variant, dark);
         variant = today;
         variant.eye_care_policy.enabled = variant.bedtime_policy.enabled = variant.bedtime_status_enabled = false;
         variant.dock_policy.force_docked = variant.dock_policy.undocked_limit_enabled = false;
         variant.daily_buffer_minutes = 0; variant.daily_buffer_available = false;
         variant.usage_present = true; variant.usage_captured_at = variant.status_updated_at;
         variant.forecast[0].mode = PTC_RULE_MODE_UNLIMITED; variant.forecast[0].minutes = 0;
-        failed |= save_preview(directory, "parent", "today-policies-off", &variant, dark);
+        failed |= save_preview(directory, "today", "today-policies-off", &variant, dark);
         variant.status_updated_at = 879; variant.usage_captured_at = 879;
-        failed |= save_preview(directory, "parent", "today-policies-off-stale", &variant, dark);
+        failed |= save_preview(directory, "today", "today-policies-off-stale", &variant, dark);
     }
     today.home_details_page = 1;
-    failed |= save_preview(directory, "parent", "today-rules", &today, dark);
+    failed |= save_preview(directory, "today", "today-rules", &today, dark);
     failed |= check_rules_gate_color(UI_SUCCESS_SOFT);
     {
         PtcUiModel variant = today;
         variant.rules_dialog_open = true;
-        failed |= save_preview(directory, "parent", "today-rules-explanation", &variant, dark);
+        failed |= save_preview(directory, "today", "today-rules-explanation", &variant, dark);
         variant = today;
         variant.status_updated_at = 879;
-        failed |= save_preview(directory, "parent", "today-rules-stale", &variant, dark);
+        failed |= save_preview(directory, "today", "today-rules-stale", &variant, dark);
         failed |= check_rules_gate_color(UI_WARNING_SOFT);
         variant = today;
         variant.disable_flag_present = true;
@@ -1347,7 +1347,7 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
         variant.daily_buffer_available = false;
         variant.eye_care_policy.enabled = variant.bedtime_policy.enabled = false;
         variant.dock_policy.force_docked = variant.dock_policy.undocked_limit_enabled = false;
-        failed |= save_preview(directory, "parent", "today-rules-control-off", &variant, dark);
+        failed |= save_preview(directory, "today", "today-rules-control-off", &variant, dark);
         failed |= check_rules_gate_color(UI_WARNING_SOFT);
         variant = today;
         variant.home_details_page = 0;
@@ -1357,7 +1357,7 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
         variant.daily_buffer_available = false;
         variant.eye_care_policy.play_minutes = variant.eye_care_policy.rest_minutes = 1;
         variant.eye_care_used_minutes = 0;
-        failed |= save_preview(directory, "parent", "today-planning-dense", &variant, dark);
+        failed |= save_preview(directory, "today", "today-planning-dense", &variant, dark);
     }
 
     {
@@ -1366,28 +1366,28 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
         history.usage_direct_days_7 = 3; history.usage_direct_days_30 = 8;
         history.usage_direct_minutes_7 = 234; history.usage_direct_minutes_30 = 901;
         history.usage_latest_available = true;
-        failed |= save_preview(directory, "parent", "history-mixed", &history, dark);
+        failed |= save_preview(directory, "today", "history-mixed", &history, dark);
         history.usage_latest_available = false;
-        failed |= save_preview(directory, "parent", "history-read-failed", &history, dark);
+        failed |= save_preview(directory, "today", "history-read-failed", &history, dark);
         history.usage_direct_days_7 = history.usage_direct_days_30 = 0;
         history.usage_direct_minutes_7 = history.usage_direct_minutes_30 = 0;
         history.usage_summary_available = false;
-        failed |= save_preview(directory, "parent", "history-unknown", &history, dark);
+        failed |= save_preview(directory, "today", "history-unknown", &history, dark);
     }
     today.home_details_data_expanded = true; today.home_details_scroll = 280;
-    failed |= save_preview(directory, "parent", "today-data", &today, dark);
+    failed |= save_preview(directory, "today", "today-data", &today, dark);
     today.home_details_focus = 6;
-    failed |= save_preview(directory, "parent", "today-data-focus", &today, dark);
+    failed |= save_preview(directory, "today", "today-data-focus", &today, dark);
     today.home_details_focus = 0;
     today.view = PTC_UI_CHILD; today.home_details_scroll = 160;
-    failed |= save_preview(directory, "parent", "today-child-data", &today, dark);
+    failed |= save_preview(directory, "today", "today-child-data", &today, dark);
     today.view = PTC_UI_PARENT; today.home_details_page = 0;
     today.status_updated_at = 879;
-    failed |= save_preview(directory, "parent", "today-stale", &today, dark);
+    failed |= save_preview(directory, "today", "today-stale", &today, dark);
     if (preview_no_write) failed |= check_today_detail_text(&today, dark, ptc_ui_text(PTC_UI_T_DETAIL_ESTIMATE), NULL);
     today.status_updated_at = 998;
     today.home_details_refresh_failed = true;
-    failed |= save_preview(directory, "parent", "today-refresh-failed", &today, dark);
+    failed |= save_preview(directory, "today", "today-refresh-failed", &today, dark);
     today.home_details_refresh_failed = false;
     today.daily_restriction_active = today.bedtime_active = today.dock_restriction_active = true;
     today.today_override_present = true;
@@ -1405,7 +1405,7 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
     today.daily_buffer_available = false;
     snprintf(today.eye_care_phase, sizeof(today.eye_care_phase), "resting");
     today.eye_care_rest_remaining_seconds = 600; today.eye_care_break_id = 99;
-    failed |= save_preview(directory, "parent", "today-multiple-limits", &today, dark);
+    failed |= save_preview(directory, "today", "today-multiple-limits", &today, dark);
     if (preview_no_write) {
         char reasons[128];
         snprintf(reasons, sizeof(reasons), "%s / %s / %s",
@@ -1415,15 +1415,15 @@ static int render_today_details_previews(const char *directory, const PtcUiModel
         failed |= check_today_detail_text(&today, dark, expected_note, NULL);
     }
     today.home_details_page = 1;
-    failed |= save_preview(directory, "parent", "parent-details-rules-restricted", &today, dark);
+    failed |= save_preview(directory, "today", "parent-details-rules-restricted", &today, dark);
     failed |= check_rules_gate_color(UI_DANGER_SOFT);
     today = *baseline;
     today.view = PTC_UI_PARENT;
     today.overlay = PTC_UI_OVERLAY_DAY_DECISION;
     today.forecast_detail_day_offset = 0;
-    failed |= save_preview(directory, "parent", "date-decision-today", &today, dark);
+    failed |= save_preview(directory, "today", "date-decision-today", &today, dark);
     today.forecast_detail_day_offset = 1;
-    failed |= save_preview(directory, "parent", "date-decision-tomorrow", &today, dark);
+    failed |= save_preview(directory, "today", "date-decision-tomorrow", &today, dark);
     return failed;
 }
 
@@ -1458,7 +1458,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             PtcUiModel school = school_preview(&model);
             school.restricted_now = school.blocked_today = 1;
             school.daily_buffer_available = false;
-            failed |= save_preview(directory, "school", "school-child", &school, dark);
+            failed |= save_preview(directory, "child", "school-child", &school, dark);
         }
         {
             PtcUiModel claimed = model;
@@ -1484,7 +1484,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         ptc_ui_cancel_overlay(&model);
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_TODAY;
-        failed |= save_preview(directory, "parent", "parent", &model, dark);
+        failed |= save_preview(directory, "today", "parent", &model, dark);
         {
             PtcUiModel direct = model;
             direct.usage_present = true;
@@ -1494,54 +1494,54 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             direct.played_minutes = 69;
             direct.remaining_minutes = direct.displayed_remaining_minutes = 110;
             direct.forecast[0].minutes = 180;
-            failed |= save_preview(directory, "parent", "direct-usage", &direct, dark);
+            failed |= save_preview(directory, "today", "direct-usage", &direct, dark);
             {
                 PtcUiModel stale = direct;
                 stale.usage_captured_at -= 121;
-                failed |= save_preview(directory, "parent", "direct-usage-stale", &stale, dark);
+                failed |= save_preview(directory, "today", "direct-usage-stale", &stale, dark);
             }
             direct.remaining_minutes = direct.displayed_remaining_minutes = 0;
             direct.forecast[0].minutes = 60;
             direct.daily_restriction_active = true;
-            failed |= save_preview(directory, "parent", "direct-usage-overrun", &direct, dark);
+            failed |= save_preview(directory, "today", "direct-usage-overrun", &direct, dark);
             direct.overlay = PTC_UI_OVERLAY_CONFIRM;
             direct.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
             direct.draft_minutes = 15;
             direct.played_minutes = 100;
             direct.usage_ns = UINT64_C(6059000000000);
             snprintf(direct.overlay_title, sizeof(direct.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_RAPID_GRANT));
-            failed |= save_preview(directory, "parent", "direct-grant-overrun", &direct, dark);
+            failed |= save_preview(directory, "today", "direct-grant-overrun", &direct, dark);
             direct.forecast[0].minutes = 1435;
             direct.remaining_minutes = direct.displayed_remaining_minutes = 1334;
-            failed |= save_preview(directory, "parent", "direct-grant-partial", &direct, dark);
+            failed |= save_preview(directory, "today", "direct-grant-partial", &direct, dark);
             direct.forecast[0].minutes = 1440;
             direct.remaining_minutes = direct.displayed_remaining_minutes = 1339;
-            failed |= save_preview(directory, "parent", "direct-grant-capped", &direct, dark);
+            failed |= save_preview(directory, "today", "direct-grant-capped", &direct, dark);
         }
         model.today_override_present = true;
         model.today_override_rule = (PtcDayRule){PTC_RULE_MODE_LIMIT, 90};
         model.forecast[0].minutes = 90;
         model.forecast[0].rule_source = "today_override";
         snprintf(model.rule_source, sizeof(model.rule_source), "today_override");
-        failed |= save_preview(directory, "parent", "today-active", &model, dark);
+        failed |= save_preview(directory, "today", "today-active", &model, dark);
         model.today_override_present = false;
         model.today_override_cleared_in_session = true;
         model.forecast[0].minutes = 120;
         model.forecast[0].rule_source = "weekly";
         snprintf(model.rule_source, sizeof(model.rule_source), "weekly");
-        failed |= save_preview(directory, "parent", "today-cleared", &model, dark);
+        failed |= save_preview(directory, "today", "today-cleared", &model, dark);
         {
             PtcUiModel notice_model = baseline;
             notice_model.view = PTC_UI_PARENT;
             notice_model.parent_page = PTC_UI_PARENT_TODAY;
             notice_model.waiting = true;
             snprintf(notice_model.message, sizeof(notice_model.message), "%s", ptc_ui_text(PTC_UI_T_SYNCHRONIZING_PLEASE_WAIT));
-            failed |= save_preview(directory, "parent", "parent-notice-waiting", &notice_model, dark);
+            failed |= save_preview(directory, "today", "parent-notice-waiting", &notice_model, dark);
             notice_model = baseline;
             notice_model.view = PTC_UI_PARENT;
             notice_model.parent_page = PTC_UI_PARENT_TODAY;
             notice_model.remaining_minutes = 0;
-            failed |= save_preview(directory, "parent", "parent-notice-exhausted", &notice_model, dark);
+            failed |= save_preview(directory, "today", "parent-notice-exhausted", &notice_model, dark);
             notice_model = baseline;
             notice_model.view = PTC_UI_PARENT;
             notice_model.parent_page = PTC_UI_PARENT_TODAY;
@@ -1550,9 +1550,9 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             snprintf(notice_model.message, sizeof(notice_model.message), "%s", ptc_ui_text(PTC_UI_T_FAILED_TO_SAVE_TODAY_LIMIT_CHECK_AND));
             snprintf(notice_model.feedback_detail, sizeof(notice_model.feedback_detail),
                      "%s", ptc_ui_text(PTC_UI_T_DRAFT_RETAINED_REFRESH_STATUS_FIRST_OR_CHECK));
-            failed |= save_preview(directory, "parent", "parent-notice-failed", &notice_model, dark);
+            failed |= save_preview(directory, "today", "parent-notice-failed", &notice_model, dark);
             if (!ptc_ui_open_notice_details(&notice_model)) return 1;
-            failed |= save_preview(directory, "parent", "parent-notice-details", &notice_model, dark);
+            failed |= save_preview(directory, "today", "parent-notice-details", &notice_model, dark);
         }
         model.today_override_cleared_in_session = false;
         model.bedtime_policy.enabled = true;
@@ -1562,19 +1562,19 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.bedtime_start_minute = 1260;
         model.bedtime_end_minute = 420;
         snprintf(model.bedtime_source, sizeof(model.bedtime_source), "weekly");
-        failed |= save_preview(directory, "parent", "bedtime-current", &model, dark);
+        failed |= save_preview(directory, "today", "bedtime-current", &model, dark);
         model.bedtime_active = false;
         model.bedtime_next_available = true;
         model.bedtime_next_window_instance_id = ptc_bedtime_window_instance_id(2380, 1260);
         model.bedtime_next_start_day_index = 2380;
         model.bedtime_next_start_minute = 1260;
         model.bedtime_next_end_minute = 420;
-        failed |= save_preview(directory, "parent", "bedtime-tonight", &model, dark);
+        failed |= save_preview(directory, "today", "bedtime-tonight", &model, dark);
         model.bedtime_next_window_instance_id = ptc_bedtime_window_instance_id(2382, 1410);
         model.bedtime_next_start_day_index = 2382;
         model.bedtime_next_start_minute = 1410;
         model.bedtime_next_end_minute = 480;
-        failed |= save_preview(directory, "parent", "bedtime-future", &model, dark);
+        failed |= save_preview(directory, "today", "bedtime-future", &model, dark);
         model.bedtime_next_available = false;
         model.bedtime_skipped_window_available = true;
         model.bedtime_skipped_window_instance_id = ptc_bedtime_window_instance_id(2380, 1260);
@@ -1582,15 +1582,15 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.bedtime_skipped_start_minute = 1260;
         model.bedtime_skipped_end_minute = 420;
         snprintf(model.bedtime_skipped_source, sizeof(model.bedtime_skipped_source), "weekly");
-        failed |= save_preview(directory, "parent", "bedtime-skipped", &model, dark);
+        failed |= save_preview(directory, "today", "bedtime-skipped", &model, dark);
         model.bedtime_policy.enabled = false;
         model.bedtime_skipped_window_available = false;
-        failed |= save_preview(directory, "parent", "bedtime-none", &model, dark);
+        failed |= save_preview(directory, "today", "bedtime-none", &model, dark);
         model = baseline;
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_TODAY;
         ptc_ui_open_home_details(&model);
-        failed |= save_preview(directory, "parent", "parent-details-today", &model, dark);
+        failed |= save_preview(directory, "today", "parent-details-today", &model, dark);
         {
             PtcUiModel active_details = model;
             active_details.bedtime_policy.enabled = true;
@@ -1600,12 +1600,12 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             active_details.bedtime_start_minute = 1260;
             active_details.bedtime_end_minute = 420;
             snprintf(active_details.bedtime_source, sizeof(active_details.bedtime_source), "weekly");
-            failed |= save_preview(directory, "parent", "parent-details-bedtime-active", &active_details, dark);
+            failed |= save_preview(directory, "today", "parent-details-bedtime-active", &active_details, dark);
             active_details.home_details_page = 1;
-            failed |= save_preview(directory, "parent", "parent-details-rules-bedtime-active", &active_details, dark);
+            failed |= save_preview(directory, "today", "parent-details-rules-bedtime-active", &active_details, dark);
         }
         model.home_details_page = 1;
-        failed |= save_preview(directory, "parent", "parent-details-rules", &model, dark);
+        failed |= save_preview(directory, "today", "parent-details-rules", &model, dark);
         failed |= render_today_details_previews(directory, &model, dark);
 
         ptc_ui_cancel_overlay(&model);
@@ -1664,11 +1664,11 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.view = PTC_UI_CHILD;
         ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_OFFLINE_CODE, PTC_UI_OVERLAY_NONE,
             ptc_ui_text(PTC_UI_T_ENTER_THE_EXTRA_TIME_CODE), ptc_ui_text(PTC_UI_T_ENTER_THE_8_DIGIT_CODE_GIVEN_TO), 8, 0, 0, 0);
-        failed |= save_preview(directory, "redeem", "redeem-input-empty", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-input-empty", &model, dark);
         snprintf(model.numpad_text, sizeof(model.numpad_text), "123");
-        failed |= save_preview(directory, "redeem", "redeem-input-partial", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-input-partial", &model, dark);
         snprintf(model.numpad_text, sizeof(model.numpad_text), "12345678");
-        failed |= save_preview(directory, "redeem", "redeem-input", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-input", &model, dark);
         ptc_ui_cancel_overlay(&model);
         model.confirm_hold_required = false;
         model.operation = PTC_UI_OPERATION_REDEEM_OFFLINE_CODE;
@@ -1679,40 +1679,40 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.code_effective_add_minutes = 5;
         model.code_preview_capped = true;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_PLAYTIME_GRANT));
-        failed |= save_preview(directory, "redeem", "redeem-confirm", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-confirm", &model, dark);
         model.confirm_hold_required = true;
         model.code_preview_after_minutes = 0;
-        failed |= save_preview(directory, "redeem", "redeem-confirm-hold", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-confirm-hold", &model, dark);
         model.confirm_hold_progress = 250;
-        failed |= save_preview(directory, "redeem", "redeem-confirm-hold-progress", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-confirm-hold-progress", &model, dark);
         model.confirm_hold_progress = 0;
         model.code_preview_after_minutes = 56;
         model.overlay = PTC_UI_OVERLAY_CODE_RESULT;
         model.code_actual_add_available = true;
         model.code_actual_add_minutes = 5;
         model.remaining_minutes = 56;
-        failed |= save_preview(directory, "redeem", "redeem-success-capped", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-success-capped", &model, dark);
         model.code_actual_add_minutes = 30;
-        failed |= save_preview(directory, "redeem", "redeem-success", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-success", &model, dark);
         model.status_updated_at = 880;
-        failed |= save_preview(directory, "redeem", "redeem-age-120", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-age-120", &model, dark);
         model.status_updated_at = 879;
-        failed |= save_preview(directory, "redeem", "redeem-old-result", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-old-result", &model, dark);
         model.status_updated_at = 998;
         model.code_actual_add_available = false;
-        failed |= save_preview(directory, "redeem", "redeem-missing-record", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-missing-record", &model, dark);
         model.code_result_pending = true;
-        failed |= save_preview(directory, "redeem", "redeem-pending", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-pending", &model, dark);
         model.code_result_pending = false;
         model.code_result_failed = true;
         snprintf(model.result_status, sizeof(model.result_status), "error");
-        failed |= save_preview(directory, "redeem", "redeem-failed", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-failed", &model, dark);
         model.error_code = 206;
-        failed |= save_preview(directory, "redeem", "redeem-used", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-used", &model, dark);
         model.error_code = 205;
-        failed |= save_preview(directory, "redeem", "redeem-wrong-date", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-wrong-date", &model, dark);
         model.error_code = 501;
-        failed |= save_preview(directory, "redeem", "redeem-storage-error", &model, dark);
+        failed |= save_preview(directory, "child", "redeem-storage-error", &model, dark);
         model.error_code = 0;
         model.code_result_failed = false;
         snprintf(model.result_status, sizeof(model.result_status), "ok");
@@ -1723,24 +1723,24 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.operation = PTC_UI_OPERATION_SET_TODAY_LIMIT;
         ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_MINUTES, PTC_UI_OVERLAY_NONE,
             ptc_ui_text(PTC_UI_T_SET_TODAY_S_TOTAL_QUOTA), ptc_ui_text(PTC_UI_T_THE_TOTAL_QUOTA_FOR_THE_WHOLE_DAY_3), 4, 1, 1440, 1440);
-        failed |= save_preview(directory, "parent", "quota-editor", &model, dark);
+        failed |= save_preview(directory, "today", "quota-editor", &model, dark);
         model.today_limit_unlimited_draft = true;
-        failed |= save_preview(directory, "parent", "quota-unlimited-editor", &model, dark);
+        failed |= save_preview(directory, "today", "quota-unlimited-editor", &model, dark);
         model.today_limit_unlimited_draft = false;
         ptc_ui_cancel_overlay(&model);
         model.overlay = PTC_UI_OVERLAY_CONFIRM;
         model.confirm_hold_required = true;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_MAY_BE_RESTRICTED_IMMEDIATELY_AFTER_SETTING));
         snprintf(model.overlay_body, sizeof(model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_TOTAL_DAILY_QUOTA_INCLUDES_PLAYTIME_ALREADY_USED));
-        failed |= save_preview(directory, "parent", "confirmation", &model, dark);
+        failed |= save_preview(directory, "today", "confirmation", &model, dark);
         {
             PtcUiModel positive = model;
             positive.draft_minutes = 150;
             positive.confirm_hold_required = false;
             snprintf(positive.overlay_title, sizeof(positive.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_TODAY_LIMIT));
-            failed |= save_preview(directory, "parent", "quota-positive-confirm", &positive, dark);
+            failed |= save_preview(directory, "today", "quota-positive-confirm", &positive, dark);
             positive.quota_refresh_failed = true;
-            failed |= save_preview(directory, "parent", "quota-refresh-failed", &positive, dark);
+            failed |= save_preview(directory, "today", "quota-refresh-failed", &positive, dark);
 
             PtcUiModel quick_add = model;
             quick_add.operation = PTC_UI_OPERATION_ADD_TODAY_MINUTES;
@@ -1748,14 +1748,14 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             quick_add.confirm_hold_required = false;
             snprintf(quick_add.overlay_title, sizeof(quick_add.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_RAPID_GRANT));
             snprintf(quick_add.overlay_body, sizeof(quick_add.overlay_body), "%s", ptc_ui_text(PTC_UI_T_VERIFY_REMAINING_TIME_BEFORE_INCREASING_TODAY_LIMIT));
-            failed |= save_preview(directory, "parent", "quick-add-confirm", &quick_add, dark);
+            failed |= save_preview(directory, "today", "quick-add-confirm", &quick_add, dark);
 
             PtcUiModel unlimited = model;
             unlimited.operation = PTC_UI_OPERATION_DISABLE_TODAY_LIMIT;
             unlimited.confirm_hold_required = false;
             snprintf(unlimited.overlay_title, sizeof(unlimited.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_UNLIMITED_TODAY));
             snprintf(unlimited.overlay_body, sizeof(unlimited.overlay_body), "%s", ptc_ui_text(PTC_UI_T_NO_DAILY_PLAYTIME_LIMIT_FOR_TODAY));
-            failed |= save_preview(directory, "parent", "unlimited-confirm", &unlimited, dark);
+            failed |= save_preview(directory, "today", "unlimited-confirm", &unlimited, dark);
 
             PtcUiModel unchanged = model;
             PtcEffectiveRule current = ptc_ui_plan_rule(&unchanged, PTC_UI_PLAN_SAVED);
@@ -1764,7 +1764,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             unchanged.confirm_hold_required = false;
             snprintf(unchanged.overlay_title, sizeof(unchanged.overlay_title), "%s", ptc_ui_text(PTC_UI_T_CONFIRM_TODAY_LIMIT));
             snprintf(unchanged.overlay_body, sizeof(unchanged.overlay_body), "%s", ptc_ui_text(PTC_UI_T_INPUT_MATCHES_CURRENT_LIMIT));
-            failed |= save_preview(directory, "parent", "quota-unchanged-confirm", &unchanged, dark);
+            failed |= save_preview(directory, "today", "quota-unchanged-confirm", &unchanged, dark);
         }
         ptc_ui_cancel_overlay(&model);
     }
@@ -1888,16 +1888,16 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.draft_holiday_enabled = true;
         model.holiday_dirty = true;
         model.selected_index = 1;
-        failed |= save_preview(directory, "holiday", "holiday-draft", &model, dark);
+        failed |= save_preview(directory, "plan", "holiday-draft", &model, dark);
         {
             PtcUiModel panel_state = model;
             panel_state.waiting = true;
-            failed |= save_preview(directory, "holiday", "holiday-waiting", &panel_state, dark);
+            failed |= save_preview(directory, "plan", "holiday-waiting", &panel_state, dark);
             panel_state = model;
             snprintf(panel_state.result_status, sizeof(panel_state.result_status), "error");
             snprintf(panel_state.message, sizeof(panel_state.message), "%s", ptc_ui_text(PTC_UI_T_SAVE_FAILED_DRAFT_RETAINED_CHECK_AND_RETRY));
             panel_state.error_code = 501;
-            failed |= save_preview(directory, "holiday", "holiday-failed", &panel_state, dark);
+            failed |= save_preview(directory, "plan", "holiday-failed", &panel_state, dark);
         }
         {
             PtcUiModel makeup_editor = model;
@@ -1911,7 +1911,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
                 makeup_editor.current_week[ptc_weekday_from_day_index(makeup_editor.day_index)];
             ptc_ui_numpad_open(&makeup_editor, PTC_UI_NUMPAD_MAKEUP_MINUTES, PTC_UI_OVERLAY_NONE,
                 ptc_ui_text(PTC_UI_T_SET_THE_AMOUNT_OF_REST_WORK_DAYS), ptc_ui_text(PTC_UI_T_UPDATES_DRAFT_ON_INPUT_APPLIED_ONLY_AFTER), 4, 1, 1440, 75);
-            failed |= save_preview(directory, "holiday", "holiday-makeup-duration-editor", &makeup_editor, dark);
+            failed |= save_preview(directory, "plan", "holiday-makeup-duration-editor", &makeup_editor, dark);
         }
         {
             PtcUiModel confirmation = model;
@@ -1928,10 +1928,10 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             confirmation.confirm_hold_required = false;
             snprintf(confirmation.overlay_title, sizeof(confirmation.overlay_title),
                      "%s", ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAY_SETTING_WILL_AFFECT_TODAY));
-            failed |= save_preview(directory, "holiday", "holiday-confirm", &confirmation, dark);
+            failed |= save_preview(directory, "plan", "holiday-confirm", &confirmation, dark);
         }
         model.disable_flag_present = true;
-        failed |= save_preview(directory, "holiday", "holiday-disabled", &model, dark);
+        failed |= save_preview(directory, "plan", "holiday-disabled", &model, dark);
         model.disable_flag_present = false;
         model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
         model.bedtime_editor_day = 1;
@@ -1943,7 +1943,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             model.bedtime_section = (PtcUiBedtimeSection)section;
             model.selected_index = 0;
             snprintf(name, sizeof(name), "bedtime-section-%d", section);
-            failed |= save_preview(directory, "bedtime", name, &model, dark);
+            failed |= save_preview(directory, "plan", name, &model, dark);
         }
         {
             PtcUiModel school = school_preview(&model);
@@ -1957,28 +1957,28 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             school.draft_school_policy.enabled = true;
             for (int day = 1; day <= 5; ++day)
                 school.draft_school_policy.week[day] = (PtcSchoolDay){2, {{480, 720}, {840, 1020}}};
-            failed |= save_preview(directory, "school", "school-week", &school, dark);
+            failed |= save_preview(directory, "plan", "school-week", &school, dark);
             school.draft_school_policy.date_mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
             school.draft_school_policy.date_start = school.day_index + 4;
             school.draft_school_policy.date_end = school.day_index + 6;
             school.draft_school_policy.date_windows = (PtcSchoolDay){1, {{540, 690}}};
             school.school_edit_date = school.school_dirty = true;
             school.selected_index = PTC_UI_SCHOOL_DATE_MODE;
-            failed |= save_preview(directory, "school", "school-date", &school, dark);
+            failed |= save_preview(directory, "plan", "school-date", &school, dark);
             school.overlay = PTC_UI_OVERLAY_BEDTIME_LEAVE;
             school.bedtime_switch_pending = true;
             snprintf(school.overlay_title, sizeof(school.overlay_title),
                 ptc_ui_text(PTC_UI_T_SAVE_S_DRAFT_BEFORE_SWITCHING), ptc_ui_text(PTC_UI_T_SCHOOL_TITLE));
             snprintf(school.overlay_body, sizeof(school.overlay_body), "%s",
                 ptc_ui_text(PTC_UI_T_SAVE_AND_SWITCH_ABANDON_AND_SWITCH_OR));
-            failed |= save_preview(directory, "school", "school-leave", &school, dark);
+            failed |= save_preview(directory, "plan", "school-leave", &school, dark);
         }
         {
             PtcUiModel pending_off = model;
             pending_off.bedtime_section = PTC_UI_BEDTIME_WEEKLY;
             pending_off.draft_bedtime_policy.enabled = false;
             pending_off.bedtime_dirty = true;
-            failed |= save_preview(directory, "bedtime", "bedtime-master-pending-off", &pending_off, dark);
+            failed |= save_preview(directory, "plan", "bedtime-master-pending-off", &pending_off, dark);
         }
         {
             PtcUiModel danger = model;
@@ -2002,7 +2002,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             danger.bedtime_skipped = false;
             if (ptc_ui_bedtime_save_impact(&danger, preview_minute, (int64_t)preview_now) !=
                 PTC_UI_BEDTIME_IMPACT_RESTRICT) return 1;
-            failed |= save_preview(directory, "bedtime", "bedtime-save-danger", &danger, dark);
+            failed |= save_preview(directory, "plan", "bedtime-save-danger", &danger, dark);
             danger.overlay = PTC_UI_OVERLAY_CONFIRM;
             danger.operation = PTC_UI_OPERATION_SAVE_BEDTIME;
             danger.confirm_hold_required = true;
@@ -2010,13 +2010,13 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             snprintf(danger.overlay_title, sizeof(danger.overlay_title), "%s", ptc_ui_text(PTC_UI_T_ENTER_BEDTIME_RESTRICTION_NOW));
             snprintf(danger.overlay_body, sizeof(danger.overlay_body),
                 "%s", ptc_ui_text(PTC_UI_T_THE_CURRENT_TIME_IS_INSIDE_THE_BEDTIME));
-            failed |= save_preview(directory, "bedtime", "bedtime-save-danger-confirm", &danger, dark);
+            failed |= save_preview(directory, "plan", "bedtime-save-danger-confirm", &danger, dark);
         }
         snprintf(model.result_status, sizeof(model.result_status), "error");
         snprintf(model.command_name, sizeof(model.command_name), "%s", ptc_ui_text(PTC_UI_T_SAVE_BEDTIME_SCHEDULE));
         snprintf(model.message, sizeof(model.message), "%s", ptc_ui_text(PTC_UI_T_SAVE_FAILED_DRAFT_RETAINED_CHECK_AND_RETRY));
         model.error_code = 501;
-        failed |= save_preview(directory, "bedtime", "bedtime-feedback-error", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-feedback-error", &model, dark);
         model.error_code = 0;
         snprintf(model.result_status, sizeof(model.result_status), "ok");
         snprintf(model.command_name, sizeof(model.command_name), "%s", ptc_ui_text(PTC_UI_T_REFRESH_STATUS));
@@ -2026,25 +2026,25 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.overlay_selection = 1;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_EDIT_WEEKLY_BEDTIME_WINDOWS));
         snprintf(model.overlay_body, sizeof(model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_SET_THE_NO_PLAY_PERIOD_FROM_THAT));
-        failed |= save_preview(directory, "bedtime", "bedtime-window-input", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-window-input", &model, dark);
         model.overlay = PTC_UI_OVERLAY_BEDTIME_SPECIAL;
         model.bedtime_special_kind = 2;
         model.overlay_selection = 0;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_EDIT_SPECIFIC_DATE_BEDTIME_RULES));
         snprintf(model.overlay_body, sizeof(model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_SELECT_INHERIT_CLOSE_OR_CUSTOM_CUSTOM_WINDOWS));
         model.draft_bedtime_policy.scheduled_override.rule.mode = PTC_BEDTIME_OVERRIDE_INHERIT;
-        failed |= save_preview(directory, "bedtime", "bedtime-special-inherit", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-special-inherit", &model, dark);
         model.draft_bedtime_policy.scheduled_override.rule.mode = PTC_BEDTIME_OVERRIDE_DISABLED;
-        failed |= save_preview(directory, "bedtime", "bedtime-special-closed", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-special-closed", &model, dark);
         model.draft_bedtime_policy.scheduled_override.rule.mode = PTC_BEDTIME_OVERRIDE_CUSTOM;
         model.draft_bedtime_policy.scheduled_override.rule.window = (PtcBedtimeWindow){true, 1350, 450};
         model.overlay_selection = 1;
-        failed |= save_preview(directory, "bedtime", "bedtime-special-custom", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-special-custom", &model, dark);
         model.overlay = PTC_UI_OVERLAY_BEDTIME_WINDOW;
         model.overlay_selection = 1;
         ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_BEDTIME_TIME, PTC_UI_OVERLAY_BEDTIME_WINDOW,
             ptc_ui_text(PTC_UI_T_SET_BEDTIME_START_TIME), ptc_ui_text(PTC_UI_T_SELECT_HOURS_OR_MINUTES_ADJUST_THE_RIGHT), 4, 0, 1439, 1327);
-        failed |= save_preview(directory, "bedtime", "bedtime-time-editor", &model, dark);
+        failed |= save_preview(directory, "plan", "bedtime-time-editor", &model, dark);
         ptc_ui_cancel_overlay(&model);
         ptc_ui_cancel_overlay(&model);
         {
@@ -2056,7 +2056,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             snprintf(autonomy.overlay_title, sizeof(autonomy.overlay_title), "%s", ptc_ui_text(PTC_UI_T_TODAY_S_INDEPENDENT_BUFFERING));
             snprintf(autonomy.overlay_body, sizeof(autonomy.overlay_body),
                      "%s", ptc_ui_text(PTC_UI_T_CHILD_CAN_CLAIM_ONCE_DAILY_ON_LIMITED));
-            failed |= save_preview(directory, "autonomy", "autonomy-policy", &autonomy, dark);
+            failed |= save_preview(directory, "plan", "autonomy-policy", &autonomy, dark);
         }
         model.parent_page = PTC_UI_PARENT_PLAN;
         model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
@@ -2066,20 +2066,20 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
         model.overlay_selection = 1;
         snprintf(model.overlay_title, sizeof(model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_SPECIFIED_DATE_QUOTA));
         snprintf(model.overlay_body, sizeof(model.overlay_body), "%s", ptc_ui_text(PTC_UI_T_SCHEDULE_DAILY_LIMITS_FOR_A_DATE_RANGE));
-        failed |= save_preview(directory, "scheduled", "scheduled-draft", &model, dark);
+        failed |= save_preview(directory, "plan", "scheduled-draft", &model, dark);
         ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_SCHEDULED_MINUTES, PTC_UI_OVERLAY_SCHEDULED,
             ptc_ui_text(PTC_UI_T_SET_THE_QUOTA_FOR_THE_SPECIFIED_DATE), ptc_ui_text(PTC_UI_T_ENTER_HOURS_AND_MINUTES_SEPARATELY), 4, 1, 1440, 90);
-        failed |= save_preview(directory, "scheduled", "scheduled-duration-editor", &model, dark);
+        failed |= save_preview(directory, "plan", "scheduled-duration-editor", &model, dark);
         ptc_ui_cancel_overlay(&model);
         model.draft_scheduled_override.end_day_index = 2745;
         model.draft_scheduled_override.rule.mode = PTC_RULE_MODE_UNLIMITED;
-        failed |= save_preview(directory, "scheduled", "scheduled-long", &model, dark);
+        failed |= save_preview(directory, "plan", "scheduled-long", &model, dark);
         ptc_ui_cancel_overlay(&model);
-        failed |= save_preview(directory, "scheduled", "scheduled-leave", &model, dark);
+        failed |= save_preview(directory, "plan", "scheduled-leave", &model, dark);
         ptc_ui_cancel_overlay(&model);
         model.error_code = 501;
         snprintf(model.result_status, sizeof(model.result_status), "error");
-        failed |= save_preview(directory, "scheduled", "scheduled-failed", &model, dark);
+        failed |= save_preview(directory, "plan", "scheduled-failed", &model, dark);
         model = baseline;
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_SETTINGS;
@@ -2214,7 +2214,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             settings_dlg = model;
             settings_dlg.overlay = PTC_UI_OVERLAY_GRANT_MANAGER;
             snprintf(settings_dlg.overlay_title, sizeof(settings_dlg.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GRANT_SETTINGS));
-            failed |= save_preview(directory, "grant", "grant-manager", &settings_dlg, dark);
+            failed |= save_preview(directory, "settings", "grant-manager", &settings_dlg, dark);
 
             settings_dlg = model;
             settings_dlg.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
@@ -2229,7 +2229,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             settings_dlg.update_check_on_startup = true;
             settings_dlg.update_status = PTC_UPDATE_CURRENT;
             snprintf(settings_dlg.overlay_title, sizeof(settings_dlg.overlay_title), "%s", ptc_ui_text(PTC_UI_T_SOFTWARE_INFO));
-            failed |= save_preview(directory, "settings", "settings-software-info", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-software-info", &settings_dlg, dark);
             settings_dlg.overlay = PTC_UI_OVERLAY_ONLINE_UPDATE;
             settings_dlg.update_check_on_startup = true;
             settings_dlg.update_status = 3;
@@ -2238,12 +2238,12 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
             settings_dlg.update_size_kib = 3715;
             settings_dlg.update_source = 1;
             snprintf(settings_dlg.update_notes, sizeof(settings_dlg.update_notes), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TRUST));
-            failed |= save_preview(directory, "settings", "settings-online-update", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update", &settings_dlg, dark);
             settings_dlg.update_repo_qr_open = true;
-            failed |= save_preview(directory, "settings", "settings-update-repo-qr", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-update-repo-qr", &settings_dlg, dark);
             settings_dlg.update_repo_qr_open = false;
             settings_dlg.update_requires_reboot = true;
-            failed |= save_preview(directory, "settings", "settings-online-update-reboot", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-reboot", &settings_dlg, dark);
             settings_dlg.update_requires_reboot = false;
             {
                 PtcUiModel upg_dlg = settings_dlg;
@@ -2254,7 +2254,7 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
                 upg_dlg.update_requires_reboot = true;
                 upg_dlg.update_overlay_changed = false;
                 upg_dlg.upgrade_flow_detail[0] = '\0';
-                failed |= save_preview(directory, "settings", "settings-upgrade-flow-done-reboot", &upg_dlg, dark);
+                failed |= save_preview(directory, "support", "settings-upgrade-flow-done-reboot", &upg_dlg, dark);
             }
             settings_dlg.update_notes_open = true;
             settings_dlg.update_notes[0] = '\0';
@@ -2265,32 +2265,32 @@ static int render_all_previews(const char *directory, const PtcUiModel *baseline
                 memcpy(settings_dlg.update_notes + n, line, length);
                 settings_dlg.update_notes[n + length] = '\n'; settings_dlg.update_notes[n + length + 1] = '\0';
             }
-            failed |= save_preview(directory, "settings", "settings-online-update-notes", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-notes", &settings_dlg, dark);
             settings_dlg.update_notes_page = 1;
-            failed |= save_preview(directory, "settings", "settings-online-update-notes-next", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-notes-next", &settings_dlg, dark);
             settings_dlg.update_notes_open = false;
             snprintf(settings_dlg.update_notes, sizeof(settings_dlg.update_notes), "%s", ptc_ui_text(PTC_UI_T_UPDATE_TRUST));
             settings_dlg.update_busy = true; settings_dlg.update_status = 6; settings_dlg.update_received_kib = 2048;
-            failed |= save_preview(directory, "settings", "settings-online-update-downloading", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-downloading", &settings_dlg, dark);
             settings_dlg.update_busy = false; settings_dlg.update_status = 14;
-            failed |= save_preview(directory, "settings", "settings-online-update-recovery", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-recovery", &settings_dlg, dark);
             settings_dlg.update_busy = true;
             settings_dlg.update_status = PTC_UPDATE_INSTALLING;
             settings_dlg.update_progress_stage = 3;
             settings_dlg.update_progress_step = 7;
             settings_dlg.update_progress_total = 13;
-            failed |= save_preview(directory, "settings", "settings-online-update-installing", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-installing", &settings_dlg, dark);
             settings_dlg.update_status = PTC_UPDATE_RECOVERING;
             settings_dlg.update_progress_stage = 4;
             settings_dlg.update_progress_step = 5;
             settings_dlg.update_progress_total = 13;
-            failed |= save_preview(directory, "settings", "settings-online-update-recovering", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-online-update-recovering", &settings_dlg, dark);
             settings_dlg.update_busy = false;
             settings_dlg.overlay = PTC_UI_OVERLAY_UPDATE_BACKUPS;
             settings_dlg.update_backup_count = 2;
             snprintf(settings_dlg.update_backup_labels[0], sizeof(settings_dlg.update_backup_labels[0]), "2026-10-28 12:00 / %s\nplaywise-3.1.2-alpha+0123456789ab", ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_VERIFIED));
             snprintf(settings_dlg.update_backup_labels[1], sizeof(settings_dlg.update_backup_labels[1]), "2026-10-27 12:00 / %s\nplaywise-3.1.1-beta.1+abcdef012345", ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_VERIFIED));
-            failed |= save_preview(directory, "settings", "settings-update-backups", &settings_dlg, dark);
+            failed |= save_preview(directory, "support", "settings-update-backups", &settings_dlg, dark);
             settings_dlg.overlay = PTC_UI_OVERLAY_SOFTWARE_INFO;
             settings_dlg.hot_reload_status = PTC_UI_HOT_RELOAD_PENDING;
             settings_dlg.hot_reload_capture_restart = true;
@@ -2372,7 +2372,7 @@ static int render_eye_care_previews(const char *directory, const PtcUiModel *bas
         }
         model.parent_page = PTC_UI_PARENT_TODAY;
         if (!ptc_ui_open_home_details(&model)) return 1;
-        failed |= save_preview(directory, "parent", "parent-details-eye-care-playing", &model, dark);
+        failed |= save_preview(directory, "today", "parent-details-eye-care-playing", &model, dark);
         ptc_ui_cancel_overlay(&model);
         snprintf(model.eye_care_phase, sizeof(model.eye_care_phase), "resting");
         model.eye_care_break_id = 123;
@@ -2382,13 +2382,13 @@ static int render_eye_care_previews(const char *directory, const PtcUiModel *bas
         model.remaining_available = true;
         model.remaining_minutes = 0;
         model.daily_restriction_active = false;
-        failed |= save_preview(directory, "parent", "eye-care-resting", &model, dark);
+        failed |= save_preview(directory, "today", "eye-care-resting", &model, dark);
         {
             PtcUiModel protected = model;
             protected.disable_flag_present = true;
             protected.eye_care_rest_remaining_seconds = 0;
             protected.selected_index = 6;
-            failed |= save_preview(directory, "parent", "eye-care-protected-expired", &protected, dark);
+            failed |= save_preview(directory, "today", "eye-care-protected-expired", &protected, dark);
         }
         {
             PtcUiModel editor = model;
@@ -2398,7 +2398,7 @@ static int render_eye_care_previews(const char *directory, const PtcUiModel *bas
             failed |= save_preview(directory, "plan", "eye-care-skip", &editor, dark);
         }
         if (!ptc_ui_open_home_details(&model)) return 1;
-        failed |= save_preview(directory, "parent", "parent-details-eye-care-resting", &model, dark);
+        failed |= save_preview(directory, "today", "parent-details-eye-care-resting", &model, dark);
     }
     return failed;
 }
@@ -2427,25 +2427,25 @@ static int render_dock_previews(const char *directory, const PtcUiModel *baselin
         model.parent_page = PTC_UI_PARENT_TODAY;
         model.plan_page = PTC_UI_PLAN_PAGE_ROOT;
         model.selected_index = 7;
-        failed |= save_preview(directory, "parent", "dock-today-waiver", &model, dark);
+        failed |= save_preview(directory, "today", "dock-today-waiver", &model, dark);
         {
             const char *names[] = {"today-status-eye", "today-status-bedtime", "today-status-tv"};
             for (int i = 8; i <= 10; ++i) {
                 PtcUiModel shortcut = model;
                 shortcut.selected_index = i;
-                failed |= save_preview(directory, "parent", names[i - 8], &shortcut, dark);
+                failed |= save_preview(directory, "today", names[i - 8], &shortcut, dark);
                 if (!ptc_ui_open_today_settings(&shortcut, i)) return 1;
                 failed |= save_preview(directory, "plan", names[i - 8], &shortcut, dark);
             }
         }
         model.dock_waived_today = true;
-        failed |= save_preview(directory, "parent", "dock-today-waived", &model, dark);
+        failed |= save_preview(directory, "today", "dock-today-waived", &model, dark);
         model.dock_waived_today = false;
         model.dock_available = false;
-        failed |= save_preview(directory, "parent", "dock-today-unknown", &model, dark);
+        failed |= save_preview(directory, "today", "dock-today-unknown", &model, dark);
         model.dock_available = true;
         if (!ptc_ui_open_home_details(&model)) return 1;
-        failed |= save_preview(directory, "parent", "dock-today-details", &model, dark);
+        failed |= save_preview(directory, "today", "dock-today-details", &model, dark);
         ptc_ui_cancel_overlay(&model);
         model.view = PTC_UI_CHILD;
         model.dock_restriction_active = true;
@@ -2489,7 +2489,7 @@ static int render_pairing_qr_previews(const char *directory, const PtcUiModel *b
         if (!ptc_build_pairing_url("kid-switch", PTC_DEMO_GRANT_SECRET, model.pairing_url, sizeof(model.pairing_url)) ||
             !qrcodegen_encodeText(model.pairing_url, temp, model.qr_code,
                 qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true)) return 1;
-        failed |= save_preview(directory, "parent", "pairing-qr-demo", &model, dark);
+        failed |= save_preview(directory, "grant", "pairing-qr-demo", &model, dark);
     }
     return failed;
 }
@@ -2543,7 +2543,7 @@ static int render_policy_previews(const char *directory, const PtcUiModel *basel
         failed |= save_preview(directory, "child", names[scene], &model, dark);
         model.view = PTC_UI_PARENT;
         model.parent_page = PTC_UI_PARENT_TODAY;
-        failed |= save_preview(directory, "parent", names[scene], &model, dark);
+        failed |= save_preview(directory, "today", names[scene], &model, dark);
     }
     return failed;
 }
@@ -2555,26 +2555,26 @@ static int render_config_backup_previews(const char *directory, const PtcUiModel
         PtcUiModel model = *baseline;
         model.view = PTC_UI_PARENT; model.parent_page = PTC_UI_PARENT_SUPPORT;
         model.overlay = PTC_UI_OVERLAY_NONE; model.selected_index = 3;
-        failed |= save_preview(directory, "settings", "settings-backup-entry", &model, dark);
+        failed |= save_preview(directory, "support", "settings-backup-entry", &model, dark);
         model.overlay = PTC_UI_OVERLAY_CONFIG_BACKUP;
         model.config_backup_tab = 0; model.overlay_selection = 13;
         model.config_backup_ready = true;
         model.setup_snapshot_available = true;
         snprintf(model.config_metadata, sizeof(model.config_metadata), "kid-switch / 2026-10-06 12:00");
-        failed |= save_preview(directory, "settings", "config-backup-create", &model, dark);
+        failed |= save_preview(directory, "support", "config-backup-create", &model, dark);
         model.config_backup_tab = 1; model.overlay_selection = 14;
         model.config_today_available = model.config_pin_available = true;
         model.config_passcodes_available = true;
         model.config_groups = 511;
         snprintf(model.config_preview, sizeof(model.config_preview), ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_PREVIEW),
             120u, ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_APPLY));
-        failed |= save_preview(directory, "settings", "config-backup", &model, dark);
+        failed |= save_preview(directory, "support", "config-backup", &model, dark);
         model.config_today_available = false; model.config_groups = 2043;
         snprintf(model.config_preview, sizeof(model.config_preview), "%s", ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_NEW_KEY));
-        failed |= save_preview(directory, "settings", "config-backup-security", &model, dark);
+        failed |= save_preview(directory, "support", "config-backup-security", &model, dark);
         model.config_backup_ready = false; model.config_groups = 0;
         snprintf(model.config_preview, sizeof(model.config_preview), "%s", ptc_ui_text(PTC_UI_T_CONFIG_BACKUP_INVALID));
-        failed |= save_preview(directory, "settings", "config-backup-invalid", &model, dark);
+        failed |= save_preview(directory, "support", "config-backup-invalid", &model, dark);
     }
     return failed;
 }
@@ -4773,11 +4773,11 @@ static int render_parent_pin_error_previews(const char *directory, const PtcUiMo
         model.auth_error_parent_entry = true;
         snprintf(model.auth_error_title, sizeof(model.auth_error_title), "%s", ptc_ui_text(PTC_UI_T_PIN_IS_INCORRECT));
         snprintf(model.auth_error_message, sizeof(model.auth_error_message), "%s", ptc_ui_text(PTC_UI_T_PARENT_PIN_ERROR_CHOICE));
-        failed |= save_preview(directory, "support", "parent-pin-error", &model, dark);
+        failed |= save_preview(directory, "settings", "parent-pin-error", &model, dark);
         model.auth_cooldown_seconds = 30;
         snprintf(model.auth_error_title, sizeof(model.auth_error_title), "%s", ptc_ui_text(PTC_UI_T_PIN_TEMPORARILY_LOCKED));
         snprintf(model.auth_error_message, sizeof(model.auth_error_message), "%s", ptc_ui_text(PTC_UI_T_TOO_MANY_PIN_ERRORS_PLEASE_WAIT_FOR));
-        failed |= save_preview(directory, "support", "parent-pin-cooldown", &model, dark);
+        failed |= save_preview(directory, "settings", "parent-pin-cooldown", &model, dark);
     }
     return failed;
 }
@@ -4833,7 +4833,7 @@ static int render_update_previews(const char *directory, const PtcUiModel *basel
         failed |= save_preview(directory, "child", "child-update-available", &badge, dark);
         badge.view = PTC_UI_PARENT;
         badge.parent_page = PTC_UI_PARENT_TODAY;
-        failed |= save_preview(directory, "parent", "parent-update-available", &badge, dark);
+        failed |= save_preview(directory, "today", "parent-update-available", &badge, dark);
         {
             PtcUiModel stale = *baseline;
             stale.status_updated_at = 879;
@@ -4842,7 +4842,7 @@ static int render_update_previews(const char *directory, const PtcUiModel *basel
             failed |= save_preview(directory, "child", "child-stale", &stale, dark);
             stale.view = PTC_UI_PARENT;
             stale.parent_page = PTC_UI_PARENT_TODAY;
-            failed |= save_preview(directory, "parent", "parent-today-stale", &stale, dark);
+            failed |= save_preview(directory, "today", "parent-today-stale", &stale, dark);
         }
         {
             PtcUiModel chk = *baseline;
@@ -4873,6 +4873,91 @@ static int render_update_previews(const char *directory, const PtcUiModel *basel
         }
     }
     failed |= check_rules_explain_cards(baseline);
+    return failed;
+}
+
+static int render_lan_remote_previews(const char *directory, const PtcUiModel *baseline)
+{
+    uint8_t fixture[PTC_UI_LAN_QR_BUFFER_SIZE], scratch[PTC_UI_LAN_QR_BUFFER_SIZE];
+    if (!qrcodegen_encodeText("http://192.168.1.25:8787/#d=fixture&k="
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            scratch, fixture, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN,
+            PTC_UI_LAN_QR_VERSION_MAX, qrcodegen_Mask_AUTO, true)) return 1;
+    int failed = 0;
+    for (int dark = 0; dark < 2; ++dark) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_SETTINGS;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_LAN_REMOTE;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        model.lan_config_valid = true;
+        model.lan_port = 8787;
+        model.lan_nsp_installed = model.lan_web_ready = true;
+        model.overlay_selection = PTC_UI_LAN_REMOTE_TOGGLE;
+        failed |= save_preview(directory, "settings", "lan-remote-off", &model, dark != 0);
+
+        model.lan_enabled = model.lan_boot2_enabled = model.lan_running = true;
+        model.lan_qr_visible = true;
+        model.lan_qr_matrix = fixture;
+        model.overlay_selection = PTC_UI_LAN_REMOTE_QR;
+        snprintf(model.lan_display_url, sizeof(model.lan_display_url), "http://192.168.1.25:8787/");
+        snprintf(model.lan_runtime_state, sizeof(model.lan_runtime_state), "listening");
+        failed |= save_preview(directory, "settings", "lan-remote-listening", &model, dark != 0);
+    }
+    return failed;
+}
+
+static int render_passcode_previews(const char *directory, const PtcUiModel *baseline)
+{
+    int failed = 0;
+    for (int dark = 0; dark < 2; ++dark) {
+        PtcUiModel model = *baseline;
+        model.view = PTC_UI_PARENT;
+        model.parent_page = PTC_UI_PARENT_GRANT;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NONE;
+        model.grant_hub_mode = 3;
+        model.selected_index = 14;
+        model.passcodes_loaded = true;
+        model.passcodes.count = 2;
+        model.passcodes.next_id = 3;
+        model.passcodes.items[0].id = 1;
+        snprintf(model.passcodes.items[0].label, sizeof(model.passcodes.items[0].label), "Kid A");
+        snprintf(model.passcodes.items[0].code, sizeof(model.passcodes.items[0].code), "11223344");
+        model.passcodes.items[0].minutes = 30;
+        model.passcodes.items[0].enabled = true;
+        model.passcodes.items[0].start_day_index = model.day_index;
+        model.passcodes.items[1].id = 2;
+        snprintf(model.passcodes.items[1].label, sizeof(model.passcodes.items[1].label), "Kid B");
+        snprintf(model.passcodes.items[1].code, sizeof(model.passcodes.items[1].code), "55667788");
+        model.passcodes.items[1].minutes = 20;
+        model.passcodes.items[1].enabled = false;
+        model.passcodes.items[1].start_day_index = model.day_index;
+        model.passcode_used_today[0] = true;
+        model.passcodes_revealed = false;
+        failed |= save_preview(directory, "grant", "passcode-list", &model, dark != 0);
+
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_PASSCODE_EDITOR;
+        model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
+        memset(&model.passcode_draft, 0, sizeof(model.passcode_draft));
+        model.passcode_draft.id = 0;
+        snprintf(model.passcode_draft.label, sizeof(model.passcode_draft.label), "Kid A");
+        snprintf(model.passcode_draft.code, sizeof(model.passcode_draft.code), "11223344");
+        model.passcode_draft.minutes = 30;
+        model.passcode_draft.enabled = true;
+        model.passcode_draft.start_day_index = model.day_index;
+        model.passcode_editor_field = 0;
+        model.passcode_validity_preset = 0;
+        failed |= save_preview(directory, "grant", "passcode-editor", &model, dark != 0);
+
+        model.view = PTC_UI_CHILD;
+        model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_NUMPAD;
+        model.numpad_purpose = PTC_UI_NUMPAD_OFFLINE_CODE;
+        model.numpad_max_digits = 8;
+        snprintf(model.numpad_text, sizeof(model.numpad_text), "1234");
+        model.numpad_code_masked = true;
+        model.numpad_code_stick_mode = true;
+        failed |= save_preview(directory, "child", "redeem-blind-stick", &model, dark != 0);
+    }
     return failed;
 }
 
@@ -4911,6 +4996,8 @@ static int render_language_pass(const char *root_dir, const char *subdir, PtcUiL
         failed |= render_pairing_qr_previews(styled_dir, &model);
         failed |= render_policy_previews(styled_dir, &model);
         failed |= render_parent_pin_error_previews(styled_dir, &model);
+        failed |= render_lan_remote_previews(styled_dir, &model);
+        failed |= render_passcode_previews(styled_dir, &model);
     }
     return failed;
 }

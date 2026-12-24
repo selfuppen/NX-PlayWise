@@ -1000,7 +1000,7 @@ def test_sync_doc_previews() -> None:
         (doc_images_dir / "child").mkdir(parents=True)
         target_mod = doc_images_dir / "child" / "child-light.png"
         target_mod.write_bytes(old_child)
-        with mock.patch.object(sync_doc_previews, "PREVIEW_FILES", ("child/child-light.png", "parent/parent-dark.png")):
+        with mock.patch.object(sync_doc_previews, "PREVIEW_FILES", ("child/child-light.png", "today/parent-dark.png")):
             try:
                 sync_doc_previews.synchronize(preview_dir, doc_images_dir)
             except FileNotFoundError:
@@ -1008,8 +1008,8 @@ def test_sync_doc_previews() -> None:
             else:
                 raise AssertionError("a missing selected scene must fail before copying")
             require(target_mod.read_bytes() == old_child, "missing scene must not partly synchronize")
-            (preview_dir / "parent").mkdir()
-            (preview_dir / "parent" / "parent-dark.png").write_bytes(png(b"\x70\x80\x90"))
+            (preview_dir / "today").mkdir()
+            (preview_dir / "today" / "parent-dark.png").write_bytes(png(b"\x70\x80\x90"))
             try:
                 sync_doc_previews.synchronize(preview_dir, doc_images_dir, check=True)
             except ValueError:
@@ -1021,6 +1021,22 @@ def test_sync_doc_previews() -> None:
             require(target_mod.read_bytes() == new_child, "selected scene must be updated")
             require(sync_doc_previews.synchronize(preview_dir, doc_images_dir, check=True) == 0,
                     "unchanged previews must pass the freshness check")
+            orphan_dir = doc_images_dir / "legacy"
+            orphan_dir.mkdir()
+            orphan = orphan_dir / "orphan.png"
+            orphan.write_bytes(old_child)
+            try:
+                sync_doc_previews.synchronize(preview_dir, doc_images_dir, check=True)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("unexpected extra file must fail the check")
+            pruned = sync_doc_previews.synchronize(preview_dir, doc_images_dir)
+            require(pruned == 1, f"expected 1 pruned orphan, got {pruned}")
+            require(not orphan.exists() and not orphan_dir.exists(),
+                    "orphan file and empty directory must be removed during sync")
+            require(sync_doc_previews.synchronize(preview_dir, doc_images_dir, check=True) == 0,
+                    "pruned previews must pass the freshness check")
             alternate = png(b"\x10\x20\x30", level=0)
             require(alternate != new_child, "compression fixture must have different PNG bytes")
             target_mod.write_bytes(alternate)

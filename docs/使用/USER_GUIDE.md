@@ -80,9 +80,11 @@ Use left/right to change language, up/down to select actions, A to activate, and
 
 When entering the parent area, an incorrect PIN opens a choice dialog: press `A` or tap **Re-enter**, `X` or tap **Support & Recovery** for read-only help, or `B` or tap **Back** to return to the previous page. The fifth consecutive failure starts a cooldown that counts down to zero before retrying (closing the dialog or reopening the app does not clear it). Read-only Support provides help and diagnostics without modifying controls.
 
-![Parent entry PIN error](../images/usage-en/support/parent-pin-error-light.png)
+![Parent entry PIN error](../images/usage-en/settings/parent-pin-error-light.png)
 
-![Parent entry PIN cooldown](../images/usage-en/support/parent-pin-cooldown-dark.png)
+![Parent entry PIN cooldown](../images/usage-en/settings/parent-pin-cooldown-dark.png)
+
+![Parent PIN joystick blind-input layout](../images/diagrams/pin-joystick-layout.svg)
 
 <details>
 <summary>Three setup screens and Child Zone preview</summary>
@@ -91,6 +93,7 @@ When entering the parent area, an incorrect PIN opens a choice dialog: press `A`
 ![Enable Nintendo Parental Controls help dialog](../images/usage-en/setup/setup-pctl-help-light.png)
 ![Parent settings](../images/usage-en/setup/setup-step-2-light.png)
 ![Confirmation and diagnostic guidance](../images/usage-en/setup/setup-step-3-light.png)
+![Post-upgrade setup review](../images/usage-en/setup/setup-review-light.png)
 
 Child Zone home screen preview:
 ![Child Zone home screen preview](../images/usage-en/child/child-light.png)
@@ -99,7 +102,7 @@ Child Zone home screen preview:
 ![Child Zone claimed autonomy buffer preview](../images/usage-en/child/child-buffer-claimed-light.png)
 
 Parent Zone today schedule preview:
-![Parent Zone today schedule preview](../images/usage-en/parent/parent-dark.png)
+![Parent Zone today schedule preview](../images/usage-en/today/parent-dark.png)
 </details>
 
 These UI previews are rendered from current code to illustrate layout and navigation.
@@ -183,16 +186,16 @@ Preview the timestamp and source device, then choose among twelve groups. Ordina
 
 Selecting PIN also requires the backup PIN and ends the parent session after success. Selecting pairing restores the device name/URL and generates a fresh grant key: pair the phone again; old codes expire. Environment qualifications, setup authorization, PCTL snapshots, external hbmenu configuration and logs do not migrate. First restriction enable requires local Nintendo-control/overlay confirmation. Invalid files change nothing; write/readback failures roll back the whole import, with recovery materials retained in protection if rollback fails.
 
-![Twelve import groups and preview](../images/usage-en/settings/config-backup-light.png)
+![Twelve import groups and preview](../images/usage-en/support/config-backup-light.png)
 
 <details>
 <summary>Backup and restore: creating a backup, sensitive data and invalid files</summary>
 
 | Create a backup: check the destination and existing backup | Restore sensitive data: review PIN and pairing notices |
 | --- | --- |
-| ![Create configuration backup](../images/usage-en/settings/config-backup-create-light.png) | ![Restore preview with security groups selected](../images/usage-en/settings/config-backup-security-dark.png) |
+| ![Create configuration backup](../images/usage-en/support/config-backup-create-light.png) | ![Restore preview with security groups selected](../images/usage-en/support/config-backup-security-dark.png) |
 
-![Invalid backup warning and unavailable restore button](../images/usage-en/settings/config-backup-invalid-dark.png)
+![Invalid backup warning and unavailable restore button](../images/usage-en/support/config-backup-invalid-dark.png)
 
 </details>
 
@@ -218,7 +221,7 @@ PlayWise employs a robust **two-stage adjudication** pipeline paired with **four
 
 #### 1. Decision & Rule Pipeline: Quota Calculation & Multi-Gate Enforcement
 
-![Decision and rules preview](../images/usage-en/parent/parent-details-rules-light.png)
+![Decision and rules preview](../images/usage-en/today/parent-details-rules-light.png)
 
 - **Step ① Calculate Total Playtime (How long can the child play today?)**:
   Evaluated strictly from left to right across four priority tiers—**the first matching rule dictates today's total quota**: `[1] Today's Adjustment` > `[2] Specific Date Quota` > `[3] Statutory Holidays` > `[4] Weekly Plan`. A higher-priority rule automatically overrides lower tiers.
@@ -235,7 +238,7 @@ PlayWise employs a robust **two-stage adjudication** pipeline paired with **four
 
 #### 2. Daily Schedule & Continuous Usage Projection: 24-Hour Horizon at a Glance
 
-![Today's plan and status preview](../images/usage-en/parent/today-planning-light.png)
+![Today's plan and status preview](../images/usage-en/today/today-planning-light.png)
 
 - **Today's 24-Hour Schedule Timeline**: Visually renders bedtime and daytime school lockout bands across the day alongside the current clock cursor, during which gameplay is prohibited regardless of remaining quota.
 - **Continuous Usage Projection**: Simulates playtime progression based on current mode and eye care intervals (e.g., play starts at 16:00 → 10-minute eye break at 16:15 → gameplay resumes at 16:25 → handheld quota exhausted at 16:28; docking to TV allows using the remaining 33 minutes of total allowance).
@@ -257,21 +260,21 @@ The first row on the right of Today's Schedule shows `+15 / +30 / +60 / Custom`.
    - **Underlying Inheritance Explanation**: When no temporary limit is set today, the dynamic subtitle clearly explains which rule layer governs today (e.g. "Determined by weekly schedule", "Determined by national holiday", or "Determined by scheduled date limit").
    - **Adjustment & Safe Confirmation**: Press `A` or tap to enter the editor. Choose "Limited" to set total minutes, or choose "Unlimited Today"; switch modes using `ZL/ZR`. When opening the limit editor, if status is older than 120 seconds or unconfirmed, it automatically refreshes; you can also tap "Refresh Latest Status" or click right stick `R3` to refresh manually. Pressing `+` to save re-reads console status: if transitioning from unlimited back to limited today, a confirmation dialog appears first; if the new limit is less than or equal to already played time, the confirmation requires a 1-second deliberate hold. If already limited and the new limit exceeds played time, it submits directly. If refresh fails or played time is unavailable, inputs are preserved without submitting. Unlimited play, quick grants, and clearing adjustments follow their respective confirmation workflows.
 
-   ![Set today's total limit numeric keypad preview](../images/usage-en/parent/quota-editor-light.png)
-   ![Set today's total limit confirmation preview](../images/usage-en/parent/quota-positive-confirm-light.png)
+   ![Set today's total limit numeric keypad preview](../images/usage-en/today/quota-editor-light.png)
+   ![Set today's total limit confirmation preview](../images/usage-en/today/quota-positive-confirm-light.png)
 
 2. **Quick Grant**:
    - Choose `+15`, `+30`, `+60`, or `Custom` directly in the first row. With current readings, each preset shows the estimated time left after the grant. The Custom option shows the `1–120 min` input range.
    - Tap an option, or focus it with the D-pad and press `A`, to refresh backend status automatically. If the safety checks pass, a preset goes straight to confirmation and Custom opens the numeric keypad. Enter 1–120 minutes to review the custom grant. The former option picker was removed. The confirmation dialog compares the current and estimated remaining time. If the grant would hit the 1,440-minute daily cap, an amber notice shows the estimated minutes that can be added. A failed refresh blocks submission.
    - When today is already unlimited, all four options are grayed out and displays "Unlimited today, grant not needed"; use "Set Today's Limit" to restore limits. In this state, neither controller confirmation nor touch will initiate a grant request.
 
-   ![Quick grant confirmation preview](../images/usage-en/parent/quick-add-confirm-dark.png)
+   ![Quick grant confirmation preview](../images/usage-en/today/quick-add-confirm-dark.png)
 
 3. **Unlimited Play Today**:
    - Ideal for weekend gatherings, holiday celebrations, or special reward days.
    - Once confirmed, daily playtime limits are removed for today and status displays "Unlimited"; bedtime and school schedules remain independently active. At 00:00 midnight, this adjustment expires and normal routines resume.
 
-   ![Unlimited play today confirmation preview](../images/usage-en/parent/unlimited-confirm-dark.png)
+   ![Unlimited play today confirmation preview](../images/usage-en/today/unlimited-confirm-dark.png)
 4. **Clear Today's Adjustments**:
    - One-click rollback of all temporary adjustments for today (including total limit, quick grants, and unlimited mode), reverting to the underlying schedule (e.g. Friday plan or holiday schedule).
    - If no temporary adjustments exist today, this card is automatically disabled and will not submit redundant requests; if cleared during the current console session, the subtitle indicates "Cleared in this session, using underlying rule".
@@ -303,11 +306,11 @@ These previews cover common daily scenarios using sample data; check live status
 
 | Light: review bedtime windows and available time in the current mode | Dark: review break, resume and handheld quota exhaustion events |
 | --- | --- |
-| ![Light daily plan and status](../images/usage-en/parent/today-planning-light.png) | ![Dark continuous usage projection](../images/usage-en/parent/today-planning-dark.png) |
+| ![Light daily plan and status](../images/usage-en/today/today-planning-light.png) | ![Dark continuous usage projection](../images/usage-en/today/today-planning-dark.png) |
 
 | During an eye care break: total time remains, but the break must end first | Unlimited today: eye care, bedtime and TV mode rules still apply |
 | --- | --- |
-| ![Today's details during an eye care break](../images/usage-en/parent/parent-details-eye-care-resting-dark.png) | ![Unlimited quota with health rules enabled](../images/usage-en/parent/today-unlimited-tv-dark.png) |
+| ![Today's details during an eye care break](../images/usage-en/today/parent-details-eye-care-resting-dark.png) | ![Unlimited quota with health rules enabled](../images/usage-en/today/today-unlimited-tv-dark.png) |
 
 </details>
 
@@ -316,11 +319,11 @@ These previews cover common daily scenarios using sample data; check live status
 
 | Bedtime: remaining quota does not allow play until bedtime is addressed | Overlapping restrictions: check the other causes after lifting one |
 | --- | --- |
-| ![Rules while bedtime is active](../images/usage-en/parent/parent-details-rules-bedtime-active-dark.png) | ![Daily quota bedtime eye care and handheld limits overlap](../images/usage-en/parent/today-multiple-limits-light.png) |
+| ![Rules while bedtime is active](../images/usage-en/today/parent-details-rules-bedtime-active-dark.png) | ![Daily quota bedtime eye care and handheld limits overlap](../images/usage-en/today/today-multiple-limits-light.png) |
 
 | Stale status: remaining time and projection await confirmation; press Y | The rules page also awaits confirmation; unknown gates do not grant access |
 | --- | --- |
-| ![Today's details with stale status](../images/usage-en/parent/today-stale-light.png) | ![Rules with stale status](../images/usage-en/parent/today-rules-stale-light.png) |
+| ![Today's details with stale status](../images/usage-en/today/today-stale-light.png) | ![Rules with stale status](../images/usage-en/today/today-rules-stale-light.png) |
 
 </details>
 
@@ -329,11 +332,11 @@ These previews cover common daily scenarios using sample data; check live status
 
 | Check which quota source wins, from today's adjustment to the weekly plan | Read the rule explanation: grants add quota; health rules apply separately |
 | --- | --- |
-| ![Four quota sources and independent gates](../images/usage-en/parent/parent-details-rules-light.png) | ![Rule priority and independent guards explained](../images/usage-en/parent/today-rules-explanation-light.png) |
+| ![Four quota sources and independent gates](../images/usage-en/today/parent-details-rules-light.png) | ![Rule priority and independent guards explained](../images/usage-en/today/today-rules-explanation-light.png) |
 
 | Health rules off and unlimited today: each disabled policy is identified | Control disabled: configured rules do not confirm active protection |
 | --- | --- |
-| ![Health rules off with unlimited quota](../images/usage-en/parent/today-policies-off-light.png) | ![Rules while control is disabled](../images/usage-en/parent/today-rules-control-off-light.png) |
+| ![Health rules off with unlimited quota](../images/usage-en/today/today-policies-off-light.png) | ![Rules while control is disabled](../images/usage-en/today/today-rules-control-off-light.png) |
 
 </details>
 
@@ -356,18 +359,21 @@ The "Master Bedtime Switch" controls all bedtime rules across weekly, holiday, a
 ![Weekly plan draft preview](../images/usage-en/plan/plan-draft-today-light.png)
 ![Weekly plan minute adjustment preview](../images/usage-en/plan/plan-minute-editor-light.png)
 ![Weekly plan save confirmation preview](../images/usage-en/plan/weekly-confirm-change-light.png)
-![National holidays preview](../images/usage-en/holiday/holiday-draft-light.png)
-![Holiday makeup workday minute adjustment preview](../images/usage-en/holiday/holiday-makeup-duration-editor-light.png)
-![Holiday plan save confirmation preview](../images/usage-en/holiday/holiday-confirm-light.png)
-![Scheduled date limits preview](../images/usage-en/scheduled/scheduled-draft-light.png)
-![Scheduled date limit minute adjustment preview](../images/usage-en/scheduled/scheduled-duration-editor-light.png)
-![Weekly bedtime schedule preview](../images/usage-en/bedtime/bedtime-section-0-dark.png)
-![Holiday bedtime schedule preview](../images/usage-en/bedtime/bedtime-section-1-dark.png)
-![Scheduled date bedtime schedule preview](../images/usage-en/bedtime/bedtime-section-2-dark.png)
-![Weekly bedtime window editor preview](../images/usage-en/bedtime/bedtime-window-input-dark.png)
-![Bedtime start/end time editor preview](../images/usage-en/bedtime/bedtime-time-editor-dark.png)
-![Scheduled date custom bedtime rule preview](../images/usage-en/bedtime/bedtime-special-custom-dark.png)
-![Autonomy buffer policy preview](../images/usage-en/autonomy/autonomy-policy-light.png)
+![National holidays preview](../images/usage-en/plan/holiday-draft-light.png)
+![Holiday makeup workday minute adjustment preview](../images/usage-en/plan/holiday-makeup-duration-editor-light.png)
+![Holiday plan save confirmation preview](../images/usage-en/plan/holiday-confirm-light.png)
+![Region holiday calendar manager preview](../images/usage-en/plan/calendar-schedule-light.png)
+![Custom holiday calendar import preview](../images/usage-en/plan/calendar-import-light.png)
+![Custom holiday calendar format help preview](../images/usage-en/plan/calendar-format-light.png)
+![Scheduled date limits preview](../images/usage-en/plan/scheduled-draft-light.png)
+![Scheduled date limit minute adjustment preview](../images/usage-en/plan/scheduled-duration-editor-light.png)
+![Weekly bedtime schedule preview](../images/usage-en/plan/bedtime-section-0-dark.png)
+![Holiday bedtime schedule preview](../images/usage-en/plan/bedtime-section-1-dark.png)
+![Scheduled date bedtime schedule preview](../images/usage-en/plan/bedtime-section-2-dark.png)
+![Weekly bedtime window editor preview](../images/usage-en/plan/bedtime-window-input-dark.png)
+![Bedtime start/end time editor preview](../images/usage-en/plan/bedtime-time-editor-dark.png)
+![Scheduled date custom bedtime rule preview](../images/usage-en/plan/bedtime-special-custom-dark.png)
+![Autonomy buffer policy preview](../images/usage-en/plan/autonomy-policy-light.png)
 ![Eye care break schedule settings preview](../images/usage-en/plan/eye-care-switch-on-light.png)
 ![TV Mode policy preview](../images/usage-en/plan/dock-policy-light.png)
 
@@ -381,11 +387,11 @@ A parent can use their PlayWise PIN to skip one school period or undo the skip. 
 
 | Weekly school hours | Replacement hours for selected dates |
 | --- | --- |
-| ![Morning and afternoon school hours with a break between them](../images/usage-en/school/school-week-light.png) | ![School hours editor for selected dates](../images/usage-en/school/school-date-dark.png) |
+| ![Morning and afternoon school hours with a break between them](../images/usage-en/plan/school-week-light.png) | ![School hours editor for selected dates](../images/usage-en/plan/school-date-dark.png) |
 
 | Child Zone | In-game overlay |
 | --- | --- |
-| ![Child Zone showing school hours and when the current period ends](../images/usage-en/school/school-child-light.png) | ![In-game overlay showing the school restriction and end time](../images/usage-en/overlay/overlay-school.png) |
+| ![Child Zone showing school hours and when the current period ends](../images/usage-en/child/school-child-light.png) | ![In-game overlay showing the school restriction and end time](../images/usage-en/overlay/overlay-school.png) |
 
 ## TV mode rules
 
@@ -445,6 +451,11 @@ Grant codes are 8-digit numbers determined by parents and valid only for the cur
 ![Console generation entry preview](../images/usage-en/grant/grant-entry-light.png)
 ![Grant code duration editor preview](../images/usage-en/grant/grant-duration-editor-light.png)
 ![Issued grant code preview (sample data)](../images/usage-en/grant/grant-issued-light.png)
+![Offline file pairing export preview](../images/usage-en/grant/grant-file-pairing-light.png)
+
+| Recurring passcodes list | Recurring passcode editor | Blind stick keypad (child zone) |
+| --- | --- | --- |
+| ![Recurring passcodes list preview](../images/usage-en/grant/passcode-list-light.png) | ![Recurring passcode editor preview](../images/usage-en/grant/passcode-editor-light.png) | ![Blind stick keypad preview](../images/usage-en/child/redeem-blind-stick-light.png) |
 
 ### Generating on Phone or PC
 
@@ -457,7 +468,7 @@ The parental web generator calculates 8-digit codes locally inside your browser,
 3. Scan the QR code with your parental device to open the web page, verify the device ID, and tap "Import This Device". If the browser already has a key for the same device ID, verify the device and confirm the update. The QR code contains your grant secret and must only be scanned by trusted parental devices.
 4. Select the Switch local date and duration, generate the 8-digit code, and share it via phone, message, or in person. Children redeem codes completely offline on the Switch.
 
-![Phone or PC QR code pairing preview (demo secret)](../images/usage/parent/pairing-qr-demo-light.png)
+![Phone or PC QR code pairing preview (demo secret)](../images/usage-en/grant/pairing-qr-demo-light.png)
 
 The QR code shown in the image uses a public demo configuration and cannot be used on real home consoles. Scanning simply imports settings into your browser; code calculation is performed entirely client-side. If the webpage is unreachable, use the standalone offline file below or [generate directly on the Switch](#generating-on-switch).
 
@@ -469,7 +480,7 @@ The QR code shown in the image uses a public demo configuration and cannot be us
 
 You can also download `playwise-offline.html` directly from the release assets. For older releases without a standalone asset, extract the file of the same name from the complete delivery ZIP.
 
-![Earlier standalone offline webpage (demo secret)](../images/usage/parent-offline-demo.png)
+![Earlier standalone offline webpage (demo secret)](../images/web/offline-code-generator.png)
 
 The standalone offline file requires no installed apps, Python, frontend toolchains, or local servers, but cannot serve as a QR code destination URL or be installed as a PWA. If your browser restricts local file persistence, re-import the configuration file next time you open it. Both `parent-import.json` and QR codes contain sensitive cryptographic secrets; never publish them, share them with children, or upload to untrusted sites. If you regenerate or change your grant secret on the Switch, parental devices must be re-paired and codes signed with old secrets will no longer validate.
 
@@ -480,10 +491,10 @@ When unrestricted and Homebrew Menu can still be launched, open PlayWise, enter 
 <details>
 <summary>View Input, Confirmation, Hold-to-Confirm, and Success Previews</summary>
 
-![Enter grant code preview](../images/usage-en/redeem/redeem-input-light.png)
-![Redeem confirmation preview](../images/usage-en/redeem/redeem-confirm-light.png)
-![High-risk redeem hold-to-confirm preview](../images/usage-en/redeem/redeem-confirm-hold-dark.png)
-![Redeem success preview](../images/usage-en/redeem/redeem-success-light.png)
+![Enter grant code preview](../images/usage-en/child/redeem-input-light.png)
+![Redeem confirmation preview](../images/usage-en/child/redeem-confirm-light.png)
+![High-risk redeem hold-to-confirm preview](../images/usage-en/child/redeem-confirm-hold-dark.png)
+![Redeem success preview](../images/usage-en/child/redeem-success-light.png)
 
 </details>
 
@@ -492,11 +503,11 @@ When unrestricted and Homebrew Menu can still be launched, open PlayWise, enter 
 
 | High-risk redemption: hold until confirmation completes | Daily cap: the success page shows the actual added minutes |
 | --- | --- |
-| ![Redemption hold progress](../images/usage-en/redeem/redeem-confirm-hold-progress-light.png) | ![Successful redemption capped to five added minutes](../images/usage-en/redeem/redeem-success-capped-light.png) |
+| ![Redemption hold progress](../images/usage-en/child/redeem-confirm-hold-progress-light.png) | ![Successful redemption capped to five added minutes](../images/usage-en/child/redeem-success-capped-light.png) |
 
 | Pending result: wait for the same transaction to finish | Confirmed failure: follow the error message |
 | --- | --- |
-| ![Grant result pending confirmation](../images/usage-en/redeem/redeem-pending-light.png) | ![Redemption failed with status awaiting confirmation](../images/usage-en/redeem/redeem-failed-light.png) |
+| ![Grant result pending confirmation](../images/usage-en/child/redeem-pending-light.png) | ![Redemption failed with status awaiting confirmation](../images/usage-en/child/redeem-failed-light.png) |
 
 </details>
 
@@ -509,13 +520,17 @@ When daily limits expire or blocked play hours (bedtime or school hours) take ef
 <details>
 <summary>Overlay previews generated from the current code</summary>
 
-| Code entry | Grant confirmation |
-| --- | --- |
-| ![Overlay code entry](../images/usage-en/overlay/overlay-code-entry.png) | ![Overlay confirmation](../images/usage-en/overlay/overlay-code-confirm.png) |
+| Code entry | Grant confirmation | Grant succeeded |
+| --- | --- | --- |
+| ![Overlay code entry](../images/usage-en/overlay/overlay-code-entry.png) | ![Overlay confirmation](../images/usage-en/overlay/overlay-code-confirm.png) | ![Overlay redemption succeeded](../images/usage-en/overlay/overlay-code-success.png) |
 
-| Parent actions | Bedtime recovery |
+| Parent PIN entry | Parent actions | Bedtime recovery |
+| --- | --- | --- |
+| ![Overlay parent PIN entry](../images/usage-en/overlay/overlay-parent-pin.png) | ![Overlay parent actions](../images/usage-en/overlay/overlay-parent-actions.png) | ![Overlay bedtime recovery](../images/usage-en/overlay/overlay-bedtime.png) |
+
+| Playing overview | Eye-care break |
 | --- | --- |
-| ![Overlay parent actions](../images/usage-en/overlay/overlay-parent-actions.png) | ![Overlay bedtime recovery](../images/usage-en/overlay/overlay-bedtime.png) |
+| ![Overlay playing overview](../images/usage-en/overlay/overlay-eye-playing.png) | ![Overlay eye-care break](../images/usage-en/overlay/overlay-eye-care.png) |
 
 </details>
 
@@ -660,6 +675,10 @@ A prominent experimental warning banner stays pinned at the top of the screen. T
 3. **Show pairing QR**: Once the status shows **Listening** with a valid LAN IP, reveal the pairing QR code containing the device ID and remote secret. The QR matrix remains masked by default and clears automatically when refreshing, closing, changing ports, or opening key rotation; only the non-secret base URL (such as `http://192.168.1.25:8787/`) is shown as plain text.
 4. **Rotate remote key**: After confirmation, generates a fresh secret and increments `key_epoch`, immediately invalidating all previously paired browser sessions.
 
+| Switch LAN control (off with risk warning) | Switch LAN control (listening with demo QR) |
+| --- | --- |
+| ![LAN remote control off preview](../images/usage-en/settings/lan-remote-off-light.png) | ![LAN remote control listening preview](../images/usage-en/settings/lan-remote-listening-dark.png) |
+
 ### 3. Browser Sign-In and Web Features
 
 Connect your parent phone or PC browser to the **same home LAN** as the Switch and sign in using either method:
@@ -671,6 +690,10 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 - **Dashboard**: View remaining playtime, active restrictions, recent family activity, a 7-day bar chart, and a 30-day usage heatmap; perform quick grants (`+15 / +30 / +60` or custom `1–240` min), set today's limit, enable unlimited play today, reset today's adjustments, skip/restore bedtime or school slots, skip an eye-rest break, or waive TV mode for today.
 - **Calendar & Timetable**: Inspect the console-date monthly calendar (7-day quota forecasts and recorded past usage) alongside the 24-hour weekly bedtime/school timetable.
 - **Rules**: Edit 8 rule categories (weekly limits, holiday policy, date override, self-buffer, bedtime, school hours, eye care, and TV mode) with live today-impact previews and dual-layer SHA-256 conflict protection (if rules were changed on Switch meanwhile, the browser preserves your unsaved draft and prompts you to refresh and review before resubmitting).
+
+| Web dashboard | Calendar & 24-hour timetable | Rules editor |
+| --- | --- | --- |
+| ![LAN web dashboard preview](../images/web/lan-dashboard.png) | ![LAN web calendar and timetable preview](../images/web/lan-schedule.png) | ![LAN web rules editor preview](../images/web/lan-rules.png) |
 
 > [!NOTE]
 > **Scope & Security Boundaries**:
@@ -710,7 +733,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 ![Usage statistics and 24-hour play timeline preview](../images/usage-en/settings/settings-usage-dark.png)
 ![Family activity history preview](../images/usage-en/settings/settings-activity-dark.png)
 ![Offline grant redemption history preview](../images/usage-en/settings/settings-redemption-dark.png)
-![Offline grant generation manager preview](../images/usage-en/grant/grant-manager-dark.png)
+![Offline grant generation manager preview](../images/usage-en/settings/grant-manager-dark.png)
 
 </details>
 
@@ -718,7 +741,7 @@ The web app provides three navigation tabs—**Dashboard**, **Calendar & Timetab
 
 **Version & Updates** (formerly Software information) is the sixth action card under **Parent Zone → Support & Recovery**, combining the **Updates** and **Version & QR** tabs (`L/R` to switch, `Y` to check for updates). It shows the app version, app/backend build IDs and loading status, QR shortcuts, and provides the [manual hot-update entry](#manual-hot-update-steps).
 
-![Software info and version check preview](../images/usage-en/settings/settings-software-info-dark.png)
+![Software info and version check preview](../images/usage-en/support/settings-software-info-dark.png)
 
 > [!IMPORTANT]
 > **If an error occurs, check that Nintendo Parental Controls is enabled and the Switch clock is synchronized.** Complete system setup or sync time online with DBI / QuickNTP, then return to PlayWise, press `Y` to refresh, and retry. For counting or expiry issues, retest with a non-critical game.
@@ -755,6 +778,7 @@ Parent Zone "Support & Recovery" displays active issues and recommended remedies
 ![Support and recovery healthy state preview](../images/usage-en/support/support-healthy-dark.png)
 ![Support and recovery fault state preview](../images/usage-en/support/support-failed-light.png)
 ![Support events and fault details preview](../images/usage-en/support/support-event-details-light.png)
+![System environment changed or protection error page preview](../images/usage-en/support/error-page-light.png)
 
 </details>
 
@@ -852,8 +876,9 @@ Documentation images fall into two categories (paths relative to repository root
 
 | Source | Image Paths | Update Method |
 | --- | --- | --- |
-| Automatically Generated Console and Overlay UI Previews | Selected PNG files under `docs/images/usage-en/` (English) and `docs/images/usage/` (Chinese) listed in `tools/build/sync_doc_previews.py` | Run `python tools/package_remote.py --previews` to re-render and sync (append `--clean` for a full clean build). |
-| Manually Captured Hardware, Pairing & Web Previews | `docs/images/usage/overlay/ultrahand-entry.jpg`, `docs/images/usage/overlay/overlay-general.jpg`, `docs/images/usage/parent/web-code-demo.jpg`, `docs/images/usage/parent-offline-demo.png` | Re-capture against physical devices or browser interfaces; pairing QR codes must use public demo configurations. |
+| Automatically Generated Console and Overlay UI Previews (Chinese / English) | 8 navigation folders under `docs/images/usage/` and `docs/images/usage-en/` (`setup/`, `child/`, `today/`, `plan/`, `grant/`, `settings/`, `support/`, `overlay/`), listed in `tools/build/sync_doc_previews.py` | Run `python tools/package_remote.py --with-previews --preview-scope docs` to re-render, sync, and prune stale files. |
+| Manually Captured Web Screenshots | `docs/images/web/` (`offline-code-generator.png`, `lan-dashboard.png`, `lan-schedule.png`, `lan-rules.png`) | Re-capture against local demo servers; never include real secrets or household data. |
+| Manually Captured Hardware Photo & Diagram | `docs/images/device/ultrahand-entry.jpg`, `docs/images/diagrams/pin-joystick-layout.svg` | Maintain separately when hardware menus or key mappings change. |
 
 Run `python tools/package_remote.py` for standard routine builds, or `python tools/package_remote.py --release` for full release gating. See [Testing Guide](../开发/TESTING_GUIDE.md) for details.
 
@@ -868,10 +893,13 @@ The app checks the complete package, independently backs up settings and old pro
 When a release requires a full Switch console reboot for all features, or when the update replaces the in-game overlay (`playwise.ovl`), the update status banner ("Switch reboot needed" or "Reload overlay / reboot"), summary box, workflow heading, and completion dialog highlight an amber prompt. Finish hot-reloading the background service with rules and allowance preserved, then hold POWER → Power Options → Restart (or exit and reopen the overlay with `B` when only the overlay changed).
 
 <details>
-<summary>View previews for updates requiring a reboot</summary>
+<summary>View online update, release notes, backups, and reboot prompt previews</summary>
 
-![Online update preview for a release requiring reboot](../images/usage-en/settings/settings-online-update-reboot-light.png)
-![Post-update completion dialog with reboot guidance](../images/usage-en/settings/settings-upgrade-flow-done-reboot-dark.png)
+![Online update main page preview](../images/usage-en/support/settings-online-update-light.png)
+![Full release notes preview](../images/usage-en/support/settings-online-update-notes-light.png)
+![Pre-update backups management preview](../images/usage-en/support/settings-update-backups-dark.png)
+![Online update preview for a release requiring reboot](../images/usage-en/support/settings-online-update-reboot-light.png)
+![Post-update completion dialog with reboot guidance](../images/usage-en/support/settings-upgrade-flow-done-reboot-dark.png)
 
 </details>
 
@@ -924,23 +952,12 @@ These UI previews are rendered from current code to show the setup layout and no
 | --- | --- |
 | ![Play restriction reminders selected in setup step two](../images/usage-en/setup/setup-notifications-light.png) | ![Play restriction reminders page with automatic reminders enabled](../images/usage-en/settings/settings-notifications-ready-light.png) |
 
-<details>
-<summary>View the dark setup entry</summary>
-
-![Play restriction reminders entry in dark setup](../images/usage-en/setup/setup-notifications-dark.png)
-
-</details>
-
 1. **Open the page**: select **Play restriction reminders** in setup step two, or **Security & Preferences → Play restriction reminders**. Press `B` anytime to go back.
 2. **Enable automatic reminders**: toggle **Show restriction reasons automatically** with `A` or touch. Enabling also turns on Ultrahand's global notification setting (which allows notices from other apps). If only the notification setup is not ready, your PlayWise toggle still saves and the page shows what to check.
 3. **Check reminder setup**: select **1 Check reminder setup** to inspect notification config, shortcut, overlay file, and automatic-detail readiness.
 4. **Test brief notice**: with notifications enabled, select **2 Test brief notice** to send “PlayWise · Test notice / This is a test notice / Play time rules are unchanged” and check the upper-left corner of the screen. If you do not see it, reopen the overlay manager once and wait 10 seconds before retrying—no console reboot is needed. Any unready item or failed test can be skipped.
 
 Use **Switch example** (`L` / `R` or tap) to preview both reminder styles and their guides. Both **1 Check reminder setup** and **2 Test brief notice** can be run independently, even while automatic reminders are off.
-
-| Notice setting on (dark) | Notice setting off while PlayWise reminders remain enabled |
-| --- | --- |
-| ![Dark reminder page preview](../images/usage-en/settings/settings-notifications-ready-dark.png) | ![Automatic reminders enabled but manager notice setting off](../images/usage-en/settings/settings-notifications-dark.png) |
 
 | State | Meaning and next step |
 | --- | --- |
@@ -956,9 +973,9 @@ Use **Switch example** (`L` / `R` or tap) to preview both reminder styles and th
 | --- | --- |
 | ![Test-sent action result preview](../images/usage-en/settings/settings-notifications-test-sent-light.png) | ![Failed test-notice example in dark settings](../images/usage-en/settings/settings-notifications-test-failed-dark.png) |
 
-| Upper-left brief notice (light settings) | Upper-left brief notice (dark settings) |
-| --- | --- |
-| ![Brief-notice example in the upper-left of the native restriction screen](../images/usage-en/settings/settings-notifications-short-light.png) | ![Upper-left brief-notice example in dark settings](../images/usage-en/settings/settings-notifications-short-dark.png) |
+| Upper-left brief notice (dark settings) |
+| --- |
+| ![Upper-left brief-notice example in dark settings](../images/usage-en/settings/settings-notifications-short-dark.png) |
 
 **Make automatic details ready (with optional boot preload)**:
 - **Manual method**: while unrestricted, open PlayWise once and confirm status refreshes, then use your overlay loader's hide shortcut to keep it loaded in the background.

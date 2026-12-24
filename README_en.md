@@ -49,11 +49,11 @@ Daily quotas, blocked play hours (bedtime and school hours), eye-protection brea
 
 | Child checks today's balance and rules | Parent reviews the daily timeline and eye care projection |
 | --- | --- |
-| ![Child home screen](docs/images/usage-en/child/child-light.png) | ![Dark daily schedule preview](docs/images/usage-en/parent/today-planning-dark.png) |
+| ![Child home screen](docs/images/usage-en/child/child-light.png) | ![Dark daily schedule preview](docs/images/usage-en/today/today-planning-dark.png) |
 
 | Four quota sources and independent restrictions | Identify the causes when multiple limits overlap |
 | --- | --- |
-| ![Decision and rules preview](docs/images/usage-en/parent/parent-details-rules-light.png) | ![Overlapping restrictions preview](docs/images/usage-en/parent/today-multiple-limits-light.png) |
+| ![Decision and rules preview](docs/images/usage-en/today/parent-details-rules-light.png) | ![Overlapping restrictions preview](docs/images/usage-en/today/today-multiple-limits-light.png) |
 
 | Reminder settings and detailed-view example (Experimental) | Upper-left brief-notice example (Experimental) |
 | --- | --- |
@@ -117,7 +117,7 @@ In the Switch Parent Portal, navigate to **Offline Grant → Generate on Phone/P
 <details open>
 <summary>View Mobile Pairing & Web App Preview</summary>
 
-| ![Mobile/PC QR pairing page, displaying public demo configuration](docs/images/usage-en/parent/pairing-qr-demo-light.png) | ![Historical preview of the web code generator](docs/images/usage/parent/web-code-demo.jpg) |
+| ![Mobile/PC QR pairing page, displaying public demo configuration](docs/images/usage-en/grant/pairing-qr-demo-light.png) | ![Offline web grant-code generator (public demo configuration)](docs/images/web/offline-code-generator.png) |
 | :---: | :---: |
 
 </details>
@@ -133,9 +133,9 @@ Once the daily limit is reached, Nintendo's native restriction dialog may preven
 <details open>
 <summary>View In-Game Overlay Preview</summary>
 
-| ![Historical hardware capture: Selecting PlayWise overlay in Ultrahand](docs/images/usage/overlay/ultrahand-entry.jpg) | ![Current code-rendered overlay code-entry preview](docs/images/usage/overlay/playwise-code-entry-snapshot.jpg) |
+| ![Hardware capture: Selecting PlayWise overlay in Ultrahand](docs/images/device/ultrahand-entry.jpg) | ![In-game overlay code-entry preview](docs/images/usage-en/overlay/overlay-code-entry.png) |
 | :---: | :---: |
-| ![In-game overlay eye-rest preview](docs/images/usage/overlay/overlay-eye-rest.jpg) | ![In-game overlay general overview preview](docs/images/usage/overlay/overlay-general.jpg) |
+| ![In-game overlay eye-care break preview](docs/images/usage-en/overlay/overlay-eye-care.png) | ![In-game overlay playing overview preview](docs/images/usage-en/overlay/overlay-eye-playing.png) |
 
 </details>
 

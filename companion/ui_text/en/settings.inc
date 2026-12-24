@@ -41,7 +41,7 @@ PTC_UI_TEXT_VALUE(PTC_UI_T_THE_ISSUANCE_DATE_NEEDS_TO_BE_CONFIRMED, "The issuanc
 PTC_UI_TEXT_VALUE(PTC_UI_T_1_UNZIP_THE_COMPLETE_DELIVERY_PACKAGE_AND, "1. Unzip the complete delivery package and obtain playwise-offline.html")
 PTC_UI_TEXT_VALUE(PTC_UI_T_2_PRESS_A_TO_EXPORT_THE_CONFIGURATION, "2. Press A to export the configuration; the SD card does not have this file before exporting")
 PTC_UI_TEXT_VALUE(PTC_UI_T_3_TRANSFER_HTML_AND_CONFIGURATION_FILES_TO, "3. Transfer HTML and configuration files to a trusted phone or computer")
-PTC_UI_TEXT_VALUE(PTC_UI_T_PLEASE_SAVE_THE_FILE_ON_YOUR_MOBILE, "Please save the file on your mobile phone first and then open it in the system browser;")
+PTC_UI_TEXT_VALUE(PTC_UI_T_PLEASE_SAVE_THE_FILE_ON_YOUR_MOBILE, "Save the HTML on mobile and open in system browser; avoid chat/cloud previews.")
 PTC_UI_TEXT_VALUE(PTC_UI_T_DO_NOT_USE_THE_BUILT_IN_PREVIEWER, "Do not use the built-in previewer of chat software or network disk.")
 PTC_UI_TEXT_VALUE(PTC_UI_T_A_EXPORT_CONFIGURATION_FILE, "A  Export configuration file")
 PTC_UI_TEXT_VALUE(PTC_UI_T_THE_CONFIGURATION_FILE_HAS_BEEN_WRITTEN_TO, "The configuration file has been written to the Switch's SD card:")
