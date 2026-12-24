@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "## 简体中文\n\n- **核心变化（摇杆 PIN 视觉正圆化与双端斜角采样优化）**：\n  - **小窗 PIN 轮盘改为严格 1:1 正圆**：修复原浮窗八向轮盘为扁椭圆（斜角视觉倾角偏水平）带来的误导问题；按可用宽高取统一半径绘制正圆参考环、圆形中心摇杆帽与等权 8 向节点，正常、受限与报错三种高度下斜角均保持精确 45°、互不重叠且无滚动。\n  - **双端共享摇杆 PIN 采样状态机（`companion/pin_stick_input.h`）**：统一 Overlay 与 NRO 主程序的 8 方向向量判定与状态机；将正交扇区（1/3/5/7）调整为 36°（±18°）、无卡槽斜角扇区（2/4/6/8）扩大至 54°（18°..72°）；采用 21000 触发 / 11000 释放双阈值滞回、推杆峰值跟踪（回中时按最大幅值向量提交，避免弧线起手提前锁死正交位）与 80ms 反方向半球回弹抑制，并继续遵循盲输契约（不高亮具体方向）。\n  - **状态重置边界加固**：补齐进入 PIN 页面及浮窗切换回轮盘时的偏移摇杆预锁存、浮窗隐藏时重置等待回中，以及 NRO 系统键盘返回后同步刷新摇杆预锁存与耗时基准，避免切页或关键盘瞬间误录。\n- **升级方式**：从 `4.0.0-beta.1`、`4.0.1-beta.1` 或 `4.1.0-beta.1` 升级支持应用内在线更新（`online_update_version: 2`）；从 `3.5.5-beta.1` 及更早版本升级需下载 `playwise-4.1.1-beta.1.zip` 手动覆盖安装一次（首次安装请下载 `playwise-complete-4.1.1-beta.1.zip`）。底层协议与数据格式保持兼容，无需清除旧数据。\n- **附件清单与校验**：首次安装请下载 `playwise-complete-4.1.1-beta.1.zip`；覆盖升级或只需主机组件请下载 `playwise-4.1.1-beta.1.zip`；家长离线网页 `playwise-offline.html` 可单独下载。请使用 `SHA256SUMS.txt` 校验全部附件。\n- **构建与非真机回归成绩**：冻结提交 `88f59c21`（`playwise-4.1.1-beta.1+88f59c21ae0e.0be5d29f681b4fcd`，`source_dirty=false`）。权威冷",
+      "notes": "> **预发布（Beta）提示**：本版本为 `preview` 预发布通道版本（`prerelease: true`），**尚未完成 Switch 真机测试**，正式稳定版（`stable` 通道）仍保持 `v3.4.6`。\n\n## 主要变更\n\n### 一期：多孩个人固定加时口令（每日钥匙）与摇杆防窥盲输\n- 新增固定 8 位个人加时口令（每条独立配置固定时长、有效期、备注与启停状态），同一口令每个自然日仅可使用一次，方便多孩家庭轮流解锁。\n- 家长主程序「离线加时」新增第 4 模式卡「固定口令（每日钥匙）」，提供工作台列表（掩码/明文切换、当日使用状态）、新建/编辑弹窗与即时停用/删除管理。\n- 孩子端 NRO 与 Tesla / Ultrahand Overlay 新增 `•` 掩码输入与摇杆八向防窥盲输轮盘（支持 `L` / `ZR` 切换），并在三语双主题下保持清晰排版与无明文泄露。\n\n### 二期：配置备份第 13 组与局域网（LAN）网页管理\n- 配置备份与恢复新增第 13 组 `PTC_CONFIG_PASSCODES`，兼容旧备份且恢复时不覆盖当日已用记录；校验固定口令与家长 PIN 冲突。\n- `net_companion` 伴生模块与 LAN 网页新增「固定口令」标签页，支持查看列表、当日已用聚合、掩码/明文切换、新建/编辑/停用（`disable.flag` 下仍放行紧急停用并拒绝其他写入）。\n- 优化伴生模块链接参数（`-fdata-sections` + `--gc-sections` + `-u,PLAYWISE_EMBEDDED_MANIFEST`），内存预算由 `1048576 / 1048576` 字节降至 `1040384 / 1048576` 字节（节省 `8,192` 字节）。\n\n### 修复与测试加固\n- 修复 Tesla Overlay 浮窗 `L`/`ZR` 紧凑切换按钮文字裁剪为空白蓝框的问题。\n- 修复英文界面下固定口令工作台「Show Digits / Hide Digits」按钮文案越界问题，并将恢复分组徽章分母由 `12` 更新为 `13`。\n- 补齐 C 端到端、真实 Chromium LAN 浏览器、NRO/Overlay 三语双主题预览断言及 Eden 模拟器 `main` 回归。\n\n## 公开附件与校验（SHA-256",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.1.1-beta.1/playwise-4.1.1-beta.1.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.1.1-beta.1/playwise-4.1.1-beta.1.zip",
-        "md5": "7ac529c97dcd0298f3deeb49ff5b8804",
-        "name": "playwise-4.1.1-beta.1.zip",
-        "sha256": "863a28fc9007eedfeda87d465e1e549b20d5c20a651b8c855cc2042ae3cbe7df",
-        "size": 4257761
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.2.0-beta.1/playwise-4.2.0-beta.1.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.2.0-beta.1/playwise-4.2.0-beta.1.zip",
+        "md5": "c00fb84d24aa8fa5ff6a4234bf298c9a",
+        "name": "playwise-4.2.0-beta.1.zip",
+        "sha256": "7689cca181d93d6b0b96de1069b1ed0eb82b5ccb69e7f6fb4b2d0562c2163908",
+        "size": 4292800
       },
       "prerelease": true,
-      "tag": "v4.1.1-beta.1",
-      "version": "4.1.1-beta.1"
+      "tag": "v4.2.0-beta.1",
+      "version": "4.2.0-beta.1"
     },
     {
       "notes": "## 简体中文\n\n- 地区日历管理改为「放假日程」「地区日历库」「更新与导入」三个页签。手柄可分别切换页签、年份和分页，触控可直接操作。地区库会预览应用后的今日额度、就寝状态和未来七天日历属性。\n- 在线检查、启动时自动检查和 SD 卡导入各有独立入口。SD 卡列表每页四个文件，`Y` 用于刷新和扫描，`X` 打开格式说明。\n- 节假日就寝与上课时段都可直接打开地区日历管理，返回时保留编辑草稿。\n- 游戏内浮窗切换 PIN 输入方式时会恢复合适的焦点，避免把已偏离中心的摇杆误判为数字输入。浮窗首开复用有效回执，主机应用减少静置时的重复绘制。\n- 首次安装可下载 `playwise-complete-3.4.6.zip`，只需 Switch 端可下载 `playwise-3.4.6.zip`。家长离线网页可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 校验下载文件。\n\n- Host 回归、UI 布局和发布包校验通过。Eden 主流程 17 项、计划专项 7 项通过。Switch 真机资格待验。\n\n## English\n\n- Region calendars now has three tabs for the holiday schedule, the regional library, and updates and import. Controller inputs separately change tabs, years, and pages. The same controls are available by touch. The library previews today's allowance, current bedtime status, and calendar classifications for the next seven days.\n- Online checks, automatic startup checks, and SD card import have independent controls. The SD card list shows four files per page. `Y` refreshes and scans, and `X` opens the format guide.\n- Holiday bedtime and school hours both link directly to Region calendars. Your draft remains in place when you return.\n- Switching PIN input modes in the in-game overlay resets focus and prevents an already tilted stick from entering a digit. The overlay reuses a valid receipt on open, and the console app draws fewer redundant frames while idle.\n- For a first-time installation, download `playwise-complete-3.4.6.zip`.",
