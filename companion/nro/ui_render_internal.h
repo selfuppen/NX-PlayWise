@@ -351,6 +351,8 @@ void draw_confirm_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
 void draw_minute_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 void draw_notice_details_dialog(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 bool draw_account_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
+void draw_grant_passcode_workbench(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
+void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 bool draw_plan_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 bool draw_details_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);
 bool draw_support_overlay_surface(uint32_t *pixels, uint32_t stride, const PtcUiModel *model);

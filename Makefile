@@ -74,6 +74,7 @@ COMMON_SRCS := \
 	common/protocol/result_builder.c \
 	common/token/token_v1.c \
 	common/token/token_v2.c \
+	common/token/passcode.c \
 	common/time/ptc_time.c \
 	common/usage/daily_summary.c \
 	common/usage/usage_timeline.c \
@@ -126,6 +127,7 @@ ORCH_SRCS := \
 	sysmodule/sysmodule_request_grants.c \
 	sysmodule/sysmodule_request_recovery.c \
 	sysmodule/sysmodule_dock.c \
+	sysmodule/sysmodule_passcodes.c \
 	sysmodule/sysmodule_core.c \
 	companion/auth.c \
 	companion/auth_clock.c \
@@ -140,8 +142,8 @@ ORCH_SRCS := \
 TEST_SRCS := tests/c/test_host_core.c tests/c/test_control_safety.c companion/nro/eden_timer.c
 UI_STATE_SRCS := companion/nro/ui_state.c companion/nro/ui_plan_state.c companion/nro/ui_navigation_state.c companion/nro/ui_status_state.c companion/nro/ui_input_state.c companion/nro/ui_result_state.c companion/nro/ui_layout.c companion/nro/ui_hit_test.c companion/nro/ptc_audio.c companion/nro/ptc_audio_data.c
 UI_RENDER_SRCS := companion/nro/ui_graphics.c companion/nro/ui_render_primitives.c companion/nro/ui_render_text.c companion/nro/ui_render_core.c companion/nro/ui_render_components.c companion/nro/ui_render_action_card.c companion/nro/ui_render_child.c companion/nro/ui_render_setup.c companion/nro/ui_render_plan.c companion/nro/ui_render_pages.c companion/nro/ui_render_dialogs.c companion/nro/ui_render_dialog_policy.c companion/nro/ui_render_dialog_input.c companion/nro/ui_render_overlay_account.c companion/nro/ui_render_overlay_plan.c companion/nro/ui_render_overlay_details.c companion/nro/ui_render_overlay_support.c companion/nro/ui_render_overlays.c
-UI_TEST_SRCS := $(UI_STATE_SRCS) companion/nro/ui_theme.c companion/ui_language.c companion/file_protocol.c companion/request_client.c companion/result_summary.c companion/policy_status.c platform/calendar_store.c common/crypto/sha256.c common/protocol/activity_history.c common/protocol/redemption_history.c common/protocol/request_schema.c common/protocol/result_builder.c common/protocol/error_code.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c common/usage/daily_summary.c common/usage/usage_timeline.c third_party/cjson/cJSON.c tests/c/test_ui_state.c
-UI_RENDER_SRCS += companion/nro/ui_render_overlay_lan.c
+UI_TEST_SRCS := $(UI_STATE_SRCS) companion/nro/ui_theme.c companion/ui_language.c companion/file_protocol.c companion/request_client.c companion/result_summary.c companion/policy_status.c platform/calendar_store.c common/crypto/sha256.c common/protocol/activity_history.c common/protocol/redemption_history.c common/protocol/request_schema.c common/protocol/result_builder.c common/protocol/error_code.c common/token/passcode.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c common/usage/daily_summary.c common/usage/usage_timeline.c third_party/cjson/cJSON.c tests/c/test_ui_state.c
+UI_RENDER_SRCS += companion/nro/ui_render_overlay_lan.c companion/nro/ui_render_overlay_passcodes.c
 LAN_REMOTE_SRCS := platform/lan_remote.c net_companion/net_config.c common/protocol/remote_auth.c
 
 STAGE_TIMER ?= python3 tools/build/stage_timer.py
@@ -191,7 +193,7 @@ $(HOST_UI_TEST): $(UI_TEST_SRCS) companion/nro/ui_model.h companion/nro/ui_state
 $(HOST_RENDER_GATE_TEST): tests/c/test_render_gate.c companion/nro/render_gate.h | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $<
 
-$(HOST_LAB_TEST): common/crypto/sha256.c common/protocol/atmosphere_version.c common/protocol/error_code.c common/protocol/request_schema.c common/protocol/result_builder.c common/time/ptc_time.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c platform/host/mem_storage.c platform/host/pctl_stub.c platform/host/fake_time.c platform/switch/play_timer_settings_layout.c sysmodule/lab_session.c sysmodule/lab_session_report.c sysmodule/lab_selfdrive.c device_lab/boot_flags.c device_lab/handoff_guard.c device_lab/ui_model.c tests/c/test_device_lab.c | $(HOST_BUILD_DIR)
+$(HOST_LAB_TEST): common/crypto/sha256.c common/protocol/atmosphere_version.c common/protocol/error_code.c common/protocol/request_schema.c common/protocol/result_builder.c common/token/passcode.c common/time/ptc_time.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c platform/host/mem_storage.c platform/host/pctl_stub.c platform/host/fake_time.c platform/switch/play_timer_settings_layout.c sysmodule/lab_session.c sysmodule/lab_session_report.c sysmodule/lab_selfdrive.c device_lab/boot_flags.c device_lab/handoff_guard.c device_lab/ui_model.c tests/c/test_device_lab.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -DPLAYWISE_DEVICE_LAB -o $@ $(filter %.c,$^)
 
 # Execute the real NRO orchestration with deterministic host libnx/input shims.
@@ -200,7 +202,7 @@ SETUP_TEST_SRCS += companion/nro/nro_online_update.c platform/ultrahand_config.c
 SETUP_TEST_SRCS += companion/nro/nro_setup_options.c
 SETUP_TEST_SRCS += companion/nro/nro_plan_actions.c
 SETUP_TEST_SRCS += companion/nro/nro_lan_remote.c $(LAN_REMOTE_SRCS)
-SETUP_TEST_SRCS += companion/nro/nro_pairing.c companion/nro/offline_html_data.c common/token/token_v2.c third_party/qrcodegen/qrcodegen.c
+SETUP_TEST_SRCS += companion/nro/nro_pairing.c companion/nro/nro_passcodes.c companion/nro/offline_html_data.c common/token/token_v2.c third_party/qrcodegen/qrcodegen.c
 $(HOST_SETUP_TEST): $(SETUP_TEST_SRCS) tests/nro_setup/switch.h tests/nro_setup/release_manifest.h Makefile | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -DPLAYWISE_EDEN -Itests/nro_setup -Icompanion/nro -ffunction-sections -fdata-sections -Wl,--gc-sections,--wrap=ptc_audio_play -o $@ $(SETUP_TEST_SRCS) -lm
 
@@ -234,11 +236,11 @@ $(HOST_INPUT_OWNER_TEST): companion/input_owner.c third_party/cjson/cJSON.c plat
 $(HOST_AUTH_CLOCK_TEST): tests/c/test_auth_clock.c tests/auth_clock/switch.h companion/auth_clock.c companion/auth_clock.h companion/auth.c platform/host/mem_storage.c common/crypto/sha256.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -D__SWITCH__ -Itests/auth_clock -o $@ $(filter %.c,$^)
 
-$(HOST_REMOTE_AUTH_TEST) $(HOST_REMOTE_AUTH_TEST)_asan: tests/c/test_remote_auth.c common/protocol/remote_auth.c common/protocol/request_schema.c common/protocol/error_code.c common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
+$(HOST_REMOTE_AUTH_TEST) $(HOST_REMOTE_AUTH_TEST)_asan: tests/c/test_remote_auth.c common/protocol/remote_auth.c common/protocol/request_schema.c common/protocol/error_code.c common/token/passcode.c common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c third_party/cjson/cJSON.c | $(HOST_BUILD_DIR)
 	$(STAGE_TIMER) global test-compile -- $(HOST_CC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^) -lm
 
 LAN_REMOTE_TEST_SRCS := $(LAN_REMOTE_SRCS) platform/host/mem_storage.c platform/config_backup.c \
-	platform/calendar_store.c common/protocol/request_schema.c common/protocol/error_code.c \
+	platform/calendar_store.c common/protocol/request_schema.c common/protocol/error_code.c common/token/passcode.c \
 	common/crypto/sha256.c common/security/credential_policy.c common/rules/rules.c \
 	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c common/time/ptc_time.c \
 	common/support/support_export.c third_party/cjson/cJSON.c tests/c/test_lan_remote.c
@@ -329,7 +331,7 @@ NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
 NET_HOST_TEST_SRCS := $(NET_COMPANION_SRCS) common/crypto/sha256.c common/protocol/remote_auth.c \
 	common/usage/daily_summary.c \
 	common/usage/usage_timeline.c \
-	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c \
+	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c common/token/passcode.c \
 	common/security/credential_policy.c common/time/ptc_time.c common/rules/rules.c \
 	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c \
 	platform/host/mem_storage.c

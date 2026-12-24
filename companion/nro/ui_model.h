@@ -9,6 +9,7 @@
 #include "../../common/protocol/activity_history.h"
 #include "../../common/protocol/result_builder.h"
 #include "../../common/rules/rules.h"
+#include "../../common/token/passcode.h"
 #include "../../common/usage/usage_timeline.h"
 #include "ui_theme.h"
 #include "../ui_language.h"
@@ -159,7 +160,8 @@ typedef enum {
     PTC_UI_OVERLAY_NOTIFICATIONS = 48,
     PTC_UI_OVERLAY_EYE_CARE_RULES = 49,
     PTC_UI_OVERLAY_UPGRADE_FLOW = 50,
-    PTC_UI_OVERLAY_LAN_REMOTE = 51
+    PTC_UI_OVERLAY_LAN_REMOTE = 51,
+    PTC_UI_OVERLAY_PASSCODE_EDITOR = 52
 } PtcUiOverlay;
 
 typedef enum {
@@ -356,7 +358,8 @@ typedef enum {
     PTC_UI_OPERATION_SKIP_SCHOOL = 43,
     PTC_UI_OPERATION_CLEAR_SCHOOL_SKIP = 44,
     PTC_UI_OPERATION_CONFIRM_SCHOOL = 45,
-    PTC_UI_OPERATION_ROTATE_LAN_SECRET = 46
+    PTC_UI_OPERATION_ROTATE_LAN_SECRET = 46,
+    PTC_UI_OPERATION_DELETE_PASSCODE = 47
 } PtcUiOperation;
 
 enum {
@@ -850,6 +853,8 @@ typedef struct {
     char numpad_title[64];
     char numpad_guide[128];
     char numpad_error[96];
+    bool numpad_code_masked;
+    bool numpad_code_stick_mode;
     char pin_text[PTC_UI_PIN_MAX_DIGITS + 1];
     char pin_title[64];
     char pin_guide[192];
@@ -876,6 +881,8 @@ typedef struct {
     int64_t code_completed_at;
     bool code_actual_add_available;
     int code_actual_add_minutes;
+    bool code_is_passcode;
+    char code_passcode_label[PTC_PASSCODE_LABEL_SIZE];
     int credential_kind;
     bool credential_revealed;
     bool credential_new_revealed;
@@ -900,6 +907,17 @@ typedef struct {
     bool grant_status_refresh_failed;
     char grant_code[9];
     char grant_notice[192];
+    PtcDailyPasscodeStore passcodes;
+    bool passcodes_loaded;
+    bool passcode_used_today[PTC_PASSCODE_MAX_COUNT];
+    int64_t passcode_used_at[PTC_PASSCODE_MAX_COUNT];
+    bool passcodes_revealed;
+    int passcode_selected_index;
+    uint32_t passcode_pending_delete_id;
+    PtcDailyPasscode passcode_draft;
+    int passcode_editor_field;
+    int passcode_validity_preset;
+    char passcode_editor_error[128];
     char software_version[32];
     int update_status;
     int update_error;

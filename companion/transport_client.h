@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "../common/rules/rules.h"
+#include "../common/token/passcode.h"
 #include "file_protocol.h"
 
 typedef enum {
@@ -96,5 +97,12 @@ PtcCompanionStatus ptc_companion_transport_submit_set_dock_policy(PtcCompanionTr
 
 PtcCompanionStatus ptc_companion_transport_submit_waive_dock_policy(PtcCompanionTransportClient *client,
     const char *request_id, int64_t created_at, uint16_t day_index);
+
+PtcCompanionStatus ptc_companion_transport_submit_upsert_daily_passcode(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const PtcDailyPasscode *passcode);
+PtcCompanionStatus ptc_companion_transport_submit_set_daily_passcode_enabled(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint32_t id, bool enabled);
+PtcCompanionStatus ptc_companion_transport_submit_delete_daily_passcode(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint32_t id);
 
 #endif

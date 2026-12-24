@@ -140,6 +140,15 @@ static const char *request_success_message(const char *type)
     if (strcmp(type, "set_holiday_policy") == 0) {
         return ptc_ui_text(PTC_UI_T_NATIONAL_HOLIDAY_SETTINGS_SAVED);
     }
+    if (strcmp(type, "upsert_daily_passcode") == 0) {
+        return ptc_ui_text(PTC_UI_T_PASSCODE_SAVED_NOTICE);
+    }
+    if (strcmp(type, "set_daily_passcode_enabled") == 0) {
+        return ptc_ui_text(PTC_UI_T_PASSCODE_TOGGLED_NOTICE);
+    }
+    if (strcmp(type, "delete_daily_passcode") == 0) {
+        return ptc_ui_text(PTC_UI_T_PASSCODE_DELETED_NOTICE);
+    }
     return ptc_ui_text(PTC_UI_T_SETTING_HAS_TAKEN_EFFECT);
 }
 
@@ -728,6 +737,9 @@ bool ptc_ui_apply_result_json(PtcUiModel *model, const char *text)
         model->code_effective_add_minutes = summary.effective_add_minutes;
         model->code_preview_capped = summary.preview_capped;
         model->code_preview_converts_unlimited = summary.converts_unlimited_to_limited;
+        model->code_is_passcode = summary.preview_is_passcode;
+        snprintf(model->code_passcode_label, sizeof(model->code_passcode_label), "%s",
+                 summary.preview_is_passcode ? summary.preview_passcode_label : "");
     }
     setup = cJSON_GetObjectItemCaseSensitive(root, "setup");
     if (status_context && type && strcmp(type, "complete_setup") == 0 && !cJSON_IsObject(setup)) {

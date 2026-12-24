@@ -33,6 +33,8 @@
 #include "../../common/security/credential_policy.h"
 #include "../../common/crypto/sha256.h"
 #include "../../common/token/token_v2.h"
+#include "../../common/token/passcode.h"
+#include "../pin_stick_input.h"
 #include "../../common/version.h"
 #include "../../third_party/qrcodegen/qrcodegen.h"
 #include "ui_graphics.h"
@@ -55,6 +57,8 @@
 #define CREDENTIALS_PATH APP_ROOT "/credentials.json"
 #define ISSUED_NONCES_PATH APP_ROOT "/grant-issued.json"
 #define LEDGER_PATH APP_ROOT "/ledger/used_nonces.jsonl"
+#define PASSCODES_PATH APP_ROOT "/passcodes.json"
+#define PASSCODE_LEDGER_PATH APP_ROOT "/ledger/used_passcodes.jsonl"
 #define REDEMPTION_HISTORY_PATH APP_ROOT "/ledger/redemption-history.jsonl"
 #define ACTIVITY_HISTORY_PATH APP_ROOT "/activity/history.jsonl"
 #define DAILY_SUMMARY_HISTORY_PATH APP_ROOT "/stats/daily-summaries.jsonl"
@@ -207,6 +211,8 @@ typedef struct {
     bool hot_reload_child_notice_shown;
     bool hot_reload_reconfirm_redirect_pending;
 #endif
+    PtcPinStickState code_left_stick;
+    PtcPinStickState code_right_stick;
 } UiState;
 
 extern PadState *g_active_pad;
@@ -278,6 +284,19 @@ bool save_setup_step(UiState *ui, int step);
 void edit_overlay_minutes(UiState *ui);
 void edit_weekly_minutes(UiState *ui);
 void open_offline_code_input(UiState *ui);
+void load_daily_passcodes(UiState *ui);
+void open_passcode_editor(UiState *ui, int item_index);
+void toggle_passcode_reveal(UiState *ui);
+void toggle_passcode_enabled(UiState *ui, int item_index);
+void request_delete_passcode(UiState *ui, int item_index);
+void confirm_delete_passcode(UiState *ui);
+void generate_random_passcode_draft(UiState *ui);
+void handle_passcode_editor_field(UiState *ui, int field);
+void handle_passcode_editor_preset(UiState *ui, int preset);
+void submit_passcode_draft(UiState *ui);
+bool handle_passcode_editor_input(UiState *ui, u64 down);
+void toggle_numpad_code_mask(UiState *ui);
+void toggle_numpad_code_stick_mode(UiState *ui);
 void begin_wait(UiState *ui, const char *type, const char *message);
 void submit_transport_empty(UiState *ui, const char *type, const char *ok_message, const char *fail_prefix);
 void submit_status(UiState *ui);

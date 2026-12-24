@@ -8,6 +8,12 @@ typedef int Result;
 typedef struct { int unused; } PadState;
 typedef struct { int unused; } PtcSwitchIpcClient;
 typedef struct { int x, y; } HidAnalogStickState;
+static inline void padUpdate(PadState *pad) { (void)pad; }
+static inline HidAnalogStickState padGetStickPos(const PadState *pad, int stick)
+{
+    (void)pad; (void)stick;
+    return (HidAnalogStickState){0, 0};
+}
 typedef enum { AppletHookType_OnResume, AppletHookType_OnFocusState } AppletHookType;
 typedef enum { ColorSetId_Light, ColorSetId_Dark } ColorSetId;
 typedef enum { SetLanguage_ZHCN, SetLanguage_ZHHANS, SetLanguage_ZHTW, SetLanguage_ZHHANT,

@@ -284,6 +284,7 @@ void enter_grant_page(UiState *ui)
     ui->model.grant_status_refresh_failed = false;
     ptc_ui_clear_pairing_qr(&ui->model);
     (void)load_redemption_history(ui);
+    load_daily_passcodes(ui);
     refresh_security_state(ui);
     refresh_status_on_navigation(ui);
 }
@@ -295,9 +296,12 @@ void open_local_grant(UiState *ui)
 void select_grant_hub_mode(UiState *ui, int mode)
 {
     uint16_t maximum = PTC_TOKEN_V2_MAX_MINUTES;
-    if (!ui || mode < 0 || mode > 2) return;
+    if (!ui || mode < 0 || mode > 3) return;
     if (mode != 0) {
         ptc_ui_clear_pairing_qr(&ui->model);
+    }
+    if (mode == 3) {
+        load_daily_passcodes(ui);
     }
     if (mode == 2) {
         if (read_pairing_config(ui, ui->model.pairing_base_url, sizeof(ui->model.pairing_base_url), &maximum)) {

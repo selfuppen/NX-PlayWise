@@ -7,6 +7,10 @@ void handle_overlay_input(UiState *ui, u64 down)
         handle_lan_remote_input(ui, down);
         return;
     }
+    if (ui->model.overlay == PTC_UI_OVERLAY_PASSCODE_EDITOR) {
+        (void)handle_passcode_editor_input(ui, down);
+        return;
+    }
     if (ui->model.overlay == PTC_UI_OVERLAY_UPGRADE_FLOW) {
         if (ptc_ui_upgrade_flow_busy(&ui->model)) return;
         if (ui->model.upgrade_flow_stage == PTC_UI_UPGRADE_FLOW_RECONFIRM_READY) {
@@ -217,7 +221,44 @@ void handle_overlay_input(UiState *ui, u64 down)
         bool today_mode = ui->model.overlay == PTC_UI_OVERLAY_MINUTE_EDITOR &&
             ui->model.numpad_purpose == PTC_UI_NUMPAD_MINUTES &&
             ui->model.operation == PTC_UI_OPERATION_SET_TODAY_LIMIT;
+        bool offline_code_mode = ui->model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+            ui->model.numpad_purpose == PTC_UI_NUMPAD_OFFLINE_CODE;
         if (today_mode && ui->today_limit_refresh_pending) return;
+        if (offline_code_mode && (down & HidNpadButton_ZR)) {
+            ptc_audio_play(PTC_SE_TOGGLE);
+            toggle_numpad_code_stick_mode(ui);
+            return;
+        } else if (offline_code_mode && (down & HidNpadButton_L)) {
+            ptc_audio_play(PTC_SE_TOGGLE);
+            toggle_numpad_code_mask(ui);
+            return;
+        } else if (offline_code_mode && ui->model.numpad_code_stick_mode &&
+                   !(down & HidNpadButton_Plus)) {
+            int digit = -1;
+            if (down & HidNpadButton_Up) digit = ptc_ui_pin_digit_from_button(0);
+            else if (down & HidNpadButton_Right) digit = ptc_ui_pin_digit_from_button(1);
+            else if (down & HidNpadButton_Down) digit = ptc_ui_pin_digit_from_button(2);
+            else if (down & HidNpadButton_Left) digit = ptc_ui_pin_digit_from_button(3);
+            else if (down & HidNpadButton_X) digit = 0;
+            else if (down & HidNpadButton_Y) digit = 9;
+            if (digit >= 0) {
+                char digit_ch = (char)('0' + digit);
+                size_t len = strlen(ui->model.numpad_text);
+                if (len < ui->model.numpad_max_digits && len < sizeof(ui->model.numpad_text) - 1u) {
+                    ui->model.numpad_text[len] = digit_ch;
+                    ui->model.numpad_text[len + 1u] = '\0';
+                    ui->model.numpad_error[0] = '\0';
+                    ptc_audio_play(PTC_SE_KEYSTROKE);
+                }
+            } else if (down & HidNpadButton_ZL) {
+                ptc_audio_play(PTC_SE_KEYSTROKE);
+                ptc_ui_numpad_backspace(&ui->model);
+            } else if (down & HidNpadButton_Minus) {
+                ptc_audio_play(PTC_SE_KEYSTROKE);
+                ptc_ui_numpad_clear(&ui->model);
+            }
+            return;
+        }
         if (today_mode && (down & HidNpadButton_StickR)) {
             ptc_audio_play(PTC_SE_CONFIRM);
             refresh_today_limit_editor(ui, false);

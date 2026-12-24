@@ -18,6 +18,8 @@ typedef struct {
     uint16_t effective_add_minutes;
     bool remaining_after_available;
     int64_t remaining_after_minutes;
+    uint32_t passcode_id;
+    char passcode_label[25];
 } PtcRedemptionHistoryRecord;
 
 bool ptc_redemption_history_parse_line(const char *line, PtcRedemptionHistoryRecord *out);

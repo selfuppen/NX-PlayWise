@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "../rules/rules.h"
+#include "../token/passcode.h"
 #include "error_code.h"
 #include "request_type.h"
 #include "../../third_party/cjson/cJSON.h"
@@ -44,6 +45,7 @@ typedef struct {
     char calendar_sha256[65];
     char calendar_option_id[17];
     char calendar_catalog_sha256[65];
+    PtcDailyPasscode passcode;
 #ifdef PLAYWISE_DEVICE_LAB
     char lab_mode[32];
     char phase[32];

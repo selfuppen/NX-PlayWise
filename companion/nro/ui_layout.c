@@ -519,26 +519,81 @@ PtcUiRect ptc_ui_software_info_auto_check_rect(void)
     return (PtcUiRect){0, 0, 0, 0};
 }
 
-/* Unified 3-in-1 Grant & Pairing main page (Option B):
-   left column = 3 radio mode cards + 2 auxiliary cards (history & settings),
-   right column = active mode workbench. */
+/* Unified 4-in-1 Grant & Pairing main page:
+   left column = 4 radio mode cards (90px) + 2 auxiliary cards (76px),
+   right column = active mode workbench (bottom edge aligned at y=644). */
 int ptc_ui_grant_hub_active_mode(const PtcUiModel *model)
 {
     if (!model) return 0;
-    if (model->grant_hub_mode < 0 || model->grant_hub_mode > 2) return 0;
+    if (model->grant_hub_mode < 0 || model->grant_hub_mode > 3) return 0;
     return model->grant_hub_mode;
 }
 
 PtcUiRect ptc_ui_grant_hub_mode_rect(int index)
 {
-    if (index < 0 || index > 2) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){54, 176 + index * 124, 408, 114};
+    if (index < 0 || index > 3) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54, 176 + index * 98, 408, 90};
 }
 
 PtcUiRect ptc_ui_grant_aux_rect(int index)
 {
     if (index < 0 || index > 1) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){54 + index * 209, 550, 199, 94};
+    return (PtcUiRect){54 + index * 209, 568, 199, 76};
+}
+
+PtcUiRect ptc_ui_passcode_action_rect(int index)
+{
+    PtcUiRect panel = ptc_ui_qr_panel_rect(1);
+    if (index == 0) return (PtcUiRect){panel.x + 416, panel.y + 18, 152, 36};
+    if (index == 1) return (PtcUiRect){panel.x + 578, panel.y + 18, 144, 36};
+    return (PtcUiRect){0, 0, 0, 0};
+}
+
+PtcUiRect ptc_ui_passcode_row_rect(int index)
+{
+    PtcUiRect panel = ptc_ui_qr_panel_rect(1);
+    int col;
+    int row;
+    if (index < 0 || index >= (int)PTC_PASSCODE_MAX_COUNT) return (PtcUiRect){0, 0, 0, 0};
+    col = index % 2;
+    row = index / 2;
+    return (PtcUiRect){panel.x + 24 + col * 356, panel.y + 68 + row * 86, 342, 76};
+}
+
+PtcUiRect ptc_ui_passcode_editor_field_rect(int index)
+{
+    PtcUiRect dialog = ptc_ui_dialog_for(PTC_UI_OVERLAY_PASSCODE_EDITOR);
+    int x = dialog.x + 40;
+    int w = dialog.w - 80;
+    switch (index) {
+    case 0: return (PtcUiRect){x, dialog.y + 104, w, 52};          /* label */
+    case 1: return (PtcUiRect){x, dialog.y + 174, w - 186, 52};    /* 8-digit code */
+    case 6: return (PtcUiRect){x + w - 174, dialog.y + 174, 174, 52}; /* random code */
+    case 2: return (PtcUiRect){x, dialog.y + 244, w, 52};          /* minutes */
+    case 3: return (PtcUiRect){x, dialog.y + 314, w, 46};          /* validity preset row */
+    case 4: return (PtcUiRect){x, dialog.y + 372, (w - 16) / 2, 46}; /* start date */
+    case 7: return (PtcUiRect){x + (w - 16) / 2 + 16, dialog.y + 372, (w - 16) / 2, 46}; /* duration */
+    case 5: return (PtcUiRect){x, dialog.y + 432, w, 48};          /* enabled toggle */
+    default: return (PtcUiRect){0, 0, 0, 0};
+    }
+}
+
+PtcUiRect ptc_ui_passcode_editor_preset_rect(int index)
+{
+    PtcUiRect row = ptc_ui_passcode_editor_field_rect(3);
+    int gap = 10;
+    int btn_w;
+    if (index < 0 || index >= 5) return (PtcUiRect){0, 0, 0, 0};
+    btn_w = (row.w - gap * 4) / 5;
+    return (PtcUiRect){row.x + index * (btn_w + gap), row.y + 4, btn_w, row.h - 8};
+}
+
+PtcUiRect ptc_ui_numpad_mode_toggle_rect(int index)
+{
+    PtcUiRect dialog = ptc_ui_dialog_for(PTC_UI_OVERLAY_NUMPAD);
+    if (index == 0) return (PtcUiRect){dialog.x + 34, dialog.y + 212, 278, 28};
+    if (index == 1) return (PtcUiRect){dialog.x + 326, dialog.y + 212, 278, 28};
+    return (PtcUiRect){0, 0, 0, 0};
 }
 
 PtcUiRect ptc_ui_grant_preset_rect(int index)
@@ -1315,6 +1370,10 @@ static void dialog_dims(PtcUiOverlay overlay, int *width, int *height)
     case PTC_UI_OVERLAY_CREDENTIAL:
         *width = 900;
         *height = 500;
+        break;
+    case PTC_UI_OVERLAY_PASSCODE_EDITOR:
+        *width = 860;
+        *height = 580;
         break;
     case PTC_UI_OVERLAY_GRANT_MANAGER:
         *width = 1120;

@@ -25,6 +25,8 @@ static const char *const PTC_SENSITIVE_MARKERS[] = {
     "\"offline_code\"",
     "\"nonce\"",
     "\"used_nonces\"",
+    "\"used_passcodes\"",
+    "passcodes.json",
     "credentials.json",
     "auth.json",
     "ledger/",

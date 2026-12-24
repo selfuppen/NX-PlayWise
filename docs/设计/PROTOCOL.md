@@ -422,6 +422,11 @@ Standard distribution profile accepts exclusively:
 | 32 | `claim_daily_buffer` | `{}` |
 | 33 | `clear_activity_history` | `{}` |
 | 42 | `clear_bedtime_skip` | `{"window_instance_id":155977020}` |
+| 55 | `upsert_daily_passcode` | `{"id":0,"label":"Alex","code":"11223344","minutes":30,"enabled":true,"start_day_index":2380,"end_day_index":0}` |
+| 56 | `set_daily_passcode_enabled` | `{"id":1,"enabled":false}` |
+| 57 | `delete_daily_passcode` | `{"id":1}` |
+
+Daily passcodes are stored separately in `passcodes.json` (max 8 entries, excluded from diagnostic exports and `rules.json`) with a daily consumption ledger at `ledger/used_passcodes.jsonl`. Each passcode is a fixed 8-digit ASCII string that may be redeemed once per local day. `preview_offline_code` / `offline_code` check active passcodes first (returning `209 passcode_used_today`, `210 passcode_disabled`, or `211 passcode_expired` without incrementing `v2_failed_attempts`), then fall back to Token v2 HMAC verification. Management errors include `212 passcode_limit_reached`, `213 passcode_duplicate`, `214 passcode_not_found`, and `215 passcode_conflicts_pin`. Emergency disabling (`56` with `enabled:false`) remains allowed under `disable.flag`. Successful passcode redemptions write `token_version:3` with optional `passcode_id`/`passcode_label` (never digits) to `redemption-history.jsonl` and `passcode_redeem` to `activity/history.jsonl`. Preview payloads include `source` (`passcode` or `offline_token`) and optional `passcode_label`.
 
 IDs 6, 9–18, and 24–28 do not belong to standard profiles; unlisted request types return `102 unknown_request_type`. When `disable.flag` is present, status and setup/recovery requests execute normally, while standard control writes return `300 disabled`.
 

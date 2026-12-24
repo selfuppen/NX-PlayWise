@@ -662,7 +662,12 @@
             result_failed_ ? PTC_UI_T_ORIGINALLY_PLANNED_D_MIN : PTC_UI_T_ADDED_D_MIN), preview_summary_.grant_minutes);
         dashboard_panel(renderer, {{line, PTC_OVERLAY_FONT_DISPLAY, accent},
             {ptc_ui_text(result_pending_ ? PTC_UI_T_VERIFYING_RESULT_PLEASE_DO_NOT_RE_ENTER :
-            result_failed_ ? PTC_UI_T_VERIFICATION_FAILED_CODE_NOT_CONSUMED_CAN_RETRY : PTC_UI_T_THIS_GRANT_CODE_HAS_ALREADY_BEEN_USED),
+            result_failed_ ? (bridge_->summary.error_code == PTC_ERR_PASSCODE_USED_TODAY ? PTC_UI_T_PASSCODE_ERR_USED_TODAY :
+                bridge_->summary.error_code == PTC_ERR_PASSCODE_DISABLED ? PTC_UI_T_PASSCODE_ERR_DISABLED :
+                bridge_->summary.error_code == PTC_ERR_PASSCODE_EXPIRED ? PTC_UI_T_PASSCODE_ERR_EXPIRED :
+                PTC_UI_T_VERIFICATION_FAILED_CODE_NOT_CONSUMED_CAN_RETRY) :
+            (preview_summary_.preview_is_passcode ? PTC_UI_T_PASSCODE_REDEEM_SUCCESS_MSG :
+                PTC_UI_T_THIS_GRANT_CODE_HAS_ALREADY_BEEN_USED)),
             PTC_OVERLAY_FONT_BODY_LG, pal.text_secondary}}, accent);
         if (redemption_before_.converts_unlimited_to_limited) std::snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
         else if (redemption_before_.remaining_available) ptc_ui_format_minutes(redemption_before_.remaining_minutes, line, sizeof(line));
@@ -1469,8 +1474,9 @@
                 cursor ? pal.accent : entered ? pal.success_border : pal.border_control,
                 (cursor || entered) ? 2 : 1);
             if (entered) {
+                const bool hide_digits = code_masked_ || code_stick_mode_;
                 const char symbol[] = {input_->symbols[i], '\0'};
-                draw_localized_center(renderer, symbol, slot.x, slot.y, slot.w, slot.h,
+                draw_localized_center(renderer, hide_digits ? "•" : symbol, slot.x, slot.y, slot.w, slot.h,
                     PTC_OVERLAY_FONT_CODE, pal.success);
             } else if (cursor) {
                 /* Draw cursor bar with drawRect to stay crisp and avoid extra glyph cache entries. */
@@ -1490,32 +1496,90 @@
         }
         std::snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_OVERLAY_INPUT_COUNT), input_->length);
         format_console_date(summary, date, sizeof(date));
-        const int count_w = static_cast<int>(measure_localized(renderer, line, PTC_OVERLAY_FONT_CAPTION).first);
-        const int date_w = static_cast<int>(measure_localized(renderer, date, PTC_OVERLAY_FONT_CAPTION).first);
-        if (count_w + date_w + 16 <= cw - 28) {
-            const int combined_y = (meta_y + date_y) / 2;
-            draw_localized(renderer, line, false, cx + 14, cy + combined_y, PTC_OVERLAY_FONT_CAPTION,
-                renderer->a(input_->length > 0 ? pal.text_primary : pal.text_secondary));
-            draw_localized_right(renderer, date, cx + cw - 14, cy + combined_y, PTC_OVERLAY_FONT_CAPTION, pal.text_secondary);
-        } else {
-            draw_localized(renderer, line, false, cx + 14, cy + meta_y, PTC_OVERLAY_FONT_CAPTION, renderer->a(pal.text_secondary));
-            draw_localized(renderer, date, false, cx + 14, cy + date_y, PTC_OVERLAY_FONT_CAPTION, renderer->a(pal.text_secondary));
-        }
-        const char *charset = ptc_overlay_input_charset();
-        for (unsigned i = 0; i < PTC_OVERLAY_KEY_COUNT; ++i) {
-            const char symbol[] = {charset[i], '\0'};
-            const auto rect = ptc_overlay_key_rect(cx, cy, i);
-            const bool key_focused = keypad_nav_focus_ == -1 && i == input_->cursor;
-            draw_dashboard_surface(renderer, rect, key_focused ? pal.accent_soft : pal.card_raised,
-                key_focused ? pal.accent : pal.border_control, key_focused);
-            if (key_focused) {
-                draw_focus_ring(renderer, rect, pal.accent);
+        {
+            const int info_y = cy + 206;
+            const int count_w = static_cast<int>(measure_localized(renderer, line, PTC_OVERLAY_FONT_CAPTION).first);
+            const int date_w = static_cast<int>(measure_localized(renderer, date, PTC_OVERLAY_FONT_CAPTION).first);
+            if (count_w + date_w + 16 <= cw - 28) {
+                draw_localized(renderer, line, false, cx + 14, info_y, PTC_OVERLAY_FONT_CAPTION,
+                    renderer->a(input_->length > 0 ? pal.text_primary : pal.text_secondary));
+                draw_localized_right(renderer, date, cx + cw - 14, info_y, PTC_OVERLAY_FONT_CAPTION, pal.text_secondary);
+            } else {
+                draw_localized(renderer, line, false, cx + 14, info_y, PTC_OVERLAY_FONT_CAPTION, renderer->a(pal.text_secondary));
             }
-            draw_localized_center(renderer, symbol, rect.x, rect.y, rect.w, rect.h, PTC_OVERLAY_FONT_KEYPAD,
-                key_focused ? pal.accent : pal.text_primary);
+            (void)meta_y;
+            (void)date_y;
         }
-        draw_button(renderer, ptc_overlay_backspace_rect(cx, cy), ptc_ui_text(PTC_UI_T_X_BACKSPACE), pal.warning, false, PTC_OVERLAY_FONT_SECONDARY, keypad_nav_focus_ == 10);
-        draw_button(renderer, ptc_overlay_clear_rect(cx, cy), ptc_ui_text(PTC_UI_T_OVERLAY_CLEAR), pal.danger, false, PTC_OVERLAY_FONT_SECONDARY, keypad_nav_focus_ == 11);
+        {
+            const bool hide_digits = code_masked_ || code_stick_mode_;
+            const auto r_mask = ptc_overlay_code_mask_rect(cx, cy, cw);
+            const auto r_stick = ptc_overlay_code_stick_rect(cx, cy, cw);
+            draw_button(renderer, r_mask,
+                ptc_ui_text(code_stick_mode_ ? PTC_UI_T_CODE_MASK_LOCKED_BTN
+                    : (hide_digits ? PTC_UI_T_CODE_SHOW_DIGITS_BTN : PTC_UI_T_CODE_HIDE_DIGITS_BTN)),
+                code_stick_mode_ ? pal.text_secondary : (hide_digits ? pal.accent : pal.text_primary),
+                false, PTC_OVERLAY_FONT_CAPTION, false, !code_stick_mode_);
+            draw_button(renderer, r_stick,
+                ptc_ui_text(code_stick_mode_ ? PTC_UI_T_CODE_KEYPAD_MODE_BTN : PTC_UI_T_CODE_STICK_MODE_BTN),
+                code_stick_mode_ ? pal.accent : pal.text_primary,
+                code_stick_mode_, PTC_OVERLAY_FONT_CAPTION, false, true);
+        }
+        if (code_stick_mode_) {
+            // Static 8-way radial stick compass (identical to ParentView::Pin, zero live highlight).
+            const int card_x = cx + 4;
+            const int card_w = cw - 8;
+            const int compass_y = cy + PTC_OVERLAY_KEYPAD_Y;
+            const int compass_h = 266;
+            draw_round_rect_surface(renderer, card_x, compass_y, card_w, compass_h, 6,
+                pal.card_bg, pal.border_decorative, 1);
+            renderer->drawRect(card_x + 8, compass_y + 1, card_w - 16, 2, renderer->a(pal.accent));
+            draw_localized_center(renderer, ptc_ui_text(PTC_UI_T_CODE_STICK_BLIND_HINT),
+                card_x + 8, compass_y + 4, card_w - 16, 24,
+                PTC_OVERLAY_FONT_CAPTION, pal.text_secondary);
+            const int hub_cx = card_x + card_w / 2;
+            const int hub_cy = compass_y + 30 + (compass_h - 68) / 2;
+            const int radius = 64;
+            const int diag = (radius * 707 + 500) / 1000;
+            const int off_x[8] = {-diag, 0, diag, -radius, radius, -diag, 0, diag};
+            const int off_y[8] = {-diag, -radius, -diag, 0, 0, diag, radius, diag};
+            const char *digit_lbl[8] = {"8", "1", "2", "7", "3", "6", "5", "4"};
+            renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(radius), false, renderer->a(pal.border_decorative));
+            for (unsigned i = 0; i < 8; ++i) {
+                draw_line_2px(renderer, hub_cx, hub_cy, hub_cx + off_x[i], hub_cy + off_y[i], pal.border_control);
+            }
+            const int hub_r = 24;
+            renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r), true, renderer->a(pal.accent_soft));
+            renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r), false, renderer->a(pal.accent));
+            draw_localized_center(renderer, "L/R", hub_cx - hub_r + 2, hub_cy - hub_r, hub_r * 2 - 4, hub_r * 2,
+                14.0f, pal.accent);
+            for (unsigned i = 0; i < 8; ++i) {
+                const int nx = hub_cx + off_x[i] - 18;
+                const int ny = hub_cy + off_y[i] - 15;
+                draw_round_rect_surface(renderer, nx, ny, 36, 30, 10,
+                    pal.card_raised, pal.border_control, 1);
+                draw_localized_center(renderer, digit_lbl[i], nx, ny, 36, 30,
+                    PTC_OVERLAY_FONT_SECONDARY, pal.text_primary);
+            }
+            draw_localized_center(renderer, ptc_ui_text(PTC_UI_T_CODE_STICK_KEYS_FOOTER),
+                card_x + 8, compass_y + compass_h - 30, card_w - 16, 24,
+                PTC_OVERLAY_FONT_CAPTION, pal.text_secondary);
+        } else {
+            const char *charset = ptc_overlay_input_charset();
+            for (unsigned i = 0; i < PTC_OVERLAY_KEY_COUNT; ++i) {
+                const char symbol[] = {charset[i], '\0'};
+                const auto rect = ptc_overlay_key_rect(cx, cy, i);
+                const bool key_focused = keypad_nav_focus_ == -1 && i == input_->cursor;
+                draw_dashboard_surface(renderer, rect, key_focused ? pal.accent_soft : pal.card_raised,
+                    key_focused ? pal.accent : pal.border_control, key_focused);
+                if (key_focused) {
+                    draw_focus_ring(renderer, rect, pal.accent);
+                }
+                draw_localized_center(renderer, symbol, rect.x, rect.y, rect.w, rect.h, PTC_OVERLAY_FONT_KEYPAD,
+                    key_focused ? pal.accent : pal.text_primary);
+            }
+            draw_button(renderer, ptc_overlay_backspace_rect(cx, cy), ptc_ui_text(PTC_UI_T_X_BACKSPACE), pal.warning, false, PTC_OVERLAY_FONT_SECONDARY, keypad_nav_focus_ == 10);
+            draw_button(renderer, ptc_overlay_clear_rect(cx, cy), ptc_ui_text(PTC_UI_T_OVERLAY_CLEAR), pal.danger, false, PTC_OVERLAY_FONT_SECONDARY, keypad_nav_focus_ == 11);
+        }
         // Parent entry and submit share the unified bottom rail; B Cancel lives
         // in the Tesla host footer (native x < 150 touch-back hitbox).
         end_page(renderer);

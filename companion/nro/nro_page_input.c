@@ -740,6 +740,27 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_CONFIRM);
         ui->model.selected_index = 6;
         generate_local_grant_code(ui);
+    } else if ((down & HidNpadButton_Plus) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused) {
+        ptc_audio_play(PTC_SE_POPUP);
+        ui->model.selected_index = 14;
+        open_passcode_editor(ui, -1);
+    } else if ((down & HidNpadButton_ZR) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused) {
+        ptc_audio_play(PTC_SE_TOGGLE);
+        toggle_passcode_reveal(ui);
+    } else if ((down & HidNpadButton_X) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused &&
+               ui->model.selected_index >= 15 &&
+               ui->model.selected_index < 15 + (int)ui->model.passcodes.count) {
+        ptc_audio_play(PTC_SE_TOGGLE);
+        toggle_passcode_enabled(ui, ui->model.selected_index - 15);
+    } else if ((down & HidNpadButton_ZL) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused &&
+               ui->model.selected_index >= 15 &&
+               ui->model.selected_index < 15 + (int)ui->model.passcodes.count) {
+        ptc_audio_play(PTC_SE_POPUP);
+        request_delete_passcode(ui, ui->model.selected_index - 15);
     } else if (down & HidNpadButton_A) {
         if (ui->model.header_language_focused && ptc_ui_header_language_visible(&ui->model)) {
             ptc_audio_play(PTC_SE_POPUP);

@@ -383,6 +383,9 @@ void draw_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
     case PTC_UI_OVERLAY_NOTICE_DETAILS:
         draw_notice_details_dialog(pixels, stride, model);
         break;
+    case PTC_UI_OVERLAY_PASSCODE_EDITOR:
+        draw_passcode_editor_overlay(pixels, stride, model);
+        break;
     case PTC_UI_OVERLAY_NONE:
     default:
         break;

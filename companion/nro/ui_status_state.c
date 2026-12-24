@@ -1019,6 +1019,20 @@ const char *ptc_ui_code_failure_guidance(int error_code)
     switch (error_code) {
     case PTC_ERR_USED_TOKEN:
         return ptc_ui_text(PTC_UI_T_THIS_CODE_HAS_BEEN_USED_PLEASE_GENERATE);
+    case PTC_ERR_PASSCODE_USED_TODAY:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_USED_TODAY);
+    case PTC_ERR_PASSCODE_DISABLED:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_DISABLED);
+    case PTC_ERR_PASSCODE_EXPIRED:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_EXPIRED);
+    case PTC_ERR_PASSCODE_LIMIT_REACHED:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_LIMIT);
+    case PTC_ERR_PASSCODE_DUPLICATE:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_DUPLICATE);
+    case PTC_ERR_PASSCODE_NOT_FOUND:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_NOT_FOUND);
+    case PTC_ERR_PASSCODE_CONFLICTS_PIN:
+        return ptc_ui_text(PTC_UI_T_PASSCODE_ERR_PIN_CONFLICT);
     case PTC_ERR_DOCK_ACTIVE:
         return ptc_ui_text(PTC_UI_T_DOCK_CONNECT);
     case PTC_ERR_SCHOOL_ACTIVE:

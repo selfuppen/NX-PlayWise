@@ -490,19 +490,48 @@ int ptc_result_preview_ok_json(
     if (written < 0 || (size_t)written >= out_size) return -1;
     append_state(out, out_size, state);
     used = strlen(out);
-    written = snprintf(
-        out + used,
-        out_size - used,
-        ",\"preview\":{\"grant_minutes\":%u,\"remaining_after_available\":%s,"
-        "\"remaining_after_minutes\":%lld,\"effective_add_minutes\":%u,"
-        "\"capped\":%s,\"converts_unlimited_to_limited\":%s},\"completed_at\":%lld}\n",
-        preview->grant_minutes,
-        json_bool(preview->remaining_after_available),
-        (long long)preview->remaining_after_minutes,
-        preview->effective_add_minutes,
-        json_bool(preview->capped),
-        json_bool(preview->converts_unlimited_to_limited),
-        (long long)completed_at);
+    if (preview->is_passcode) {
+        char safe_label[sizeof(preview->passcode_label)];
+        size_t i = 0;
+        size_t o = 0;
+        while (preview->passcode_label[i] && o + 1u < sizeof(safe_label)) {
+            unsigned char ch = (unsigned char)preview->passcode_label[i++];
+            if (ch >= 0x20u && ch != 0x7fu && ch != '"' && ch != '\\') {
+                safe_label[o++] = (char)ch;
+            }
+        }
+        safe_label[o] = '\0';
+        written = snprintf(
+            out + used,
+            out_size - used,
+            ",\"preview\":{\"grant_minutes\":%u,\"remaining_after_available\":%s,"
+            "\"remaining_after_minutes\":%lld,\"effective_add_minutes\":%u,"
+            "\"capped\":%s,\"converts_unlimited_to_limited\":%s,"
+            "\"source\":\"passcode\",\"passcode_label\":\"%s\"},\"completed_at\":%lld}\n",
+            preview->grant_minutes,
+            json_bool(preview->remaining_after_available),
+            (long long)preview->remaining_after_minutes,
+            preview->effective_add_minutes,
+            json_bool(preview->capped),
+            json_bool(preview->converts_unlimited_to_limited),
+            safe_label,
+            (long long)completed_at);
+    } else {
+        written = snprintf(
+            out + used,
+            out_size - used,
+            ",\"preview\":{\"grant_minutes\":%u,\"remaining_after_available\":%s,"
+            "\"remaining_after_minutes\":%lld,\"effective_add_minutes\":%u,"
+            "\"capped\":%s,\"converts_unlimited_to_limited\":%s,"
+            "\"source\":\"offline_token\"},\"completed_at\":%lld}\n",
+            preview->grant_minutes,
+            json_bool(preview->remaining_after_available),
+            (long long)preview->remaining_after_minutes,
+            preview->effective_add_minutes,
+            json_bool(preview->capped),
+            json_bool(preview->converts_unlimited_to_limited),
+            (long long)completed_at);
+    }
     return written < 0 || (size_t)written >= out_size - used ? -1 : 0;
 }
 

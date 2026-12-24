@@ -203,6 +203,9 @@ const char *ptc_companion_request_command_label_zh(const char *type)
     if (strcmp(type, "disable_bedtime") == 0) return ptc_ui_text(PTC_UI_T_TURN_OFF_BEDTIME_PLAN);
     if (strcmp(type, "confirm_bedtime_requirements") == 0) return ptc_ui_text(PTC_UI_T_IDENTIFY_BEDTIME_RESTRICTION_RISKS);
     if (strcmp(type, "overlay_ready") == 0) return ptc_ui_text(PTC_UI_T_VERIFY_FLOATING_WINDOW_RECOVERY_CHANNEL);
+    if (strcmp(type, "upsert_daily_passcode") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_SAVE);
+    if (strcmp(type, "set_daily_passcode_enabled") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_TOGGLE);
+    if (strcmp(type, "delete_daily_passcode") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_DELETE);
     return ptc_ui_text(PTC_UI_T_BACKGROUND_OPERATION);
 }
 
@@ -398,6 +401,33 @@ PtcCompanionStatus ptc_companion_transport_submit_waive_dock_policy(PtcCompanion
 {
     char json[512];
     int written = ptc_companion_waive_dock_policy_request_json(json, sizeof(json), request_id, created_at, day_index);
+    if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
+PtcCompanionStatus ptc_companion_transport_submit_upsert_daily_passcode(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const PtcDailyPasscode *passcode)
+{
+    char json[640];
+    int written = ptc_companion_upsert_daily_passcode_request_json(json, sizeof(json), request_id, created_at, passcode);
+    if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
+PtcCompanionStatus ptc_companion_transport_submit_set_daily_passcode_enabled(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint32_t id, bool enabled)
+{
+    char json[384];
+    int written = ptc_companion_set_daily_passcode_enabled_request_json(json, sizeof(json), request_id, created_at, id, enabled);
+    if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
+PtcCompanionStatus ptc_companion_transport_submit_delete_daily_passcode(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, uint32_t id)
+{
+    char json[384];
+    int written = ptc_companion_delete_daily_passcode_request_json(json, sizeof(json), request_id, created_at, id);
     if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
     return ptc_companion_transport_submit_json(client, request_id, json);
 }

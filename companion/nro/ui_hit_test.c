@@ -483,6 +483,14 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         }
         break;
     case PTC_UI_OVERLAY_NUMPAD:
+        if (model->numpad_purpose == PTC_UI_NUMPAD_OFFLINE_CODE) {
+            for (i = 0; i < 2; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_numpad_mode_toggle_rect(i), x, y)) {
+                    return make_hit(PTC_UI_HIT_NUMPAD_MODE_TOGGLE, i);
+                }
+            }
+            if (model->numpad_code_stick_mode) break;
+        }
         if (model->numpad_purpose == PTC_UI_NUMPAD_MINUTES ||
             model->numpad_purpose == PTC_UI_NUMPAD_WEEKLY_MINUTES ||
             model->numpad_purpose == PTC_UI_NUMPAD_HOLIDAY_MINUTES ||
@@ -507,6 +515,20 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         }
         if (model->credential_kind == 2 && control_contains(ptc_ui_credential_demo_rect(), x, y, target)) {
             return make_hit(PTC_UI_HIT_CREDENTIAL_DEMO, 0);
+        }
+        break;
+    case PTC_UI_OVERLAY_PASSCODE_EDITOR:
+        for (i = 0; i < 5; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_passcode_editor_preset_rect(i), x, y)) {
+                return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_PRESET, i);
+            }
+        }
+        for (i = 0; i <= 7; ++i) {
+            if (i == 3) continue;
+            if ((i == 4 || i == 7) && model->passcode_validity_preset != 4) continue;
+            if (ptc_ui_rect_contains(ptc_ui_passcode_editor_field_rect(i), x, y)) {
+                return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_FIELD, i);
+            }
         }
         break;
     case PTC_UI_OVERLAY_GRANT_MANAGER:
@@ -933,7 +955,7 @@ static PtcUiHit hit_test(const PtcUiModel *model, int x, int y, int64_t now, Ptc
     }
     if (model->parent_page == PTC_UI_PARENT_GRANT) {
         int active_mode = ptc_ui_grant_hub_active_mode(model);
-        for (i = 0; i < 3; ++i) {
+        for (i = 0; i < 4; ++i) {
             if (ptc_ui_rect_contains(ptc_ui_grant_hub_mode_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_GRANT_HUB_MODE, i);
         }
@@ -952,7 +974,7 @@ static PtcUiHit hit_test(const PtcUiModel *model, int x, int y, int64_t now, Ptc
             }
             if (ptc_ui_rect_contains(ptc_ui_qr_export_rect(), x, y))
                 return make_hit(PTC_UI_HIT_QR_EXPORT, 0);
-        } else {
+        } else if (active_mode == 2) {
             for (i = 0; i < 5; ++i) {
                 if (ptc_ui_rect_contains(ptc_ui_grant_preset_rect(i), x, y))
                     return make_hit(PTC_UI_HIT_GRANT_PRESET, i);
@@ -961,6 +983,15 @@ static PtcUiHit hit_test(const PtcUiModel *model, int x, int y, int64_t now, Ptc
                 return make_hit(PTC_UI_HIT_GRANT_ADJUST, 0);
             if (!model->waiting && ptc_ui_rect_contains(ptc_ui_grant_generate_rect(), x, y))
                 return make_hit(PTC_UI_HIT_GRANT_GENERATE, 0);
+        } else {
+            for (i = 0; i < 2; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_passcode_action_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_PASSCODE_ACTION, i);
+            }
+            for (i = 0; i < (int)model->passcodes.count && i < (int)PTC_PASSCODE_MAX_COUNT; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_passcode_row_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_PASSCODE_ROW, i);
+            }
         }
         return make_hit(PTC_UI_HIT_NONE, 0);
     }

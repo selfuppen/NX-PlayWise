@@ -439,6 +439,11 @@ void poll_result(UiState *ui, bool force)
                 cleared ? ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORDS_HAVE_BEEN_CLEARED_RULES)
                         : ptc_ui_text(PTC_UI_T_FAILED_TO_CLEAR_FAMILY_ACTIVITY_RECORDS_THE));
         }
+        if (strcmp(ui->model.result_type, "upsert_daily_passcode") == 0 ||
+            strcmp(ui->model.result_type, "set_daily_passcode_enabled") == 0 ||
+            strcmp(ui->model.result_type, "delete_daily_passcode") == 0) {
+            load_daily_passcodes(ui);
+        }
         if (strcmp(ui->model.result_type, "preview_offline_code") == 0) {
             if (strcmp(ui->model.result_status, "ok") == 0) {
                 bool after_zero = ui->model.code_preview_after_available &&

@@ -167,7 +167,12 @@ typedef enum {
     PTC_UI_HIT_WEEKLY_PRESET,
     PTC_UI_HIT_UPDATE_REPO_QR_OPEN,
     PTC_UI_HIT_UPDATE_REPO_QR_CLOSE,
-    PTC_UI_HIT_LAN_REMOTE_ACTION
+    PTC_UI_HIT_LAN_REMOTE_ACTION,
+    PTC_UI_HIT_PASSCODE_ACTION,
+    PTC_UI_HIT_PASSCODE_ROW,
+    PTC_UI_HIT_PASSCODE_EDITOR_FIELD,
+    PTC_UI_HIT_PASSCODE_EDITOR_PRESET,
+    PTC_UI_HIT_NUMPAD_MODE_TOGGLE
 } PtcUiHitKind;
 
 typedef struct {
@@ -271,6 +276,11 @@ PtcUiRect ptc_ui_qr_address_rect(void);
 PtcUiRect ptc_ui_qr_warning_rect(void);
 PtcUiRect ptc_ui_grant_hub_mode_rect(int index);
 PtcUiRect ptc_ui_grant_aux_rect(int index);
+PtcUiRect ptc_ui_passcode_action_rect(int index);
+PtcUiRect ptc_ui_passcode_row_rect(int index);
+PtcUiRect ptc_ui_passcode_editor_field_rect(int index);
+PtcUiRect ptc_ui_passcode_editor_preset_rect(int index);
+PtcUiRect ptc_ui_numpad_mode_toggle_rect(int index);
 PtcUiRect ptc_ui_grant_preset_rect(int index);
 uint16_t ptc_ui_grant_preset_minutes(int index);
 int ptc_ui_grant_hub_active_mode(const PtcUiModel *model);

@@ -239,14 +239,23 @@ int main(int argc, char **argv)
         poll_eden_ready_result(&ui);
 #endif
         padUpdate(&pad);
+        int elapsed_ms = ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms());
         down = padGetButtonsDown(&pad);
         held = padGetButtons(&pad);
         left_stick = padGetStickPos(&pad, 0);
         right_stick = padGetStickPos(&pad, 1);
-        stick_buttons = stick_direction_buttons(left_stick);
-        down |= stick_buttons & ~previous_stick_buttons;
-        previous_stick_buttons = stick_buttons;
-        held |= stick_buttons;
+        bool code_stick_active = (ui.model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+            ui.model.numpad_purpose == PTC_UI_NUMPAD_OFFLINE_CODE &&
+            ui.model.numpad_code_stick_mode);
+        if (code_stick_active) {
+            previous_stick_buttons = stick_direction_buttons(left_stick);
+            stick_buttons = 0;
+        } else {
+            stick_buttons = stick_direction_buttons(left_stick);
+            down |= stick_buttons & ~previous_stick_buttons;
+            previous_stick_buttons = stick_buttons;
+            held |= stick_buttons;
+        }
         touch_active = hidGetTouchScreenStates(&touch, 1) && touch.count > 0;
         if (touch_active) {
             touch_x = (int)touch.touches[0].x;
@@ -298,7 +307,7 @@ int main(int argc, char **argv)
             memset(&ui.r_stick_repeat, 0, sizeof(ui.r_stick_repeat));
             ui.r_stick_prev_h_dir = 0;
         }
-        padRepeaterUpdate(&direction_repeater, held & DIRECTION_BUTTON_MASK);
+        padRepeaterUpdate(&direction_repeater, code_stick_active ? 0 : (held & DIRECTION_BUTTON_MASK));
 #ifdef PLAYWISE_EDEN
         ptc_eden_observe_input(held != 0 || touch_active);
 #endif
@@ -399,6 +408,25 @@ int main(int argc, char **argv)
                 ui.model.confirm_hold_progress = 0;
                 handle_overlay_input(&ui, down);
             }
+            if (ui.model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+                ui.model.numpad_purpose == PTC_UI_NUMPAD_OFFLINE_CODE &&
+                ui.model.numpad_code_stick_mode) {
+                int left_digit = ptc_pin_stick_update(&ui.code_left_stick,
+                    left_stick.x, left_stick.y, elapsed_ms);
+                int right_digit = ptc_pin_stick_update(&ui.code_right_stick,
+                    right_stick.x, right_stick.y, elapsed_ms);
+                int digit = left_digit >= 0 ? left_digit
+                    : (!ui.code_left_stick.active ? right_digit : -1);
+                if (digit >= 0) {
+                    size_t len = strlen(ui.model.numpad_text);
+                    if (len < ui.model.numpad_max_digits && len < sizeof(ui.model.numpad_text) - 1u) {
+                        ui.model.numpad_text[len] = (char)('0' + digit);
+                        ui.model.numpad_text[len + 1u] = '\0';
+                        ui.model.numpad_error[0] = '\0';
+                        ptc_audio_play(PTC_SE_KEYSTROKE);
+                    }
+                }
+            }
             if (ui.model.overlay == PTC_UI_OVERLAY_MINUTE_EDITOR) {
                 HidAnalogStickState r_stick = right_stick;
                 int v_dir = 0;
@@ -491,7 +519,6 @@ int main(int argc, char **argv)
         }
 #endif
 
-        int elapsed_ms = ptc_loop_elapsed_ms(&loop_at_ms, ptc_ui_anim_now_ms());
         background_poll_elapsed_ms = ptc_loop_add_ms(background_poll_elapsed_ms, elapsed_ms);
 #ifdef PLAYWISE_EDEN
         ptc_eden_trace_stage(PTC_EDEN_TRACE_DISPATCH_DONE, 0);

@@ -39,13 +39,17 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
 
     if (offline_code) {
         size_t entered = strlen(model->numpad_text);
+        bool masked = model->numpad_code_masked || model->numpad_code_stick_mode;
         draw_control_surface(pixels, stride, display, 14, UI_RAISED, UI_BORDER, false, false);
         for (int slot = 0; slot < 8; ++slot) {
             UiRect cell = to_uirect(ptc_ui_code_slot_rect(slot));
             bool filled = (size_t)slot < entered;
             bool current_slot = (size_t)slot == entered && entered < 8U;
-            char digit[2] = {'\0', '\0'};
-            if (filled) digit[0] = model->numpad_text[slot];
+            char digit[4] = {'\0', '\0', '\0', '\0'};
+            if (filled) {
+                if (masked) snprintf(digit, sizeof(digit), "•");
+                else digit[0] = model->numpad_text[slot];
+            }
             draw_control_surface(pixels, stride, cell, 10,
                                  current_slot ? UI_ACCENT_SOFT : (filled ? UI_SURFACE : UI_PAGE),
                                  current_slot ? UI_ACCENT : UI_CONTROL, false, false);
@@ -76,21 +80,76 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
         format_duration(entered_minutes, duration, sizeof(duration));
     }
 
-    fit_text(fitted, sizeof(fitted), current, 15, display.width);
-    draw_text(pixels, stride, display.x + 2, display.y + display.height + 22, fitted, 15, UI_MUTED);
+    if (offline_code) {
+        UiRect mask_btn = to_uirect(ptc_ui_numpad_mode_toggle_rect(0));
+        UiRect stick_btn = to_uirect(ptc_ui_numpad_mode_toggle_rect(1));
+        bool masked = model->numpad_code_masked || model->numpad_code_stick_mode;
+        bool stick_mode = model->numpad_code_stick_mode;
+        fill_round_rect(pixels, stride, mask_btn, 8, masked ? UI_ACCENT_SOFT : UI_RAISED);
+        draw_rect_outline(pixels, stride, mask_btn, 8, 1, masked ? UI_ACCENT : UI_CONTROL);
+        fit_text(fitted, sizeof(fitted),
+                 ptc_ui_text(stick_mode ? PTC_UI_T_CODE_MASK_LOCKED_BTN
+                     : (masked ? PTC_UI_T_CODE_SHOW_DIGITS_BTN : PTC_UI_T_CODE_HIDE_DIGITS_BTN)),
+                 12, mask_btn.width - 12);
+        draw_text_center(pixels, stride, mask_btn, fitted, 12,
+                         stick_mode ? UI_MUTED : (masked ? UI_ACCENT : UI_INK));
+        fill_round_rect(pixels, stride, stick_btn, 8, stick_mode ? UI_ACCENT : UI_RAISED);
+        draw_rect_outline(pixels, stride, stick_btn, 8, 1, stick_mode ? UI_ACCENT : UI_CONTROL);
+        fit_text(fitted, sizeof(fitted),
+                 ptc_ui_text(stick_mode ? PTC_UI_T_CODE_KEYPAD_MODE_BTN : PTC_UI_T_CODE_STICK_MODE_BTN),
+                 12, stick_btn.width - 12);
+        draw_text_center(pixels, stride, stick_btn, fitted, 12, stick_mode ? UI_ON_ACCENT : UI_INK);
+    } else {
+        fit_text(fitted, sizeof(fitted), current, 15, display.width);
+        draw_text(pixels, stride, display.x + 2, display.y + display.height + 22, fitted, 15, UI_MUTED);
+    }
 
-    for (index = 0; index < 12; ++index) {
-        UiRect key = to_uirect(ptc_ui_numpad_key_rect(index));
-        bool selected = index == model->numpad_cursor;
-        if (offline_code) {
-            draw_control_surface(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_SURFACE,
-                                 UI_CONTROL, selected, false);
-        } else {
-            fill_round_rect(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
-            draw_rect_outline(pixels, stride, key, 12, selected ? 3 : 1, selected ? UI_ACCENT : UI_CONTROL);
+    if (offline_code && model->numpad_code_stick_mode) {
+        /* Static 8-direction stick blind-entry compass (never highlights live stick direction). */
+        UiRect panel = {display.x, dialog.y + 246, display.width, 232};
+        fill_round_rect(pixels, stride, panel, 14, UI_RAISED);
+        draw_rect_outline(pixels, stride, panel, 14, 1, UI_BORDER);
+        int cx = panel.x + 150;
+        int cy = panel.y + panel.height / 2;
+        int r = 68;
+        int diag = 48;
+        static const int OX[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+        static const int OY[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+        static const char *const DL[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
+        draw_circle_outline(pixels, stride, cx, cy, r, 1, UI_BORDER);
+        draw_circle_outline(pixels, stride, cx, cy, 24, 2, UI_ACCENT);
+        fill_round_rect(pixels, stride, (UiRect){cx - 18, cy - 18, 36, 36}, 18, UI_ACCENT_SOFT);
+        draw_text_center(pixels, stride, (UiRect){cx - 18, cy - 18, 36, 36}, "L/R", 11, UI_ACCENT);
+        for (index = 0; index < 8; ++index) {
+            int dx = OX[index] && OY[index] ? OX[index] * diag : OX[index] * r;
+            int dy = OX[index] && OY[index] ? OY[index] * diag : OY[index] * r;
+            UiRect node = {cx + dx - 15, cy + dy - 14, 30, 28};
+            fill_round_rect(pixels, stride, node, 8, UI_SURFACE);
+            draw_rect_outline(pixels, stride, node, 8, 1, UI_CONTROL);
+            draw_text_center(pixels, stride, node, DL[index], 14, UI_INK);
         }
-        draw_text_center(pixels, stride, key, KEY_LABELS[index], index == 9 || index == 11 ? 17 : 28,
-                         selected ? UI_ACCENT : UI_INK);
+        int lx = panel.x + 278;
+        int lw = panel.width - 296;
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_CODE_STICK_BLIND_TITLE), 17, lw);
+        draw_text_bold(pixels, stride, lx, panel.y + 42, fitted, 17, UI_ACCENT);
+        draw_wrapped_text(pixels, stride, lx, panel.y + 72,
+                          ptc_ui_text(PTC_UI_T_CODE_STICK_BLIND_LEGEND), 13, lw, 20, 4, UI_MUTED);
+        fit_text(fitted, sizeof(fitted), current, 14, lw);
+        draw_text(pixels, stride, lx, panel.y + 198, fitted, 14, UI_INK);
+    } else {
+        for (index = 0; index < 12; ++index) {
+            UiRect key = to_uirect(ptc_ui_numpad_key_rect(index));
+            bool selected = index == model->numpad_cursor;
+            if (offline_code) {
+                draw_control_surface(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_SURFACE,
+                                     UI_CONTROL, selected, false);
+            } else {
+                fill_round_rect(pixels, stride, key, 12, selected ? UI_ACCENT_SOFT : UI_RAISED);
+                draw_rect_outline(pixels, stride, key, 12, selected ? 3 : 1, selected ? UI_ACCENT : UI_CONTROL);
+            }
+            draw_text_center(pixels, stride, key, KEY_LABELS[index], index == 9 || index == 11 ? 17 : 28,
+                             selected ? UI_ACCENT : UI_INK);
+        }
     }
 
     if (model->numpad_error[0] && offline_code) {

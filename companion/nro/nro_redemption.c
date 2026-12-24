@@ -21,6 +21,10 @@ void open_offline_code_input(UiState *ui)
                  "%s", ptc_ui_text(PTC_UI_T_THERE_IS_NO_TIME_LIMIT_TODAY_AND_2));
         return;
     }
+    ui->model.numpad_code_masked = false;
+    ui->model.numpad_code_stick_mode = false;
+    ptc_pin_stick_init(&ui->code_left_stick);
+    ptc_pin_stick_init(&ui->code_right_stick);
     ptc_ui_numpad_open(
         &ui->model, PTC_UI_NUMPAD_OFFLINE_CODE, PTC_UI_OVERLAY_NONE,
         ptc_ui_text(PTC_UI_T_ENTER_THE_EXTRA_TIME_CODE), ptc_ui_text(PTC_UI_T_ENTER_THE_8_DIGIT_CODE_GIVEN_TO), 8, 0, 0, 0);

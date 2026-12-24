@@ -489,6 +489,26 @@ void handle_parent_action(UiState *ui)
             select_grant_hub_mode(ui, 2);
             ui->model.selected_index = 6;
             break;
+        case 12:
+            select_grant_hub_mode(ui, 3);
+            ui->model.selected_index = 14;
+            break;
+        case 13:
+            if (active_mode == 3) toggle_passcode_reveal(ui);
+            break;
+        case 14:
+            if (active_mode == 3) open_passcode_editor(ui, -1);
+            break;
+        case 15: case 16: case 17: case 18:
+        case 19: case 20: case 21: case 22:
+            if (active_mode == 3) {
+                int p_idx = index - 15;
+                if (p_idx >= 0 && p_idx < (int)ui->model.passcodes.count) {
+                    ui->model.passcode_selected_index = p_idx;
+                    open_passcode_editor(ui, p_idx);
+                }
+            }
+            break;
         case 3:
             open_redemption_history(ui);
             break;
@@ -752,6 +772,9 @@ void confirm_operation(UiState *ui)
             ((ui->model.view == PTC_UI_PARENT && !ui->model.parent_support_only) ||
              (ui->model.view == PTC_UI_SETUP && ui->setup_parent_authorized)))
             confirm_lan_remote_rotation(ui);
+        break;
+    case PTC_UI_OPERATION_DELETE_PASSCODE:
+        confirm_delete_passcode(ui);
         break;
     case PTC_UI_OPERATION_ONLINE_UPDATE:
     case PTC_UI_OPERATION_UPDATE_RECOVER:

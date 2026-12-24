@@ -421,6 +421,10 @@ void handle_touch(UiState *ui, int x, int y)
         }
         break;
     case PTC_UI_HIT_OVERLAY_CONFIRM:
+        if (ui->model.overlay == PTC_UI_OVERLAY_PASSCODE_EDITOR) {
+            handle_overlay_input(ui, HidNpadButton_Plus);
+            break;
+        }
         if (ui->model.overlay == PTC_UI_OVERLAY_UPGRADE_FLOW) {
             handle_overlay_input(ui, HidNpadButton_A);
             break;
@@ -1220,8 +1224,41 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_TAB);
         ui->model.header_language_focused = false;
         ui->model.parent_footer_focused = false;
-        ui->model.selected_index = hit.index;
+        ui->model.selected_index = (hit.index == 3) ? 12 : hit.index;
         select_grant_hub_mode(ui, hit.index);
+        break;
+    case PTC_UI_HIT_PASSCODE_ACTION:
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 13 + hit.index;
+        if (hit.index == 0) {
+            ptc_audio_play(PTC_SE_TOGGLE);
+            toggle_passcode_reveal(ui);
+        } else {
+            ptc_audio_play(PTC_SE_POPUP);
+            open_passcode_editor(ui, -1);
+        }
+        break;
+    case PTC_UI_HIT_PASSCODE_ROW:
+        ptc_audio_play(PTC_SE_POPUP);
+        ui->model.header_language_focused = false;
+        ui->model.parent_footer_focused = false;
+        ui->model.selected_index = 15 + hit.index;
+        ui->model.passcode_selected_index = hit.index;
+        open_passcode_editor(ui, hit.index);
+        break;
+    case PTC_UI_HIT_PASSCODE_EDITOR_FIELD:
+        ptc_audio_play(PTC_SE_CONFIRM);
+        handle_passcode_editor_field(ui, hit.index);
+        break;
+    case PTC_UI_HIT_PASSCODE_EDITOR_PRESET:
+        ptc_audio_play(PTC_SE_STEP);
+        handle_passcode_editor_preset(ui, hit.index);
+        break;
+    case PTC_UI_HIT_NUMPAD_MODE_TOGGLE:
+        ptc_audio_play(PTC_SE_TOGGLE);
+        if (hit.index == 0) toggle_numpad_code_mask(ui);
+        else toggle_numpad_code_stick_mode(ui);
         break;
     case PTC_UI_HIT_GRANT_AUX:
         ptc_audio_play(PTC_SE_POPUP);

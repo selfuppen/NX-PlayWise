@@ -539,6 +539,9 @@ PtcRequestType ptc_request_type_from_string(const char *value)
     if (strcmp(value, "set_school_policy") == 0) return PTC_REQUEST_SET_SCHOOL_POLICY;
     if (strcmp(value, "skip_school") == 0) return PTC_REQUEST_SKIP_SCHOOL;
     if (strcmp(value, "clear_school_skip") == 0) return PTC_REQUEST_CLEAR_SCHOOL_SKIP;
+    if (strcmp(value, "upsert_daily_passcode") == 0) return PTC_REQUEST_UPSERT_DAILY_PASSCODE;
+    if (strcmp(value, "set_daily_passcode_enabled") == 0) return PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED;
+    if (strcmp(value, "delete_daily_passcode") == 0) return PTC_REQUEST_DELETE_DAILY_PASSCODE;
     if (strcmp(value, "skip_bedtime") == 0) return PTC_REQUEST_SKIP_BEDTIME;
     if (strcmp(value, "clear_bedtime_skip") == 0) return PTC_REQUEST_CLEAR_BEDTIME_SKIP;
     if (strcmp(value, "disable_bedtime") == 0) return PTC_REQUEST_DISABLE_BEDTIME;
@@ -612,6 +615,9 @@ const char *ptc_request_type_name(PtcRequestType type)
     case PTC_REQUEST_SET_SCHOOL_POLICY: return "set_school_policy";
     case PTC_REQUEST_SKIP_SCHOOL: return "skip_school";
     case PTC_REQUEST_CLEAR_SCHOOL_SKIP: return "clear_school_skip";
+    case PTC_REQUEST_UPSERT_DAILY_PASSCODE: return "upsert_daily_passcode";
+    case PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED: return "set_daily_passcode_enabled";
+    case PTC_REQUEST_DELETE_DAILY_PASSCODE: return "delete_daily_passcode";
     case PTC_REQUEST_SKIP_BEDTIME: return "skip_bedtime";
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP: return "clear_bedtime_skip";
     case PTC_REQUEST_DISABLE_BEDTIME: return "disable_bedtime";
@@ -838,6 +844,71 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
             window->valuedouble == (double)(uint64_t)window->valuedouble &&
             ptc_schedule_id_is_school((uint64_t)window->valuedouble);
         if (ok) out->bedtime_window_instance_id = (uint64_t)window->valuedouble;
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
+    case PTC_REQUEST_UPSERT_DAILY_PASSCODE: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *payload = school_field(json, "payload");
+        const cJSON *id_item = school_field(payload, "id");
+        const cJSON *label_item = school_field(payload, "label");
+        const cJSON *code_item = school_field(payload, "code");
+        const cJSON *minutes_item = school_field(payload, "minutes");
+        const cJSON *enabled_item = school_field(payload, "enabled");
+        const cJSON *start_item = school_field(payload, "start_day_index");
+        const cJSON *end_item = school_field(payload, "end_day_index");
+        bool ok = cJSON_IsObject(payload) &&
+            cJSON_IsNumber(id_item) && id_item->valuedouble >= 0.0 &&
+            id_item->valuedouble <= (double)UINT32_MAX &&
+            id_item->valuedouble == (double)(uint32_t)id_item->valuedouble &&
+            cJSON_IsString(label_item) && cJSON_IsString(code_item) &&
+            cJSON_IsBool(enabled_item) &&
+            school_number(minutes_item, &out->passcode.minutes) &&
+            school_number(start_item, &out->passcode.start_day_index) &&
+            school_number(end_item, &out->passcode.end_day_index);
+        if (ok) {
+            out->passcode.id = (uint32_t)id_item->valuedouble;
+            out->passcode.enabled = cJSON_IsTrue(enabled_item);
+            if (strlen(label_item->valuestring) < sizeof(out->passcode.label) &&
+                strlen(code_item->valuestring) < sizeof(out->passcode.code)) {
+                memcpy(out->passcode.label, label_item->valuestring,
+                       strlen(label_item->valuestring) + 1u);
+                memcpy(out->passcode.code, code_item->valuestring,
+                       strlen(code_item->valuestring) + 1u);
+                ok = ptc_passcode_item_valid(&out->passcode, false);
+            } else {
+                ok = false;
+            }
+        }
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
+    case PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *payload = school_field(json, "payload");
+        const cJSON *id_item = school_field(payload, "id");
+        const cJSON *enabled_item = school_field(payload, "enabled");
+        bool ok = cJSON_IsObject(payload) &&
+            cJSON_IsNumber(id_item) && id_item->valuedouble >= 1.0 &&
+            id_item->valuedouble <= (double)UINT32_MAX &&
+            id_item->valuedouble == (double)(uint32_t)id_item->valuedouble &&
+            cJSON_IsBool(enabled_item);
+        if (ok) {
+            out->passcode.id = (uint32_t)id_item->valuedouble;
+            out->passcode.enabled = cJSON_IsTrue(enabled_item);
+        }
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
+    case PTC_REQUEST_DELETE_DAILY_PASSCODE: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *payload = school_field(json, "payload");
+        const cJSON *id_item = school_field(payload, "id");
+        bool ok = cJSON_IsObject(payload) &&
+            cJSON_IsNumber(id_item) && id_item->valuedouble >= 1.0 &&
+            id_item->valuedouble <= (double)UINT32_MAX &&
+            id_item->valuedouble == (double)(uint32_t)id_item->valuedouble;
+        if (ok) out->passcode.id = (uint32_t)id_item->valuedouble;
         cJSON_Delete(json);
         return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
     }

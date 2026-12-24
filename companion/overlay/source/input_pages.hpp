@@ -87,15 +87,21 @@
         }
         last_input_tick_ = now;
         const bool requests_enabled = ptc_overlay_request_action_enabled(bridge_->waiting);
+        const bool code_stick_active = !access_recovery_visible() && !success_visible_ &&
+            !preview_ready_ && !status_expanded_ && is_keypad_mode() && code_stick_mode_;
         const u64 dpad_down = keysDown & (HidNpadButton_Up | HidNpadButton_Right | HidNpadButton_Down | HidNpadButton_Left);
-        u64 stick_keys = 0;
-        if (left.x > 16000) stick_keys |= HidNpadButton_Right;
-        if (left.x < -16000) stick_keys |= HidNpadButton_Left;
-        if (left.y > 16000) stick_keys |= HidNpadButton_Up;
-        if (left.y < -16000) stick_keys |= HidNpadButton_Down;
-        keysDown |= stick_keys & ~prev_stick_keys_;
-        keysHeld |= stick_keys;
-        prev_stick_keys_ = stick_keys;
+        if (!code_stick_active) {
+            u64 stick_keys = 0;
+            if (left.x > 16000) stick_keys |= HidNpadButton_Right;
+            if (left.x < -16000) stick_keys |= HidNpadButton_Left;
+            if (left.y > 16000) stick_keys |= HidNpadButton_Up;
+            if (left.y < -16000) stick_keys |= HidNpadButton_Down;
+            keysDown |= stick_keys & ~prev_stick_keys_;
+            keysHeld |= stick_keys;
+            prev_stick_keys_ = stick_keys;
+        } else {
+            prev_stick_keys_ = 0;
+        }
         const auto touch = page_touch(raw_touch);
         const bool tapped = touch.x != 0 || touch.y != 0;
         status_trigger_origin_ = (keysDown & HidNpadButton_Y) ? PTC_UI_STATUS_BUTTON_Y
@@ -105,9 +111,9 @@
             ~ResetStatusOrigin() { origin = PTC_UI_STATUS_OTHER; }
         } reset_status_origin{status_trigger_origin_};
         const int tx = static_cast<int>(touch.x), ty = static_cast<int>(touch.y);
-        // PIN keeps both sticks as digit input. Other pages use the right stick
-        // for scrolling; explanatory pages also use Up/Down without executing.
-        const bool stick_scrolling = parent_view_ != ParentView::Pin && std::abs(right.y) > 16000;
+        // PIN and blind code stick mode keep both sticks as digit input. Other pages use
+        // the right stick for scrolling; explanatory pages also use Up/Down without executing.
+        const bool stick_scrolling = parent_view_ != ParentView::Pin && !code_stick_active && std::abs(right.y) > 16000;
         const bool can_snap = parent_view_ == ParentView::Actions &&
             page_identity_ == page_identity();
         if (stick_scrolling) {
@@ -127,6 +133,9 @@
                 (keysDown & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus))) {
                 const bool terminal = !result_pending_;
                 success_visible_ = status_expanded_ = keypad_active_ = false;
+                code_masked_ = code_stick_mode_ = false;
+                ptc_pin_stick_init(&code_left_stick_);
+                ptc_pin_stick_init(&code_right_stick_);
                 ptc_overlay_input_init(input_);
                 if (terminal) {
                     (void)ptc_companion_pending_redemption_clear(&bridge_->transport.file);
@@ -261,6 +270,31 @@
                 }
                 return true;
             }
+            if (page_hit(ptc_overlay_code_mask_rect(PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y, PTC_OVERLAY_CONTENT_W), tx, ty)) {
+                if (!code_stick_mode_) code_masked_ = !code_masked_;
+                return true;
+            }
+            if (page_hit(ptc_overlay_code_stick_rect(PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y, PTC_OVERLAY_CONTENT_W), tx, ty)) {
+                code_stick_mode_ = !code_stick_mode_;
+                code_masked_ = true;
+                if (code_stick_mode_) {
+                    ptc_pin_stick_latch_current(&code_left_stick_, left.x, left.y);
+                    ptc_pin_stick_latch_current(&code_right_stick_, right.x, right.y);
+                } else {
+                    ptc_pin_stick_init(&code_left_stick_);
+                    ptc_pin_stick_init(&code_right_stick_);
+                }
+                return true;
+            }
+            if (code_stick_mode_) {
+                if (page_hit(page_layout_.primary, tx, ty)) {
+                    keypad_nav_focus_ = 13;
+                    if (requests_enabled) (void)begin_code_preview();
+                } else if (page_hit(page_layout_.parent, tx, ty)) {
+                    open_parent_pin(left, right);
+                }
+                return true;
+            }
             const char *charset = ptc_overlay_input_charset();
             for (unsigned i = 0; i < PTC_OVERLAY_KEY_COUNT; ++i) {
                 if (page_hit(ptc_overlay_key_rect(PTC_OVERLAY_CONTENT_X, PTC_OVERLAY_CONTENT_Y, i), tx, ty)) {
@@ -389,21 +423,60 @@
         // is_keypad_mode()
         if (keysDown & HidNpadButton_B) {
             keypad_active_ = false;
+            code_masked_ = code_stick_mode_ = false;
+            ptc_pin_stick_init(&code_left_stick_);
+            ptc_pin_stick_init(&code_right_stick_);
             keypad_nav_focus_ = -1;
             ptc_overlay_input_init(input_);
             return true;
         }
+        if (keysDown & HidNpadButton_ZR) {
+            code_stick_mode_ = !code_stick_mode_;
+            code_masked_ = true;
+            if (code_stick_mode_) {
+                ptc_pin_stick_latch_current(&code_left_stick_, left.x, left.y);
+                ptc_pin_stick_latch_current(&code_right_stick_, right.x, right.y);
+            } else {
+                ptc_pin_stick_init(&code_left_stick_);
+                ptc_pin_stick_init(&code_right_stick_);
+            }
+            return true;
+        }
+        if (keysDown & HidNpadButton_L) {
+            if (!code_stick_mode_) code_masked_ = !code_masked_;
+            return true;
+        }
         if (keysDown & HidNpadButton_R) { open_parent_pin(left, right); return true; }
+        if ((keysDown & HidNpadButton_Plus) && requests_enabled) {
+            (void)begin_code_preview();
+            return true;
+        }
+        if (code_stick_mode_) {
+            const int left_digit = ptc_pin_stick_update(&code_left_stick_, left.x, left.y, elapsed_ms);
+            const int right_digit = ptc_pin_stick_update(&code_right_stick_, right.x, right.y, elapsed_ms);
+            int digit = left_digit >= 0 ? left_digit
+                : (!code_left_stick_.active ? right_digit : -1);
+            if (digit < 0) {
+                if (dpad_down) digit = ptc_overlay_pin_digit_from_direction(to_overlay_buttons(dpad_down));
+                else if (keysDown & HidNpadButton_X) digit = 0;
+                else if (keysDown & HidNpadButton_Y) digit = 9;
+            }
+            if (digit >= 0 && input_->length < PTC_OVERLAY_CODE_SYMBOLS) {
+                input_->symbols[input_->length++] = static_cast<char>('0' + digit);
+                input_->symbols[input_->length] = '\0';
+            } else if (keysDown & HidNpadButton_ZL) {
+                (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_X, 0, 0);
+            } else if (keysDown & HidNpadButton_Minus) {
+                (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_Y, 0, 0);
+            }
+            return true;
+        }
         if (keysDown & HidNpadButton_Y) {
             (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_Y, 0, 0);
             return true;
         }
         if (keysDown & HidNpadButton_X) {
             (void)ptc_overlay_input_handle(input_, PTC_OVERLAY_BUTTON_X, 0, 0);
-            return true;
-        }
-        if ((keysDown & HidNpadButton_Plus) && requests_enabled) {
-            (void)begin_code_preview();
             return true;
         }
 

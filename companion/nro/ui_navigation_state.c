@@ -239,7 +239,7 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     index = model->selected_index;
     if (index < 0 ||
         (model->parent_page == PTC_UI_PARENT_GRANT
-            ? index > 11
+            ? index > 22
             : (model->parent_page == PTC_UI_PARENT_SUPPORT
                 ? index > count + model->recent_event_count
                 : (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT && model->forecast_available
@@ -273,45 +273,99 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     }
     if (model->parent_page == PTC_UI_PARENT_GRANT) {
         int active = model->grant_hub_mode;
-        if (active < 0 || active > 2) active = 0;
-        if (index < 0 || index > 11) index = active;
-        if (index <= 2) {
+        if (active < 0 || active > 3) active = 0;
+        if (index < 0 || index > 22) index = active == 3 ? 12 : active;
+        if (index <= 2 || index == 12) {
+            int mode_idx = index == 12 ? 3 : index;
             if (vertical < 0) {
-                if (index > 0) {
-                    index -= 1;
-                    model->grant_hub_mode = index;
-                    if (index != 0) ptc_ui_clear_pairing_qr(model);
+                if (mode_idx > 0) {
+                    mode_idx -= 1;
+                    index = mode_idx;
+                    model->grant_hub_mode = mode_idx;
+                    if (mode_idx != 0) ptc_ui_clear_pairing_qr(model);
                 } else {
                     model->parent_content_selection = 0;
                     model->header_language_focused = true;
                     return;
                 }
             } else if (vertical > 0) {
-                if (index < 2) {
-                    index += 1;
-                    model->grant_hub_mode = index;
+                if (mode_idx < 3) {
+                    mode_idx += 1;
+                    index = mode_idx == 3 ? 12 : mode_idx;
+                    model->grant_hub_mode = mode_idx;
                     ptc_ui_clear_pairing_qr(model);
                 } else {
                     index = 3;
                 }
             } else if (horizontal > 0) {
-                index = (active == 2) ? 6 : 5;
+                if (active == 2) index = 6;
+                else if (active == 3) index = 14;
+                else index = 5;
             }
         } else if (index == 3 || index == 4) {
             if (horizontal < 0 && index == 4) {
                 index = 3;
             } else if (horizontal > 0) {
                 if (index == 3) index = 4;
-                else index = (active == 2) ? 6 : 5;
+                else if (active == 2) index = 6;
+                else if (active == 3) index = 14;
+                else index = 5;
             } else if (vertical < 0) {
-                index = 2;
-                model->grant_hub_mode = 2;
+                index = 12;
+                model->grant_hub_mode = 3;
                 ptc_ui_clear_pairing_qr(model);
             } else if (vertical > 0) {
                 model->parent_content_selection = index;
                 model->parent_footer_focused = true;
                 model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
                     PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+            }
+        } else if (active == 3) {
+            int pcount = (int)model->passcodes.count;
+            if (pcount > (int)PTC_PASSCODE_MAX_COUNT) pcount = (int)PTC_PASSCODE_MAX_COUNT;
+            if (index == 13 || index == 14) {
+                if (horizontal < 0) {
+                    index = (index == 14) ? 13 : 12;
+                } else if (horizontal > 0 && index == 13) {
+                    index = 14;
+                } else if (vertical < 0) {
+                    model->parent_content_selection = index;
+                    model->header_language_focused = true;
+                    return;
+                } else if (vertical > 0) {
+                    if (pcount > 0) {
+                        int target_row = (index == 14 && pcount > 1) ? 1 : 0;
+                        index = 15 + target_row;
+                    } else {
+                        model->parent_content_selection = index;
+                        model->parent_footer_focused = true;
+                        model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                            PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+                    }
+                }
+            } else if (index >= 15 && index < 15 + pcount) {
+                int r = index - 15;
+                if (horizontal < 0) {
+                    index = (r % 2 == 1) ? (index - 1) : 12;
+                } else if (horizontal > 0) {
+                    if (r % 2 == 0 && r + 1 < pcount) index += 1;
+                } else if (vertical < 0) {
+                    if (r >= 2) index -= 2;
+                    else index = (r % 2 == 1) ? 14 : 13;
+                } else if (vertical > 0) {
+                    if (r + 2 < pcount) index += 2;
+                    else {
+                        model->parent_content_selection = index;
+                        model->parent_footer_focused = true;
+                        model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                            PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+                    }
+                }
+            } else {
+                index = 14;
+            }
+            if (index >= 15 && index < 15 + pcount) {
+                model->passcode_selected_index = index - 15;
             }
         } else if (active == 2) {
             if (index >= 7 && index <= 11) {

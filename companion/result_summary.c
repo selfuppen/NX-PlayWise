@@ -285,6 +285,9 @@ bool ptc_companion_result_summary_parse_document(const char *result_json,
     out->effective_add_minutes = number_value(preview, "effective_add_minutes", 0);
     out->preview_capped = bool_value(preview, "capped", false);
     out->converts_unlimited_to_limited = bool_value(preview, "converts_unlimited_to_limited", false);
+    out->preview_is_passcode = strcmp(string_value(preview, "source"), "passcode") == 0;
+    snprintf(out->preview_passcode_label, sizeof(out->preview_passcode_label), "%s",
+        out->preview_is_passcode ? string_value(preview, "passcode_label") : "");
     error = cJSON_GetObjectItemCaseSensitive(root, "error");
     out->error_code = number_value(error, "code", 0);
     snprintf(out->reason, sizeof(out->reason), "%s", string_value(error, "reason"));

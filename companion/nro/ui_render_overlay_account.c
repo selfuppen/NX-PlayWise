@@ -183,12 +183,17 @@ static void draw_code_result_overlay(uint32_t *pixels, uint32_t stride, const Pt
             ? ptc_ui_text(PTC_UI_T_CAN_BE_CLOSED_DURING_RESULT_CONFIRMATION_IT)
             : (model->code_result_failed
                 ? ptc_ui_text(already_used ? PTC_UI_T_THIS_GRANT_CODE_HAS_ALREADY_BEEN_USED
-                                           : PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED)
-                : (model->code_actual_add_available && model->code_actual_add_minutes < model->code_grant_minutes
-                    ? ptc_ui_text(PTC_UI_T_HAS_REACHED_THE_DAILY_LIMIT_AND_THE)
-                    : (model->code_actual_add_available
-                        ? ptc_ui_text(PTC_UI_T_THE_EXCHANGE_RESULT_HAS_BEEN_CONFIRMED_AND)
-                        : ptc_ui_text(PTC_UI_T_SUCCESS_HAS_BEEN_CONFIRMED_GRANT_DETAILS_CANNOT))));
+                    : (model->error_code == PTC_ERR_PASSCODE_USED_TODAY ? PTC_UI_T_PASSCODE_ERR_USED_TODAY
+                    : (model->error_code == PTC_ERR_PASSCODE_DISABLED ? PTC_UI_T_PASSCODE_ERR_DISABLED
+                    : (model->error_code == PTC_ERR_PASSCODE_EXPIRED ? PTC_UI_T_PASSCODE_ERR_EXPIRED
+                    : PTC_UI_T_NO_CODES_WERE_CONSUMED_THIS_TIME_USED))))
+                : (model->code_is_passcode
+                    ? ptc_ui_text(PTC_UI_T_PASSCODE_REDEEM_SUCCESS_MSG)
+                    : (model->code_actual_add_available && model->code_actual_add_minutes < model->code_grant_minutes
+                        ? ptc_ui_text(PTC_UI_T_HAS_REACHED_THE_DAILY_LIMIT_AND_THE)
+                        : (model->code_actual_add_available
+                            ? ptc_ui_text(PTC_UI_T_THE_EXCHANGE_RESULT_HAS_BEEN_CONFIRMED_AND)
+                            : ptc_ui_text(PTC_UI_T_SUCCESS_HAS_BEEN_CONFIRMED_GRANT_DETAILS_CANNOT)))));
         int width = status_strip.width - 24;
         int lines = count_wrapped_lines(msg, 16, width, 2);
         draw_wrapped_text_centered(pixels, stride, status_strip.x + status_strip.width / 2,
@@ -394,8 +399,10 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
             char time_text[48];
             char allowance[160];
             char remaining[96];
-            const char *ver_txt = record->token_version == 2u
-                ? ptc_ui_text(PTC_UI_T_V2_SUCCESSFUL) : ptc_ui_text(PTC_UI_T_V1_SUCCESSFUL);
+            const char *ver_txt = record->token_version == 3u
+                ? ptc_ui_text(PTC_UI_T_PASSCODE_HISTORY_BADGE)
+                : (record->token_version == 2u
+                    ? ptc_ui_text(PTC_UI_T_V2_SUCCESSFUL) : ptc_ui_text(PTC_UI_T_V1_SUCCESSFUL));
             format_event_time(record->redeemed_at, true, time_text, sizeof(time_text));
             if (record->remaining_after_available) {
                 char value[48];
@@ -404,10 +411,19 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
             } else {
                 snprintf(remaining, sizeof(remaining), "%s", ptc_ui_text(PTC_UI_T_TEMPORARILY_UNAVAILABLE_AFTER_REDEMPTION));
             }
-            snprintf(allowance, sizeof(allowance), ptc_ui_text(PTC_UI_T_CODE_U_MIN_CREDITED_U_MIN_S),
-                     (unsigned int)record->grant_minutes,
-                     (unsigned int)record->effective_add_minutes,
-                     record->effective_add_minutes < record->grant_minutes ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
+            if (record->token_version == 3u && record->passcode_label[0]) {
+                char base[128];
+                snprintf(base, sizeof(base), ptc_ui_text(PTC_UI_T_CODE_U_MIN_CREDITED_U_MIN_S),
+                         (unsigned int)record->grant_minutes,
+                         (unsigned int)record->effective_add_minutes,
+                         record->effective_add_minutes < record->grant_minutes ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
+                snprintf(allowance, sizeof(allowance), "[%s] %s", record->passcode_label, base);
+            } else {
+                snprintf(allowance, sizeof(allowance), ptc_ui_text(PTC_UI_T_CODE_U_MIN_CREDITED_U_MIN_S),
+                         (unsigned int)record->grant_minutes,
+                         (unsigned int)record->effective_add_minutes,
+                         record->effective_add_minutes < record->grant_minutes ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
+            }
 
             fill_round_rect(pixels, stride, item, 12, UI_SURFACE);
             draw_rect_outline(pixels, stride, item, 12, 1, UI_BORDER);
@@ -489,6 +505,8 @@ const char *activity_label(const char *action)
     if (strcmp(action, "scheduled_update") == 0) return ptc_ui_text(PTC_UI_T_MODIFY_THE_QUOTA_ON_THE_SPECIFIED_DATE);
     if (strcmp(action, "autonomy_update") == 0) return ptc_ui_text(PTC_UI_T_MODIFY_AUTONOMOUS_BUFFERING);
     if (strcmp(action, "offline_grant") == 0) return ptc_ui_text(PTC_UI_T_REDEEM_EXTRA_TIME_CODE);
+    if (strcmp(action, "passcode_redeem") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_REDEEM);
+    if (strcmp(action, "passcode_update") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_ACTIVITY_UPDATE);
     if (strcmp(action, "daily_buffer") == 0) return ptc_ui_text(PTC_UI_T_RECEIVE_INDEPENDENT_BUFFERING);
     if (strcmp(action, "protection") == 0) return ptc_ui_text(PTC_UI_T_PROTECTION_EVENT);
     return ptc_ui_text(PTC_UI_T_ACTIVITY_RECORD);
@@ -1116,61 +1134,77 @@ static void draw_grant_hub_step_badge(uint32_t *pixels, uint32_t stride, UiRect 
 
 void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
 {
-    static const PtcUiTextId MODE_TITLES[3] = {
+    static const PtcUiTextId MODE_TITLES[4] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE,
         PTC_UI_T_GRANT_HUB_MODE_PC,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL,
+        PTC_UI_T_GRANT_HUB_MODE_PASSCODE
     };
-    static const PtcUiTextId MODE_TAGS[3] = {
+    static const PtcUiTextId MODE_TAGS[4] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE_TAG,
         PTC_UI_T_GRANT_HUB_MODE_PC_TAG,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL_TAG
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL_TAG,
+        PTC_UI_T_GRANT_HUB_MODE_PASSCODE_TAG
     };
-    static const PtcUiTextId MODE_DESCS[3] = {
+    static const PtcUiTextId MODE_DESCS[4] = {
         PTC_UI_T_GRANT_HUB_MODE_PHONE_DESC,
         PTC_UI_T_GRANT_HUB_MODE_PC_DESC,
-        PTC_UI_T_GRANT_HUB_MODE_LOCAL_DESC
+        PTC_UI_T_GRANT_HUB_MODE_LOCAL_DESC,
+        PTC_UI_T_GRANT_HUB_MODE_PASSCODE_DESC
     };
     int active_mode = ptc_ui_grant_hub_active_mode(model);
     int64_t now = ptc_ui_render_now();
     char fitted[192], buf[192];
 
-    /* ================= Left Column: 3 Mode Cards + 2 Auxiliary Cards ================= */
-    for (int m = 0; m < 3; ++m) {
+    /* ================= Left Column: 4 Mode Cards (90px) + 2 Auxiliary Cards (76px) ================= */
+    for (int m = 0; m < 4; ++m) {
         UiRect card = to_uirect(ptc_ui_grant_hub_mode_rect(m));
         bool active = (m == active_mode);
-        bool focused = (!model->parent_footer_focused && !model->header_language_focused && model->selected_index == m);
+        int mode_focus_id = (m == 3) ? 12 : m;
+        bool focused = (!model->parent_footer_focused && !model->header_language_focused &&
+                        model->selected_index == mode_focus_id);
         draw_plan_card(pixels, stride, card, focused);
         if (active && !focused) {
-            draw_rect_outline(pixels, stride, card, 16, 2, UI_ACCENT);
+            draw_rect_outline(pixels, stride, card, 14, 2, UI_ACCENT);
         }
 
         /* Radio indicator circle */
-        int rx = card.x + 22;
-        int ry = card.y + 26;
-        draw_circle_outline(pixels, stride, rx, ry, 9, 2, active ? UI_ACCENT : UI_CONTROL);
+        int rx = card.x + 20;
+        int ry = card.y + 24;
+        draw_circle_outline(pixels, stride, rx, ry, 8, 2, active ? UI_ACCENT : UI_CONTROL);
         if (active) {
             fill_round_rect(pixels, stride, (UiRect){rx - 4, ry - 4, 8, 8}, 4, UI_ACCENT);
         }
 
-        /* Mode title + tag pill + vector illustration on right */
-        UiRect illus = {card.x + card.width - 88, card.y + 30, 74, 54};
-        draw_grant_mode_illustration(pixels, stride, illus, m, active);
+        /* Compact right illustration (skipped for mode 3, drawn as key glyph) */
+        int text_w = card.width - 52;
+        if (m < 3) {
+            UiRect illus = {card.x + card.width - 80, card.y + 20, 66, 50};
+            draw_grant_mode_illustration(pixels, stride, illus, m, active);
+            text_w = illus.x - (card.x + 36) - 8;
+        } else {
+            UiRect key_box = {card.x + card.width - 68, card.y + 22, 46, 46};
+            fill_round_rect(pixels, stride, key_box, 12, active ? UI_ACCENT_SOFT : UI_PAGE);
+            draw_rect_outline(pixels, stride, key_box, 12, 1, active ? UI_ACCENT : UI_BORDER);
+            draw_card_action_icon(pixels, stride, key_box.x + key_box.width / 2,
+                                  key_box.y + key_box.height / 2,
+                                  UI_ACTION_ICON_KEY, active ? UI_ACCENT : UI_MUTED);
+            text_w = key_box.x - (card.x + 36) - 8;
+        }
 
-        int text_w = illus.x - (card.x + 40) - 10;
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(MODE_TITLES[m]), 17, text_w);
-        draw_text_bold(pixels, stride, card.x + 40, card.y + 31, fitted, 17, active ? UI_ACCENT : UI_INK);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(MODE_TITLES[m]), 16, text_w);
+        draw_text_bold(pixels, stride, card.x + 36, card.y + 28, fitted, 16, active ? UI_ACCENT : UI_INK);
 
         const char *tag = ptc_ui_text(MODE_TAGS[m]);
-        int tw = measure_text(tag, 11) + 16;
+        int tw = measure_text(tag, 10) + 14;
         if (tw > text_w) tw = text_w;
-        UiRect tag_pill = {card.x + 40, card.y + 38, tw, 20};
-        fill_round_rect(pixels, stride, tag_pill, 10, active ? UI_ACCENT : UI_RAISED);
-        fit_text(fitted, sizeof(fitted), tag, 11, tag_pill.width - 10);
-        draw_text_center(pixels, stride, tag_pill, fitted, 11, active ? UI_ON_ACCENT : UI_MUTED);
+        UiRect tag_pill = {card.x + 36, card.y + 34, tw, 18};
+        fill_round_rect(pixels, stride, tag_pill, 9, active ? UI_ACCENT : UI_RAISED);
+        fit_text(fitted, sizeof(fitted), tag, 10, tag_pill.width - 8);
+        draw_text_center(pixels, stride, tag_pill, fitted, 10, active ? UI_ON_ACCENT : UI_MUTED);
 
-        draw_wrapped_text(pixels, stride, card.x + 40, card.y + 76,
-                          ptc_ui_text(MODE_DESCS[m]), 12, text_w, 16, 2, UI_MUTED);
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(MODE_DESCS[m]), 11, text_w);
+        draw_text(pixels, stride, card.x + 36, card.y + 72, fitted, 11, UI_MUTED);
     }
 
     for (int a = 0; a < 2; ++a) {
@@ -1179,10 +1213,10 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         draw_plan_card(pixels, stride, aux, focused);
         if (a == 0) {
             bool fresh_hist = model->redemption_history_available && ptc_ui_status_is_fresh(model, now);
-            draw_card_action_icon(pixels, stride, aux.x + 22, aux.y + 26,
+            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 24,
                                   UI_ACTION_ICON_HISTORY, focused ? UI_ACCENT : UI_MUTED);
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_USAGE_HISTORY), 15, aux.width - 52);
-            draw_text_bold(pixels, stride, aux.x + 40, aux.y + 31, fitted, 15, focused ? UI_ACCENT : UI_INK);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_USAGE_HISTORY), 14, aux.width - 48);
+            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 29, fitted, 14, focused ? UI_ACCENT : UI_INK);
             if (fresh_hist) {
                 unsigned count = 0, added = 0;
                 for (int row = 0; row < model->redemption_history_count; ++row) {
@@ -1192,35 +1226,27 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
                     added += record->effective_add_minutes;
                 }
                 snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_GRANT_AUX_TODAY_FMT), count, added);
-                fit_text(fitted, sizeof(fitted), buf, 13, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 57, fitted, 13, count > 0 ? UI_ACCENT : UI_MUTED);
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAST_100), 11, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 77, fitted, 11, UI_MUTED);
+                fit_text(fitted, sizeof(fitted), buf, 12, aux.width - 24);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, count > 0 ? UI_ACCENT : UI_MUTED);
             } else {
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAST_100), 13, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 57, fitted, 13, UI_MUTED);
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_TO_BE_CONFIRMED), 11, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 77, fitted, 11, UI_MUTED);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_LAST_100), 12, aux.width - 24);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, UI_MUTED);
             }
         } else {
             bool demo = model->demo_secret_enabled;
-            draw_card_action_icon(pixels, stride, aux.x + 22, aux.y + 26,
+            draw_card_action_icon(pixels, stride, aux.x + 20, aux.y + 24,
                                   UI_ACTION_ICON_SLIDERS, demo ? UI_DANGER : (focused ? UI_ACCENT : UI_MUTED));
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_SETTINGS), 15, aux.width - 52);
-            draw_text_bold(pixels, stride, aux.x + 40, aux.y + 31, fitted, 15, focused ? UI_ACCENT : UI_INK);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_SETTINGS), 14, aux.width - 48);
+            draw_text_bold(pixels, stride, aux.x + 36, aux.y + 29, fitted, 14, focused ? UI_ACCENT : UI_INK);
             if (demo) {
-                UiRect pill = {aux.x + 14, aux.y + 42, aux.width - 28, 22};
+                UiRect pill = {aux.x + 12, aux.y + 42, aux.width - 24, 22};
                 fill_round_rect(pixels, stride, pill, 6, UI_DANGER_SOFT);
                 draw_rect_outline(pixels, stride, pill, 6, 1, UI_DANGER_BORDER);
                 fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_HUB_DEMO_BADGE), 11, pill.width - 10);
                 draw_text_center(pixels, stride, pill, fitted, 11, UI_DANGER);
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_AUX_MANAGER_DESC), 11, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 80, fitted, 11, UI_MUTED);
             } else {
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_AUX_MANAGER_DESC), 13, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 57, fitted, 13, UI_MUTED);
-                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DEVICE_AND_KEY_CONFIGURED), 11, aux.width - 28);
-                draw_text(pixels, stride, aux.x + 14, aux.y + 77, fitted, 11, UI_SUCCESS);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_DEVICE_AND_KEY_CONFIGURED), 12, aux.width - 24);
+                draw_text(pixels, stride, aux.x + 12, aux.y + 56, fitted, 12, UI_SUCCESS);
             }
         }
     }
@@ -1429,6 +1455,8 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         draw_candidate_button(pixels, stride, ptc_ui_qr_export_rect(),
                               ptc_ui_text(PTC_UI_T_A_EXPORT_CONFIGURATION_FILE),
                               UI_ACCENT, UI_ON_ACCENT, btn_focused, false);
+    } else if (active_mode == 3) {
+        draw_grant_passcode_workbench(pixels, stride, model);
     } else {
         /* Mode 2: On-Console 8-Digit Grant Code Generation */
         char remaining[48], estimate[48], code[16], freshness[80], played[48];

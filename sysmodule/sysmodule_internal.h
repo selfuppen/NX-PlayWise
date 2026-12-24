@@ -21,6 +21,7 @@
 #include "../common/usage/usage_counter.h"
 #include "../common/token/token_v1.h"
 #include "../common/token/token_v2.h"
+#include "../common/token/passcode.h"
 #include "../common/version.h"
 
 typedef struct {
@@ -152,6 +153,17 @@ PtcErrorCode check_nonce_used(PtcSysmodule *sysmodule, uint16_t day_index, uint3
                             unsigned int version, bool *used);
 PtcErrorCode compact_nonce_ledger(PtcSysmodule *sysmodule, uint16_t day_index);
 bool consume_nonce(PtcSysmodule *sysmodule, const PtcRequest *request, uint16_t day_index, uint32_t nonce, unsigned int token_version);
+PtcErrorCode load_passcode_store(PtcSysmodule *sysmodule, PtcDailyPasscodeStore *out);
+bool save_passcode_store(PtcSysmodule *sysmodule, const PtcDailyPasscodeStore *store);
+PtcErrorCode check_passcode_used_today(PtcSysmodule *sysmodule, uint16_t day_index,
+                                       uint32_t passcode_id, bool *used);
+PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index);
+bool consume_passcode_today(PtcSysmodule *sysmodule, const PtcRequest *request,
+                            uint16_t day_index, uint32_t passcode_id,
+                            int64_t used_at, uint16_t effective_minutes);
+bool process_passcode_management_request(PtcSysmodule *sysmodule, const PtcRequest *request,
+                                         const PtcRuntimeConfig *config, bool disable_flag,
+                                         PtcClockSnapshot now);
 bool save_redemption_history(
     PtcSysmodule *sysmodule,
     const PtcRedemptionHistoryRecord *record);

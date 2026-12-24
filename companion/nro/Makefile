@@ -51,6 +51,7 @@ OBJS := \
 	$(BUILD)/nro_setup_options.o \
 	$(BUILD)/nro_security.o \
 	$(BUILD)/nro_pairing.o \
+	$(BUILD)/nro_passcodes.o \
 	$(BUILD)/nro_lan_remote.o \
 	$(BUILD)/offline_html_data.o \
 	$(BUILD)/nro_history.o \
@@ -88,6 +89,7 @@ OBJS := \
 	$(BUILD)/ui_render_overlay_details.o \
 	$(BUILD)/ui_render_overlay_support.o \
 	$(BUILD)/ui_render_overlay_lan.o \
+	$(BUILD)/ui_render_overlay_passcodes.o \
 	$(BUILD)/ui_render_overlays.o \
 	$(BUILD)/ui_theme.o \
 	$(BUILD)/ui_state.o \
@@ -115,6 +117,7 @@ OBJS := \
 	$(BUILD)/support_export.o \
 	$(BUILD)/credential_policy.o \
 	$(BUILD)/token_v2.o \
+	$(BUILD)/passcode.o \
 	$(BUILD)/qrcodegen.o \
 	$(BUILD)/ptc_time.o \
 	$(BUILD)/result_builder.o \
@@ -180,6 +183,7 @@ OBJS += \
 	$(BUILD)/sysmodule_request_grants.o \
 	$(BUILD)/sysmodule_request_recovery.o \
 	$(BUILD)/sysmodule_dock.o \
+	$(BUILD)/sysmodule_passcodes.o \
 	$(BUILD)/sysmodule_core.o \
 	$(BUILD)/play_timer_settings_layout.o \
 	$(BUILD)/token_v1.o
@@ -228,6 +232,9 @@ $(BUILD)/nro_security.o: nro_security.c nro_app_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/nro_pairing.o: nro_pairing.c nro_app_internal.h offline_html_data.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/nro_passcodes.o: nro_passcodes.c nro_app_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/nro_lan_remote.o: nro_lan_remote.c nro_app_internal.h | $(BUILD)
@@ -341,6 +348,9 @@ $(BUILD)/ui_render_overlay_support.o: ui_render_overlay_support.c ui_render_inte
 $(BUILD)/ui_render_overlay_lan.o: ui_render_overlay_lan.c ui_render_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD)/ui_render_overlay_passcodes.o: ui_render_overlay_passcodes.c ui_render_internal.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(BUILD)/ui_render_overlays.o: ui_render_overlays.c ui_render_internal.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -420,6 +430,9 @@ $(BUILD)/credential_policy.o: ../../common/security/credential_policy.c | $(BUIL
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/token_v2.o: ../../common/token/token_v2.c | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/passcode.o: ../../common/token/passcode.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/qrcodegen.o: ../../third_party/qrcodegen/qrcodegen.c | $(BUILD)
@@ -541,6 +554,9 @@ clean:
 	rm -rf $(BUILD) $(TARGET).elf $(TARGET).nro $(NACP)
 
 $(BUILD)/sysmodule_dock.o: ../../sysmodule/sysmodule_dock.c ../../sysmodule/sysmodule_internal.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/sysmodule_passcodes.o: ../../sysmodule/sysmodule_passcodes.c ../../sysmodule/sysmodule_internal.h ../../common/token/passcode.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/nro_config_backup.o: nro_config_backup.c nro_app_internal.h | $(BUILD)

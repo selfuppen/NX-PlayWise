@@ -1395,6 +1395,10 @@ private:
     PlayWiseOverlayFrame *frame_ = nullptr;
     bool content_parent_layout_ = false;
     bool keypad_active_ = false;
+    bool code_masked_ = false;
+    bool code_stick_mode_ = false;
+    PtcPinStickState code_left_stick_{};
+    PtcPinStickState code_right_stick_{};
     PtcUiResolvedTheme theme_ = PTC_UI_RESOLVED_DARK;
     PtcCompanionAuth auth_{};
     PtcCompanionResultSummary displayed_summary_{};

@@ -4931,6 +4931,38 @@ static void test_language_and_short_weekly_limits(void)
         "Grant Hub mode 1 (offline file pairing) is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(2)), PTC_UI_HIT_GRANT_HUB_MODE, 2,
         "Grant Hub mode 2 (local voucher) is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_hub_mode_rect(3)), PTC_UI_HIT_GRANT_HUB_MODE, 3,
+        "Grant Hub mode 3 (daily passcodes) is touchable");
+    model.grant_hub_mode = 3;
+    model.passcodes.count = 2;
+    check_hit(hit_center(&model, ptc_ui_passcode_action_rect(0)), PTC_UI_HIT_PASSCODE_ACTION, 0,
+        "Grant Hub passcode reveal toggle is touchable");
+    check_hit(hit_center(&model, ptc_ui_passcode_action_rect(1)), PTC_UI_HIT_PASSCODE_ACTION, 1,
+        "Grant Hub passcode new button is touchable");
+    check_hit(hit_center(&model, ptc_ui_passcode_row_rect(0)), PTC_UI_HIT_PASSCODE_ROW, 0,
+        "Grant Hub passcode row 0 is touchable");
+    check_hit(hit_center(&model, ptc_ui_passcode_row_rect(1)), PTC_UI_HIT_PASSCODE_ROW, 1,
+        "Grant Hub passcode row 1 is touchable");
+    model.selected_index = 12;
+    ptc_ui_move_parent_selection(&model, 1, 0);
+    check_int(model.selected_index, 14, "passcode mode card moves right to new button");
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_int(model.selected_index, 16, "passcode new button moves down to row 1");
+    model.grant_hub_mode = 0;
+    model.selected_index = 0;
+    model.overlay = PTC_UI_OVERLAY_NUMPAD;
+    model.numpad_purpose = PTC_UI_NUMPAD_OFFLINE_CODE;
+    model.numpad_code_stick_mode = false;
+    check_hit(hit_center(&model, ptc_ui_numpad_mode_toggle_rect(0)), PTC_UI_HIT_NUMPAD_MODE_TOGGLE, 0,
+        "offline code mask toggle is touchable");
+    check_hit(hit_center(&model, ptc_ui_numpad_mode_toggle_rect(1)), PTC_UI_HIT_NUMPAD_MODE_TOGGLE, 1,
+        "offline code blind stick toggle is touchable");
+    model.overlay = PTC_UI_OVERLAY_NONE;
+    check_true(strcmp(ptc_ui_code_failure_guidance(209), "") != 0 &&
+               strcmp(ptc_ui_code_failure_guidance(210), "") != 0 &&
+               strcmp(ptc_ui_code_failure_guidance(211), "") != 0 &&
+               strcmp(ptc_ui_code_failure_guidance(215), "") != 0,
+        "passcode error codes map to localized guidance");
     check_hit(hit_center(&model, ptc_ui_grant_aux_rect(0)), PTC_UI_HIT_GRANT_AUX, 0,
         "Grant auxiliary history card is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_aux_rect(1)), PTC_UI_HIT_GRANT_AUX, 1,
@@ -4992,7 +5024,8 @@ static void test_language_and_short_weekly_limits(void)
         PtcUiRect aux0 = ptc_ui_grant_aux_rect(0);
         PtcUiRect aux1 = ptc_ui_grant_aux_rect(1);
         check_true(!rects_overlap(left, right), "Grant Hub mode list and right workbench do not overlap");
-        check_true(!rects_overlap(ptc_ui_grant_hub_mode_rect(2), aux0) && !rects_overlap(aux0, aux1),
+        check_true(!rects_overlap(ptc_ui_grant_hub_mode_rect(2), ptc_ui_grant_hub_mode_rect(3)) &&
+            !rects_overlap(ptc_ui_grant_hub_mode_rect(3), aux0) && !rects_overlap(aux0, aux1),
             "Grant Hub modes and auxiliary cards do not overlap");
         check_true(code.x >= right.x && code.y >= right.y && code.x + code.w <= right.x + right.w &&
             code.y + code.h <= right.y + right.h, "QR canvas stays inside the right workbench");

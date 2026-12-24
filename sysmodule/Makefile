@@ -74,6 +74,7 @@ SYSMODULE_CFILES := \
 	sysmodule_request_grants.c \
 	sysmodule_request_recovery.c \
 	sysmodule_dock.c \
+	sysmodule_passcodes.c \
 	sysmodule_core.c
 CFILES := $(foreach dir,$(filter-out .,$(SOURCES)),$(notdir $(wildcard $(dir)/*.c))) $(SYSMODULE_CFILES) $(EXTRA_CFILES)
 SFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))

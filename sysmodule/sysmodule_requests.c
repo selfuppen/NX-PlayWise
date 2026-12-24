@@ -456,6 +456,9 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
         request.type != PTC_REQUEST_DISABLE_BEDTIME &&
         request.type != PTC_REQUEST_SKIP_EYE_CARE_BREAK &&
         request.type != PTC_REQUEST_WAIVE_DOCK_POLICY_TODAY &&
+        request.type != PTC_REQUEST_UPSERT_DAILY_PASSCODE &&
+        request.type != PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED &&
+        request.type != PTC_REQUEST_DELETE_DAILY_PASSCODE &&
         request.type != PTC_REQUEST_OVERLAY_READY) {
         PtcSetupState setup;
         if (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0) {
@@ -468,6 +471,8 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
     if (process_config_backup_request(sysmodule, &request, disable_flag, now)) return;
 
     if (process_dock_request(sysmodule, &request, disable_flag, now)) return;
+
+    if (process_passcode_management_request(sysmodule, &request, &config, disable_flag, now)) return;
 
     if (process_grant_request_surface(
             sysmodule, &request, &config, disable_flag, now) ||

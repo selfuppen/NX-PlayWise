@@ -52,7 +52,8 @@ static bool action_is_valid(const char *action)
         "school_update", "school_skip", "school_skip_cleared", "school_start", "school_end",
         "dock_update", "dock_waive", "dock_limit_start", "dock_limit_end",
         "daily_limit_reached", "daily_limit_cleared",
-        "offline_grant", "daily_buffer", "protection", "emergency_disabled", "control_resumed",
+        "offline_grant", "passcode_redeem", "passcode_update",
+        "daily_buffer", "protection", "emergency_disabled", "control_resumed",
         "install_restored", "activity_cleared"
     };
     size_t i;

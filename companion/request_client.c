@@ -244,3 +244,40 @@ int ptc_companion_waive_dock_policy_request_json(char *out, size_t out_size,
         "\"created_at\":%lld,\"payload\":{\"expected_day_index\":%u}}\n",
         request_id, (long long)created_at, day_index);
 }
+
+int ptc_companion_upsert_daily_passcode_request_json(char *out, size_t out_size,
+    const char *request_id, int64_t created_at, const PtcDailyPasscode *passcode)
+{
+    if (!out || !ptc_request_id_is_valid(request_id) ||
+        !ptc_passcode_item_valid(passcode, false)) {
+        return -1;
+    }
+    return snprintf(out, out_size,
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"upsert_daily_passcode\","
+        "\"created_at\":%lld,\"payload\":{\"id\":%u,\"label\":\"%s\",\"code\":\"%s\","
+        "\"minutes\":%u,\"enabled\":%s,\"start_day_index\":%u,\"end_day_index\":%u}}\n",
+        request_id, (long long)created_at, (unsigned int)passcode->id,
+        passcode->label, passcode->code, (unsigned int)passcode->minutes,
+        passcode->enabled ? "true" : "false",
+        (unsigned int)passcode->start_day_index, (unsigned int)passcode->end_day_index);
+}
+
+int ptc_companion_set_daily_passcode_enabled_request_json(char *out, size_t out_size,
+    const char *request_id, int64_t created_at, uint32_t id, bool enabled)
+{
+    if (!out || !ptc_request_id_is_valid(request_id) || id == 0u) return -1;
+    return snprintf(out, out_size,
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"set_daily_passcode_enabled\","
+        "\"created_at\":%lld,\"payload\":{\"id\":%u,\"enabled\":%s}}\n",
+        request_id, (long long)created_at, (unsigned int)id, enabled ? "true" : "false");
+}
+
+int ptc_companion_delete_daily_passcode_request_json(char *out, size_t out_size,
+    const char *request_id, int64_t created_at, uint32_t id)
+{
+    if (!out || !ptc_request_id_is_valid(request_id) || id == 0u) return -1;
+    return snprintf(out, out_size,
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"delete_daily_passcode\","
+        "\"created_at\":%lld,\"payload\":{\"id\":%u}}\n",
+        request_id, (long long)created_at, (unsigned int)id);
+}

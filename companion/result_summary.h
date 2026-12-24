@@ -39,6 +39,8 @@ typedef struct {
     int effective_add_minutes;
     bool preview_capped;
     bool converts_unlimited_to_limited;
+    bool preview_is_passcode;
+    char preview_passcode_label[25];
     bool calendar_covered;
     bool calendar_update_warning;
     bool bedtime_available;

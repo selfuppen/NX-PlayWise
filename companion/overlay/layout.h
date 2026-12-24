@@ -8,6 +8,7 @@ extern "C" {
 #include "bridge.h"
 #include "input_model.h"
 #include "../policy_status.h"
+#include "../../common/protocol/error_code.h"
 #ifdef __cplusplus
 }
 #endif
@@ -55,6 +56,8 @@ enum {
     PTC_OVERLAY_SLOT_GROUP_GAP = 14,
     PTC_OVERLAY_KEYPAD_Y = 264,
     PTC_OVERLAY_KEYPAD_H = 286,
+    PTC_OVERLAY_CODE_TOGGLE_Y = 222,
+    PTC_OVERLAY_CODE_TOGGLE_H = 34,
     PTC_OVERLAY_KEY_ROW_STEP = 74,
     PTC_OVERLAY_KEY_W = 124,
     PTC_OVERLAY_KEY_H = 64,
@@ -93,6 +96,20 @@ typedef struct {
 static inline int ptc_overlay_scroll_max(int content_height, int viewport_height)
 {
     return content_height > viewport_height ? content_height - viewport_height : 0;
+}
+
+static inline PtcOverlayRect ptc_overlay_code_mask_rect(int cx, int cy, int cw)
+{
+    const int gap = 10;
+    const int w = (cw - 8 - gap) / 2;
+    return (PtcOverlayRect){cx + 4, cy + PTC_OVERLAY_CODE_TOGGLE_Y, w, PTC_OVERLAY_CODE_TOGGLE_H};
+}
+
+static inline PtcOverlayRect ptc_overlay_code_stick_rect(int cx, int cy, int cw)
+{
+    const int gap = 10;
+    const int w = (cw - 8 - gap) / 2;
+    return (PtcOverlayRect){cx + 4 + w + gap, cy + PTC_OVERLAY_CODE_TOGGLE_Y, cw - 8 - w - gap, PTC_OVERLAY_CODE_TOGGLE_H};
 }
 
 static inline int ptc_overlay_scroll_to_rect(PtcOverlayRect viewport, PtcOverlayRect item,

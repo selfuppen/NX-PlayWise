@@ -23,6 +23,7 @@
 #include "../../common/usage/usage_timeline.h"
 #include "../../common/token/token_v1.h"
 #include "../../common/token/token_v2.h"
+#include "../../common/token/passcode.h"
 #include "../../companion/auth.h"
 #include "../../companion/album_restriction.h"
 #include "../../companion/file_protocol.h"
@@ -5583,6 +5584,8 @@ static void test_power_ledger(void)
 
 #include "test_result_polling.inc"
 
+#include "test_passcodes.inc"
+
 int main(void)
 {
     test_result_polling();
@@ -5663,6 +5666,7 @@ int main(void)
     test_restore_exhausted_weekly_limit_accepts_transient_restriction();
     test_pctl_stub_unrestricted_snapshot_round_trip();
     test_offline_code_preview_is_non_consuming();
+    test_daily_passcodes();
     test_redemption_history_transaction_and_clear();
     test_play_timer_layout();
     test_credential_policy();

@@ -119,6 +119,9 @@ typedef struct {
     uint16_t minutes;
     unsigned int version;
     bool is_v2;
+    bool is_passcode;
+    uint32_t passcode_id;
+    char passcode_label[PTC_PASSCODE_LABEL_SIZE];
 } PtcVerifiedOfflineCode;
 
 static PtcErrorCode verify_offline_code(
@@ -146,6 +149,32 @@ static PtcErrorCode verify_offline_code(
         if (runtime_state->v2_cooldown_until != 0) {
             runtime_state->v2_failed_attempts = 0;
             runtime_state->v2_cooldown_until = 0;
+        }
+        if (ptc_passcode_code_valid(request->code)) {
+            PtcDailyPasscodeStore passcodes;
+            int found_idx;
+            err = load_passcode_store(sysmodule, &passcodes);
+            if (err != PTC_ERR_OK) return err;
+            found_idx = ptc_passcode_store_find_by_code(&passcodes, request->code);
+            if (found_idx >= 0) {
+                const PtcDailyPasscode *item = &passcodes.items[found_idx];
+                if (!item->enabled) return PTC_ERR_PASSCODE_DISABLED;
+                if (!ptc_passcode_is_effective_on_day(item, now.day_index)) {
+                    return PTC_ERR_PASSCODE_EXPIRED;
+                }
+                err = check_passcode_used_today(sysmodule, now.day_index, item->id, &used);
+                if (err != PTC_ERR_OK) return err;
+                if (used) return PTC_ERR_PASSCODE_USED_TODAY;
+                if (item->minutes > config->max_add_minutes) {
+                    return PTC_ERR_MINUTES_EXCEED_LIMIT;
+                }
+                verified->is_passcode = true;
+                verified->passcode_id = item->id;
+                memcpy(verified->passcode_label, item->label, sizeof(verified->passcode_label));
+                verified->minutes = item->minutes;
+                verified->version = 3u;
+                return PTC_ERR_OK;
+            }
         }
         err = ptc_token_v2_verify(request->code, config->device_id, config->grant_secret, now.day_index,
             config->max_add_minutes, NULL, NULL, &token_v2);
@@ -255,6 +284,10 @@ static bool process_preview_offline_code(
     preview.converts_unlimited_to_limited = pctl_status.unrestricted_today;
     preview.remaining_after_available = true;
     preview.remaining_after_minutes = plan.remaining_after_minutes;
+    preview.is_passcode = verified.is_passcode;
+    if (verified.is_passcode) {
+        memcpy(preview.passcode_label, verified.passcode_label, sizeof(preview.passcode_label));
+    }
     result_state_from_pctl(&state, now.day_index, &pctl_status);
     fill_extended_result_state(sysmodule, &state, &rules, &runtime_state, &pctl_status, now);
     err = grant_clock_error(sysmodule, request, now);
@@ -387,6 +420,7 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
         }
         {
             PtcRedemptionHistoryRecord history_record;
+            memset(&history_record, 0, sizeof(history_record));
             history_record.redeemed_at = completed.unix_seconds;
             history_record.day_index = verified.day_index;
             history_record.token_version = verified.version;
@@ -394,6 +428,11 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
             history_record.effective_add_minutes = effective_add_minutes;
             history_record.remaining_after_available = state.remaining_available;
             history_record.remaining_after_minutes = state.remaining_available ? state.remaining_minutes : -1;
+            if (verified.is_passcode) {
+                history_record.passcode_id = verified.passcode_id;
+                memcpy(history_record.passcode_label, verified.passcode_label,
+                    sizeof(history_record.passcode_label));
+            }
             if (!save_redemption_history(sysmodule, &history_record)) {
                 char result_path[320];
                 snprintf(result_path, sizeof(result_path), "%s/results/%s.json", sysmodule->app_root, request->request_id);
@@ -417,8 +456,12 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
             runtime_state.summary_grant_minutes = (uint16_t)(
                 runtime_state.summary_grant_minutes + effective_add_minutes > 1440u ? 1440u :
                 runtime_state.summary_grant_minutes + effective_add_minutes);
+            bool activity_ok = verified.is_passcode
+                ? record_activity_action(sysmodule, now, "passcode_redeem",
+                    verified.minutes, effective_add_minutes)
+                : record_activity(sysmodule, request, now, verified.minutes, effective_add_minutes);
             if (!save_state(sysmodule, &runtime_state, completed.unix_seconds) ||
-                !record_activity(sysmodule, request, now, verified.minutes, effective_add_minutes)) {
+                !activity_ok) {
                 char result_path[320];
                 snprintf(result_path, sizeof(result_path), "%s/results/%s.json",
                     sysmodule->app_root, request->request_id);
@@ -433,7 +476,20 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
             }
         }
         err = grant_clock_error(sysmodule, request, now);
-        if (err != PTC_ERR_OK || !consume_nonce(sysmodule, request, verified.day_index, verified.nonce, verified.version)) {
+        bool consumed = false;
+        if (err == PTC_ERR_OK) {
+            if (verified.is_passcode) {
+                err = compact_passcode_ledger(sysmodule, now.day_index);
+                if (err == PTC_ERR_OK) {
+                    consumed = consume_passcode_today(sysmodule, request, now.day_index,
+                        verified.passcode_id, completed.unix_seconds, effective_add_minutes);
+                }
+            } else {
+                consumed = consume_nonce(sysmodule, request, verified.day_index,
+                    verified.nonce, verified.version);
+            }
+        }
+        if (err != PTC_ERR_OK || !consumed) {
             char result_path[320];
             snprintf(result_path, sizeof(result_path), "%s/results/%s.json", sysmodule->app_root, request->request_id);
             (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, result_path);

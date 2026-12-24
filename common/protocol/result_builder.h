@@ -128,6 +128,8 @@ typedef struct {
     uint16_t effective_add_minutes;
     bool capped;
     bool converts_unlimited_to_limited;
+    bool is_passcode;
+    char passcode_label[25];
 } PtcOfflineCodePreview;
 
 void ptc_result_state_default(PtcResultState *state, uint16_t day_index);
