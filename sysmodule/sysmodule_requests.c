@@ -459,6 +459,7 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
         request.type != PTC_REQUEST_UPSERT_DAILY_PASSCODE &&
         request.type != PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED &&
         request.type != PTC_REQUEST_DELETE_DAILY_PASSCODE &&
+        request.type != PTC_REQUEST_LOG_ACTIVITY &&
         request.type != PTC_REQUEST_OVERLAY_READY) {
         PtcSetupState setup;
         if (!load_setup_state(sysmodule, &setup) || strcmp(setup.phase, "active") != 0) {
@@ -504,6 +505,18 @@ void process_request_text(PtcSysmodule *sysmodule, const char *request_text, con
         break;
     case PTC_REQUEST_CLEAR_ACTIVITY_HISTORY:
         (void)process_clear_activity_history(sysmodule, &request, now);
+        break;
+    case PTC_REQUEST_LOG_ACTIVITY:
+        if (!record_activity_action_with_label(sysmodule, now,
+                request.activity_log.action, request.activity_log.minutes,
+                request.activity_log.minutes, request.activity_log.label)) {
+            (void)finish_with_error(sysmodule, &request, "release", true,
+                PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
+        } else {
+            append_event(sysmodule, &request, "activity_logged", PTC_ERR_OK,
+                request.activity_log.action);
+            (void)write_current_status_result(sysmodule, &request, "release", false, now, false);
+        }
         break;
     case PTC_REQUEST_COMPLETE_SETUP:
         (void)process_complete_setup(sysmodule, &request, &config, disable_flag, now);

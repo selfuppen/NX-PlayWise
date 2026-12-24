@@ -507,7 +507,8 @@ int ptc_result_preview_ok_json(
             ",\"preview\":{\"grant_minutes\":%u,\"remaining_after_available\":%s,"
             "\"remaining_after_minutes\":%lld,\"effective_add_minutes\":%u,"
             "\"capped\":%s,\"converts_unlimited_to_limited\":%s,"
-            "\"source\":\"passcode\",\"passcode_label\":\"%s\"},\"completed_at\":%lld}\n",
+            "\"source\":\"passcode\",\"passcode_label\":\"%s\","
+            "\"passcode_used_count\":%u,\"passcode_max_uses\":%u},\"completed_at\":%lld}\n",
             preview->grant_minutes,
             json_bool(preview->remaining_after_available),
             (long long)preview->remaining_after_minutes,
@@ -515,6 +516,8 @@ int ptc_result_preview_ok_json(
             json_bool(preview->capped),
             json_bool(preview->converts_unlimited_to_limited),
             safe_label,
+            (unsigned int)preview->passcode_used_count,
+            (unsigned int)preview->passcode_max_uses,
             (long long)completed_at);
     } else {
         written = snprintf(

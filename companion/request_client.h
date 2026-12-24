@@ -47,5 +47,8 @@ int ptc_companion_set_daily_passcode_enabled_request_json(char *out, size_t out_
     const char *request_id, int64_t created_at, uint32_t id, bool enabled);
 int ptc_companion_delete_daily_passcode_request_json(char *out, size_t out_size,
     const char *request_id, int64_t created_at, uint32_t id);
+int ptc_companion_log_activity_request_json(char *out, size_t out_size,
+    const char *request_id, int64_t created_at, const char *action,
+    uint16_t minutes, const char *label);
 
 #endif

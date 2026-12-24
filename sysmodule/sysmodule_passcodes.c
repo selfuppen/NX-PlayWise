@@ -84,8 +84,9 @@ bool save_passcode_store(PtcSysmodule *sysmodule, const PtcDailyPasscodeStore *s
 
 typedef struct {
     uint16_t day_index;
-    uint32_t passcode_id;
-    bool used;
+    const PtcDailyPasscode *target_item;
+    const PtcDailyPasscodeStore *store;
+    uint32_t used_count;
     char *output;
     size_t length;
     bool changed;
@@ -97,27 +98,33 @@ static bool visit_passcode_ledger_line(const char *line, void *ctx)
     PtcPasscodeUsageRecord rec;
     if (!line || *line == '\0' || strcmp(line, "\r") == 0) return true;
     if (!ptc_passcode_usage_parse_line(line, &rec)) return false;
-    if (rec.day_index == scan->day_index && rec.passcode_id == scan->passcode_id) {
-        scan->used = true;
+    if (scan->target_item &&
+        rec.passcode_id == scan->target_item->id &&
+        ptc_passcode_same_period(scan->target_item, rec.day_index, scan->day_index)) {
+        if (scan->used_count < UINT32_MAX) ++scan->used_count;
     }
     if (scan->output) {
         char normalized[PTC_PASSCODE_LEDGER_LINE_SIZE];
-        char key_prefix[64];
         size_t len;
-        /* Only discard past dates; preserve current and future rows under the clock boundary. */
-        if (rec.day_index < scan->day_index) {
+        uint16_t keep_from = scan->day_index;
+        /* Keep records within the passcode's active period window (or all
+           records for total-use cards). Unknown/deleted IDs only keep today
+           and future rows to guard against clock rollback. */
+        if (scan->store) {
+            int idx = ptc_passcode_store_find_by_id(scan->store, rec.passcode_id);
+            if (idx >= 0) {
+                uint16_t win_start = ptc_passcode_period_window_start(
+                    &scan->store->items[idx], scan->day_index);
+                if (win_start < keep_from) keep_from = win_start;
+            }
+        }
+        if (rec.day_index < keep_from) {
             scan->changed = true;
             return true;
         }
         if (!ptc_passcode_usage_format_line(&rec, normalized, sizeof(normalized))) return false;
         len = strlen(normalized);
         if (len + 2u >= sizeof(normalized)) return false;
-        snprintf(key_prefix, sizeof(key_prefix), "{\"day_index\":%u,\"passcode_id\":%u,",
-            (unsigned int)rec.day_index, (unsigned int)rec.passcode_id);
-        if (strstr(scan->output, key_prefix)) {
-            scan->changed = true;
-            return true;
-        }
         if (strlen(line) != len || strncmp(line, normalized, len) != 0) scan->changed = true;
         if (scan->length + len + 1u + PTC_PASSCODE_LEDGER_LINE_SIZE >= PTC_PASSCODE_LEDGER_MAX_BYTES) {
             return false;
@@ -149,25 +156,30 @@ static PtcErrorCode scan_passcode_ledger(PtcSysmodule *sysmodule, PtcPasscodeLed
     return PTC_ERR_OK;
 }
 
-PtcErrorCode check_passcode_used_today(
+PtcErrorCode count_passcode_uses_in_period(
     PtcSysmodule *sysmodule,
     uint16_t day_index,
-    uint32_t passcode_id,
-    bool *used)
+    const PtcDailyPasscode *item,
+    uint8_t *used_count)
 {
     PtcPasscodeLedgerScan scan;
     PtcErrorCode err;
-    if (!sysmodule || !used) return PTC_ERR_BAD_REQUEST;
-    *used = false;
+    if (!sysmodule || !item || !used_count) return PTC_ERR_BAD_REQUEST;
+    *used_count = 0u;
     memset(&scan, 0, sizeof(scan));
     scan.day_index = day_index;
-    scan.passcode_id = passcode_id;
+    scan.target_item = item;
     err = scan_passcode_ledger(sysmodule, &scan);
-    if (err == PTC_ERR_OK) *used = scan.used;
+    if (err == PTC_ERR_OK) {
+        *used_count = scan.used_count > 255u ? 255u : (uint8_t)scan.used_count;
+    }
     return err;
 }
 
-PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index)
+PtcErrorCode compact_passcode_ledger(
+    PtcSysmodule *sysmodule,
+    uint16_t day_index,
+    const PtcDailyPasscodeStore *store)
 {
     PtcPasscodeLedgerScan scan;
     PtcErrorCode err;
@@ -175,6 +187,7 @@ PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index
     if (!sysmodule) return PTC_ERR_BAD_REQUEST;
     memset(&scan, 0, sizeof(scan));
     scan.day_index = day_index;
+    scan.store = store;
     scan.output = (char *)calloc(PTC_PASSCODE_LEDGER_MAX_BYTES, 1);
     if (!scan.output) return PTC_ERR_STORAGE_READ_FAILED;
     err = scan_passcode_ledger(sysmodule, &scan);
@@ -287,6 +300,9 @@ bool process_passcode_management_request(
     max_minutes = (config && config->max_add_minutes >= 1u && config->max_add_minutes <= PTC_PASSCODE_MAX_MINUTES)
         ? config->max_add_minutes
         : PTC_PASSCODE_MAX_MINUTES;
+    const char *activity_action = "passcode_update";
+    char activity_label[PTC_PASSCODE_LABEL_SIZE] = "";
+    uint16_t activity_minutes = 0u;
     if (request->type == PTC_REQUEST_UPSERT_DAILY_PASSCODE) {
         int dup_idx;
         if (!ptc_passcode_item_valid(&request->passcode, false)) {
@@ -304,8 +320,11 @@ bool process_passcode_management_request(
             return true;
         }
         dup_idx = ptc_passcode_store_find_by_code(&store, request->passcode.code);
+        activity_minutes = request->passcode.minutes;
+        memcpy(activity_label, request->passcode.label, sizeof(activity_label));
         if (request->passcode.id == 0u) {
             PtcDailyPasscode created;
+            activity_action = "passcode_create";
             if (store.count >= PTC_PASSCODE_MAX_COUNT) {
                 (void)finish_with_error(sysmodule, request, "release", true,
                     PTC_ERR_PASSCODE_LIMIT_REACHED, now.day_index);
@@ -323,10 +342,13 @@ bool process_passcode_management_request(
                     PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
                 return true;
             }
+            if (created.period_kind != PTC_PASSCODE_PERIOD_INTERVAL) created.interval_days = 1u;
+            if (created.max_uses == 0u) created.max_uses = 1u;
             created.created_at = now.unix_seconds > 0 ? now.unix_seconds : 1;
             store.next_id = created.id + 1u;
             store.items[store.count++] = created;
         } else {
+            activity_action = "passcode_update";
             idx = ptc_passcode_store_find_by_id(&store, request->passcode.id);
             if (idx < 0) {
                 (void)finish_with_error(sysmodule, request, "release", true,
@@ -345,6 +367,11 @@ bool process_passcode_management_request(
             store.items[idx].enabled = request->passcode.enabled;
             store.items[idx].start_day_index = request->passcode.start_day_index;
             store.items[idx].end_day_index = request->passcode.end_day_index;
+            store.items[idx].period_kind = request->passcode.period_kind;
+            store.items[idx].interval_days = request->passcode.period_kind == PTC_PASSCODE_PERIOD_INTERVAL
+                ? request->passcode.interval_days : 1u;
+            store.items[idx].max_uses = request->passcode.max_uses == 0u ? 1u : request->passcode.max_uses;
+            store.items[idx].day_filter = request->passcode.day_filter;
         }
     } else if (request->type == PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED) {
         idx = ptc_passcode_store_find_by_id(&store, request->passcode.id);
@@ -354,6 +381,9 @@ bool process_passcode_management_request(
             return true;
         }
         store.items[idx].enabled = request->passcode.enabled;
+        activity_action = request->passcode.enabled ? "passcode_enable" : "passcode_disable";
+        activity_minutes = store.items[idx].minutes;
+        memcpy(activity_label, store.items[idx].label, sizeof(activity_label));
     } else {
         idx = ptc_passcode_store_find_by_id(&store, request->passcode.id);
         if (idx < 0) {
@@ -361,6 +391,9 @@ bool process_passcode_management_request(
                 PTC_ERR_PASSCODE_NOT_FOUND, now.day_index);
             return true;
         }
+        activity_action = "passcode_delete";
+        activity_minutes = store.items[idx].minutes;
+        memcpy(activity_label, store.items[idx].label, sizeof(activity_label));
         if ((size_t)idx + 1u < store.count) {
             memmove(&store.items[idx], &store.items[idx + 1],
                 (store.count - (size_t)idx - 1u) * sizeof(store.items[0]));
@@ -373,9 +406,8 @@ bool process_passcode_management_request(
             PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
         return true;
     }
-    (void)record_activity_action(sysmodule, now, "passcode_update",
-        request->type == PTC_REQUEST_UPSERT_DAILY_PASSCODE ? request->passcode.minutes : 0u,
-        request->type == PTC_REQUEST_UPSERT_DAILY_PASSCODE ? request->passcode.minutes : 0u);
+    (void)record_activity_action_with_label(sysmodule, now, activity_action,
+        activity_minutes, activity_minutes, activity_label);
     append_event(sysmodule, request, "passcode_updated", PTC_ERR_OK, "");
     (void)write_current_status_result(sysmodule, request, "release", false, now, false);
     return true;

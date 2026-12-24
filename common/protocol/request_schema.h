@@ -46,6 +46,11 @@ typedef struct {
     char calendar_option_id[17];
     char calendar_catalog_sha256[65];
     PtcDailyPasscode passcode;
+    struct {
+        char action[40];
+        uint16_t minutes;
+        char label[PTC_PASSCODE_LABEL_SIZE];
+    } activity_log;
 #ifdef PLAYWISE_DEVICE_LAB
     char lab_mode[32];
     char phase[32];

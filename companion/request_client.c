@@ -248,18 +248,28 @@ int ptc_companion_waive_dock_policy_request_json(char *out, size_t out_size,
 int ptc_companion_upsert_daily_passcode_request_json(char *out, size_t out_size,
     const char *request_id, int64_t created_at, const PtcDailyPasscode *passcode)
 {
+    uint16_t interval;
+    uint8_t max_uses;
     if (!out || !ptc_request_id_is_valid(request_id) ||
         !ptc_passcode_item_valid(passcode, false)) {
         return -1;
     }
+    interval = passcode->period_kind == PTC_PASSCODE_PERIOD_INTERVAL
+        ? passcode->interval_days : 1u;
+    max_uses = passcode->max_uses == 0u ? 1u : passcode->max_uses;
     return snprintf(out, out_size,
         "{\"version\":1,\"request_id\":\"%s\",\"type\":\"upsert_daily_passcode\","
         "\"created_at\":%lld,\"payload\":{\"id\":%u,\"label\":\"%s\",\"code\":\"%s\","
-        "\"minutes\":%u,\"enabled\":%s,\"start_day_index\":%u,\"end_day_index\":%u}}\n",
+        "\"minutes\":%u,\"enabled\":%s,\"start_day_index\":%u,\"end_day_index\":%u,"
+        "\"period\":\"%s\",\"interval_days\":%u,\"max_uses\":%u,\"day_filter\":\"%s\"}}\n",
         request_id, (long long)created_at, (unsigned int)passcode->id,
         passcode->label, passcode->code, (unsigned int)passcode->minutes,
         passcode->enabled ? "true" : "false",
-        (unsigned int)passcode->start_day_index, (unsigned int)passcode->end_day_index);
+        (unsigned int)passcode->start_day_index, (unsigned int)passcode->end_day_index,
+        ptc_passcode_period_to_string(passcode->period_kind),
+        (unsigned int)interval,
+        (unsigned int)max_uses,
+        ptc_passcode_day_filter_to_string(passcode->day_filter));
 }
 
 int ptc_companion_set_daily_passcode_enabled_request_json(char *out, size_t out_size,
@@ -280,4 +290,17 @@ int ptc_companion_delete_daily_passcode_request_json(char *out, size_t out_size,
         "{\"version\":1,\"request_id\":\"%s\",\"type\":\"delete_daily_passcode\","
         "\"created_at\":%lld,\"payload\":{\"id\":%u}}\n",
         request_id, (long long)created_at, (unsigned int)id);
+}
+
+int ptc_companion_log_activity_request_json(char *out, size_t out_size,
+    const char *request_id, int64_t created_at, const char *action,
+    uint16_t minutes, const char *label)
+{
+    const char *safe_label = label ? label : "";
+    if (!out || !ptc_request_id_is_valid(request_id) || !action || !action[0]) return -1;
+    if (!ptc_passcode_label_valid(safe_label)) return -1;
+    return snprintf(out, out_size,
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"log_activity\","
+        "\"created_at\":%lld,\"payload\":{\"action\":\"%s\",\"minutes\":%u,\"label\":\"%s\"}}\n",
+        request_id, (long long)created_at, action, (unsigned int)minutes, safe_label);
 }

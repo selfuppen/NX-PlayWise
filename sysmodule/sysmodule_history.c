@@ -732,8 +732,8 @@ static const char *activity_action_for_request(PtcRequestType type)
     }
 }
 
-bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
-    const char *action, uint16_t minutes, uint16_t effective_minutes)
+bool record_activity_action_with_label(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const char *action, uint16_t minutes, uint16_t effective_minutes, const char *label)
 {
     PtcActivityHistoryRecord record;
     if (!action || action[0] == '\0') return true;
@@ -743,7 +743,16 @@ bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
     snprintf(record.action, sizeof(record.action), "%s", action);
     record.minutes = minutes;
     record.effective_minutes = effective_minutes;
+    if (label && label[0] != '\0') {
+        snprintf(record.label, sizeof(record.label), "%s", label);
+    }
     return save_activity_history(sysmodule, &record);
+}
+
+bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const char *action, uint16_t minutes, uint16_t effective_minutes)
+{
+    return record_activity_action_with_label(sysmodule, now, action, minutes, effective_minutes, NULL);
 }
 
 bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,

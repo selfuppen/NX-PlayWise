@@ -155,9 +155,10 @@ PtcErrorCode compact_nonce_ledger(PtcSysmodule *sysmodule, uint16_t day_index);
 bool consume_nonce(PtcSysmodule *sysmodule, const PtcRequest *request, uint16_t day_index, uint32_t nonce, unsigned int token_version);
 PtcErrorCode load_passcode_store(PtcSysmodule *sysmodule, PtcDailyPasscodeStore *out);
 bool save_passcode_store(PtcSysmodule *sysmodule, const PtcDailyPasscodeStore *store);
-PtcErrorCode check_passcode_used_today(PtcSysmodule *sysmodule, uint16_t day_index,
-                                       uint32_t passcode_id, bool *used);
-PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index);
+PtcErrorCode count_passcode_uses_in_period(PtcSysmodule *sysmodule, uint16_t day_index,
+                                           const PtcDailyPasscode *item, uint8_t *used_count);
+PtcErrorCode compact_passcode_ledger(PtcSysmodule *sysmodule, uint16_t day_index,
+                                     const PtcDailyPasscodeStore *store);
 bool consume_passcode_today(PtcSysmodule *sysmodule, const PtcRequest *request,
                             uint16_t day_index, uint32_t passcode_id,
                             int64_t used_at, uint16_t effective_minutes);
@@ -177,6 +178,8 @@ void result_state_from_pctl(
     uint16_t day_index,
     const PtcPctlStatus *status);
 bool write_result(PtcSysmodule *sysmodule, const char *request_id, const char *json);
+bool record_activity_action_with_label(PtcSysmodule *sysmodule, PtcClockSnapshot now,
+    const char *action, uint16_t minutes, uint16_t effective_minutes, const char *label);
 bool record_activity_action(PtcSysmodule *sysmodule, PtcClockSnapshot now,
     const char *action, uint16_t minutes, uint16_t effective_minutes);
 bool record_activity(PtcSysmodule *sysmodule, const PtcRequest *request,

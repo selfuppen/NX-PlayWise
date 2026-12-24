@@ -206,6 +206,7 @@ const char *ptc_companion_request_command_label_zh(const char *type)
     if (strcmp(type, "upsert_daily_passcode") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_SAVE);
     if (strcmp(type, "set_daily_passcode_enabled") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_TOGGLE);
     if (strcmp(type, "delete_daily_passcode") == 0) return ptc_ui_text(PTC_UI_T_PASSCODE_CMD_DELETE);
+    if (strcmp(type, "log_activity") == 0) return ptc_ui_text(PTC_UI_T_BACKGROUND_OPERATION);
     return ptc_ui_text(PTC_UI_T_BACKGROUND_OPERATION);
 }
 
@@ -430,4 +431,33 @@ PtcCompanionStatus ptc_companion_transport_submit_delete_daily_passcode(PtcCompa
     int written = ptc_companion_delete_daily_passcode_request_json(json, sizeof(json), request_id, created_at, id);
     if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
     return ptc_companion_transport_submit_json(client, request_id, json);
+}
+
+/* Fire-and-forget audit activity log routed through the single sysmodule writer
+   without disturbing client->active or blocking UI flows. */
+PtcCompanionStatus ptc_companion_transport_submit_log_activity_bg(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const char *action,
+    uint16_t minutes, const char *label)
+{
+    char json[384];
+    int written;
+    if (!client || !request_id) return PTC_COMPANION_BAD_ARGUMENT;
+    written = ptc_companion_log_activity_request_json(
+        json, sizeof(json), request_id, created_at, action, minutes, label);
+    if (written < 0 || written >= (int)sizeof(json)) return PTC_COMPANION_BAD_ARGUMENT;
+    if (client->ipc && client->ipc->connect && client->ipc->submit &&
+        !client->suspended && client->ipc->connect(client->ipc_ctx)) {
+        void *token = NULL;
+        PtcCompanionStatus status = client->ipc->submit(client->ipc_ctx, request_id, json, &token);
+        if (token && client->ipc->close_wait) client->ipc->close_wait(client->ipc_ctx, token);
+        if (status == PTC_COMPANION_OK) return PTC_COMPANION_OK;
+    }
+    if (client->file.storage && client->file.storage->vtable) {
+        PtcCompanionStatus status = file_submit_json(client, request_id, json);
+        if (status == PTC_COMPANION_OK && client->ipc && client->ipc->notify_storage_changed) {
+            (void)client->ipc->notify_storage_changed(client->ipc_ctx);
+        }
+        return status;
+    }
+    return PTC_COMPANION_BAD_ARGUMENT;
 }

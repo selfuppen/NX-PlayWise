@@ -130,6 +130,8 @@ typedef struct {
     bool converts_unlimited_to_limited;
     bool is_passcode;
     char passcode_label[25];
+    uint8_t passcode_used_count;
+    uint8_t passcode_max_uses;
 } PtcOfflineCodePreview;
 
 void ptc_result_state_default(PtcResultState *state, uint16_t day_index);

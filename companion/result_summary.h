@@ -41,6 +41,8 @@ typedef struct {
     bool converts_unlimited_to_limited;
     bool preview_is_passcode;
     char preview_passcode_label[25];
+    int preview_passcode_used_count;
+    int preview_passcode_max_uses;
     bool calendar_covered;
     bool calendar_update_warning;
     bool bedtime_available;

@@ -288,6 +288,10 @@ bool ptc_companion_result_summary_parse_document(const char *result_json,
     out->preview_is_passcode = strcmp(string_value(preview, "source"), "passcode") == 0;
     snprintf(out->preview_passcode_label, sizeof(out->preview_passcode_label), "%s",
         out->preview_is_passcode ? string_value(preview, "passcode_label") : "");
+    out->preview_passcode_used_count = out->preview_is_passcode
+        ? number_value(preview, "passcode_used_count", 0) : 0;
+    out->preview_passcode_max_uses = out->preview_is_passcode
+        ? number_value(preview, "passcode_max_uses", 0) : 0;
     error = cJSON_GetObjectItemCaseSensitive(root, "error");
     out->error_code = number_value(error, "code", 0);
     snprintf(out->reason, sizeof(out->reason), "%s", string_value(error, "reason"));

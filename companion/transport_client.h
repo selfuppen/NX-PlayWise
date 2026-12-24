@@ -104,5 +104,8 @@ PtcCompanionStatus ptc_companion_transport_submit_set_daily_passcode_enabled(Ptc
     const char *request_id, int64_t created_at, uint32_t id, bool enabled);
 PtcCompanionStatus ptc_companion_transport_submit_delete_daily_passcode(PtcCompanionTransportClient *client,
     const char *request_id, int64_t created_at, uint32_t id);
+PtcCompanionStatus ptc_companion_transport_submit_log_activity_bg(PtcCompanionTransportClient *client,
+    const char *request_id, int64_t created_at, const char *action,
+    uint16_t minutes, const char *label);
 
 #endif

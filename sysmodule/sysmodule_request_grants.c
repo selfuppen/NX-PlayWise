@@ -122,6 +122,8 @@ typedef struct {
     bool is_passcode;
     uint32_t passcode_id;
     char passcode_label[PTC_PASSCODE_LABEL_SIZE];
+    uint8_t passcode_used_count;
+    uint8_t passcode_max_uses;
 } PtcVerifiedOfflineCode;
 
 static PtcErrorCode verify_offline_code(
@@ -158,19 +160,26 @@ static PtcErrorCode verify_offline_code(
             found_idx = ptc_passcode_store_find_by_code(&passcodes, request->code);
             if (found_idx >= 0) {
                 const PtcDailyPasscode *item = &passcodes.items[found_idx];
+                uint8_t used_count = 0u;
+                uint8_t limit = item->max_uses == 0u ? 1u : item->max_uses;
                 if (!item->enabled) return PTC_ERR_PASSCODE_DISABLED;
                 if (!ptc_passcode_is_effective_on_day(item, now.day_index)) {
                     return PTC_ERR_PASSCODE_EXPIRED;
                 }
-                err = check_passcode_used_today(sysmodule, now.day_index, item->id, &used);
+                if (!ptc_passcode_matches_day_filter(item, now.day_index)) {
+                    return PTC_ERR_PASSCODE_DAY_NOT_ALLOWED;
+                }
+                err = count_passcode_uses_in_period(sysmodule, now.day_index, item, &used_count);
                 if (err != PTC_ERR_OK) return err;
-                if (used) return PTC_ERR_PASSCODE_USED_TODAY;
+                if (used_count >= limit) return PTC_ERR_PASSCODE_USED_TODAY;
                 if (item->minutes > config->max_add_minutes) {
                     return PTC_ERR_MINUTES_EXCEED_LIMIT;
                 }
                 verified->is_passcode = true;
                 verified->passcode_id = item->id;
                 memcpy(verified->passcode_label, item->label, sizeof(verified->passcode_label));
+                verified->passcode_used_count = used_count;
+                verified->passcode_max_uses = limit;
                 verified->minutes = item->minutes;
                 verified->version = 3u;
                 return PTC_ERR_OK;
@@ -287,6 +296,8 @@ static bool process_preview_offline_code(
     preview.is_passcode = verified.is_passcode;
     if (verified.is_passcode) {
         memcpy(preview.passcode_label, verified.passcode_label, sizeof(preview.passcode_label));
+        preview.passcode_used_count = verified.passcode_used_count;
+        preview.passcode_max_uses = verified.passcode_max_uses;
     }
     result_state_from_pctl(&state, now.day_index, &pctl_status);
     fill_extended_result_state(sysmodule, &state, &rules, &runtime_state, &pctl_status, now);
@@ -457,8 +468,8 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
                 runtime_state.summary_grant_minutes + effective_add_minutes > 1440u ? 1440u :
                 runtime_state.summary_grant_minutes + effective_add_minutes);
             bool activity_ok = verified.is_passcode
-                ? record_activity_action(sysmodule, now, "passcode_redeem",
-                    verified.minutes, effective_add_minutes)
+                ? record_activity_action_with_label(sysmodule, now, "passcode_redeem",
+                    verified.minutes, effective_add_minutes, verified.passcode_label)
                 : record_activity(sysmodule, request, now, verified.minutes, effective_add_minutes);
             if (!save_state(sysmodule, &runtime_state, completed.unix_seconds) ||
                 !activity_ok) {
@@ -479,7 +490,11 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
         bool consumed = false;
         if (err == PTC_ERR_OK) {
             if (verified.is_passcode) {
-                err = compact_passcode_ledger(sysmodule, now.day_index);
+                PtcDailyPasscodeStore passcodes;
+                err = load_passcode_store(sysmodule, &passcodes);
+                if (err == PTC_ERR_OK) {
+                    err = compact_passcode_ledger(sysmodule, now.day_index, &passcodes);
+                }
                 if (err == PTC_ERR_OK) {
                     consumed = consume_passcode_today(sysmodule, request, now.day_index,
                         verified.passcode_id, completed.unix_seconds, effective_add_minutes);
