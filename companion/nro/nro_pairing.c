@@ -233,25 +233,20 @@ void select_grant_local_date_mode(UiState *ui, int mode)
         char buf[16];
         uint16_t init_day = ui->model.grant_target_day_index >= today
             ? ui->model.grant_target_day_index : today;
-        uint16_t y, parsed_day;
+        uint16_t y;
         uint8_t m, d;
-        if (ptc_date_from_day_index(init_day, &y, &m, &d)) {
-            snprintf(buf, sizeof(buf), "%04u%02u%02u", (unsigned)y, (unsigned)m, (unsigned)d);
-        } else {
-            buf[0] = '\0';
+        if (!ui->model.status_loaded || !ptc_date_from_day_index(init_day, &y, &m, &d)) {
+            snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s",
+                     ptc_ui_text(PTC_UI_T_THE_HOST_DATE_HAS_NOT_BEEN_LOADED));
+            return;
         }
-        if (keyboard_input(ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_LABEL),
-                ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_INVALID),
-                buf, sizeof(buf), false, true, false)) {
-            if (strlen(buf) == 8 && ptc_ui_parse_date_yyyymmdd(buf, today, &parsed_day) && parsed_day >= today) {
-                ui->model.grant_date_mode = 2;
-                ui->model.grant_target_day_index = parsed_day;
-                ui->model.grant_notice[0] = '\0';
-            } else {
-                snprintf(ui->model.grant_notice, sizeof(ui->model.grant_notice), "%s",
-                         ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_INVALID));
-            }
-        }
+        snprintf(buf, sizeof(buf), "%04u%02u%02u",
+                 (unsigned)(y % 10000u), (unsigned)(m % 100u), (unsigned)(d % 100u));
+        ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_GRANT_DATE, ui->model.overlay,
+                           ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_LABEL),
+                           ptc_ui_text(PTC_UI_T_TODAY_OR_FUTURE_DATE_ONLY_8_DIGITS),
+                           8, today, UINT16_MAX, init_day);
+        ptc_ui_numpad_set_initial_text(&ui->model, buf, true);
     }
 }
 void refresh_security_state(UiState *ui)

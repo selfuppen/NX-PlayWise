@@ -52,6 +52,11 @@ void ptc_ui_numpad_open(
     uint16_t minimum,
     uint16_t maximum,
     uint16_t current);
+bool ptc_ui_numpad_is_date(PtcUiNumpadPurpose purpose);
+bool ptc_ui_numpad_is_integer(PtcUiNumpadPurpose purpose);
+void ptc_ui_numpad_set_initial_text(PtcUiModel *model, const char *initial, bool replace_on_input);
+void ptc_ui_numpad_step_value(PtcUiModel *model, int delta);
+int ptc_ui_numpad_quick_delta(PtcUiNumpadPurpose purpose, int index);
 void ptc_ui_numpad_move(PtcUiModel *model, int horizontal, int vertical);
 void ptc_ui_numpad_activate(PtcUiModel *model);
 void ptc_ui_numpad_backspace(PtcUiModel *model);

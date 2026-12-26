@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../../common/time/ptc_time.h"
+#include "../../common/token/passcode.h"
 
 const char *ptc_ui_shortcut_common_label(int index)
 {
@@ -453,6 +454,100 @@ void ptc_ui_numpad_open(
     ptc_audio_play(PTC_SE_POPUP);
 }
 
+bool ptc_ui_numpad_is_date(PtcUiNumpadPurpose purpose)
+{
+    return purpose == PTC_UI_NUMPAD_GRANT_DATE ||
+        purpose == PTC_UI_NUMPAD_DATE_START;
+}
+
+bool ptc_ui_numpad_is_integer(PtcUiNumpadPurpose purpose)
+{
+    return purpose == PTC_UI_NUMPAD_DATE_SPAN ||
+        purpose == PTC_UI_NUMPAD_PASSCODE_MINUTES ||
+        purpose == PTC_UI_NUMPAD_PASSCODE_MAX_USES ||
+        purpose == PTC_UI_NUMPAD_PASSCODE_INTERVAL;
+}
+
+int ptc_ui_numpad_quick_delta(PtcUiNumpadPurpose purpose, int index)
+{
+    static const int DATE_OR_DAY_DELTAS[4] = {-7, -1, 1, 7};
+    static const int MINUTE_DELTAS[4] = {-15, -5, 5, 15};
+    static const int USES_DELTAS[4] = {-5, -1, 1, 5};
+    if (index < 0 || index >= 4) return 0;
+    if (ptc_ui_numpad_is_date(purpose) ||
+        purpose == PTC_UI_NUMPAD_DATE_SPAN ||
+        purpose == PTC_UI_NUMPAD_PASSCODE_INTERVAL) {
+        return DATE_OR_DAY_DELTAS[index];
+    }
+    if (purpose == PTC_UI_NUMPAD_PASSCODE_MINUTES) return MINUTE_DELTAS[index];
+    if (purpose == PTC_UI_NUMPAD_PASSCODE_MAX_USES) return USES_DELTAS[index];
+    return 0;
+}
+
+void ptc_ui_numpad_set_initial_text(PtcUiModel *model, const char *initial, bool replace_on_input)
+{
+    size_t max_len;
+    size_t len;
+    if (!model) return;
+    max_len = model->numpad_max_digits;
+    if (max_len >= sizeof(model->numpad_text)) max_len = sizeof(model->numpad_text) - 1u;
+    if (initial && initial[0]) {
+        len = strlen(initial);
+        if (len > max_len) len = max_len;
+        memcpy(model->numpad_text, initial, len);
+        model->numpad_text[len] = '\0';
+    } else {
+        model->numpad_text[0] = '\0';
+    }
+    model->numpad_replace_on_input = replace_on_input && model->numpad_text[0] != '\0';
+    model->numpad_error[0] = '\0';
+}
+
+void ptc_ui_numpad_step_value(PtcUiModel *model, int delta)
+{
+    if (!model || model->overlay != PTC_UI_OVERLAY_NUMPAD || delta == 0) return;
+    if (ptc_ui_numpad_is_date(model->numpad_purpose)) {
+        uint16_t cur = model->numpad_current;
+        uint16_t parsed;
+        uint16_t year;
+        uint8_t month;
+        uint8_t day;
+        int min_v = (int)model->numpad_minimum;
+        int max_v = model->numpad_maximum > 0 ? (int)model->numpad_maximum : (int)UINT16_MAX;
+        int next;
+        if (ptc_ui_parse_date_yyyymmdd(model->numpad_text, 0, &parsed)) cur = parsed;
+        if (cur < min_v) cur = (uint16_t)min_v;
+        if (max_v < min_v) max_v = min_v;
+        next = (int)cur + delta;
+        if (next < min_v) next = min_v;
+        if (next > max_v) next = max_v;
+        if (ptc_date_from_day_index((uint16_t)next, &year, &month, &day)) {
+            char tmp[16];
+            snprintf(tmp, sizeof(tmp), "%04u%02u%02u",
+                     (unsigned)(year % 10000u), (unsigned)(month % 100u), (unsigned)(day % 100u));
+            snprintf(model->numpad_text, sizeof(model->numpad_text), "%.8s", tmp);
+            model->numpad_current = (uint16_t)next;
+            model->numpad_replace_on_input = true;
+            model->numpad_error[0] = '\0';
+        }
+    } else if (ptc_ui_numpad_is_integer(model->numpad_purpose)) {
+        uint16_t cur = model->numpad_current;
+        uint16_t parsed;
+        int min_v = (int)model->numpad_minimum;
+        int max_v = model->numpad_maximum > 0 ? (int)model->numpad_maximum : (int)UINT16_MAX;
+        int next;
+        if (ptc_ui_parse_minutes(model->numpad_text, 0, UINT16_MAX, &parsed)) cur = parsed;
+        if (max_v < min_v) max_v = min_v;
+        next = (int)cur + delta;
+        if (next < min_v) next = min_v;
+        if (next > max_v) next = max_v;
+        snprintf(model->numpad_text, sizeof(model->numpad_text), "%u", (unsigned)next);
+        model->numpad_current = (uint16_t)next;
+        model->numpad_replace_on_input = true;
+        model->numpad_error[0] = '\0';
+    }
+}
+
 void ptc_ui_numpad_move(PtcUiModel *model, int horizontal, int vertical)
 {
     int row;
@@ -636,7 +731,47 @@ bool ptc_ui_numpad_validate(PtcUiModel *model, uint16_t *out_value)
         }
         return true;
     }
-    if (duration_purpose(model->numpad_purpose)) {
+    if (ptc_ui_numpad_is_date(model->numpad_purpose)) {
+        if (!ptc_ui_parse_date_yyyymmdd(model->numpad_text, model->numpad_minimum, &value)) {
+            snprintf(model->numpad_error, sizeof(model->numpad_error), "%s",
+                     ptc_ui_text(model->numpad_purpose == PTC_UI_NUMPAD_GRANT_DATE
+                         ? PTC_UI_T_GRANT_LOCAL_DATE_INVALID
+                         : PTC_UI_T_INVALID_DATE_PLEASE_ENTER_TODAY_S_OR));
+            return false;
+        }
+        if (model->numpad_maximum > 0 && value > model->numpad_maximum) {
+            snprintf(model->numpad_error, sizeof(model->numpad_error), "%s",
+                     ptc_ui_text(PTC_UI_T_THIS_START_DATE_WOULD_PUT_THE_END));
+            return false;
+        }
+    } else if (model->numpad_purpose == PTC_UI_NUMPAD_PASSCODE_CODE) {
+        if (!ptc_passcode_code_valid(model->numpad_text)) {
+            snprintf(model->numpad_error, sizeof(model->numpad_error), "%s",
+                     ptc_ui_text(PTC_UI_T_PASSCODE_CODE_INVALID));
+            return false;
+        }
+    } else if (ptc_ui_numpad_is_integer(model->numpad_purpose)) {
+        if (!ptc_ui_parse_minutes(model->numpad_text, model->numpad_minimum, model->numpad_maximum, &value)) {
+            PtcUiTextId err = PTC_UI_T_THE_DURATION_MUST_BE_1_TO_366;
+            if (model->numpad_purpose == PTC_UI_NUMPAD_DATE_SPAN) {
+                uint16_t raw = 0;
+                if (model->numpad_maximum < 366u &&
+                    ptc_ui_parse_minutes(model->numpad_text, (uint16_t)(model->numpad_maximum + 1u), 366u, &raw)) {
+                    err = PTC_UI_T_DURATION_OF_DAYS_OUTSIDE_OF_AVAILABLE_DATE;
+                } else {
+                    err = PTC_UI_T_THE_DURATION_MUST_BE_1_TO_366;
+                }
+            } else if (model->numpad_purpose == PTC_UI_NUMPAD_PASSCODE_MINUTES) {
+                err = PTC_UI_T_PASSCODE_MINUTES_INVALID;
+            } else if (model->numpad_purpose == PTC_UI_NUMPAD_PASSCODE_MAX_USES) {
+                err = PTC_UI_T_PASSCODE_MAX_USES_INVALID;
+            } else if (model->numpad_purpose == PTC_UI_NUMPAD_PASSCODE_INTERVAL) {
+                err = PTC_UI_T_PASSCODE_INTERVAL_INVALID;
+            }
+            snprintf(model->numpad_error, sizeof(model->numpad_error), "%s", ptc_ui_text(err));
+            return false;
+        }
+    } else if (duration_purpose(model->numpad_purpose)) {
         if (!ptc_ui_duration_value(model, &value)) {
             if (model->numpad_purpose == PTC_UI_NUMPAD_BEDTIME_TIME) {
                 snprintf(model->numpad_error, sizeof(model->numpad_error),
@@ -675,6 +810,7 @@ void ptc_ui_numpad_finish(PtcUiModel *model)
     model->duration_minutes_replace_on_input = false;
     model->duration_step_feedback = 1;
     model->numpad_return_overlay = PTC_UI_OVERLAY_NONE;
+    model->numpad_date_target = PTC_UI_DATE_TARGET_NONE;
     model->numpad_error[0] = '\0';
 }
 

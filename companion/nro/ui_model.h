@@ -254,8 +254,23 @@ typedef enum {
     PTC_UI_NUMPAD_EYE_CARE_PLAY = 9,
     PTC_UI_NUMPAD_EYE_CARE_REST = 10,
     PTC_UI_NUMPAD_DOCK_MINUTES = 11,
-    PTC_UI_NUMPAD_SCHOOL_TIME = 12
+    PTC_UI_NUMPAD_SCHOOL_TIME = 12,
+    PTC_UI_NUMPAD_GRANT_DATE = 13,
+    PTC_UI_NUMPAD_DATE_START = 14,
+    PTC_UI_NUMPAD_DATE_SPAN = 15,
+    PTC_UI_NUMPAD_PASSCODE_CODE = 16,
+    PTC_UI_NUMPAD_PASSCODE_MINUTES = 17,
+    PTC_UI_NUMPAD_PASSCODE_MAX_USES = 18,
+    PTC_UI_NUMPAD_PASSCODE_INTERVAL = 19
 } PtcUiNumpadPurpose;
+
+typedef enum {
+    PTC_UI_DATE_TARGET_NONE = 0,
+    PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE = 1,
+    PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED = 2,
+    PTC_UI_DATE_TARGET_SCHOOL_DATE = 3,
+    PTC_UI_DATE_TARGET_PASSCODE = 4
+} PtcUiDateRangeTarget;
 
 typedef enum {
     PTC_UI_TIME_UNKNOWN = 0,
@@ -836,6 +851,7 @@ typedef struct {
     uint16_t confirm_hold_progress;
     PtcUiNumpadPurpose numpad_purpose;
     PtcUiOverlay numpad_return_overlay;
+    PtcUiDateRangeTarget numpad_date_target;
     char numpad_text[9];
     int numpad_cursor;
     uint8_t numpad_max_digits;

@@ -53,84 +53,94 @@ bool keyboard_input(
     return keyboard_input_initial(header, guide, out, out_size, password, numeric, download_code, NULL);
 }
 
-static bool keyboard_date(UiState *ui, uint16_t current, uint16_t *out_day_index)
+static bool date_range_ptrs(UiState *ui, PtcUiDateRangeTarget target, uint16_t **out_start, uint16_t **out_end)
 {
+    if (!ui || !out_start || !out_end) return false;
+    switch (target) {
+    case PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE:
+        *out_start = &ui->model.draft_scheduled_override.start_day_index;
+        *out_end = &ui->model.draft_scheduled_override.end_day_index;
+        return true;
+    case PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED:
+        *out_start = &ui->model.draft_bedtime_policy.scheduled_override.start_day_index;
+        *out_end = &ui->model.draft_bedtime_policy.scheduled_override.end_day_index;
+        return true;
+    case PTC_UI_DATE_TARGET_SCHOOL_DATE:
+        *out_start = &ui->model.draft_school_policy.date_start;
+        *out_end = &ui->model.draft_school_policy.date_end;
+        return true;
+    case PTC_UI_DATE_TARGET_PASSCODE:
+        *out_start = &ui->model.passcode_draft.start_day_index;
+        *out_end = &ui->model.passcode_draft.end_day_index;
+        return true;
+    default:
+        return false;
+    }
+}
+
+void open_date_range_start_numpad(UiState *ui, PtcUiDateRangeTarget target)
+{
+    uint16_t *start = NULL;
+    uint16_t *end = NULL;
+    uint16_t today;
+    uint16_t init_day;
     uint16_t year;
     uint8_t month;
     uint8_t day;
-    char initial[9];
-    char value[9];
-    if (!ui || !out_day_index || !ui->model.status_loaded ||
-        !ptc_date_from_day_index(current, &year, &month, &day)) {
-        if (ui) snprintf(ui->model.message, sizeof(ui->model.message),
-                         "%s", ptc_ui_text(PTC_UI_T_THE_HOST_DATE_HAS_NOT_BEEN_LOADED));
-        return false;
-    }
-    initial[0] = (char)('0' + (year / 1000u) % 10u);
-    initial[1] = (char)('0' + (year / 100u) % 10u);
-    initial[2] = (char)('0' + (year / 10u) % 10u);
-    initial[3] = (char)('0' + year % 10u);
-    initial[4] = (char)('0' + (month / 10u) % 10u);
-    initial[5] = (char)('0' + month % 10u);
-    initial[6] = (char)('0' + (day / 10u) % 10u);
-    initial[7] = (char)('0' + day % 10u);
-    initial[8] = '\0';
-    snprintf(value, sizeof(value), "%s", initial);
-    if (!keyboard_input_initial(ptc_ui_text(PTC_UI_T_FORMAT_YYYYMMDD), ptc_ui_text(PTC_UI_T_TODAY_OR_FUTURE_DATE_ONLY_8_DIGITS),
-                                value, sizeof(value), false, true, false, initial)) return false;
-    if (!ptc_ui_parse_date_yyyymmdd(value, ui->model.day_index, out_day_index)) {
-        snprintf(ui->model.message, sizeof(ui->model.message),
-                 "%s", ptc_ui_text(PTC_UI_T_INVALID_DATE_PLEASE_ENTER_TODAY_S_OR));
-        return false;
-    }
-    return true;
-}
-
-static bool keyboard_span(UiState *ui, uint16_t current, uint16_t *out_days)
-{
-    char initial[4];
-    char value[4];
-    if (!ui || !out_days) return false;
-    if (current < 1u) current = 1u;
-    if (current > 366u) current = 366u;
-    snprintf(initial, sizeof(initial), "%u", (unsigned)current);
-    snprintf(value, sizeof(value), "%s", initial);
-    if (!keyboard_input_initial(ptc_ui_text(PTC_UI_T_ENTER_THE_DURATION_IN_DAYS), ptc_ui_text(PTC_UI_T_RANGE_1_TO_366_DAYS), value, sizeof(value),
-                                false, true, false, initial)) return false;
-    if (!ptc_ui_parse_span_days(value, out_days)) {
-        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_DURATION_MUST_BE_1_TO_366));
-        return false;
-    }
-    return true;
-}
-
-bool edit_date_range_start(UiState *ui, uint16_t *start, uint16_t *end)
-{
     uint32_t duration;
-    uint16_t next;
-    if (!ui || !start || !end) return false;
-    duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
-    if (!keyboard_date(ui, *start, &next)) return false;
-    if ((uint32_t)next + duration - 1u > UINT16_MAX) {
-        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THIS_START_DATE_WOULD_PUT_THE_END));
-        return false;
+    uint16_t max_start;
+    char initial[16];
+    if (!date_range_ptrs(ui, target, &start, &end)) return;
+    today = ui->model.day_index > 0 ? ui->model.day_index : 1u;
+    init_day = *start >= today ? *start : today;
+    if (!ui->model.status_loaded ||
+        !ptc_date_from_day_index(init_day, &year, &month, &day)) {
+        snprintf(ui->model.message, sizeof(ui->model.message),
+                 "%s", ptc_ui_text(PTC_UI_T_THE_HOST_DATE_HAS_NOT_BEEN_LOADED));
+        return;
     }
-    *start = next;
-    *end = (uint16_t)(next + duration - 1u);
-    return true;
+    if (target == PTC_UI_DATE_TARGET_PASSCODE && ui->model.passcode_validity_preset == 0) {
+        max_start = UINT16_MAX;
+    } else {
+        duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
+        max_start = duration <= UINT16_MAX ? (uint16_t)(UINT16_MAX - duration + 1u) : today;
+    }
+    snprintf(initial, sizeof(initial), "%04u%02u%02u",
+             (unsigned)(year % 10000u), (unsigned)(month % 100u), (unsigned)(day % 100u));
+    ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_DATE_START, ui->model.overlay,
+                       ptc_ui_text(PTC_UI_T_FORMAT_YYYYMMDD),
+                       ptc_ui_text(PTC_UI_T_TODAY_OR_FUTURE_DATE_ONLY_8_DIGITS),
+                       8, today, max_start, init_day);
+    ui->model.numpad_date_target = target;
+    ptc_ui_numpad_set_initial_text(&ui->model, initial, true);
 }
 
-bool edit_date_range_span(UiState *ui, uint16_t start, uint16_t *end)
+void open_date_range_span_numpad(UiState *ui, PtcUiDateRangeTarget target)
 {
-    uint32_t duration = *end >= start ? (uint32_t)*end - start + 1u : 1u;
-    uint16_t next;
-    if (!ui || !end || !keyboard_span(ui, (uint16_t)duration, &next)) return false;
-    if ((uint32_t)start + next - 1u > UINT16_MAX) {
-        snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_DURATION_OF_DAYS_OUTSIDE_OF_AVAILABLE_DATE));
-        return false;
+    uint16_t *start = NULL;
+    uint16_t *end = NULL;
+    uint16_t s;
+    uint32_t duration;
+    uint16_t max_days;
+    char initial[4];
+    if (!date_range_ptrs(ui, target, &start, &end)) return;
+    s = *start > 0 ? *start : (ui->model.day_index > 0 ? ui->model.day_index : 1u);
+    if (target == PTC_UI_DATE_TARGET_PASSCODE && *end < *start) {
+        *end = *start;
     }
-    *end = (uint16_t)(start + next - 1u);
-    return true;
+    duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
+    if (duration < 1u) duration = 1u;
+    if (duration > 366u) duration = 366u;
+    max_days = (UINT16_MAX - (uint32_t)s + 1u) < 366u
+        ? (uint16_t)(UINT16_MAX - (uint32_t)s + 1u) : 366u;
+    if (max_days < 1u) max_days = 1u;
+    snprintf(initial, sizeof(initial), "%u", (unsigned)duration);
+    ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_DATE_SPAN, ui->model.overlay,
+                       ptc_ui_text(PTC_UI_T_ENTER_THE_DURATION_IN_DAYS),
+                       ptc_ui_text(PTC_UI_T_RANGE_1_TO_366_DAYS),
+                       3, 1, max_days, (uint16_t)duration);
+    ui->model.numpad_date_target = target;
+    ptc_ui_numpad_set_initial_text(&ui->model, initial, true);
 }
 
 static bool pin_keyboard_fallback(UiState *ui)

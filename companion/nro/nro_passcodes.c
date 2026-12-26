@@ -234,21 +234,13 @@ void handle_passcode_editor_field(UiState *ui, int field)
         }
         break;
     }
-    case 1: {
-        char buf[PTC_PASSCODE_CODE_SIZE];
-        snprintf(buf, sizeof(buf), "%s", ui->model.passcode_draft.code);
-        if (keyboard_input(ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_CODE),
-                ptc_ui_text(PTC_UI_T_PASSCODE_CODE_GUIDE),
-                buf, sizeof(buf), false, true, false)) {
-            if (ptc_passcode_code_valid(buf)) {
-                snprintf(ui->model.passcode_draft.code, sizeof(ui->model.passcode_draft.code), "%s", buf);
-            } else {
-                snprintf(ui->model.passcode_editor_error, sizeof(ui->model.passcode_editor_error), "%s",
-                         ptc_ui_text(PTC_UI_T_PASSCODE_CODE_INVALID));
-            }
-        }
+    case 1:
+        ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_PASSCODE_CODE, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+                           ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_CODE),
+                           ptc_ui_text(PTC_UI_T_PASSCODE_CODE_GUIDE),
+                           8, 0, 0, 0);
+        ptc_ui_numpad_set_initial_text(&ui->model, ui->model.passcode_draft.code, true);
         break;
-    }
     case 6:
         generate_random_passcode_draft(ui);
         break;
@@ -256,18 +248,15 @@ void handle_passcode_editor_field(UiState *ui, int field)
         char buf[8];
         uint16_t max_m = (ui->model.grant_max_minutes >= 1u && ui->model.grant_max_minutes <= PTC_PASSCODE_MAX_MINUTES)
             ? ui->model.grant_max_minutes : PTC_PASSCODE_MAX_MINUTES;
-        snprintf(buf, sizeof(buf), "%u", (unsigned)ui->model.passcode_draft.minutes);
-        if (keyboard_input(ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_MINUTES),
-                ptc_ui_text(PTC_UI_T_PASSCODE_MINUTES_GUIDE),
-                buf, sizeof(buf), false, true, false)) {
-            uint16_t mins = 0u;
-            if (ptc_ui_parse_minutes(buf, 1u, max_m, &mins)) {
-                ui->model.passcode_draft.minutes = mins;
-            } else {
-                snprintf(ui->model.passcode_editor_error, sizeof(ui->model.passcode_editor_error), "%s",
-                         ptc_ui_text(PTC_UI_T_PASSCODE_MINUTES_INVALID));
-            }
-        }
+        uint16_t cur_m = ui->model.passcode_draft.minutes >= 1u && ui->model.passcode_draft.minutes <= max_m
+            ? ui->model.passcode_draft.minutes : 15u;
+        if (cur_m > max_m) cur_m = max_m;
+        snprintf(buf, sizeof(buf), "%u", (unsigned)cur_m);
+        ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_PASSCODE_MINUTES, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+                           ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_MINUTES),
+                           ptc_ui_text(PTC_UI_T_PASSCODE_MINUTES_GUIDE),
+                           3, 1u, max_m, cur_m);
+        ptc_ui_numpad_set_initial_text(&ui->model, buf, true);
         break;
     }
     case 8:
@@ -277,35 +266,29 @@ void handle_passcode_editor_field(UiState *ui, int field)
         char buf[8];
         uint16_t max_u = (ui->model.passcode_draft.period_kind == PTC_PASSCODE_PERIOD_TOTAL)
             ? PTC_PASSCODE_MAX_TOTAL_USES : PTC_PASSCODE_MAX_PERIOD_USES;
-        snprintf(buf, sizeof(buf), "%u", (unsigned)(ui->model.passcode_draft.max_uses ? ui->model.passcode_draft.max_uses : 1u));
-        if (keyboard_input(ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_MAX_USES),
-                ptc_ui_text(PTC_UI_T_PASSCODE_MAX_USES_GUIDE),
-                buf, sizeof(buf), false, true, false)) {
-            uint16_t val = 0u;
-            if (ptc_ui_parse_minutes(buf, 1u, max_u, &val)) {
-                ui->model.passcode_draft.max_uses = (uint8_t)val;
-            } else {
-                snprintf(ui->model.passcode_editor_error, sizeof(ui->model.passcode_editor_error), "%s",
-                         ptc_ui_text(PTC_UI_T_PASSCODE_MAX_USES_INVALID));
-            }
-        }
+        uint16_t cur_u = ui->model.passcode_draft.max_uses ? ui->model.passcode_draft.max_uses : 1u;
+        if (cur_u > max_u) cur_u = max_u;
+        snprintf(buf, sizeof(buf), "%u", (unsigned)cur_u);
+        ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_PASSCODE_MAX_USES, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+                           ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_MAX_USES),
+                           ptc_ui_text(PTC_UI_T_PASSCODE_MAX_USES_GUIDE),
+                           2, 1u, max_u, cur_u);
+        ptc_ui_numpad_set_initial_text(&ui->model, buf, true);
         break;
     }
     case 10: {
         char buf[8];
+        uint16_t cur_iv;
         if (ui->model.passcode_draft.period_kind != PTC_PASSCODE_PERIOD_INTERVAL) break;
-        snprintf(buf, sizeof(buf), "%u", (unsigned)(ui->model.passcode_draft.interval_days >= 2u ? ui->model.passcode_draft.interval_days : 2u));
-        if (keyboard_input(ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_INTERVAL),
-                ptc_ui_text(PTC_UI_T_PASSCODE_INTERVAL_GUIDE),
-                buf, sizeof(buf), false, true, false)) {
-            uint16_t val = 0u;
-            if (ptc_ui_parse_minutes(buf, PTC_PASSCODE_MIN_INTERVAL_DAYS, PTC_PASSCODE_MAX_INTERVAL_DAYS, &val)) {
-                ui->model.passcode_draft.interval_days = val;
-            } else {
-                snprintf(ui->model.passcode_editor_error, sizeof(ui->model.passcode_editor_error), "%s",
-                         ptc_ui_text(PTC_UI_T_PASSCODE_INTERVAL_INVALID));
-            }
-        }
+        cur_iv = ui->model.passcode_draft.interval_days >= PTC_PASSCODE_MIN_INTERVAL_DAYS
+            ? ui->model.passcode_draft.interval_days : PTC_PASSCODE_MIN_INTERVAL_DAYS;
+        if (cur_iv > PTC_PASSCODE_MAX_INTERVAL_DAYS) cur_iv = PTC_PASSCODE_MAX_INTERVAL_DAYS;
+        snprintf(buf, sizeof(buf), "%u", (unsigned)cur_iv);
+        ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_PASSCODE_INTERVAL, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+                           ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_INTERVAL),
+                           ptc_ui_text(PTC_UI_T_PASSCODE_INTERVAL_GUIDE),
+                           3, PTC_PASSCODE_MIN_INTERVAL_DAYS, PTC_PASSCODE_MAX_INTERVAL_DAYS, cur_iv);
+        ptc_ui_numpad_set_initial_text(&ui->model, buf, true);
         break;
     }
     case 11:
@@ -314,25 +297,12 @@ void handle_passcode_editor_field(UiState *ui, int field)
     case 3:
         handle_passcode_editor_preset(ui, (ui->model.passcode_validity_preset + 1) % 5);
         break;
-    case 4: {
-        uint16_t end = ui->model.passcode_draft.end_day_index > 0u
-            ? ui->model.passcode_draft.end_day_index
-            : ui->model.passcode_draft.start_day_index;
-        if (edit_date_range_start(ui, &ui->model.passcode_draft.start_day_index, &end)) {
-            if (ui->model.passcode_validity_preset != 0) {
-                ui->model.passcode_draft.end_day_index = end;
-            }
-        }
+    case 4:
+        open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_PASSCODE);
         break;
-    }
-    case 7: {
-        if (ui->model.passcode_draft.end_day_index < ui->model.passcode_draft.start_day_index) {
-            ui->model.passcode_draft.end_day_index = ui->model.passcode_draft.start_day_index;
-        }
-        (void)edit_date_range_span(ui, ui->model.passcode_draft.start_day_index,
-                                   &ui->model.passcode_draft.end_day_index);
+    case 7:
+        open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_PASSCODE);
         break;
-    }
     case 5:
         ui->model.passcode_draft.enabled = !ui->model.passcode_draft.enabled;
         break;

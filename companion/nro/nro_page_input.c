@@ -366,14 +366,10 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
                 update_bedtime_dirty(ui);
             } else if (ui->model.selected_index == 1) {
                 ptc_audio_play(PTC_SE_CONFIRM);
-                if (edit_date_range_start(ui, &draft->scheduled_override.start_day_index,
-                                          &draft->scheduled_override.end_day_index))
-                    update_bedtime_dirty(ui);
+                open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED);
             } else if (ui->model.selected_index == 2) {
                 ptc_audio_play(PTC_SE_CONFIRM);
-                if (edit_date_range_span(ui, draft->scheduled_override.start_day_index,
-                                         &draft->scheduled_override.end_day_index))
-                    update_bedtime_dirty(ui);
+                open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED);
             } else if (ui->model.selected_index == 3) {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 open_bedtime_special_editor(ui, 2);

@@ -1111,6 +1111,74 @@ void accept_numpad(UiState *ui)
             }
         }
         update_bedtime_dirty(ui);
+    } else if (purpose == PTC_UI_NUMPAD_GRANT_DATE) {
+        ui->model.grant_date_mode = 2;
+        ui->model.grant_target_day_index = value;
+        ui->model.grant_notice[0] = '\0';
+    } else if (purpose == PTC_UI_NUMPAD_DATE_START) {
+        PtcUiDateRangeTarget target = ui->model.numpad_date_target;
+        uint16_t *start = NULL;
+        uint16_t *end = NULL;
+        if (target == PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE) {
+            start = &ui->model.draft_scheduled_override.start_day_index;
+            end = &ui->model.draft_scheduled_override.end_day_index;
+        } else if (target == PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED) {
+            start = &ui->model.draft_bedtime_policy.scheduled_override.start_day_index;
+            end = &ui->model.draft_bedtime_policy.scheduled_override.end_day_index;
+        } else if (target == PTC_UI_DATE_TARGET_SCHOOL_DATE) {
+            start = &ui->model.draft_school_policy.date_start;
+            end = &ui->model.draft_school_policy.date_end;
+        } else if (target == PTC_UI_DATE_TARGET_PASSCODE) {
+            start = &ui->model.passcode_draft.start_day_index;
+            end = &ui->model.passcode_draft.end_day_index;
+        }
+        if (start && end) {
+            uint32_t duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
+            *start = value;
+            if (target != PTC_UI_DATE_TARGET_PASSCODE || ui->model.passcode_validity_preset != 0) {
+                uint32_t next_end = (uint32_t)value + duration - 1u;
+                *end = next_end <= UINT16_MAX ? (uint16_t)next_end : UINT16_MAX;
+            }
+            if (target == PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED) update_bedtime_dirty(ui);
+            else if (target == PTC_UI_DATE_TARGET_SCHOOL_DATE) school_mark_dirty(ui);
+            else if (target == PTC_UI_DATE_TARGET_PASSCODE) ui->model.passcode_editor_error[0] = '\0';
+        }
+    } else if (purpose == PTC_UI_NUMPAD_DATE_SPAN) {
+        PtcUiDateRangeTarget target = ui->model.numpad_date_target;
+        uint16_t *start = NULL;
+        uint16_t *end = NULL;
+        if (target == PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE) {
+            start = &ui->model.draft_scheduled_override.start_day_index;
+            end = &ui->model.draft_scheduled_override.end_day_index;
+        } else if (target == PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED) {
+            start = &ui->model.draft_bedtime_policy.scheduled_override.start_day_index;
+            end = &ui->model.draft_bedtime_policy.scheduled_override.end_day_index;
+        } else if (target == PTC_UI_DATE_TARGET_SCHOOL_DATE) {
+            start = &ui->model.draft_school_policy.date_start;
+            end = &ui->model.draft_school_policy.date_end;
+        } else if (target == PTC_UI_DATE_TARGET_PASSCODE) {
+            start = &ui->model.passcode_draft.start_day_index;
+            end = &ui->model.passcode_draft.end_day_index;
+        }
+        if (start && end) {
+            uint32_t next_end = (uint32_t)(*start) + (uint32_t)value - 1u;
+            *end = next_end <= UINT16_MAX ? (uint16_t)next_end : UINT16_MAX;
+            if (target == PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED) update_bedtime_dirty(ui);
+            else if (target == PTC_UI_DATE_TARGET_SCHOOL_DATE) school_mark_dirty(ui);
+            else if (target == PTC_UI_DATE_TARGET_PASSCODE) ui->model.passcode_editor_error[0] = '\0';
+        }
+    } else if (purpose == PTC_UI_NUMPAD_PASSCODE_CODE) {
+        snprintf(ui->model.passcode_draft.code, sizeof(ui->model.passcode_draft.code), "%s", ui->model.numpad_text);
+        ui->model.passcode_editor_error[0] = '\0';
+    } else if (purpose == PTC_UI_NUMPAD_PASSCODE_MINUTES) {
+        ui->model.passcode_draft.minutes = value;
+        ui->model.passcode_editor_error[0] = '\0';
+    } else if (purpose == PTC_UI_NUMPAD_PASSCODE_MAX_USES) {
+        ui->model.passcode_draft.max_uses = (uint8_t)value;
+        ui->model.passcode_editor_error[0] = '\0';
+    } else if (purpose == PTC_UI_NUMPAD_PASSCODE_INTERVAL) {
+        ui->model.passcode_draft.interval_days = value;
+        ui->model.passcode_editor_error[0] = '\0';
     } else if (purpose == PTC_UI_NUMPAD_MINUTES) {
         ui->model.draft_minutes = value;
     }

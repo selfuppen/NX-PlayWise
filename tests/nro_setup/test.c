@@ -80,10 +80,67 @@ void open_calendar_manager(UiState *ui) { (void)ui; }
 void calendar_manager_select_tab(UiState *ui, int tab) { (void)ui; (void)tab; }
 void calendar_manager_select_row(UiState *ui, int row) { (void)ui; (void)row; }
 void calendar_manager_nav(UiState *ui, PtcUiCalendarAction action) { (void)ui; (void)action; }
-bool edit_date_range_start(UiState *ui, uint16_t *start, uint16_t *end)
-{ (void)ui; (void)start; (void)end; return false; }
-bool edit_date_range_span(UiState *ui, uint16_t start, uint16_t *end)
-{ (void)ui; (void)start; (void)end; return false; }
+static int keyboard_input_calls;
+static bool test_date_range_ptrs(UiState *ui, PtcUiDateRangeTarget target, uint16_t **out_start, uint16_t **out_end)
+{
+    if (!ui || !out_start || !out_end) return false;
+    switch (target) {
+    case PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE:
+        *out_start = &ui->model.draft_scheduled_override.start_day_index;
+        *out_end = &ui->model.draft_scheduled_override.end_day_index;
+        return true;
+    case PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED:
+        *out_start = &ui->model.draft_bedtime_policy.scheduled_override.start_day_index;
+        *out_end = &ui->model.draft_bedtime_policy.scheduled_override.end_day_index;
+        return true;
+    case PTC_UI_DATE_TARGET_SCHOOL_DATE:
+        *out_start = &ui->model.draft_school_policy.date_start;
+        *out_end = &ui->model.draft_school_policy.date_end;
+        return true;
+    case PTC_UI_DATE_TARGET_PASSCODE:
+        *out_start = &ui->model.passcode_draft.start_day_index;
+        *out_end = &ui->model.passcode_draft.end_day_index;
+        return true;
+    default:
+        return false;
+    }
+}
+void open_date_range_start_numpad(UiState *ui, PtcUiDateRangeTarget target)
+{
+    uint16_t *start = NULL, *end = NULL, year;
+    uint8_t month, day;
+    uint16_t today, init_day, max_start;
+    uint32_t duration;
+    char initial[16];
+    if (!test_date_range_ptrs(ui, target, &start, &end)) return;
+    today = ui->model.day_index > 0 ? ui->model.day_index : 1u;
+    init_day = *start >= today ? *start : today;
+    if (!ui->model.status_loaded || !ptc_date_from_day_index(init_day, &year, &month, &day)) return;
+    duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
+    max_start = (target == PTC_UI_DATE_TARGET_PASSCODE && ui->model.passcode_validity_preset == 0)
+        ? UINT16_MAX : (uint16_t)(UINT16_MAX - duration + 1u);
+    snprintf(initial, sizeof(initial), "%04u%02u%02u",
+             (unsigned)(year % 10000u), (unsigned)(month % 100u), (unsigned)(day % 100u));
+    ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_DATE_START, ui->model.overlay,
+                       "YYYYMMDD", "today or future", 8, today, max_start, init_day);
+    ui->model.numpad_date_target = target;
+    ptc_ui_numpad_set_initial_text(&ui->model, initial, true);
+}
+void open_date_range_span_numpad(UiState *ui, PtcUiDateRangeTarget target)
+{
+    uint16_t *start = NULL, *end = NULL;
+    uint32_t duration;
+    char initial[4];
+    if (!test_date_range_ptrs(ui, target, &start, &end)) return;
+    duration = *end >= *start ? (uint32_t)*end - *start + 1u : 1u;
+    if (duration < 1u) duration = 1u;
+    if (duration > 366u) duration = 366u;
+    snprintf(initial, sizeof(initial), "%u", (unsigned)duration);
+    ptc_ui_numpad_open(&ui->model, PTC_UI_NUMPAD_DATE_SPAN, ui->model.overlay,
+                       "days", "1-366", 3, 1, 366, (uint16_t)duration);
+    ui->model.numpad_date_target = target;
+    ptc_ui_numpad_set_initial_text(&ui->model, initial, true);
+}
 void submit_eye_care_skip(UiState *ui) { (void)ui; }
 #include "../../companion/nro/nro_overlay_plan_input.c"
 void edit_overlay_minutes(UiState *ui) { (void)ui; }
@@ -108,6 +165,7 @@ bool keyboard_input(const char *header, const char *guide, char *out, size_t siz
                     bool numeric, bool download_code)
 {
     (void)header; (void)guide; (void)out; (void)size; (void)password; (void)numeric; (void)download_code;
+    ++keyboard_input_calls;
     return false;
 }
 void dock_page_action(UiState *ui, int action, int delta) { (void)ui; (void)action; (void)delta; }
@@ -2773,6 +2831,108 @@ int main(void)
                   hist_ui.model.eye_care_dirty &&
                   hist_ui.model.draft_eye_care_policy.play_minutes == 55,
                   "eye care subpage L/R do not exit or discard draft");
+
+            /* Inline numpad date picker & numeric fields must never invoke swkbd */
+            {
+                int prev_swkbd = keyboard_input_calls;
+                hist_ui.model.overlay = PTC_UI_OVERLAY_NONE;
+                hist_ui.model.status_loaded = true;
+                hist_ui.model.day_index = 2380;
+                hist_ui.model.grant_date_mode = 0;
+                hist_ui.model.grant_target_day_index = 2380;
+                select_grant_local_date_mode(&hist_ui, 2);
+                check(keyboard_input_calls == prev_swkbd, "grant custom date does not invoke swkbd");
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+                      hist_ui.model.numpad_purpose == PTC_UI_NUMPAD_GRANT_DATE,
+                      "grant custom date opens inline date numpad");
+                check(strcmp(hist_ui.model.numpad_text, "20260708") == 0,
+                      "grant custom date pre-fills current date");
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                check(strcmp(hist_ui.model.numpad_text, "20260709") == 0,
+                      "R button steps grant date +1 day");
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_NONE &&
+                      hist_ui.model.grant_date_mode == 2 &&
+                      hist_ui.model.grant_target_day_index == 2381,
+                      "confirming grant date sets mode=2 and target day");
+
+                hist_ui.model.overlay = PTC_UI_OVERLAY_SCHEDULED;
+                hist_ui.model.draft_scheduled_override.start_day_index = 2380;
+                hist_ui.model.draft_scheduled_override.end_day_index = 2382;
+                open_date_range_start_numpad(&hist_ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
+                handle_overlay_input(&hist_ui, HidNpadButton_B);
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_SCHEDULED &&
+                      hist_ui.model.draft_scheduled_override.start_day_index == 2380,
+                      "canceling date start returns to scheduled overlay unchanged");
+                open_date_range_start_numpad(&hist_ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
+                handle_overlay_input(&hist_ui, HidNpadButton_ZR);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_SCHEDULED &&
+                      hist_ui.model.draft_scheduled_override.start_day_index == 2387 &&
+                      hist_ui.model.draft_scheduled_override.end_day_index == 2389,
+                      "confirming date start shifts range and returns to scheduled overlay");
+                open_date_range_span_numpad(&hist_ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_SCHEDULED &&
+                      hist_ui.model.draft_scheduled_override.end_day_index == 2390,
+                      "confirming date span updates end day");
+
+                hist_ui.model.overlay = PTC_UI_OVERLAY_NONE;
+                hist_ui.model.bedtime_section = PTC_UI_BEDTIME_SCHEDULED;
+                hist_ui.model.bedtime_dirty = false;
+                hist_ui.model.bedtime_policy.scheduled_override.present = true;
+                hist_ui.model.bedtime_policy.scheduled_override.start_day_index = 2380;
+                hist_ui.model.bedtime_policy.scheduled_override.end_day_index = 2380;
+                hist_ui.model.draft_bedtime_policy = hist_ui.model.bedtime_policy;
+                open_date_range_start_numpad(&hist_ui, PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.bedtime_dirty &&
+                      hist_ui.model.draft_bedtime_policy.scheduled_override.start_day_index == 2381,
+                      "bedtime scheduled date start marks bedtime dirty");
+
+                hist_ui.model.bedtime_section = PTC_UI_BEDTIME_SCHOOL;
+                hist_ui.model.school_dirty = false;
+                hist_ui.model.draft_school_policy.date_start = 2380;
+                hist_ui.model.draft_school_policy.date_end = 2380;
+                open_date_range_span_numpad(&hist_ui, PTC_UI_DATE_TARGET_SCHOOL_DATE);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.school_dirty &&
+                      hist_ui.model.draft_school_policy.date_end == 2381,
+                      "school date span marks school dirty");
+
+                hist_ui.model.overlay = PTC_UI_OVERLAY_PASSCODE_EDITOR;
+                snprintf(hist_ui.model.passcode_draft.code, sizeof(hist_ui.model.passcode_draft.code), "11223344");
+                hist_ui.model.passcode_draft.minutes = 30;
+                hist_ui.model.passcode_draft.max_uses = 1;
+                hist_ui.model.passcode_draft.period_kind = PTC_PASSCODE_PERIOD_INTERVAL;
+                hist_ui.model.passcode_draft.interval_days = 3;
+                handle_passcode_editor_field(&hist_ui, 1);
+                check(hist_ui.model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+                      hist_ui.model.numpad_purpose == PTC_UI_NUMPAD_PASSCODE_CODE,
+                      "passcode code uses inline numpad");
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                handle_passcode_editor_field(&hist_ui, 2);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.passcode_draft.minutes == 35 &&
+                      hist_ui.model.overlay == PTC_UI_OVERLAY_PASSCODE_EDITOR,
+                      "passcode minutes updated via inline numpad");
+                handle_passcode_editor_field(&hist_ui, 9);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.passcode_draft.max_uses == 2,
+                      "passcode max_uses updated via inline numpad");
+                handle_passcode_editor_field(&hist_ui, 10);
+                handle_overlay_input(&hist_ui, HidNpadButton_R);
+                handle_overlay_input(&hist_ui, HidNpadButton_Plus);
+                check(hist_ui.model.passcode_draft.interval_days == 4,
+                      "passcode interval_days updated via inline numpad");
+                check(keyboard_input_calls == prev_swkbd,
+                      "all passcode numeric fields avoid swkbd");
+            }
         }
         free(activity_buf);
         free(redemption_buf);

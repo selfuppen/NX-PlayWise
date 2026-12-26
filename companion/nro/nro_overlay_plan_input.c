@@ -214,9 +214,9 @@ static void handle_scheduled_overlay_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_TOGGLE);
         draft->enabled = !draft->enabled;
     } else if ((down & HidNpadButton_A) && ui->model.overlay_selection == 1) {
-        (void)edit_date_range_start(ui, &draft->start_day_index, &draft->end_day_index);
+        open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
     } else if ((down & HidNpadButton_A) && ui->model.overlay_selection == 2) {
-        (void)edit_date_range_span(ui, draft->start_day_index, &draft->end_day_index);
+        open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
     } else if ((down & HidNpadButton_A) && ui->model.overlay_selection == 3) {
         edit_scheduled_minutes(ui);
     } else if (direction != 0 && ui->model.overlay_selection == 3 &&

@@ -13,6 +13,9 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
     char fitted[160];
     uint16_t entered_minutes = 0;
     bool offline_code = model->numpad_purpose == PTC_UI_NUMPAD_OFFLINE_CODE;
+    bool date_mode = ptc_ui_numpad_is_date(model->numpad_purpose);
+    bool int_mode = ptc_ui_numpad_is_integer(model->numpad_purpose);
+    bool passcode_code = model->numpad_purpose == PTC_UI_NUMPAD_PASSCODE_CODE;
     bool fresh = ptc_ui_status_is_fresh(model, ptc_ui_render_now());
     int index;
     draw_dialog_shell(pixels, stride, model, &dialog, 1040, 610);
@@ -27,6 +30,17 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
          model->numpad_purpose == PTC_UI_NUMPAD_HOLIDAY_MINUTES ||
          model->numpad_purpose == PTC_UI_NUMPAD_MAKEUP_MINUTES) && model->numpad_text[0]) {
         snprintf(shown, sizeof(shown), ptc_ui_text(PTC_UI_T_S_MIN), model->numpad_text);
+    } else if (date_mode) {
+        char d8[9];
+        size_t len = strlen(model->numpad_text);
+        for (int k = 0; k < 8; ++k) {
+            d8[k] = (size_t)k < len ? model->numpad_text[k] : '_';
+        }
+        d8[8] = '\0';
+        snprintf(shown, sizeof(shown), "%.4s-%.2s-%.2s", d8, d8 + 4, d8 + 6);
+    } else if (passcode_code) {
+        if (model->numpad_text[0]) ptc_ui_format_code(model->numpad_text, shown, sizeof(shown));
+        else snprintf(shown, sizeof(shown), "____ - ____");
     } else if (offline_code && model->numpad_text[0]) {
         ptc_ui_format_code(model->numpad_text, shown, sizeof(shown));
     } else if (offline_code) {
@@ -71,13 +85,21 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
         fill_round_rect(pixels, stride, display, 14, UI_ACCENT_SOFT);
         draw_rect_outline(pixels, stride, display, 14, 2, UI_ACCENT);
         draw_text_center(pixels, stride, display, shown, 30, UI_ACCENT);
-        snprintf(current, sizeof(current), ptc_ui_text(PTC_UI_T_CURRENT_U_MIN_RANGE_U_TO_U),
-                 (unsigned int)model->numpad_current, (unsigned int)model->numpad_minimum,
-                 (unsigned int)model->numpad_maximum);
-        if (!ptc_ui_parse_minutes(model->numpad_text, model->numpad_minimum, model->numpad_maximum, &entered_minutes)) {
-            entered_minutes = model->numpad_current;
+        if (date_mode || int_mode) {
+            current[0] = '\0';
+            duration[0] = '\0';
+        } else if (passcode_code) {
+            snprintf(current, sizeof(current), "%u / 8", (unsigned int)strlen(model->numpad_text));
+            duration[0] = '\0';
+        } else {
+            snprintf(current, sizeof(current), ptc_ui_text(PTC_UI_T_CURRENT_U_MIN_RANGE_U_TO_U),
+                     (unsigned int)model->numpad_current, (unsigned int)model->numpad_minimum,
+                     (unsigned int)model->numpad_maximum);
+            if (!ptc_ui_parse_minutes(model->numpad_text, model->numpad_minimum, model->numpad_maximum, &entered_minutes)) {
+                entered_minutes = model->numpad_current;
+            }
+            format_duration(entered_minutes, duration, sizeof(duration));
         }
-        format_duration(entered_minutes, duration, sizeof(duration));
     }
 
     if (offline_code) {
@@ -99,6 +121,18 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
                  ptc_ui_text(stick_mode ? PTC_UI_T_CODE_KEYPAD_MODE_BTN : PTC_UI_T_CODE_STICK_MODE_BTN),
                  12, stick_btn.width - 12);
         draw_text_center(pixels, stride, stick_btn, fitted, 12, stick_mode ? UI_ON_ACCENT : UI_INK);
+    } else if (date_mode || int_mode) {
+        static const char *const BTN_KEYS[4] = {"ZL", "L", "R", "ZR"};
+        for (int q = 0; q < 4; ++q) {
+            int delta = ptc_ui_numpad_quick_delta(model->numpad_purpose, q);
+            UiRect qrect = to_uirect(ptc_ui_numpad_quick_rect(q));
+            char qlabel[24];
+            if (delta > 0) snprintf(qlabel, sizeof(qlabel), "%s +%d", BTN_KEYS[q], delta);
+            else snprintf(qlabel, sizeof(qlabel), "%s %d", BTN_KEYS[q], delta);
+            draw_control_surface(pixels, stride, qrect, 8, UI_RAISED, UI_CONTROL, false, false);
+            fit_text(fitted, sizeof(fitted), qlabel, 12, qrect.width - 10);
+            draw_text_center(pixels, stride, qrect, fitted, 12, UI_INK);
+        }
     } else {
         fit_text(fitted, sizeof(fitted), current, 15, display.width);
         draw_text(pixels, stride, display.x + 2, display.y + display.height + 22, fitted, 15, UI_MUTED);
@@ -165,67 +199,172 @@ void draw_numpad_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *mo
         draw_text(pixels, stride, display.x + 2, dialog.y + 506, fitted, 14, UI_MUTED);
     }
 
-    /* Right Column: Live Today Balance + Console Date + Safe Redemption Reference */
+    /* Right Column: Mode-specific Context & Preview Cards */
     {
         UiRect right_col = {dialog.x + 624, dialog.y + 132, dialog.width - 658, 372};
         char remaining[48], played[64], age[64], console_date[64];
 
-        UiRect balance_card = {right_col.x, right_col.y, right_col.width, 138};
-        fill_round_rect(pixels, stride, balance_card, 14, UI_RAISED);
-        draw_rect_outline(pixels, stride, balance_card, 14, 1, UI_BORDER);
-        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_CURRENT_REMAINING), 14, balance_card.width - 32);
-        draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 26, fitted, 14, UI_MUTED);
-        if (fresh && model->unrestricted_today == 1) {
-            snprintf(remaining, sizeof(remaining), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
-        } else {
-            format_duration(fresh && model->remaining_available ? model->remaining_minutes : -1,
-                            remaining, sizeof(remaining));
-        }
-        uint32_t rem_accent = time_state_accent(
-            fresh && (model->unrestricted_today == 1 || model->remaining_available),
-            model->unrestricted_today == 1, model->remaining_minutes);
-        if (offline_code && rem_accent == UI_WARNING) rem_accent = UI_WARNING_TEXT;
-        fit_text(fitted, sizeof(fitted), remaining, 30, balance_card.width - 32);
-        draw_text_bold(pixels, stride, balance_card.x + 16, balance_card.y + 68, fitted, 30, rem_accent);
-        if (fresh && model->played_minutes_available && model->played_minutes >= 0) {
-            snprintf(played, sizeof(played), ptc_ui_text(PTC_UI_T_PLAYED_D_MIN_TODAY), model->played_minutes);
-        } else {
-            snprintf(played, sizeof(played), "%s", ptc_ui_text(PTC_UI_T_USED_QUOTA_ESTIMATE_UNAVAILABLE));
-        }
-        fit_text(fitted, sizeof(fitted), played, 13, balance_card.width - 32);
-        draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 96, fitted, 13, UI_MUTED);
-        format_status_age(model, age, sizeof(age));
-        fit_text(fitted, sizeof(fitted), age, 12, balance_card.width - 32);
-        draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 118, fitted, 12, status_age_color(model));
+        if (date_mode) {
+            const char *WEEKDAYS[] = {
+                ptc_ui_text(PTC_UI_T_SUNDAY), ptc_ui_text(PTC_UI_T_MONDAY), ptc_ui_text(PTC_UI_T_TUESDAY),
+                ptc_ui_text(PTC_UI_T_WEDNESDAY), ptc_ui_text(PTC_UI_T_THURSDAY),
+                ptc_ui_text(PTC_UI_T_FRIDAY), ptc_ui_text(PTC_UI_T_SATURDAY)
+            };
+            uint16_t parsed_day = 0;
+            uint16_t y = 0;
+            uint8_t m = 0, d = 0;
+            bool date_ok = ptc_ui_parse_date_yyyymmdd(model->numpad_text, model->numpad_minimum, &parsed_day) &&
+                (model->numpad_maximum == 0 || parsed_day <= model->numpad_maximum) &&
+                ptc_date_from_day_index(parsed_day, &y, &m, &d);
 
-        if (offline_code) {
-            UiRect date_card = {right_col.x, right_col.y + 150, right_col.width, 110};
-            fill_round_rect(pixels, stride, date_card, 14,
-                            model->status_loaded ? UI_ACCENT_SOFT : UI_WARNING_SOFT);
-            draw_rect_outline(pixels, stride, date_card, 14, 1,
-                              model->status_loaded ? UI_ACCENT : UI_WARNING_BORDER);
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_DATE_CARD_TITLE), 13, date_card.width - 32);
-            draw_text(pixels, stride, date_card.x + 16, date_card.y + 24, fitted, 13,
-                      model->status_loaded ? UI_ACCENT : UI_WARNING_TEXT);
+            UiRect preview_card = {right_col.x, right_col.y, right_col.width, 162};
+            fill_round_rect(pixels, stride, preview_card, 14, date_ok ? UI_ACCENT_SOFT : UI_WARNING_SOFT);
+            draw_rect_outline(pixels, stride, preview_card, 14, 1, date_ok ? UI_ACCENT : UI_WARNING_BORDER);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_GRANT_LOCAL_DATE_LABEL), 13, preview_card.width - 32);
+            draw_text(pixels, stride, preview_card.x + 16, preview_card.y + 28, fitted, 13,
+                      date_ok ? UI_ACCENT : UI_WARNING_TEXT);
+            if (date_ok) {
+                char line[48];
+                snprintf(line, sizeof(line), "%04u-%02u-%02u", (unsigned)y, (unsigned)m, (unsigned)d);
+                fit_text(fitted, sizeof(fitted), line, 28, preview_card.width - 32);
+                draw_text_bold(pixels, stride, preview_card.x + 16, preview_card.y + 72, fitted, 28, UI_ACCENT);
+                fit_text(fitted, sizeof(fitted), WEEKDAYS[ptc_weekday_from_day_index(parsed_day)], 16, preview_card.width - 32);
+                draw_text(pixels, stride, preview_card.x + 16, preview_card.y + 104, fitted, 16, UI_INK);
+            } else {
+                fit_text(fitted, sizeof(fitted), "YYYYMMDD", 26, preview_card.width - 32);
+                draw_text_bold(pixels, stride, preview_card.x + 16, preview_card.y + 72, fitted, 26, UI_WARNING_TEXT);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_TODAY_OR_FUTURE_DATE_ONLY_8_DIGITS), 13, preview_card.width - 32);
+                draw_text(pixels, stride, preview_card.x + 16, preview_card.y + 104, fitted, 13, UI_WARNING_TEXT);
+            }
             ptc_ui_format_console_date(model, console_date, sizeof(console_date));
-            fit_text(fitted, sizeof(fitted), console_date, 22, date_card.width - 32);
-            draw_text_bold(pixels, stride, date_card.x + 16, date_card.y + 58, fitted, 22, UI_INK);
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_DATE_CARD_HINT), 13, date_card.width - 32);
-            draw_text(pixels, stride, date_card.x + 16, date_card.y + 88, fitted, 13, UI_MUTED);
+            fit_text(fitted, sizeof(fitted), console_date, 13, preview_card.width - 32);
+            draw_text(pixels, stride, preview_card.x + 16, preview_card.y + 140, fitted, 13, UI_MUTED);
 
-            UiRect safe_card = {right_col.x, right_col.y + 272, right_col.width, 100};
-            fill_round_rect(pixels, stride, safe_card, 14, UI_PAGE);
-            draw_rect_outline(pixels, stride, safe_card, 14, 1, UI_BORDER);
-            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_SAFE_CARD_TITLE), 14, safe_card.width - 32);
-            draw_text_bold(pixels, stride, safe_card.x + 16, safe_card.y + 26, fitted, 14, UI_INK);
-            draw_wrapped_text(pixels, stride, safe_card.x + 16, safe_card.y + 50,
-                              ptc_ui_text(PTC_UI_T_REDEEM_SAFE_CARD_BODY), 13,
-                              safe_card.width - 32, 19, 3, UI_MUTED);
-        } else if (duration[0]) {
-            UiRect dur_card = {right_col.x, right_col.y + 150, right_col.width, 110};
-            fill_round_rect(pixels, stride, dur_card, 14, UI_ACCENT_SOFT);
-            draw_rect_outline(pixels, stride, dur_card, 14, 1, UI_ACCENT);
-            draw_text_center(pixels, stride, dur_card, duration, 26, UI_ACCENT);
+            UiRect guide_card = {right_col.x, right_col.y + 178, right_col.width, 168};
+            fill_round_rect(pixels, stride, guide_card, 14, UI_RAISED);
+            draw_rect_outline(pixels, stride, guide_card, 14, 1, UI_BORDER);
+            char min_str[16] = "--";
+            if (ptc_date_from_day_index(model->numpad_minimum, &y, &m, &d)) {
+                snprintf(min_str, sizeof(min_str), "%04u-%02u-%02u", (unsigned)y, (unsigned)m, (unsigned)d);
+            }
+            char range_line[64];
+            if (model->numpad_maximum > 0 && model->numpad_maximum < UINT16_MAX &&
+                ptc_date_from_day_index(model->numpad_maximum, &y, &m, &d)) {
+                snprintf(range_line, sizeof(range_line), "%s - %04u-%02u-%02u", min_str, (unsigned)y, (unsigned)m, (unsigned)d);
+            } else {
+                snprintf(range_line, sizeof(range_line), ">= %s", min_str);
+            }
+            fit_text(fitted, sizeof(fitted), range_line, 15, guide_card.width - 32);
+            draw_text_bold(pixels, stride, guide_card.x + 16, guide_card.y + 34, fitted, 15, UI_INK);
+            draw_wrapped_text(pixels, stride, guide_card.x + 16, guide_card.y + 66,
+                              ptc_ui_text(PTC_UI_T_TODAY_OR_FUTURE_DATE_ONLY_8_DIGITS), 13,
+                              guide_card.width - 32, 20, 2, UI_MUTED);
+            draw_line(pixels, stride, guide_card.x + 16, guide_card.y + 108,
+                      guide_card.x + guide_card.width - 16, guide_card.y + 108, 1, UI_BORDER);
+            fit_text(fitted, sizeof(fitted), "L/R: +/-1   ZL/ZR: +/-7", 13, guide_card.width - 32);
+            draw_text(pixels, stride, guide_card.x + 16, guide_card.y + 132, fitted, 13, UI_ACCENT);
+            fit_text(fitted, sizeof(fitted), "X: <-   Y: C   +: OK   B: X", 12, guide_card.width - 32);
+            draw_text(pixels, stride, guide_card.x + 16, guide_card.y + 154, fitted, 12, UI_MUTED);
+        } else if (int_mode) {
+            uint16_t parsed_val = 0;
+            bool val_ok = ptc_ui_parse_minutes(model->numpad_text, model->numpad_minimum, model->numpad_maximum, &parsed_val);
+            UiRect val_card = {right_col.x, right_col.y, right_col.width, 162};
+            fill_round_rect(pixels, stride, val_card, 14, val_ok ? UI_ACCENT_SOFT : UI_WARNING_SOFT);
+            draw_rect_outline(pixels, stride, val_card, 14, 1, val_ok ? UI_ACCENT : UI_WARNING_BORDER);
+            fit_text(fitted, sizeof(fitted), model->numpad_title, 14, val_card.width - 32);
+            draw_text(pixels, stride, val_card.x + 16, val_card.y + 30, fitted, 14,
+                      val_ok ? UI_ACCENT : UI_WARNING_TEXT);
+            snprintf(remaining, sizeof(remaining), "%s", model->numpad_text[0] ? model->numpad_text : "--");
+            fit_text(fitted, sizeof(fitted), remaining, 32, val_card.width - 32);
+            draw_text_bold(pixels, stride, val_card.x + 16, val_card.y + 82, fitted, 32,
+                           val_ok ? UI_ACCENT : UI_WARNING_TEXT);
+            snprintf(played, sizeof(played), "%u - %u", (unsigned)model->numpad_minimum, (unsigned)model->numpad_maximum);
+            fit_text(fitted, sizeof(fitted), played, 15, val_card.width - 32);
+            draw_text(pixels, stride, val_card.x + 16, val_card.y + 128, fitted, 15, UI_MUTED);
+
+            UiRect guide_card = {right_col.x, right_col.y + 178, right_col.width, 118};
+            fill_round_rect(pixels, stride, guide_card, 14, UI_RAISED);
+            draw_rect_outline(pixels, stride, guide_card, 14, 1, UI_BORDER);
+            char step_line[64];
+            snprintf(step_line, sizeof(step_line), "L/R: +/-%d   ZL/ZR: +/-%d",
+                     ptc_ui_numpad_quick_delta(model->numpad_purpose, 2),
+                     ptc_ui_numpad_quick_delta(model->numpad_purpose, 3));
+            fit_text(fitted, sizeof(fitted), step_line, 14, guide_card.width - 32);
+            draw_text_bold(pixels, stride, guide_card.x + 16, guide_card.y + 42, fitted, 14, UI_ACCENT);
+            draw_wrapped_text(pixels, stride, guide_card.x + 16, guide_card.y + 72,
+                              model->numpad_guide, 13, guide_card.width - 32, 19, 2, UI_MUTED);
+        } else if (passcode_code) {
+            bool code_ok = ptc_passcode_code_valid(model->numpad_text);
+            UiRect code_card = {right_col.x, right_col.y, right_col.width, 162};
+            fill_round_rect(pixels, stride, code_card, 14, code_ok ? UI_ACCENT_SOFT : UI_RAISED);
+            draw_rect_outline(pixels, stride, code_card, 14, 1, code_ok ? UI_ACCENT : UI_BORDER);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_CODE), 15, code_card.width - 32);
+            draw_text_bold(pixels, stride, code_card.x + 16, code_card.y + 34, fitted, 15,
+                           code_ok ? UI_ACCENT : UI_INK);
+            snprintf(remaining, sizeof(remaining), "%u / 8", (unsigned)strlen(model->numpad_text));
+            draw_text_bold(pixels, stride, code_card.x + 16, code_card.y + 82, remaining, 30,
+                           code_ok ? UI_ACCENT : UI_MUTED);
+            draw_wrapped_text(pixels, stride, code_card.x + 16, code_card.y + 116,
+                              ptc_ui_text(PTC_UI_T_PASSCODE_CODE_GUIDE), 13,
+                              code_card.width - 32, 19, 2, UI_MUTED);
+        } else {
+            UiRect balance_card = {right_col.x, right_col.y, right_col.width, 138};
+            fill_round_rect(pixels, stride, balance_card, 14, UI_RAISED);
+            draw_rect_outline(pixels, stride, balance_card, 14, 1, UI_BORDER);
+            fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_CURRENT_REMAINING), 14, balance_card.width - 32);
+            draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 26, fitted, 14, UI_MUTED);
+            if (fresh && model->unrestricted_today == 1) {
+                snprintf(remaining, sizeof(remaining), "%s", ptc_ui_text(PTC_UI_T_BASIS_UNLIMITED));
+            } else {
+                format_duration(fresh && model->remaining_available ? model->remaining_minutes : -1,
+                                remaining, sizeof(remaining));
+            }
+            uint32_t rem_accent = time_state_accent(
+                fresh && (model->unrestricted_today == 1 || model->remaining_available),
+                model->unrestricted_today == 1, model->remaining_minutes);
+            if (offline_code && rem_accent == UI_WARNING) rem_accent = UI_WARNING_TEXT;
+            fit_text(fitted, sizeof(fitted), remaining, 30, balance_card.width - 32);
+            draw_text_bold(pixels, stride, balance_card.x + 16, balance_card.y + 68, fitted, 30, rem_accent);
+            if (fresh && model->played_minutes_available && model->played_minutes >= 0) {
+                snprintf(played, sizeof(played), ptc_ui_text(PTC_UI_T_PLAYED_D_MIN_TODAY), model->played_minutes);
+            } else {
+                snprintf(played, sizeof(played), "%s", ptc_ui_text(PTC_UI_T_USED_QUOTA_ESTIMATE_UNAVAILABLE));
+            }
+            fit_text(fitted, sizeof(fitted), played, 13, balance_card.width - 32);
+            draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 96, fitted, 13, UI_MUTED);
+            format_status_age(model, age, sizeof(age));
+            fit_text(fitted, sizeof(fitted), age, 12, balance_card.width - 32);
+            draw_text(pixels, stride, balance_card.x + 16, balance_card.y + 118, fitted, 12, status_age_color(model));
+
+            if (offline_code) {
+                UiRect date_card = {right_col.x, right_col.y + 150, right_col.width, 110};
+                fill_round_rect(pixels, stride, date_card, 14,
+                                model->status_loaded ? UI_ACCENT_SOFT : UI_WARNING_SOFT);
+                draw_rect_outline(pixels, stride, date_card, 14, 1,
+                                  model->status_loaded ? UI_ACCENT : UI_WARNING_BORDER);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_DATE_CARD_TITLE), 13, date_card.width - 32);
+                draw_text(pixels, stride, date_card.x + 16, date_card.y + 24, fitted, 13,
+                          model->status_loaded ? UI_ACCENT : UI_WARNING_TEXT);
+                ptc_ui_format_console_date(model, console_date, sizeof(console_date));
+                fit_text(fitted, sizeof(fitted), console_date, 22, date_card.width - 32);
+                draw_text_bold(pixels, stride, date_card.x + 16, date_card.y + 58, fitted, 22, UI_INK);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_DATE_CARD_HINT), 13, date_card.width - 32);
+                draw_text(pixels, stride, date_card.x + 16, date_card.y + 88, fitted, 13, UI_MUTED);
+
+                UiRect safe_card = {right_col.x, right_col.y + 272, right_col.width, 100};
+                fill_round_rect(pixels, stride, safe_card, 14, UI_PAGE);
+                draw_rect_outline(pixels, stride, safe_card, 14, 1, UI_BORDER);
+                fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_REDEEM_SAFE_CARD_TITLE), 14, safe_card.width - 32);
+                draw_text_bold(pixels, stride, safe_card.x + 16, safe_card.y + 26, fitted, 14, UI_INK);
+                draw_wrapped_text(pixels, stride, safe_card.x + 16, safe_card.y + 50,
+                                  ptc_ui_text(PTC_UI_T_REDEEM_SAFE_CARD_BODY), 13,
+                                  safe_card.width - 32, 19, 3, UI_MUTED);
+            } else if (duration[0]) {
+                UiRect dur_card = {right_col.x, right_col.y + 150, right_col.width, 110};
+                fill_round_rect(pixels, stride, dur_card, 14, UI_ACCENT_SOFT);
+                draw_rect_outline(pixels, stride, dur_card, 14, 1, UI_ACCENT);
+                draw_text_center(pixels, stride, dur_card, duration, 26, UI_ACCENT);
+            }
         }
     }
 

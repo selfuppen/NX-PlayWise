@@ -494,7 +494,9 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         if (model->numpad_purpose == PTC_UI_NUMPAD_MINUTES ||
             model->numpad_purpose == PTC_UI_NUMPAD_WEEKLY_MINUTES ||
             model->numpad_purpose == PTC_UI_NUMPAD_HOLIDAY_MINUTES ||
-            model->numpad_purpose == PTC_UI_NUMPAD_MAKEUP_MINUTES) {
+            model->numpad_purpose == PTC_UI_NUMPAD_MAKEUP_MINUTES ||
+            ptc_ui_numpad_is_date(model->numpad_purpose) ||
+            ptc_ui_numpad_is_integer(model->numpad_purpose)) {
             for (i = 0; i < 4; ++i) {
                 if (ptc_ui_rect_contains(ptc_ui_numpad_quick_rect(i), x, y)) {
                     return make_hit(PTC_UI_HIT_NUMPAD_QUICK, i);

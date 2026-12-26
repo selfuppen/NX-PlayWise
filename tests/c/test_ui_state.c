@@ -1158,6 +1158,85 @@ static void test_numeric_input(void)
     ptc_ui_format_console_date(&model, console_date, sizeof(console_date));
     check_true(strcmp(console_date, "主机今天 2026-07-08") == 0,
                "console date renders the status day index for code generation");
+
+    /* Date numpad: grant local date & date range start */
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_GRANT_DATE, PTC_UI_OVERLAY_NONE,
+        "生效日期", "仅限今天或未来日期（8 位）", 8, 2380, UINT16_MAX, 2380);
+    ptc_ui_numpad_set_initial_text(&model, "20260708", true);
+    check_int(model.overlay, PTC_UI_OVERLAY_NUMPAD, "grant date uses inline numpad overlay");
+    check_true(strcmp(model.numpad_text, "20260708") == 0, "grant date pre-fills initial text");
+    check_true(model.numpad_replace_on_input, "grant date sets replace-on-input for initial text");
+    ptc_ui_numpad_step_value(&model, -7);
+    check_int(model.numpad_current, 2380, "date step clamps at minimum today");
+    check_true(strcmp(model.numpad_text, "20260708") == 0, "clamped date text stays today");
+    ptc_ui_numpad_step_value(&model, 1);
+    check_int(model.numpad_current, 2381, "date step advances by +1 day");
+    check_true(strcmp(model.numpad_text, "20260709") == 0, "date text updates after +1 day");
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 2381,
+               "future date validates cleanly");
+    ptc_ui_numpad_set_initial_text(&model, "20260707", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "past date is rejected by grant date numpad");
+    ptc_ui_numpad_set_initial_text(&model, "20260230", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "impossible calendar date is rejected");
+    for (int qi = 0; qi < 4; ++qi) {
+        check_hit(hit_center(&model, ptc_ui_numpad_quick_rect(qi)), PTC_UI_HIT_NUMPAD_QUICK, qi,
+                  "date numpad quick buttons are touch-hittable");
+    }
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_DATE_START, PTC_UI_OVERLAY_SCHEDULED,
+        "格式 YYYYMMDD", "仅限今天或未来日期（8 位）", 8, 2380, 2385, 2380);
+    ptc_ui_numpad_set_initial_text(&model, "20260715", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "date start beyond max_start is rejected");
+    ptc_ui_numpad_set_initial_text(&model, "20260710", false);
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 2382,
+               "date start within bounds is accepted");
+
+    /* Date span & passcode numeric numpads */
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_DATE_SPAN, PTC_UI_OVERLAY_SCHEDULED,
+        "输入持续天数", "范围 1 到 366 天", 3, 1, 366, 7);
+    ptc_ui_numpad_set_initial_text(&model, "7", true);
+    ptc_ui_numpad_step_value(&model, 7);
+    check_int(model.numpad_current, 14, "date span steps +7 days");
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 14, "valid date span accepted");
+    ptc_ui_numpad_set_initial_text(&model, "0", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "zero date span rejected");
+    ptc_ui_numpad_set_initial_text(&model, "367", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "date span over 366 rejected");
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_PASSCODE_CODE, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+        "8 位数字加时码", "请输入 8 位纯数字", 8, 0, 0, 0);
+    ptc_ui_numpad_set_initial_text(&model, "1234567", false);
+    check_true(!ptc_ui_numpad_validate(&model, NULL), "7-digit passcode rejected");
+    ptc_ui_numpad_set_initial_text(&model, "12345678", false);
+    check_true(ptc_ui_numpad_validate(&model, NULL), "8-digit passcode accepted");
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_PASSCODE_MINUTES, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+        "每次加时时长", "1-240", 3, 1, 240, 30);
+    ptc_ui_numpad_set_initial_text(&model, "30", true);
+    ptc_ui_numpad_step_value(&model, -15);
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 15, "passcode minutes step and validate");
+    ptc_ui_numpad_set_initial_text(&model, "241", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "passcode minutes above max rejected");
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_PASSCODE_MAX_USES, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+        "可用次数", "1-10", 2, 1, 10, 1);
+    ptc_ui_numpad_set_initial_text(&model, "1", true);
+    ptc_ui_numpad_step_value(&model, 5);
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 6, "passcode max uses step and validate");
+    ptc_ui_numpad_set_initial_text(&model, "11", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "passcode max uses above max rejected");
+
+    ptc_ui_numpad_open(&model, PTC_UI_NUMPAD_PASSCODE_INTERVAL, PTC_UI_OVERLAY_PASSCODE_EDITOR,
+        "间隔天数", "2-365", 3, 2, 365, 3);
+    ptc_ui_numpad_set_initial_text(&model, "3", true);
+    ptc_ui_numpad_step_value(&model, -7);
+    check_true(ptc_ui_numpad_validate(&model, &value) && value == 2, "passcode interval clamps to min 2");
+    ptc_ui_numpad_set_initial_text(&model, "1", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "passcode interval below 2 rejected");
+    ptc_ui_numpad_set_initial_text(&model, "366", false);
+    check_true(!ptc_ui_numpad_validate(&model, &value), "passcode interval above 365 rejected");
+    ptc_ui_numpad_finish(&model);
+    check_int(model.overlay, PTC_UI_OVERLAY_PASSCODE_EDITOR, "numpad finish returns to passcode editor");
 }
 
 static void test_pin_input(void)

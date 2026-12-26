@@ -341,7 +341,7 @@ static PtcSchoolDay *school_editor_day(PtcUiModel *model)
         &model->draft_school_policy.week[model->school_editor_day];
 }
 
-static void school_mark_dirty(UiState *ui)
+void school_mark_dirty(UiState *ui)
 {
     ui->model.school_dirty = true;
     update_bedtime_dirty(ui);
@@ -423,12 +423,12 @@ void school_page_action(UiState *ui, int field)
         school_set_date_mode(ui, (PtcBedtimeOverrideMode)((draft->date_mode + 1) % 3));
         return;
     case PTC_UI_SCHOOL_DATE_START:
-        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
-            edit_date_range_start(ui, &draft->date_start, &draft->date_end)) school_mark_dirty(ui);
+        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT)
+            open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_SCHOOL_DATE);
         return;
     case PTC_UI_SCHOOL_DATE_LENGTH:
-        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT &&
-            edit_date_range_span(ui, draft->date_start, &draft->date_end)) school_mark_dirty(ui);
+        if (draft->date_mode != PTC_BEDTIME_OVERRIDE_INHERIT)
+            open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_SCHOOL_DATE);
         return;
     case PTC_UI_SCHOOL_EDIT_DATE:
         model->school_edit_date = !model->school_edit_date;

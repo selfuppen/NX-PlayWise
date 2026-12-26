@@ -259,6 +259,19 @@ void handle_overlay_input(UiState *ui, u64 down)
             }
             return;
         }
+        if (ui->model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+            (ptc_ui_numpad_is_date(ui->model.numpad_purpose) ||
+             ptc_ui_numpad_is_integer(ui->model.numpad_purpose)) &&
+            (down & (HidNpadButton_ZL | HidNpadButton_L | HidNpadButton_R | HidNpadButton_ZR))) {
+            int qidx = (down & HidNpadButton_ZL) ? 0
+                : ((down & HidNpadButton_L) ? 1 : ((down & HidNpadButton_R) ? 2 : 3));
+            int delta = ptc_ui_numpad_quick_delta(ui->model.numpad_purpose, qidx);
+            if (delta != 0) {
+                ptc_audio_play(PTC_SE_STEP);
+                ptc_ui_numpad_step_value(&ui->model, delta);
+            }
+            return;
+        }
         if (today_mode && (down & HidNpadButton_StickR)) {
             ptc_audio_play(PTC_SE_CONFIRM);
             refresh_today_limit_editor(ui, false);

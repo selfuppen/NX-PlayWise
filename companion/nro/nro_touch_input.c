@@ -533,7 +533,7 @@ void handle_touch(UiState *ui, int x, int y)
             } else if (hit.index == 1) {
                 ui->model.overlay_selection = 1;
                 ptc_audio_play(PTC_SE_POPUP);
-                (void)edit_date_range_start(ui, &draft->start_day_index, &draft->end_day_index);
+                open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
             } else if (hit.index >= 3 && hit.index <= 5) {
                 static const uint32_t DAYS[] = {3, 7, 14};
                 uint32_t next = DAYS[hit.index - 3];
@@ -545,7 +545,7 @@ void handle_touch(UiState *ui, int x, int y)
             } else if (hit.index == 6) {
                 ui->model.overlay_selection = 2;
                 ptc_audio_play(PTC_SE_POPUP);
-                (void)edit_date_range_span(ui, draft->start_day_index, &draft->end_day_index);
+                open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_SCHEDULED_OVERRIDE);
             } else if (hit.index == 7 || hit.index == 8) {
                 ui->model.overlay_selection = 3;
                 draft->rule.mode = hit.index == 7 ? PTC_RULE_MODE_LIMIT : PTC_RULE_MODE_UNLIMITED;
@@ -826,16 +826,10 @@ void handle_touch(UiState *ui, int x, int y)
                 update_bedtime_dirty(ui);
             } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED && hit.index == 1) {
                 ptc_audio_play(PTC_SE_POPUP);
-                if (edit_date_range_start(ui,
-                        &ui->model.draft_bedtime_policy.scheduled_override.start_day_index,
-                        &ui->model.draft_bedtime_policy.scheduled_override.end_day_index))
-                    update_bedtime_dirty(ui);
+                open_date_range_start_numpad(ui, PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED);
             } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED && hit.index == 2) {
                 ptc_audio_play(PTC_SE_POPUP);
-                if (edit_date_range_span(ui,
-                        ui->model.draft_bedtime_policy.scheduled_override.start_day_index,
-                        &ui->model.draft_bedtime_policy.scheduled_override.end_day_index))
-                    update_bedtime_dirty(ui);
+                open_date_range_span_numpad(ui, PTC_UI_DATE_TARGET_BEDTIME_SCHEDULED);
             } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED && hit.index == 3) {
                 ptc_audio_play(PTC_SE_POPUP);
                 open_bedtime_special_editor(ui, 2);
@@ -1340,7 +1334,15 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_ui_numpad_activate(&ui->model);
         break;
     case PTC_UI_HIT_NUMPAD_QUICK:
-        if (hit.index >= 0 && hit.index < 2) {
+        if (ui->model.overlay == PTC_UI_OVERLAY_NUMPAD &&
+            (ptc_ui_numpad_is_date(ui->model.numpad_purpose) ||
+             ptc_ui_numpad_is_integer(ui->model.numpad_purpose))) {
+            int delta = ptc_ui_numpad_quick_delta(ui->model.numpad_purpose, hit.index);
+            if (delta != 0) {
+                ptc_audio_play(PTC_SE_STEP);
+                ptc_ui_numpad_step_value(&ui->model, delta);
+            }
+        } else if (hit.index >= 0 && hit.index < 2) {
             static const int DELTAS[] = {-15, 15};
             ptc_audio_play(PTC_SE_STEP);
             ptc_ui_numpad_adjust(&ui->model, DELTAS[hit.index]);
