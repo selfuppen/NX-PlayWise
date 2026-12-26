@@ -388,6 +388,11 @@ void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
     bool is_edit = (draft->id != 0u);
     int lx, cw, rx, rw, ix;
 
+    const char *dlg_title = model->overlay_title[0]
+        ? model->overlay_title
+        : ptc_ui_text(is_edit ? PTC_UI_T_PASSCODE_EDIT_TITLE : PTC_UI_T_PASSCODE_NEW_TITLE);
+
+    shell_model.overlay_title[0] = '\0';
     shell_model.overlay_body[0] = '\0';
     draw_dialog_shell(pixels, stride, &shell_model, &dialog, 1060, 636);
 
@@ -397,7 +402,7 @@ void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
     rx = lx + cw + 18;
     rw = dialog.width - 52 - cw - 18;
 
-    /* Subtitle + top-right live status badge */
+    /* Compact title + subtitle + top-right live status badge */
     {
         const char *st_txt = ptc_ui_text(draft->enabled ? PTC_UI_T_PASSCODE_BADGE_ENABLE_NOW : PTC_UI_T_PASSCODE_BADGE_PAUSED);
         int sw = measure_text(st_txt, 12) + 22;
@@ -408,10 +413,12 @@ void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         fit_text(fitted, sizeof(fitted), st_txt, 12, st_pill.width - 12);
         draw_text_center(pixels, stride, st_pill, fitted, 12, draft->enabled ? UI_SUCCESS : UI_MUTED);
 
+        fit_text(fitted, sizeof(fitted), dlg_title, 22, st_pill.x - lx - 12);
+        draw_text_bold(pixels, stride, lx, dialog.y + 42, fitted, 22, UI_INK);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_PASSCODE_EDITOR_SUB), 12,
                  st_pill.x - lx - 12);
-        draw_text(pixels, stride, lx, dialog.y + 58, fitted, 12, UI_MUTED);
-        draw_line(pixels, stride, lx, dialog.y + 66, dialog.x + dialog.width - 26, dialog.y + 66, 1, UI_BORDER);
+        draw_text(pixels, stride, lx, dialog.y + 59, fitted, 12, UI_MUTED);
+        draw_line(pixels, stride, lx, dialog.y + 67, dialog.x + dialog.width - 26, dialog.y + 67, 1, UI_BORDER);
     }
 
     /* ================= Left Column: 3 Structured Groups ================= */
@@ -433,9 +440,12 @@ void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
     }
     draw_editor_field_box(pixels, stride, ptc_ui_passcode_editor_field_rect(1),
                           ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_CODE), buf, f == 1, false, true);
-    draw_candidate_button(pixels, stride, ptc_ui_passcode_editor_field_rect(6),
-                          ptc_ui_text(PTC_UI_T_PASSCODE_RANDOM_SHORT),
-                          UI_PAGE, UI_ACCENT, f == 6, false);
+    {
+        UiRect rnd = to_uirect(ptc_ui_passcode_editor_field_rect(6));
+        draw_control_surface(pixels, stride, rnd, 10, f == 6 ? UI_ACCENT_SOFT : UI_SURFACE,
+                             f == 6 ? UI_ACCENT : UI_CONTROL, f == 6, false);
+        draw_button_label(pixels, stride, rnd, ptc_ui_text(PTC_UI_T_PASSCODE_RANDOM_SHORT), 14, UI_ACCENT);
+    }
 
     /* Minutes row with 3 quick presets + Custom */
     {
@@ -523,7 +533,7 @@ void draw_passcode_editor_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
     draw_editor_group_header(pixels, stride, ix, g3.y + 7, 3, ptc_ui_text(PTC_UI_T_PASSCODE_GROUP_3), cw - 24);
 
     draw_editor_seg_track(pixels, stride, ix, ptc_ui_passcode_editor_field_rect(3),
-                          ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_DAYS), f == 3,
+                          ptc_ui_text(PTC_UI_T_PASSCODE_FIELD_VALIDITY), f == 3,
                           5, model->passcode_validity_preset, PRESET_LABELS,
                           ptc_ui_passcode_editor_preset_rect);
 
