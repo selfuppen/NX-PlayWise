@@ -404,6 +404,30 @@ bool ptc_ui_apply_usage_history_text(PtcUiModel *model, uint16_t today_day_index
     return true;
 }
 
+int ptc_ui_usage_timeline_default_slot(const PtcUiModel *model)
+{
+    int offset;
+    if (!model) return 0;
+    offset = model->usage_history_selected_offset;
+    if (offset < 0) offset = 0;
+    if (offset >= (int)PTC_USAGE_TIMELINE_MAX_DAYS) offset = (int)PTC_USAGE_TIMELINE_MAX_DAYS - 1;
+    if (!model->usage_days[offset].timeline_available) return 0;
+    for (size_t s = 0; s < PTC_USAGE_TIMELINE_SLOTS; ++s) {
+        if (model->usage_days[offset].slot_seconds[s] > 0) return (int)s;
+    }
+    return 0;
+}
+
+void ptc_ui_step_usage_timeline_slot(PtcUiModel *model, int delta)
+{
+    int next;
+    if (!model || delta == 0) return;
+    next = model->usage_timeline_selected_slot + delta;
+    if (next < 0) next = 0;
+    if (next >= (int)PTC_USAGE_TIMELINE_SLOTS) next = (int)PTC_USAGE_TIMELINE_SLOTS - 1;
+    model->usage_timeline_selected_slot = next;
+}
+
 void ptc_ui_select_usage_day(PtcUiModel *model, int offset)
 {
     int max_offset;
@@ -412,6 +436,7 @@ void ptc_ui_select_usage_day(PtcUiModel *model, int offset)
     if (offset < 0) offset = 0;
     if (offset > max_offset) offset = max_offset;
     model->usage_history_selected_offset = offset;
+    model->usage_timeline_selected_slot = ptc_ui_usage_timeline_default_slot(model);
 }
 
 void ptc_ui_step_usage_day(PtcUiModel *model, int delta)
@@ -431,6 +456,66 @@ int ptc_ui_redemption_history_page_count(const PtcUiModel *model)
 {
     if (!model || model->redemption_history_count <= 0) return 1;
     return (model->redemption_history_count + 5) / 6;
+}
+
+int ptc_ui_redemption_visible_count(const PtcUiModel *model)
+{
+    int pages, page, first, visible;
+    if (!model || !model->redemption_history_available || model->redemption_history_count <= 0) return 0;
+    pages = ptc_ui_redemption_history_page_count(model);
+    page = model->redemption_history_page;
+    if (page < 0) page = 0;
+    if (page >= pages) page = pages - 1;
+    first = page * 6;
+    visible = model->redemption_history_count - first;
+    if (visible > 6) visible = 6;
+    return visible > 0 ? visible : 0;
+}
+
+int ptc_ui_redemption_record_index_for_row(const PtcUiModel *model, int row)
+{
+    int visible, pages, page, first, source;
+    if (!model || row < 0) return -1;
+    visible = ptc_ui_redemption_visible_count(model);
+    if (row >= visible) return -1;
+    pages = ptc_ui_redemption_history_page_count(model);
+    page = model->redemption_history_page;
+    if (page < 0) page = 0;
+    if (page >= pages) page = pages - 1;
+    first = page * 6;
+    source = model->redemption_history_count - 1 - first - row;
+    if (source < 0 || source >= model->redemption_history_count) return -1;
+    return source;
+}
+
+void ptc_ui_redemption_detail_position(const PtcUiModel *model, int *out_pos, int *out_total)
+{
+    int total = (model && model->redemption_history_count > 0) ? model->redemption_history_count : 0;
+    int pos = 0;
+    if (model && model->redemption_detail_open &&
+        model->redemption_detail_record_index >= 0 &&
+        model->redemption_detail_record_index < total) {
+        pos = total - model->redemption_detail_record_index;
+    }
+    if (out_pos) *out_pos = pos;
+    if (out_total) *out_total = total;
+}
+
+bool ptc_ui_redemption_step_detail(PtcUiModel *model, int delta)
+{
+    int total, current_pos, next_pos;
+    if (!model || !model->redemption_detail_open || delta == 0) return false;
+    total = model->redemption_history_count;
+    if (total <= 0) return false;
+    if (model->redemption_detail_record_index < 0 || model->redemption_detail_record_index >= total) return false;
+    current_pos = total - 1 - model->redemption_detail_record_index;
+    next_pos = current_pos + (delta > 0 ? 1 : -1);
+    if (next_pos < 0 || next_pos >= total) return false;
+    model->redemption_detail_record_index = total - 1 - next_pos;
+    model->redemption_history_page = next_pos / 6;
+    model->redemption_focus_zone = 0;
+    model->redemption_focus_index = next_pos % 6;
+    return true;
 }
 
 void ptc_ui_change_redemption_history_page(PtcUiModel *model, int direction)
@@ -512,6 +597,81 @@ int ptc_ui_activity_history_page_count(const PtcUiModel *model)
     int count = ptc_ui_activity_filtered_count(model);
     if (count <= 0) return 1;
     return (count + 7) / 8;
+}
+
+int ptc_ui_activity_visible_count(const PtcUiModel *model)
+{
+    int total, pages, page, first, visible;
+    if (!model || !model->activity_history_available || model->activity_history_count <= 0) return 0;
+    total = ptc_ui_activity_filtered_count(model);
+    if (total <= 0) return 0;
+    pages = ptc_ui_activity_history_page_count(model);
+    page = model->activity_history_page;
+    if (page < 0) page = 0;
+    if (page >= pages) page = pages - 1;
+    first = page * 8;
+    visible = total - first;
+    if (visible > 8) visible = 8;
+    return visible > 0 ? visible : 0;
+}
+
+int ptc_ui_activity_record_index_for_row(const PtcUiModel *model, int row)
+{
+    int filter, pages, page, first, matched = 0, drawn = 0;
+    if (!model || !model->activity_history_available || row < 0 || row >= 8) return -1;
+    filter = (model->activity_history_filter >= 0 && model->activity_history_filter < PTC_UI_ACTIVITY_FILTER_COUNT)
+        ? model->activity_history_filter : 0;
+    pages = ptc_ui_activity_history_page_count(model);
+    page = model->activity_history_page;
+    if (page < 0) page = 0;
+    if (page >= pages) page = pages - 1;
+    first = page * 8;
+    for (int i = model->activity_history_count - 1; i >= 0 && drawn < 8; --i) {
+        if (!ptc_ui_activity_matches_filter(&model->activity_history[i], filter)) continue;
+        if (matched++ < first) continue;
+        if (drawn == row) return i;
+        ++drawn;
+    }
+    return -1;
+}
+
+void ptc_ui_activity_detail_position(const PtcUiModel *model, int *out_pos, int *out_total)
+{
+    int filter, total = 0, pos = 0;
+    if (model && model->activity_history_available && model->activity_history_count > 0) {
+        filter = (model->activity_history_filter >= 0 && model->activity_history_filter < PTC_UI_ACTIVITY_FILTER_COUNT)
+            ? model->activity_history_filter : 0;
+        for (int i = model->activity_history_count - 1; i >= 0; --i) {
+            if (!ptc_ui_activity_matches_filter(&model->activity_history[i], filter)) continue;
+            ++total;
+            if (model->activity_detail_open && i == model->activity_detail_record_index) {
+                pos = total;
+            }
+        }
+    }
+    if (out_pos) *out_pos = pos;
+    if (out_total) *out_total = total;
+}
+
+bool ptc_ui_activity_step_detail(PtcUiModel *model, int delta)
+{
+    int filter, indices[PTC_ACTIVITY_HISTORY_MAX_RECORDS], total = 0, current = -1, next;
+    if (!model || !model->activity_detail_open || delta == 0) return false;
+    filter = (model->activity_history_filter >= 0 && model->activity_history_filter < PTC_UI_ACTIVITY_FILTER_COUNT)
+        ? model->activity_history_filter : 0;
+    for (int i = model->activity_history_count - 1; i >= 0 && total < (int)PTC_ACTIVITY_HISTORY_MAX_RECORDS; --i) {
+        if (!ptc_ui_activity_matches_filter(&model->activity_history[i], filter)) continue;
+        if (i == model->activity_detail_record_index) current = total;
+        indices[total++] = i;
+    }
+    if (total <= 0 || current < 0) return false;
+    next = current + (delta > 0 ? 1 : -1);
+    if (next < 0 || next >= total) return false;
+    model->activity_detail_record_index = indices[next];
+    model->activity_history_page = next / 8;
+    model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_LIST;
+    model->activity_focus_index = next % 8;
+    return true;
 }
 
 void ptc_ui_change_activity_history_page(PtcUiModel *model, int direction)

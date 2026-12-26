@@ -290,6 +290,12 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
             } else if (ui->model.selected_index == 9) {
                 ptc_audio_play(PTC_SE_CANCEL);
                 discard_bedtime_draft(ui);
+            } else if (ui->model.selected_index == 19) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                handle_today_action_ready(ui, PTC_UI_OPERATION_SKIP_BEDTIME);
+            } else if (ui->model.selected_index == 20) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                request_clear_bedtime_skip(ui);
             } else {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 save_bedtime_from_page(ui);
@@ -307,6 +313,12 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
             } else if (ui->model.selected_index == 3) {
                 ptc_audio_play(PTC_SE_CANCEL);
                 discard_bedtime_draft(ui);
+            } else if (ui->model.selected_index == 6) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                handle_today_action_ready(ui, PTC_UI_OPERATION_SKIP_BEDTIME);
+            } else if (ui->model.selected_index == 7) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                request_clear_bedtime_skip(ui);
             } else {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 save_bedtime_from_page(ui);
@@ -335,6 +347,12 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
             } else if (ui->model.selected_index == 5) {
                 ptc_audio_play(PTC_SE_CONFIRM);
                 save_bedtime_from_page(ui);
+            } else if (ui->model.selected_index == 6) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                handle_today_action_ready(ui, PTC_UI_OPERATION_SKIP_BEDTIME);
+            } else if (ui->model.selected_index == 7) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                request_clear_bedtime_skip(ui);
             }
         }
     } else if (down & HidNpadButton_Plus) {

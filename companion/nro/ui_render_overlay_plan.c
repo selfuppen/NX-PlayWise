@@ -249,16 +249,16 @@ static void draw_scheduled_overlay(uint32_t *pixels, uint32_t stride, const PtcU
                      (UiRect){820, 174, 406, 396});
 
     draw_candidate_button(pixels, stride, ptc_ui_discard_rect(model->overlay),
-                          ptc_ui_text(PTC_UI_T_ZL_DISCARD), UI_PAGE, UI_INK, false,
-                          !dirty || model->waiting);
+                          ptc_ui_text(PTC_UI_T_ZL_DISCARD), UI_PAGE, UI_INK,
+                          model->overlay_selection == 4, !dirty || model->waiting);
     draw_candidate_button(pixels, stride, ptc_ui_confirm_rect(model->overlay),
                           model->disable_flag_present ? ptc_ui_text(PTC_UI_T_READ_ONLY) :
                           (model->waiting ? ptc_ui_text(PTC_UI_T_SAVING_2) :
                            (dirty ? (save_danger ? ptc_ui_text(PTC_UI_T_SAVE_CONFIRM)
                                                  : ptc_ui_text(PTC_UI_T_SAVE_DRAFT_2))
                                   : ptc_ui_text(PTC_UI_T_SAVED))),
-                          save_danger ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT, false,
-                          disabled || !dirty);
+                          save_danger ? UI_DANGER : UI_ACCENT, UI_ON_ACCENT,
+                          model->overlay_selection == 5, disabled || !dirty);
 }
 
 static void draw_scheduled_leave(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -268,10 +268,10 @@ static void draw_scheduled_leave(uint32_t *pixels, uint32_t stride, const PtcUiM
     snprintf(copy.overlay_title, sizeof(copy.overlay_title), "%s", ptc_ui_text(PTC_UI_T_GIVE_UP_THE_DRAFT_QUOTA_FOR_A));
     snprintf(copy.overlay_body, sizeof(copy.overlay_body), "%s", ptc_ui_text(PTC_UI_T_UNSAVED_MODIFICATIONS_WILL_BE_LOST_AND_SAVED));
     draw_dialog_shell(pixels, stride, &copy, &dialog, 720, 300);
-    draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_CONTINUE_EDITING),
-                       UI_RAISED, UI_ACCENT, true);
-    draw_dialog_button(pixels, stride, ptc_ui_confirm_rect(model->overlay), ptc_ui_text(PTC_UI_T_A_ABANDON_DRAFT),
-                       UI_ACCENT, UI_ON_ACCENT, false);
+    draw_candidate_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_CONTINUE_EDITING),
+                          UI_RAISED, UI_ACCENT, model->overlay_selection == 0, false);
+    draw_candidate_button(pixels, stride, ptc_ui_confirm_rect(model->overlay), ptc_ui_text(PTC_UI_T_A_ABANDON_DRAFT),
+                          UI_ACCENT, UI_ON_ACCENT, model->overlay_selection == 1, false);
 }
 
 static void draw_autonomy_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -507,14 +507,18 @@ static void draw_autonomy_overlay(uint32_t *pixels, uint32_t stride, const PtcUi
         UiRect discard_btn = to_uirect(ptc_ui_discard_rect(model->overlay));
         UiRect save_btn = to_uirect(ptc_ui_confirm_rect(model->overlay));
         bool save_active = dirty && !disabled;
-        fill_round_rect(pixels, stride, discard_btn, 12, UI_RAISED);
-        draw_rect_outline(pixels, stride, discard_btn, 12, 1, UI_BORDER);
+        bool discard_focused = (model->overlay_selection == 4);
+        bool save_focused = (model->overlay_selection == 5);
+        fill_round_rect(pixels, stride, discard_btn, 12, discard_focused ? UI_ACCENT_SOFT : UI_RAISED);
+        if (discard_focused) draw_focus_ring(pixels, stride, discard_btn, 12);
+        else draw_rect_outline(pixels, stride, discard_btn, 12, 1, UI_BORDER);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_ZL_DISCARD), 15, discard_btn.width - 16);
         draw_text_center(pixels, stride, discard_btn, fitted, 15, save_active ? UI_INK : UI_DISABLED);
 
-        if (save_active) draw_card_shadow(pixels, stride, save_btn, 12);
+        if (save_active && !save_focused) draw_card_shadow(pixels, stride, save_btn, 12);
         fill_round_rect(pixels, stride, save_btn, 12, save_active ? UI_ACCENT : UI_RAISED);
-        draw_rect_outline(pixels, stride, save_btn, 12, 1, save_active ? UI_ACCENT : UI_BORDER);
+        if (save_focused) draw_focus_ring(pixels, stride, save_btn, 12);
+        else draw_rect_outline(pixels, stride, save_btn, 12, 1, save_active ? UI_ACCENT : UI_BORDER);
         fit_text(fitted, sizeof(fitted),
                  dirty ? ptc_ui_text(PTC_UI_T_SAVE_BUFFER_SETTINGS) : ptc_ui_text(PTC_UI_T_RULE_SAVED),
                  14, save_btn.width - 16);
@@ -900,13 +904,13 @@ static void draw_bedtime_leave_overlay(uint32_t *pixels, uint32_t stride, const 
         17, dialog.width - 88, 24, 3, UI_MUTED);
     draw_candidate_button(pixels, stride, ptc_ui_discard_rect(model->overlay),
         model->bedtime_switch_pending ? ptc_ui_text(PTC_UI_T_X_GIVE_UP_AND_SWITCH) : ptc_ui_text(PTC_UI_T_X_GIVE_UP_AND_LEAVE),
-        UI_DANGER_SOFT, UI_DANGER, model->overlay_selection == 1, false);
-    draw_dialog_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_CONTINUE_EDITING),
-        UI_RAISED, UI_INK, true);
-    draw_dialog_button(pixels, stride, ptc_ui_confirm_rect(model->overlay),
+        UI_DANGER_SOFT, UI_DANGER, model->overlay_selection == 0, false);
+    draw_candidate_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_B_CONTINUE_EDITING),
+        UI_RAISED, UI_INK, model->overlay_selection == 1, false);
+    draw_candidate_button(pixels, stride, ptc_ui_confirm_rect(model->overlay),
         model->disable_flag_present ? ptc_ui_text(PTC_UI_T_CANNOT_BE_SAVED_DURING_EMERGENCY_DEACTIVATION) :
             (model->bedtime_switch_pending ? ptc_ui_text(PTC_UI_T_A_SAVE_AND_SWITCH) : ptc_ui_text(PTC_UI_T_A_SAVE_AND_EXIT)),
-        UI_ACCENT, UI_ON_ACCENT, model->disable_flag_present);
+        UI_ACCENT, UI_ON_ACCENT, model->overlay_selection == 2, model->disable_flag_present);
 }
 
 static void draw_weekly_leave_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -1166,6 +1170,10 @@ static void draw_calendar_pager(uint32_t *pixels, uint32_t stride, const PtcUiMo
 {
     int tab = model->calendar_manager_tab;
     int page = tab == 0 ? model->holiday_calendar_page : model->calendar_manager_page;
+    int fzone = model->calendar_focus_zone;
+    int fidx = model->calendar_focus_index;
+    bool prev_foc = (fzone == 1 && ((tab == 0 && fidx == 2) || (tab == 1 && fidx == 1)));
+    bool next_foc = (fzone == 1 && ((tab == 0 && fidx == 3) || (tab == 1 && fidx == 2)));
     PtcUiRect prev = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_PREV_PAGE);
     PtcUiRect next = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_NEXT_PAGE);
     int center = (prev.x + prev.w + next.x) / 2;
@@ -1174,11 +1182,11 @@ static void draw_calendar_pager(uint32_t *pixels, uint32_t stride, const PtcUiMo
         ptc_ui_calendar_pages(model));
     int width = measure_text(label, 13) + 16;
     draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_PREV_PAGE,
-        PTC_UI_T_CALENDAR_PREV_PAGE, false, false);
+        PTC_UI_T_CALENDAR_PREV_PAGE, false, prev_foc);
     draw_calendar_pill(pixels, stride, center + width / 2, prev.y + (prev.h - 24) / 2,
         next.x - prev.x - prev.w - 12, label, UI_ACCENT_SOFT, UI_ACCENT);
     draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_NEXT_PAGE,
-        PTC_UI_T_CALENDAR_NEXT_PAGE, false, false);
+        PTC_UI_T_CALENDAR_NEXT_PAGE, false, next_foc);
 }
 
 static const char *calendar_builtin_holiday_name(const PtcHolidayArrangement *entry)
@@ -1303,8 +1311,10 @@ static void draw_calendar_schedule_tab(uint32_t *pixels, uint32_t stride, const 
     int width = measure_text(line, 13) + 16;
     draw_calendar_pill(pixels, stride, (prev.x + prev.w + next.x + width) / 2,
         prev.y + (prev.h - 24) / 2, next.x - prev.x - prev.w - 12, line, UI_ACCENT_SOFT, UI_ACCENT);
-    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_PREV_YEAR, PTC_UI_T_CALENDAR_YEAR_PREV, false, false);
-    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_NEXT_YEAR, PTC_UI_T_CALENDAR_YEAR_NEXT, false, false);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_PREV_YEAR, PTC_UI_T_CALENDAR_YEAR_PREV, false,
+        model->calendar_focus_zone == 1 && model->calendar_focus_index == 0);
+    draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_NEXT_YEAR, PTC_UI_T_CALENDAR_YEAR_NEXT, false,
+        model->calendar_focus_zone == 1 && model->calendar_focus_index == 1);
     draw_calendar_pager(pixels, stride, model);
 
     size_t count = groups + (data ? makeup_count : 0);
@@ -1402,8 +1412,10 @@ static void draw_calendar_regions_tab(uint32_t *pixels, uint32_t stride, const P
         const PtcUiCalendarRow *row = &model->calendar_manager_rows[index];
         UiRect rect = to_uirect(ptc_ui_calendar_manager_row_rect(slot));
         bool selected = index == model->calendar_manager_selected;
+        bool focused = (selected && model->calendar_focus_zone == 1 && model->calendar_focus_index == 0);
         draw_control_surface(pixels, stride, rect, 10, selected ? UI_ACCENT_SOFT : UI_RAISED,
-                             UI_BORDER, selected, model->waiting);
+                             UI_BORDER, focused, model->waiting);
+        if (selected && !focused) draw_rect_outline(pixels, stride, rect, 10, 2, UI_ACCENT);
         right = draw_calendar_region_status(pixels, stride, rect.x + rect.width - 10, rect.y + 6, row->status);
         draw_calendar_line(pixels, stride, rect.x + 12, rect.y + 23, right - rect.x - 22,
             row->title, 16, UI_INK, true);
@@ -1476,7 +1488,8 @@ static void draw_calendar_regions_tab(uint32_t *pixels, uint32_t stride, const P
     draw_wrapped_text(pixels, stride, left, apply.y + 23, ptc_ui_text(hint), 14,
         apply.x - left - 16, 18, 2, hint == PTC_UI_T_CALENDAR_APPLY_HINT ? UI_MUTED : UI_WARNING_TEXT);
     draw_calendar_button(pixels, stride, model, PTC_UI_CALENDAR_APPLY,
-        PTC_UI_T_CALENDAR_APPLY_BUTTON, true, false);
+        PTC_UI_T_CALENDAR_APPLY_BUTTON, true,
+        model->calendar_focus_zone == 1 && model->calendar_focus_index == 3);
 }
 
 static void draw_calendar_sources_tab(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -1600,6 +1613,9 @@ static void draw_calendar_manager_overlay(uint32_t *pixels, uint32_t stride, con
     for (int i = 0; i < 3; ++i) {
         UiRect rect = to_uirect(ptc_ui_calendar_manager_tab_rect(i));
         fill_round_rect(pixels, stride, rect, 10, tab == i ? UI_ACCENT : UI_RAISED);
+        if (model->calendar_focus_zone == 0 && model->calendar_focus_index == i) {
+            draw_focus_ring(pixels, stride, rect, 10);
+        }
         fit_text(fitted, sizeof(fitted), ptc_ui_text(tabs[i]), 16, rect.width - 20);
         draw_text_center(pixels, stride, rect, fitted, 16, tab == i ? UI_ON_ACCENT : UI_INK);
     }
@@ -1611,7 +1627,8 @@ static void draw_calendar_manager_overlay(uint32_t *pixels, uint32_t stride, con
     int64_t now = ptc_ui_render_now();
     PtcUiRect refresh = ptc_ui_calendar_manager_nav_rect(tab, PTC_UI_CALENDAR_REFRESH);
     draw_refresh_footer_button(pixels, stride, refresh, ptc_ui_text(PTC_UI_T_Y_REFRESH),
-        ptc_ui_status_needs_refresh(model, now), ptc_ui_status_refresh_failed(model), false, model->waiting);
+        ptc_ui_status_needs_refresh(model, now), ptc_ui_status_refresh_failed(model),
+        model->calendar_focus_zone == 2, model->waiting);
     int right = track.x + track.width;
     fit_text(fitted, sizeof(fitted), ptc_ui_text(hints[tab]), 15, right - refresh.x - refresh.w - 24);
     int x = right - measure_text(fitted, 15);

@@ -923,11 +923,16 @@ static void draw_bedtime_manage_buttons(uint32_t *pixels, uint32_t stride, const
         ((model->bedtime_active && model->bedtime_window_instance_id != 0) ||
          model->bedtime_next_available);
     bool can_restore = fresh && ptc_ui_bedtime_skip_matches_policy(model, &model->bedtime_policy);
+    bool focus_active = !model->bedtime_section_focused && !model->parent_footer_focused && !model->bedtime_master_focused;
+    int skip_idx = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 19 : 6;
+    int restore_idx = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 20 : 7;
     draw_plan_button(pixels, stride, ptc_ui_bedtime_manage_rect(0),
-        ptc_ui_text(PTC_UI_T_Y_SKIP_ONCE), UI_PAGE, UI_ACCENT, false,
+        ptc_ui_text(PTC_UI_T_Y_SKIP_ONCE), UI_PAGE, UI_ACCENT,
+        focus_active && model->selected_index == skip_idx,
         !can_skip || model->waiting || model->disable_flag_present);
     draw_plan_button(pixels, stride, ptc_ui_bedtime_manage_rect(1),
-        ptc_ui_text(PTC_UI_T_X_RESTORE_ONCE), UI_PAGE, can_restore ? UI_DANGER : UI_INK, false,
+        ptc_ui_text(PTC_UI_T_X_RESTORE_ONCE), UI_PAGE, can_restore ? UI_DANGER : UI_INK,
+        focus_active && model->selected_index == restore_idx,
         !can_restore || model->waiting || model->disable_flag_present);
 }
 

@@ -25,6 +25,10 @@ void open_redemption_history(UiState *ui)
 {
     (void)load_redemption_history(ui);
     ui->model.overlay = PTC_UI_OVERLAY_REDEMPTION_HISTORY;
+    ui->model.redemption_detail_open = false;
+    ui->model.redemption_detail_record_index = -1;
+    ui->model.redemption_focus_zone = ptc_ui_redemption_visible_count(&ui->model) > 0 ? 0 : 1;
+    ui->model.redemption_focus_index = 0;
     ui->model.confirm_hold_required = false;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_EXTRA_TIME_CODE_USAGE_RECORD));
     snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
@@ -110,6 +114,9 @@ void open_activity_history(UiState *ui)
     ui->model.activity_focus_index = 0;
     ui->model.usage_history_range = 0;
     ui->model.usage_history_selected_offset = 0;
+    ui->model.usage_timeline_selected_slot = ptc_ui_usage_timeline_default_slot(&ui->model);
+    ui->model.activity_detail_open = false;
+    ui->model.activity_detail_record_index = -1;
     ui->model.confirm_hold_required = false;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_FAMILY_ACTIVITY_RECORD));
     snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),

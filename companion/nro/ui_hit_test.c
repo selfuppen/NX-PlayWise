@@ -224,6 +224,16 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY) {
+        if (model->activity_detail_open) {
+            if (control_contains(ptc_ui_history_detail_prev_rect(), x, y, target))
+                return make_hit(PTC_UI_HIT_HISTORY_DETAIL_PREV, 0);
+            if (control_contains(ptc_ui_history_detail_next_rect(), x, y, target))
+                return make_hit(PTC_UI_HIT_HISTORY_DETAIL_NEXT, 0);
+            if (control_contains(ptc_ui_history_detail_close_rect(), x, y, target) ||
+                !ptc_ui_rect_contains(ptc_ui_history_detail_dialog_rect(), x, y))
+                return make_hit(PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0);
+            return make_hit(PTC_UI_HIT_NONE, 0);
+        }
         if (control_contains(ptc_ui_advanced_back_rect(), x, y, target) ||
             control_contains(ptc_ui_settings_page_back_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
@@ -233,12 +243,24 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
                 return make_hit(PTC_UI_HIT_ACTIVITY_TAB, i);
         if (model->activity_overlay_tab == 0) {
             int count = model->usage_history_range == 1 ? 30 : 7;
+            int sel_offset = model->usage_history_selected_offset;
+            if (sel_offset < 0) sel_offset = 0;
+            if (sel_offset >= count) sel_offset = count - 1;
             for (i = 0; i < 2; ++i)
                 if (ptc_ui_rect_contains(ptc_ui_usage_range_rect(i), x, y))
                     return make_hit(PTC_UI_HIT_USAGE_RANGE, i);
             for (i = 0; i < count; ++i)
                 if (ptc_ui_rect_contains(ptc_ui_usage_day_bar_rect(model->usage_history_range, i), x, y))
                     return make_hit(PTC_UI_HIT_USAGE_DAY, count - 1 - i);
+            if (model->usage_days[sel_offset].timeline_available) {
+                for (i = 0; i < (int)PTC_USAGE_TIMELINE_SLOTS; ++i) {
+                    PtcUiRect sr = ptc_ui_usage_timeline_slot_rect(i);
+                    sr.x -= 1;
+                    sr.w += 2;
+                    if (ptc_ui_rect_contains(sr, x, y))
+                        return make_hit(PTC_UI_HIT_USAGE_TIMELINE_SLOT, i);
+                }
+            }
             if (control_contains(ptc_ui_settings_page_footer_rect(1), x, y, target))
                 return make_hit(PTC_UI_HIT_HISTORY_PREV, 0);
             if (control_contains(ptc_ui_settings_page_footer_rect(2), x, y, target))
@@ -250,12 +272,29 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         for (i = 0; i < PTC_UI_ACTIVITY_FILTER_COUNT; ++i)
             if (ptc_ui_rect_contains(ptc_ui_activity_filter_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_ACTIVITY_FILTER, i);
+        {
+            int visible = ptc_ui_activity_visible_count(model);
+            for (i = 0; i < visible; ++i) {
+                if (ptc_ui_rect_contains(ptc_ui_activity_row_rect(i), x, y))
+                    return make_hit(PTC_UI_HIT_ACTIVITY_ROW, i);
+            }
+        }
         if (control_contains(ptc_ui_settings_page_footer_rect(1), x, y, target))
             return make_hit(PTC_UI_HIT_HISTORY_PREV, 0);
         if (control_contains(ptc_ui_settings_page_footer_rect(2), x, y, target))
             return make_hit(PTC_UI_HIT_HISTORY_NEXT, 0);
         if (control_contains(ptc_ui_settings_page_primary_rect(), x, y, target))
             return make_hit(PTC_UI_HIT_OVERLAY_CONFIRM, 0);
+        return make_hit(PTC_UI_HIT_NONE, 0);
+    }
+    if (model->overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY && model->redemption_detail_open) {
+        if (control_contains(ptc_ui_history_detail_prev_rect(), x, y, target))
+            return make_hit(PTC_UI_HIT_HISTORY_DETAIL_PREV, 0);
+        if (control_contains(ptc_ui_history_detail_next_rect(), x, y, target))
+            return make_hit(PTC_UI_HIT_HISTORY_DETAIL_NEXT, 0);
+        if (control_contains(ptc_ui_history_detail_close_rect(), x, y, target) ||
+            !ptc_ui_rect_contains(ptc_ui_history_detail_dialog_rect(), x, y))
+            return make_hit(PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0);
         return make_hit(PTC_UI_HIT_NONE, 0);
     }
     if (model->overlay == PTC_UI_OVERLAY_CONFIRM &&
@@ -283,9 +322,15 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         return make_hit(PTC_UI_HIT_OVERLAY_DISCARD, 0);
     }
     switch (model->overlay) {
-    case PTC_UI_OVERLAY_REDEMPTION_HISTORY:
+    case PTC_UI_OVERLAY_REDEMPTION_HISTORY: {
+        int visible = ptc_ui_redemption_visible_count(model);
         if (control_contains(ptc_ui_advanced_back_rect(), x, y, target)) {
             return make_hit(PTC_UI_HIT_OVERLAY_CANCEL, 0);
+        }
+        for (i = 0; i < visible; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_redemption_row_rect(i), x, y)) {
+                return make_hit(PTC_UI_HIT_REDEMPTION_ROW, i);
+            }
         }
         if (ptc_ui_rect_contains(ptc_ui_redemption_history_prev_rect(), x, y)) {
             return make_hit(PTC_UI_HIT_HISTORY_PREV, 0);
@@ -294,6 +339,7 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
             return make_hit(PTC_UI_HIT_HISTORY_NEXT, 0);
         }
         break;
+    }
     case PTC_UI_OVERLAY_BEDTIME_WINDOW:
     case PTC_UI_OVERLAY_BEDTIME_SPECIAL: {
         for (i = 0; i < 3; ++i) {

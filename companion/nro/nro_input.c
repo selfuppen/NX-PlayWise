@@ -53,19 +53,66 @@ void handle_overlay_input(UiState *ui, u64 down)
         return;
     }
     if (ui->model.overlay == PTC_UI_OVERLAY_SUPPORT_GUIDE) {
-        if (down & (HidNpadButton_B | HidNpadButton_A)) {
+        int zone = ui->model.support_guide_focus_zone;
+        int idx = ui->model.support_guide_focus_index;
+        if (zone < 0 || zone > 2) { zone = 2; idx = 2; }
+        if (down & HidNpadButton_B) {
             ptc_audio_play(PTC_SE_CANCEL);
             ptc_ui_cancel_overlay(&ui->model);
-        } else if (down & (HidNpadButton_ZL | HidNpadButton_Left)) {
+        } else if (down & HidNpadButton_ZL) {
             ptc_audio_play(PTC_SE_STEP);
             ptc_ui_support_guide_change_page(&ui->model, -1);
-        } else if (down & (HidNpadButton_ZR | HidNpadButton_Right)) {
+        } else if (down & HidNpadButton_ZR) {
             ptc_audio_play(PTC_SE_STEP);
             ptc_ui_support_guide_change_page(&ui->model, 1);
         } else if (down & HidNpadButton_Y) {
             ptc_audio_play(PTC_SE_CONFIRM);
             submit_status(ui);
+        } else if (down & HidNpadButton_Up) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            if (zone == 2) { zone = 1; idx = 0; }
+            else if (zone == 1) { zone = 0; idx = ui->model.support_guide_page; }
+        } else if (down & HidNpadButton_Down) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            if (zone == 0) { zone = 1; idx = 0; }
+            else if (zone == 1) { zone = 2; idx = 2; }
+        } else if (down & HidNpadButton_Left) {
+            if (zone == 0) {
+                ptc_audio_play(PTC_SE_STEP);
+                ptc_ui_support_guide_change_page(&ui->model, -1);
+                idx = ui->model.support_guide_page;
+            } else if (zone == 2) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                idx = idx <= 0 ? 2 : idx - 1;
+            }
+        } else if (down & HidNpadButton_Right) {
+            if (zone == 0) {
+                ptc_audio_play(PTC_SE_STEP);
+                ptc_ui_support_guide_change_page(&ui->model, 1);
+                idx = ui->model.support_guide_page;
+            } else if (zone == 2) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                idx = (idx + 1) % 3;
+            }
+        } else if (down & HidNpadButton_A) {
+            if (zone == 1) {
+                ptc_audio_play(PTC_SE_CONFIRM);
+                submit_status(ui);
+            } else if (zone == 2) {
+                if (idx == 0) {
+                    ptc_audio_play(PTC_SE_STEP);
+                    ptc_ui_support_guide_change_page(&ui->model, -1);
+                } else if (idx == 1) {
+                    ptc_audio_play(PTC_SE_STEP);
+                    ptc_ui_support_guide_change_page(&ui->model, 1);
+                } else {
+                    ptc_audio_play(PTC_SE_CANCEL);
+                    ptc_ui_cancel_overlay(&ui->model);
+                }
+            }
         }
+        ui->model.support_guide_focus_zone = zone;
+        ui->model.support_guide_focus_index = idx;
         return;
     }
     if (ui->model.overlay == PTC_UI_OVERLAY_NOTICE_DETAILS) {
@@ -160,7 +207,13 @@ void handle_overlay_input(UiState *ui, u64 down)
             ui->model.rules_dialog_open = true;
             return;
         }
-        if (down & (HidNpadButton_Left | HidNpadButton_ZL)) {
+        if (down & HidNpadButton_Up) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ui->model.day_decision_focus = (ui->model.day_decision_focus + 2) % 3;
+        } else if (down & HidNpadButton_Down) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ui->model.day_decision_focus = (ui->model.day_decision_focus + 1) % 3;
+        } else if (down & (HidNpadButton_Left | HidNpadButton_ZL)) {
             if (ui->model.forecast_detail_day_offset > 0) {
                 ui->model.forecast_detail_day_offset--;
                 ui->model.overlay_selection = ui->model.forecast_detail_day_offset;
@@ -177,9 +230,22 @@ void handle_overlay_input(UiState *ui, u64 down)
                 ptc_audio_play(PTC_SE_CONFIRM);
                 submit_status(ui);
             }
-        } else if (down & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus)) {
+        } else if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
             ptc_audio_play(PTC_SE_CANCEL);
             ptc_ui_cancel_overlay(&ui->model);
+        } else if (down & HidNpadButton_A) {
+            if (ui->model.day_decision_focus == 0) {
+                ptc_audio_play(PTC_SE_POPUP);
+                ui->model.rules_dialog_open = true;
+            } else if (ui->model.day_decision_focus == 1) {
+                if (!ui->waiting) {
+                    ptc_audio_play(PTC_SE_CONFIRM);
+                    submit_status(ui);
+                }
+            } else {
+                ptc_audio_play(PTC_SE_CANCEL);
+                ptc_ui_cancel_overlay(&ui->model);
+            }
         }
         return;
     }

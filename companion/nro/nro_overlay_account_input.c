@@ -43,9 +43,10 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 10) ui->model.overlay_selection = 20;
             else if (sel == 21) ui->model.overlay_selection = 20;
             else if (sel == 20) ui->model.overlay_selection = 7;
-            else if (sel == 11) ui->model.overlay_selection = 9;
+            else if (sel == 11) ui->model.overlay_selection = 10;
             else if (sel == 12) ui->model.overlay_selection = 21;
-            else if (sel == 14) ui->model.overlay_selection = 11;
+            else if (sel == 19) ui->model.overlay_selection = 9;
+            else if (sel == 14) ui->model.overlay_selection = 12;
             else if (sel == 15) ui->model.overlay_selection = 14;
             else ui->model.overlay_selection = 14;
         }
@@ -69,9 +70,10 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 7) ui->model.overlay_selection = 20;
             else if (sel == 20) ui->model.overlay_selection = 21;
             else if (sel == 8) ui->model.overlay_selection = 9;
-            else if (sel == 9) ui->model.overlay_selection = 11;
-            else if (sel == 10 || sel == 21) ui->model.overlay_selection = 12;
-            else if (sel == 11 || sel == 12) ui->model.overlay_selection = 14;
+            else if (sel == 9) ui->model.overlay_selection = 19;
+            else if (sel == 10) ui->model.overlay_selection = 11;
+            else if (sel == 21) ui->model.overlay_selection = 12;
+            else if (sel == 19 || sel == 11 || sel == 12) ui->model.overlay_selection = 14;
             else if (sel == 14) ui->model.overlay_selection = 15;
             else if (sel == 15) ui->model.overlay_selection = 16;
             else ui->model.overlay_selection = 14;
@@ -88,8 +90,9 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 20) ui->model.overlay_selection = 8;
             else if (sel == 10) ui->model.overlay_selection = 9;
             else if (sel == 21) ui->model.overlay_selection = 10;
+            else if (sel == 11) ui->model.overlay_selection = 19;
             else if (sel == 12) ui->model.overlay_selection = 11;
-            else if (sel == 14) ui->model.overlay_selection = 21;
+            else if (sel == 14) ui->model.overlay_selection = 12;
         }
     } else if (down & HidNpadButton_Right) {
         ptc_audio_play(PTC_SE_FOCUS);
@@ -103,6 +106,7 @@ void handle_config_backup_input(UiState *ui, u64 down)
             else if (sel == 8) ui->model.overlay_selection = 20;
             else if (sel == 9) ui->model.overlay_selection = 10;
             else if (sel == 10) ui->model.overlay_selection = 21;
+            else if (sel == 19) ui->model.overlay_selection = 11;
             else if (sel == 11) ui->model.overlay_selection = 12;
             else if (sel == 1 || sel == 3 || sel == 5 || sel == 7 || sel == 8 || sel == 21 || sel == 12) ui->model.overlay_selection = 14;
         }
@@ -140,31 +144,62 @@ static void switch_activity_tab(PtcUiModel *model, int tab)
 static void handle_activity_history_overlay_input(UiState *ui, u64 down)
 {
     PtcUiModel *model = &ui->model;
+    if (model->activity_overlay_tab == 1 && model->activity_detail_open) {
+        if (down & (HidNpadButton_B | HidNpadButton_A)) {
+            ptc_audio_play(PTC_SE_CANCEL);
+            model->activity_detail_open = false;
+        } else if (down & (HidNpadButton_Left | HidNpadButton_ZL)) {
+            if (ptc_ui_activity_step_detail(model, -1)) ptc_audio_play(PTC_SE_STEP);
+        } else if (down & (HidNpadButton_Right | HidNpadButton_ZR)) {
+            if (ptc_ui_activity_step_detail(model, 1)) ptc_audio_play(PTC_SE_STEP);
+        }
+        return;
+    }
     if (down & HidNpadButton_B) {
         ptc_ui_cancel_overlay(model);
         return;
     }
     if (down & HidNpadButton_L) {
         ptc_audio_play(PTC_SE_TAB);
+        model->activity_detail_open = false;
         switch_activity_tab(model, 0);
         return;
     }
     if (down & HidNpadButton_R) {
         ptc_audio_play(PTC_SE_TAB);
+        model->activity_detail_open = false;
         switch_activity_tab(model, 1);
         return;
     }
 
     if (model->activity_overlay_tab == 0) {
+        int range_count = model->usage_history_range == 1 ? 30 : 7;
+        int sel_offset = model->usage_history_selected_offset;
+        if (sel_offset < 0) sel_offset = 0;
+        if (sel_offset >= range_count) sel_offset = range_count - 1;
+        bool has_timeline = model->usage_days[sel_offset].timeline_available;
+
         /* Tab 0 (Usage Stats) global shortcuts */
         if (down & HidNpadButton_ZL) {
             ptc_audio_play(PTC_SE_FOCUS);
             ptc_ui_step_usage_day(model, 1);
+            int next_off = model->usage_history_selected_offset;
+            if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE &&
+                !model->usage_days[next_off].timeline_available) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+            }
             return;
         }
         if (down & HidNpadButton_ZR) {
             ptc_audio_play(PTC_SE_FOCUS);
             ptc_ui_step_usage_day(model, -1);
+            int next_off = model->usage_history_selected_offset;
+            if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE &&
+                !model->usage_days[next_off].timeline_available) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+            }
             return;
         }
         if (down & HidNpadButton_Y) {
@@ -172,13 +207,26 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
             ptc_ui_toggle_usage_range(model);
             if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE)
                 model->activity_focus_index = model->usage_history_range;
+            else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE &&
+                     !model->usage_days[model->usage_history_selected_offset].timeline_available) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+            }
             return;
         }
 
-        /* Tab 0 directional navigation: TABS <-> RANGE <-> MAIN <-> FOOTER */
+        /* Tab 0 directional navigation: TABS <-> RANGE <-> MAIN <-> TIMELINE <-> FOOTER */
         if (down & HidNpadButton_Up) {
             ptc_audio_play(PTC_SE_FOCUS);
             if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
+                if (has_timeline) {
+                    model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TIMELINE;
+                    model->activity_focus_index = model->usage_timeline_selected_slot;
+                } else {
+                    model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                    model->activity_focus_index = 0;
+                }
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE) {
                 model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
                 model->activity_focus_index = 0;
             } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN) {
@@ -199,6 +247,14 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
                 model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
                 model->activity_focus_index = 0;
             } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN) {
+                if (has_timeline) {
+                    model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TIMELINE;
+                    model->activity_focus_index = model->usage_timeline_selected_slot;
+                } else {
+                    model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
+                    model->activity_focus_index = 1;
+                }
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE) {
                 model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
                 model->activity_focus_index = 1;
             }
@@ -233,6 +289,23 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
             }
             return;
         }
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE) {
+            if (!has_timeline) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+                return;
+            }
+            if (down & HidNpadButton_Left) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                ptc_ui_step_usage_timeline_slot(model, -1);
+                model->activity_focus_index = model->usage_timeline_selected_slot;
+            } else if (down & HidNpadButton_Right) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                ptc_ui_step_usage_timeline_slot(model, 1);
+                model->activity_focus_index = model->usage_timeline_selected_slot;
+            }
+            return;
+        }
         if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
             if (down & HidNpadButton_Left) {
                 ptc_audio_play(PTC_SE_FOCUS);
@@ -263,11 +336,16 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
         } else if (down & HidNpadButton_Right) {
             ptc_audio_play(PTC_SE_FOCUS);
             ptc_ui_step_usage_day(model, -1);
+        } else if ((down & HidNpadButton_A) && has_timeline) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TIMELINE;
+            model->activity_focus_index = model->usage_timeline_selected_slot;
         }
         return;
     }
 
     /* Tab 1 (Activity Log) global shortcuts */
+    int visible = ptc_ui_activity_visible_count(model);
     if (down & HidNpadButton_Y) {
         ptc_audio_play(PTC_SE_FOCUS);
         model->activity_history_filter =
@@ -275,16 +353,43 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
         model->activity_history_page = 0;
         if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER)
             model->activity_focus_index = model->activity_history_filter;
+        else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+            visible = ptc_ui_activity_visible_count(model);
+            if (visible == 0) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+                model->activity_focus_index = model->activity_history_filter;
+            } else if (model->activity_focus_index >= visible) {
+                model->activity_focus_index = visible - 1;
+            }
+        }
         return;
     }
     if (down & HidNpadButton_ZL) {
         ptc_audio_play(PTC_SE_TAB);
         ptc_ui_change_activity_history_page(model, -1);
+        visible = ptc_ui_activity_visible_count(model);
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+            if (visible == 0) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+                model->activity_focus_index = model->activity_history_filter;
+            } else if (model->activity_focus_index >= visible) {
+                model->activity_focus_index = visible - 1;
+            }
+        }
         return;
     }
     if (down & HidNpadButton_ZR) {
         ptc_audio_play(PTC_SE_TAB);
         ptc_ui_change_activity_history_page(model, 1);
+        visible = ptc_ui_activity_visible_count(model);
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+            if (visible == 0) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+                model->activity_focus_index = model->activity_history_filter;
+            } else if (model->activity_focus_index >= visible) {
+                model->activity_focus_index = visible - 1;
+            }
+        }
         return;
     }
     if (down & HidNpadButton_X) {
@@ -292,12 +397,24 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
         return;
     }
 
-    /* Tab 1 directional navigation: TABS <-> FILTER <-> FOOTER */
+    /* Tab 1 directional navigation: TABS <-> FILTER <-> LIST <-> FOOTER */
     if (down & HidNpadButton_Up) {
         ptc_audio_play(PTC_SE_FOCUS);
         if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
-            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
-            model->activity_focus_index = model->activity_history_filter;
+            if (visible > 0) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_LIST;
+                model->activity_focus_index = visible - 1;
+            } else {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+                model->activity_focus_index = model->activity_history_filter;
+            }
+        } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+            if (model->activity_focus_index > 0) {
+                --model->activity_focus_index;
+            } else {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+                model->activity_focus_index = model->activity_history_filter;
+            }
         } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER) {
             model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TABS;
             model->activity_focus_index = model->activity_overlay_tab;
@@ -310,8 +427,20 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
             model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
             model->activity_focus_index = model->activity_history_filter;
         } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER) {
-            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
-            model->activity_focus_index = 1;
+            if (visible > 0) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_LIST;
+                model->activity_focus_index = 0;
+            } else {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
+                model->activity_focus_index = 1;
+            }
+        } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+            if (model->activity_focus_index + 1 < visible) {
+                ++model->activity_focus_index;
+            } else {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
+                model->activity_focus_index = 1;
+            }
         }
         return;
     }
@@ -322,6 +451,34 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
         } else if (down & HidNpadButton_A) {
             ptc_audio_play(PTC_SE_TAB);
             switch_activity_tab(model, model->activity_focus_index);
+        }
+        return;
+    }
+    if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST) {
+        if (visible <= 0) {
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+            model->activity_focus_index = model->activity_history_filter;
+            return;
+        }
+        if (model->activity_focus_index < 0) model->activity_focus_index = 0;
+        if (model->activity_focus_index >= visible) model->activity_focus_index = visible - 1;
+        if (down & HidNpadButton_Left) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_activity_history_page(model, -1);
+            visible = ptc_ui_activity_visible_count(model);
+            if (model->activity_focus_index >= visible) model->activity_focus_index = visible > 0 ? visible - 1 : 0;
+        } else if (down & HidNpadButton_Right) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_activity_history_page(model, 1);
+            visible = ptc_ui_activity_visible_count(model);
+            if (model->activity_focus_index >= visible) model->activity_focus_index = visible > 0 ? visible - 1 : 0;
+        } else if (down & HidNpadButton_A) {
+            int rec_idx = ptc_ui_activity_record_index_for_row(model, model->activity_focus_index);
+            if (rec_idx >= 0) {
+                ptc_audio_play(PTC_SE_POPUP);
+                model->activity_detail_record_index = rec_idx;
+                model->activity_detail_open = true;
+            }
         }
         return;
     }
@@ -373,16 +530,113 @@ static void handle_activity_history_overlay_input(UiState *ui, u64 down)
 
 static void handle_redemption_history_overlay_input(UiState *ui, u64 down)
 {
+    PtcUiModel *model = &ui->model;
+    int visible = ptc_ui_redemption_visible_count(model);
+    if (model->redemption_detail_open) {
+        if (down & (HidNpadButton_B | HidNpadButton_A)) {
+            ptc_audio_play(PTC_SE_CANCEL);
+            model->redemption_detail_open = false;
+        } else if (down & (HidNpadButton_Left | HidNpadButton_ZL)) {
+            if (ptc_ui_redemption_step_detail(model, -1)) ptc_audio_play(PTC_SE_STEP);
+        } else if (down & (HidNpadButton_Right | HidNpadButton_ZR)) {
+            if (ptc_ui_redemption_step_detail(model, 1)) ptc_audio_play(PTC_SE_STEP);
+        }
+        return;
+    }
     if (down & HidNpadButton_B) {
-        ptc_ui_cancel_overlay(&ui->model);
-    } else if (down & (HidNpadButton_ZL | HidNpadButton_Left)) {
+        ptc_ui_cancel_overlay(model);
+        return;
+    }
+    if (down & HidNpadButton_ZL) {
         ptc_audio_play(PTC_SE_TAB);
-        ptc_ui_change_redemption_history_page(&ui->model, -1);
-    } else if (down & (HidNpadButton_ZR | HidNpadButton_Right)) {
+        ptc_ui_change_redemption_history_page(model, -1);
+        visible = ptc_ui_redemption_visible_count(model);
+        if (model->redemption_focus_zone == 0 && model->redemption_focus_index >= visible)
+            model->redemption_focus_index = visible > 0 ? visible - 1 : 0;
+        return;
+    }
+    if (down & HidNpadButton_ZR) {
         ptc_audio_play(PTC_SE_TAB);
-        ptc_ui_change_redemption_history_page(&ui->model, 1);
-    } else if (down & HidNpadButton_X) {
+        ptc_ui_change_redemption_history_page(model, 1);
+        visible = ptc_ui_redemption_visible_count(model);
+        if (model->redemption_focus_zone == 0 && model->redemption_focus_index >= visible)
+            model->redemption_focus_index = visible > 0 ? visible - 1 : 0;
+        return;
+    }
+    if (down & HidNpadButton_X) {
         request_clear_redemption_history(ui);
+        return;
+    }
+    if (model->redemption_focus_zone == 0 && visible <= 0) {
+        model->redemption_focus_zone = 1;
+        model->redemption_focus_index = 0;
+    }
+    if (down & HidNpadButton_Up) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (model->redemption_focus_zone == 1) {
+            if (visible > 0) {
+                model->redemption_focus_zone = 0;
+                model->redemption_focus_index = visible - 1;
+            }
+        } else if (model->redemption_focus_index > 0) {
+            --model->redemption_focus_index;
+        }
+        return;
+    }
+    if (down & HidNpadButton_Down) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (model->redemption_focus_zone == 0) {
+            if (model->redemption_focus_index + 1 < visible) {
+                ++model->redemption_focus_index;
+            } else {
+                model->redemption_focus_zone = 1;
+                model->redemption_focus_index = 1;
+            }
+        }
+        return;
+    }
+    if (model->redemption_focus_zone == 0) {
+        if (model->redemption_focus_index < 0) model->redemption_focus_index = 0;
+        if (model->redemption_focus_index >= visible) model->redemption_focus_index = visible - 1;
+        if (down & HidNpadButton_Left) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_redemption_history_page(model, -1);
+            visible = ptc_ui_redemption_visible_count(model);
+            if (model->redemption_focus_index >= visible) model->redemption_focus_index = visible > 0 ? visible - 1 : 0;
+        } else if (down & HidNpadButton_Right) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_redemption_history_page(model, 1);
+            visible = ptc_ui_redemption_visible_count(model);
+            if (model->redemption_focus_index >= visible) model->redemption_focus_index = visible > 0 ? visible - 1 : 0;
+        } else if (down & HidNpadButton_A) {
+            int rec_idx = ptc_ui_redemption_record_index_for_row(model, model->redemption_focus_index);
+            if (rec_idx >= 0) {
+                ptc_audio_play(PTC_SE_POPUP);
+                model->redemption_detail_record_index = rec_idx;
+                model->redemption_detail_open = true;
+            }
+        }
+        return;
+    }
+    /* Footer buttons: 0=back, 1=prev, 2=next, 3=clear */
+    if (down & HidNpadButton_Left) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        model->redemption_focus_index = model->redemption_focus_index <= 0 ? 3 : model->redemption_focus_index - 1;
+    } else if (down & HidNpadButton_Right) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        model->redemption_focus_index = (model->redemption_focus_index + 1) % 4;
+    } else if (down & HidNpadButton_A) {
+        if (model->redemption_focus_index == 0) {
+            ptc_ui_cancel_overlay(model);
+        } else if (model->redemption_focus_index == 1) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_redemption_history_page(model, -1);
+        } else if (model->redemption_focus_index == 2) {
+            ptc_audio_play(PTC_SE_TAB);
+            ptc_ui_change_redemption_history_page(model, 1);
+        } else if (model->redemption_focus_index == 3) {
+            request_clear_redemption_history(ui);
+        }
     }
     return;
 }
@@ -501,36 +755,139 @@ static void handle_album_manager_overlay_input(UiState *ui, u64 down)
 static void handle_auth_error_overlay_input(UiState *ui, u64 down)
 {
     refresh_auth_error_cooldown(ui);
-    if (down & HidNpadButton_B) {
+    bool cooldown = ui->model.auth_cooldown_seconds > 0;
+    int sel = ui->model.overlay_selection;
+    if (sel < 0 || sel > 2 || (cooldown && sel == 2)) {
+        sel = cooldown ? 0 : 2;
+        ui->model.overlay_selection = sel;
+    }
+    if (down & HidNpadButton_Left) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        int max_sel = cooldown ? 1 : 2;
+        ui->model.overlay_selection = sel <= 0 ? max_sel : sel - 1;
+    } else if (down & HidNpadButton_Right) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        int max_sel = cooldown ? 1 : 2;
+        ui->model.overlay_selection = sel >= max_sel ? 0 : sel + 1;
+    } else if (down & HidNpadButton_B) {
         close_auth_error(ui, true);
-    } else if ((down & (HidNpadButton_A | HidNpadButton_Plus)) &&
-               ui->model.auth_cooldown_seconds <= 0) {
-        AuthRetryAction action = ui->auth_retry_action;
-        close_auth_error(ui, false);
-        ui->auth_retry_action = AUTH_RETRY_NONE;
-        dispatch_auth_retry(ui, action);
+    } else if (down & HidNpadButton_Plus) {
+        if (!cooldown) {
+            AuthRetryAction action = ui->auth_retry_action;
+            close_auth_error(ui, false);
+            ui->auth_retry_action = AUTH_RETRY_NONE;
+            dispatch_auth_retry(ui, action);
+        }
+    } else if (down & HidNpadButton_A) {
+        if (sel == 0) {
+            close_auth_error(ui, true);
+        } else if (sel == 1) {
+            close_auth_error(ui, true);
+            ui->model.overlay = PTC_UI_OVERLAY_SUPPORT_GUIDE;
+            ui->model.support_guide_page = 0;
+            ui->model.support_guide_focus_zone = 2;
+            ui->model.support_guide_focus_index = 2;
+        } else if (!cooldown) {
+            AuthRetryAction action = ui->auth_retry_action;
+            close_auth_error(ui, false);
+            ui->auth_retry_action = AUTH_RETRY_NONE;
+            dispatch_auth_retry(ui, action);
+        }
     } else if (down & HidNpadButton_X) {
         close_auth_error(ui, true);
         ui->model.overlay = PTC_UI_OVERLAY_SUPPORT_GUIDE;
         ui->model.support_guide_page = 0;
+        ui->model.support_guide_focus_zone = 2;
+        ui->model.support_guide_focus_index = 2;
     }
     return;
 }
 
 static void handle_shortcut_manager_overlay_input(UiState *ui, u64 down)
 {
+    /* overlay_selection: 0..2 = prefix (off / L+R / ZL+ZR), 3..16 = 14 combos (col0: 3..9, col1: 10..16),
+       17 = child hint toggle, 18 = footer save button */
+    int sel = ui->model.overlay_selection;
+    if (sel < 0 || sel > 18) {
+        sel = ui->model.shortcut_draft_enabled ? (3 + ui->model.setup_shortcut_index) : 0;
+        ui->model.overlay_selection = sel;
+    }
     if (down & HidNpadButton_B) {
         ptc_ui_cancel_overlay(&ui->model);
         refresh_custom_shortcut_label(ui);
     } else if (down & HidNpadButton_Up) {
-        ui->model.setup_shortcut_index = ui->model.setup_shortcut_index <= 0
-            ? PTC_UI_SHORTCUT_PRESET_COUNT - 1 : ui->model.setup_shortcut_index - 1;
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel >= 3 && sel <= 9) {
+            if (sel == 3) sel = 0;
+            else --sel;
+        } else if (sel >= 10 && sel <= 16) {
+            if (sel == 10) sel = 2;
+            else --sel;
+        } else if (sel == 17) {
+            sel = 2;
+        } else if (sel == 18) {
+            sel = 17;
+        } else {
+            sel = 18;
+        }
+        ui->model.overlay_selection = sel;
+        if (sel >= 3 && sel <= 16) ui->model.setup_shortcut_index = sel - 3;
     } else if (down & HidNpadButton_Down) {
-        ui->model.setup_shortcut_index = (ui->model.setup_shortcut_index + 1) % PTC_UI_SHORTCUT_PRESET_COUNT;
-    } else if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
-        ui->model.setup_shortcut_index = (ui->model.setup_shortcut_index + 7) % PTC_UI_SHORTCUT_PRESET_COUNT;
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel >= 0 && sel <= 1) sel = 3;
+        else if (sel == 2) sel = 10;
+        else if (sel >= 3 && sel <= 8) ++sel;
+        else if (sel == 9) sel = 18;
+        else if (sel >= 10 && sel <= 15) ++sel;
+        else if (sel == 16) sel = 18;
+        else if (sel == 17) sel = 18;
+        else sel = 0;
+        ui->model.overlay_selection = sel;
+        if (sel >= 3 && sel <= 16) ui->model.setup_shortcut_index = sel - 3;
+    } else if (down & HidNpadButton_Left) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel >= 1 && sel <= 2) --sel;
+        else if (sel >= 10 && sel <= 16) sel -= 7;
+        else if (sel == 17) sel = 12;
+        else if (sel == 18) sel = 17;
+        ui->model.overlay_selection = sel;
+        if (sel >= 3 && sel <= 16) ui->model.setup_shortcut_index = sel - 3;
+    } else if (down & HidNpadButton_Right) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel >= 0 && sel <= 1) ++sel;
+        else if (sel == 2) sel = 17;
+        else if (sel >= 3 && sel <= 9) sel += 7;
+        else if (sel >= 10 && sel <= 16) sel = 17;
+        else if (sel == 17) sel = 18;
+        ui->model.overlay_selection = sel;
+        if (sel >= 3 && sel <= 16) ui->model.setup_shortcut_index = sel - 3;
     } else if (down & HidNpadButton_A) {
-        select_setup_shortcut(ui, ui->model.setup_shortcut_index);
+        if (sel == 0) {
+            ptc_audio_play(PTC_SE_TOGGLE);
+            ui->model.shortcut_draft_enabled = false;
+        } else if (sel == 1) {
+            select_setup_shortcut(ui, ui->model.setup_shortcut_index < 7
+                ? ui->model.setup_shortcut_index : 0);
+        } else if (sel == 2) {
+            select_setup_shortcut(ui, ui->model.setup_shortcut_index >= 7
+                ? ui->model.setup_shortcut_index : 7);
+        } else if (sel >= 3 && sel <= 16) {
+            select_setup_shortcut(ui, sel - 3);
+        } else if (sel == 17) {
+            ptc_audio_play(PTC_SE_TOGGLE);
+            ui->model.shortcut_draft_show_hint = !ui->model.shortcut_draft_show_hint;
+        } else if (sel == 18) {
+            if (commit_shortcut_preferences(ui)) {
+                ui->model.overlay = PTC_UI_OVERLAY_NONE;
+                snprintf(ui->model.message, sizeof(ui->model.message), "%s",
+                         ui->model.custom_shortcut_enabled
+                            ? ptc_ui_text(PTC_UI_T_THE_PARENT_AREA_SHORTCUT_KEYS_HAVE_BEEN)
+                            : ptc_ui_text(PTC_UI_T_CUSTOM_SHORTCUT_KEYS_TURNED_OFF_FIXED_MINUS));
+            } else {
+                snprintf(ui->model.message, sizeof(ui->model.message), "%s",
+                         ptc_ui_text(PTC_UI_T_THE_SHORTCUT_KEY_SETTINGS_ARE_NOT_SAVED));
+            }
+        }
     } else if (down & HidNpadButton_Y) {
         ptc_audio_play(PTC_SE_TOGGLE);
         ui->model.shortcut_draft_show_hint = !ui->model.shortcut_draft_show_hint;

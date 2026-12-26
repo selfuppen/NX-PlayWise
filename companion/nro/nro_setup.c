@@ -219,6 +219,8 @@ void open_shortcut_manager(UiState *ui)
     ui->model.shortcut_draft_show_hint = ui->model.show_parent_shortcut_hint;
     refresh_shortcut_draft_label(ui);
     ui->model.overlay = PTC_UI_OVERLAY_SHORTCUT_MANAGER;
+    ui->model.overlay_selection = ui->model.shortcut_draft_enabled
+        ? (3 + ui->model.setup_shortcut_index) : 0;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), "%s", ptc_ui_text(PTC_UI_T_PARENT_AREA_SHORTCUT_KEY_MANAGEMENT));
     snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
              "%s", ptc_ui_text(PTC_UI_T_THE_CUSTOM_COMBINATION_REQUIRES_LONG_PRESSING_FOR));

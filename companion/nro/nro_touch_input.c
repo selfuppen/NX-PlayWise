@@ -75,8 +75,8 @@ void handle_touch(UiState *ui, int x, int y)
         return;
     }
     if (ui->model.overlay == PTC_UI_OVERLAY_SUPPORT_GUIDE) {
-        if (hit.kind == PTC_UI_HIT_HISTORY_PREV) handle_overlay_input(ui, HidNpadButton_L);
-        else if (hit.kind == PTC_UI_HIT_HISTORY_NEXT) handle_overlay_input(ui, HidNpadButton_R);
+        if (hit.kind == PTC_UI_HIT_HISTORY_PREV) handle_overlay_input(ui, HidNpadButton_ZL);
+        else if (hit.kind == PTC_UI_HIT_HISTORY_NEXT) handle_overlay_input(ui, HidNpadButton_ZR);
         else if (hit.kind == PTC_UI_HIT_SUPPORT_GUIDE_STEP && hit.index >= 0 && hit.index < 4) {
             ptc_audio_play(PTC_SE_STEP);
             ui->model.support_guide_page = hit.index;
@@ -502,10 +502,10 @@ void handle_touch(UiState *ui, int x, int y)
         handle_overlay_input(ui, HidNpadButton_X);
         break;
     case PTC_UI_HIT_HISTORY_PREV:
-        handle_overlay_input(ui, HidNpadButton_L);
+        handle_overlay_input(ui, HidNpadButton_ZL);
         break;
     case PTC_UI_HIT_HISTORY_NEXT:
-        handle_overlay_input(ui, HidNpadButton_R);
+        handle_overlay_input(ui, HidNpadButton_ZR);
         break;
     case PTC_UI_HIT_SCHEDULED_FIELD:
         ptc_audio_play(PTC_SE_CONFIRM);
@@ -1163,6 +1163,7 @@ void handle_touch(UiState *ui, int x, int y)
     case PTC_UI_HIT_ACTIVITY_FILTER:
         if (hit.index >= 0 && hit.index < PTC_UI_ACTIVITY_FILTER_COUNT) {
             ptc_audio_play(PTC_SE_FOCUS);
+            ui->model.activity_detail_open = false;
             ui->model.activity_history_filter = hit.index;
             ui->model.activity_history_page = 0;
             ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
@@ -1172,6 +1173,7 @@ void handle_touch(UiState *ui, int x, int y)
     case PTC_UI_HIT_ACTIVITY_TAB:
         if (hit.index == 0 || hit.index == 1) {
             ptc_audio_play(PTC_SE_TAB);
+            ui->model.activity_detail_open = false;
             ui->model.activity_overlay_tab = hit.index;
             ui->model.activity_focus_zone = hit.index == 0
                 ? PTC_UI_ACTIVITY_FOCUS_MAIN : PTC_UI_ACTIVITY_FOCUS_FILTER;
@@ -1194,6 +1196,54 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_FOCUS);
         ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
         ptc_ui_select_usage_day(&ui->model, hit.index);
+        break;
+    case PTC_UI_HIT_USAGE_TIMELINE_SLOT:
+        if (hit.index >= 0 && hit.index < (int)PTC_USAGE_TIMELINE_SLOTS) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TIMELINE;
+            ui->model.usage_timeline_selected_slot = hit.index;
+        }
+        break;
+    case PTC_UI_HIT_ACTIVITY_ROW: {
+        int rec_idx = ptc_ui_activity_record_index_for_row(&ui->model, hit.index);
+        if (rec_idx >= 0) {
+            ptc_audio_play(PTC_SE_POPUP);
+            ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_LIST;
+            ui->model.activity_focus_index = hit.index;
+            ui->model.activity_detail_record_index = rec_idx;
+            ui->model.activity_detail_open = true;
+        }
+        break;
+    }
+    case PTC_UI_HIT_REDEMPTION_ROW: {
+        int rec_idx = ptc_ui_redemption_record_index_for_row(&ui->model, hit.index);
+        if (rec_idx >= 0) {
+            ptc_audio_play(PTC_SE_POPUP);
+            ui->model.redemption_focus_zone = 0;
+            ui->model.redemption_focus_index = hit.index;
+            ui->model.redemption_detail_record_index = rec_idx;
+            ui->model.redemption_detail_open = true;
+        }
+        break;
+    }
+    case PTC_UI_HIT_HISTORY_DETAIL_PREV:
+        ptc_audio_play(PTC_SE_STEP);
+        if (ui->model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY)
+            (void)ptc_ui_activity_step_detail(&ui->model, -1);
+        else if (ui->model.overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY)
+            (void)ptc_ui_redemption_step_detail(&ui->model, -1);
+        break;
+    case PTC_UI_HIT_HISTORY_DETAIL_NEXT:
+        ptc_audio_play(PTC_SE_STEP);
+        if (ui->model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY)
+            (void)ptc_ui_activity_step_detail(&ui->model, 1);
+        else if (ui->model.overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY)
+            (void)ptc_ui_redemption_step_detail(&ui->model, 1);
+        break;
+    case PTC_UI_HIT_HISTORY_DETAIL_CLOSE:
+        ptc_audio_play(PTC_SE_CANCEL);
+        ui->model.activity_detail_open = false;
+        ui->model.redemption_detail_open = false;
         break;
     case PTC_UI_HIT_THEME_OPTION:
         /* 点选只更新草稿并即时预览；保存仍走底栏主按钮或 A。 */

@@ -548,6 +548,10 @@ static void test_notification_preferences(void)
     handle_notification_preferences_input(&ui, HidNpadButton_L);
     check(ui.model.notification_preview == 0 && !ui.waiting, "overlay preview is local and returns with L");
     handle_notification_preferences_input(&ui, HidNpadButton_Down);
+    check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_FOCUS_PRELOAD, "down reaches preload toggle pill");
+    handle_notification_preferences_input(&ui, HidNpadButton_Down);
+    check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0, "down reaches detail preview card");
+    handle_notification_preferences_input(&ui, HidNpadButton_Down);
     check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_PROBE, "down reaches footer probe");
     handle_notification_preferences_input(&ui, HidNpadButton_A);
     check(!ui.model.reason_notifications_enabled && ui.model.reason_test_message[0],
@@ -565,6 +569,10 @@ static void test_notification_preferences(void)
           "switching the example preserves the real check result and notification preference");
     handle_notification_preferences_input(&ui, HidNpadButton_Left);
     check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_PROBE, "left returns to probe");
+    handle_notification_preferences_input(&ui, HidNpadButton_Up);
+    check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0, "up reaches detail preview card");
+    handle_notification_preferences_input(&ui, HidNpadButton_Up);
+    check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_FOCUS_PRELOAD, "up reaches preload toggle pill");
     handle_notification_preferences_input(&ui, HidNpadButton_Up);
     check(ui.model.overlay_selection == PTC_UI_NOTIFICATION_TOGGLE, "up returns to toggle without a sound stop");
     mem.fail_writes = true;
@@ -2803,8 +2811,23 @@ int main(void)
             check(hist_ui.model.activity_history_filter == 0,
                   "activity log Right wraps back to All filter");
 
-            /* Log tab: Down to FOOTER -> paginate via A on Next/Prev */
+            /* Log tab: Down into LIST -> open/close detail -> Down to FOOTER -> paginate via A on Next/Prev */
             handle_overlay_input(&hist_ui, HidNpadButton_Down);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST &&
+                  hist_ui.model.activity_focus_index == 0,
+                  "activity log Down moves focus to first list row");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.activity_detail_open, "activity log A opens detail modal");
+            handle_overlay_input(&hist_ui, HidNpadButton_B);
+            check(!hist_ui.model.activity_detail_open &&
+                  hist_ui.model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY,
+                  "activity detail B closes modal without exiting history overlay");
+            {
+                int visible_rows = ptc_ui_activity_visible_count(&hist_ui.model);
+                for (int r = 0; r < visible_rows; ++r) {
+                    handle_overlay_input(&hist_ui, HidNpadButton_Down);
+                }
+            }
             check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER &&
                   hist_ui.model.activity_focus_index == 1,
                   "activity log Down moves focus to footer buttons");
@@ -2820,7 +2843,15 @@ int main(void)
                   hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN,
                   "activity overlay L returns to usage tab main chart focus");
 
-            /* Usage tab: Down to FOOTER -> prev/next/toggle range via A */
+            /* Usage tab: Down into TIMELINE -> step slots -> Down to FOOTER -> prev/next/toggle range via A */
+            handle_overlay_input(&hist_ui, HidNpadButton_Down);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE &&
+                  hist_ui.model.usage_timeline_selected_slot == 32,
+                  "usage tab Down enters timeline at first active slot");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            check(hist_ui.model.usage_timeline_selected_slot == 33, "timeline Right steps to next slot");
+            handle_overlay_input(&hist_ui, HidNpadButton_Left);
+            check(hist_ui.model.usage_timeline_selected_slot == 32, "timeline Left returns to previous slot");
             handle_overlay_input(&hist_ui, HidNpadButton_Down);
             check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER &&
                   hist_ui.model.activity_focus_index == 1,
@@ -2836,8 +2867,11 @@ int main(void)
             handle_overlay_input(&hist_ui, HidNpadButton_A);
             check(hist_ui.model.usage_history_range == 0, "usage footer A toggles back to 7-day range");
             handle_overlay_input(&hist_ui, HidNpadButton_Up);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE,
+                  "usage footer Up returns focus to timeline");
+            handle_overlay_input(&hist_ui, HidNpadButton_Up);
             check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN,
-                  "usage footer Up returns focus to main chart");
+                  "usage timeline Up returns focus to main chart");
 
             /* Usage tab: ZL/ZR step days, Y toggles 7/30 range, L/R switch tabs */
             handle_overlay_input(&hist_ui, HidNpadButton_ZL);

@@ -6285,6 +6285,8 @@ static void test_today_details_navigation(void)
     check_int(m.home_details_scroll, 0, "decision page fits without scrolling");
     check_hit(ptc_ui_hit_test(&m, 500, 100), PTC_UI_HIT_NONE, 0, "header does not activate offscreen body controls");
     ptc_ui_home_details_move(&m, 1);
+    check_int(m.home_details_focus, 0, "down wraps to rules guide button");
+    ptc_ui_home_details_move(&m, 1);
     check_int(m.home_details_focus, 1, "down navigates to refresh button");
     ptc_ui_home_details_move(&m, 1);
     check_int(m.home_details_focus, 2, "down navigates back to return button");
@@ -7013,6 +7015,209 @@ static void test_usage_history_and_dual_tab_state(void)
     check_true(hit.kind == PTC_UI_HIT_USAGE_DAY && hit.index == 0, "hit test 30d rightmost bar selects today");
 }
 
+static void test_cursor_and_history_detail_navigation(void)
+{
+    PtcUiModel model;
+    PtcUiRect prev_r, next_r, close_r, dialog_r;
+    int pos = 0, total = 0;
+
+    /* 1. 使用统计 48 时段槽几何、命中、默认槽与钳制 */
+    memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_SETTINGS;
+    model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
+    model.activity_overlay_tab = 0;
+    model.usage_days[0].timeline_available = true;
+    model.usage_days[0].slot_seconds[16] = 600;
+    model.usage_days[0].slot_seconds[32] = 900;
+    for (int s = 0; s < (int)PTC_USAGE_TIMELINE_SLOTS; ++s) {
+        PtcUiRect sr = ptc_ui_usage_timeline_slot_rect(s);
+        check_true(sr.w > 0 && sr.h > 0 && sr.x >= 0 && sr.y >= 0 &&
+                   sr.x + sr.w <= 1280 && sr.y + sr.h <= 720,
+                   "usage timeline slot stays within viewport");
+        if (s > 0) {
+            check_true(!rects_overlap(ptc_ui_usage_timeline_slot_rect(s - 1), sr),
+                       "adjacent usage timeline slots do not overlap");
+        }
+        check_hit(hit_center(&model, sr), PTC_UI_HIT_USAGE_TIMELINE_SLOT, s,
+                  "hit test usage timeline slot when available");
+    }
+    model.usage_days[1].timeline_available = false;
+    check_int(ptc_ui_usage_timeline_default_slot(&model), 16,
+              "default timeline slot picks first non-empty slot");
+    ptc_ui_step_usage_timeline_slot(&model, -100);
+    check_int(model.usage_timeline_selected_slot, 0, "timeline slot clamps at 0");
+    ptc_ui_step_usage_timeline_slot(&model, 100);
+    check_int(model.usage_timeline_selected_slot, 47, "timeline slot clamps at 47");
+    ptc_ui_select_usage_day(&model, 1);
+    check_int(model.usage_timeline_selected_slot, 0,
+              "selecting day without timeline resets slot to 0");
+    check_hit(hit_center(&model, ptc_ui_usage_timeline_slot_rect(16)), PTC_UI_HIT_NONE, 0,
+              "timeline slot not hittable when day has no timeline");
+    ptc_ui_select_usage_day(&model, 0);
+    check_int(model.usage_timeline_selected_slot, 16,
+              "selecting day with timeline resets slot to first active slot");
+
+    /* 详情弹窗底栏三按钮几何不重叠且在视口内 */
+    dialog_r = ptc_ui_history_detail_dialog_rect();
+    prev_r = ptc_ui_history_detail_prev_rect();
+    next_r = ptc_ui_history_detail_next_rect();
+    close_r = ptc_ui_history_detail_close_rect();
+    check_true(dialog_r.w > 0 && dialog_r.h > 0 &&
+               prev_r.x >= 0 && prev_r.x + prev_r.w <= 1280 &&
+               next_r.x >= 0 && next_r.x + next_r.w <= 1280 &&
+               close_r.x >= 0 && close_r.x + close_r.w <= 1280 &&
+               !rects_overlap(prev_r, next_r) &&
+               !rects_overlap(prev_r, close_r) &&
+               !rects_overlap(next_r, close_r),
+               "history detail footer buttons are non-overlapping and inside viewport");
+
+    /* 2. 活动日志行命中、详情弹窗防穿透、翻条与优先关闭 */
+    model.activity_overlay_tab = 1;
+    model.activity_history_available = true;
+    model.activity_history_count = 10;
+    model.activity_history_page = 0;
+    model.activity_history_filter = 0;
+    for (int i = 0; i < 10; ++i) {
+        snprintf(model.activity_history[i].action, sizeof(model.activity_history[i].action), "today_add");
+        model.activity_history[i].minutes = (uint16_t)(10 + i);
+    }
+    check_int(ptc_ui_activity_visible_count(&model), 8, "activity page 0 shows 8 rows");
+    for (int row = 0; row < 8; ++row) {
+        check_hit(hit_center(&model, ptc_ui_activity_row_rect(row)),
+                  PTC_UI_HIT_ACTIVITY_ROW, row, "activity log row is hittable");
+    }
+    model.activity_detail_open = true;
+    model.activity_detail_record_index = ptc_ui_activity_record_index_for_row(&model, 7);
+    ptc_ui_activity_detail_position(&model, &pos, &total);
+    check_true(pos == 8 && total == 10, "activity detail reports 8/10 position");
+    check_hit(hit_center(&model, prev_r), PTC_UI_HIT_HISTORY_DETAIL_PREV, 0,
+              "activity detail prev button hit");
+    check_hit(hit_center(&model, next_r), PTC_UI_HIT_HISTORY_DETAIL_NEXT, 0,
+              "activity detail next button hit");
+    check_hit(hit_center(&model, close_r), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "activity detail close button hit");
+    check_hit(ptc_ui_hit_test(&model, 10, 10), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "clicking outside activity detail closes modal");
+    check_hit(hit_center(&model, ptc_ui_activity_row_rect(0)), PTC_UI_HIT_NONE, 0,
+              "activity detail shields background list rows");
+    check_hit(hit_center(&model, ptc_ui_settings_page_footer_rect(1)), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "clicking footer outside activity detail does not fall through to paging");
+    check_true(ptc_ui_activity_step_detail(&model, 1), "activity detail steps across page boundary");
+    check_int(model.activity_history_page, 1, "activity stepping to 9th item advances to page 1");
+    check_int(model.activity_focus_index, 0, "activity stepping to 9th item focuses row 0");
+    check_true(ptc_ui_cancel_overlay(&model) && !model.activity_detail_open &&
+               model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY,
+               "cancel closes activity detail first without closing overlay");
+
+    /* 3. 加时码使用记录行命中、详情弹窗防穿透、翻条与优先关闭 */
+    memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_GRANT;
+    model.overlay = PTC_UI_OVERLAY_REDEMPTION_HISTORY;
+    model.redemption_history_available = true;
+    model.redemption_history_count = 8;
+    model.redemption_history_page = 0;
+    check_int(ptc_ui_redemption_visible_count(&model), 6, "redemption page 0 shows 6 rows");
+    for (int row = 0; row < 6; ++row) {
+        check_hit(hit_center(&model, ptc_ui_redemption_row_rect(row)),
+                  PTC_UI_HIT_REDEMPTION_ROW, row, "redemption history row is hittable");
+    }
+    model.redemption_detail_open = true;
+    model.redemption_detail_record_index = ptc_ui_redemption_record_index_for_row(&model, 5);
+    ptc_ui_redemption_detail_position(&model, &pos, &total);
+    check_true(pos == 6 && total == 8, "redemption detail reports 6/8 position");
+    check_hit(hit_center(&model, prev_r), PTC_UI_HIT_HISTORY_DETAIL_PREV, 0,
+              "redemption detail prev button hit");
+    check_hit(hit_center(&model, next_r), PTC_UI_HIT_HISTORY_DETAIL_NEXT, 0,
+              "redemption detail next button hit");
+    check_hit(hit_center(&model, close_r), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "redemption detail close button hit");
+    check_hit(ptc_ui_hit_test(&model, 10, 10), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "clicking outside redemption detail closes modal");
+    check_hit(hit_center(&model, ptc_ui_redemption_row_rect(0)), PTC_UI_HIT_NONE, 0,
+              "redemption detail shields background list rows");
+    check_hit(hit_center(&model, ptc_ui_redemption_history_next_rect()), PTC_UI_HIT_HISTORY_DETAIL_CLOSE, 0,
+              "clicking footer outside redemption detail does not fall through to paging");
+    check_true(ptc_ui_redemption_step_detail(&model, 1), "redemption detail steps across page boundary");
+    check_int(model.redemption_history_page, 1, "redemption stepping to 7th item advances to page 1");
+    check_int(model.redemption_focus_index, 0, "redemption stepping to 7th item focuses row 0");
+    check_true(ptc_ui_cancel_overlay(&model) && !model.redemption_detail_open &&
+               model.overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY,
+               "cancel closes redemption detail first without closing overlay");
+
+    /* 4. 就寝页右栏「今晚例外」按钮在 Weekly / Calendar / Scheduled 三节均可到达 */
+    memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_PLAN;
+    model.plan_page = PTC_UI_PLAN_PAGE_BEDTIME;
+
+    model.bedtime_section = PTC_UI_BEDTIME_WEEKLY;
+    model.selected_index = 13;
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 19, "weekly right from 13 reaches right-column skip button");
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 20, "weekly right from 19 reaches restore button");
+    ptc_ui_move_bedtime_focus(&model, -1, 0);
+    check_int(model.selected_index, 19, "weekly left from 20 returns to skip button");
+    ptc_ui_move_bedtime_focus(&model, -1, 0);
+    check_int(model.selected_index, 8, "weekly left from 19 returns to nearest left-column control");
+    check_true(ptc_ui_bedtime_field_rect(PTC_UI_BEDTIME_WEEKLY, model.selected_index).x < 830,
+               "weekly left from 19 lands inside left column");
+    model.selected_index = 19;
+    ptc_ui_move_bedtime_focus(&model, 0, 1);
+    check_int(model.selected_index, 9, "weekly down from 19 reaches discard footer button");
+
+    model.bedtime_section = PTC_UI_BEDTIME_CALENDAR;
+    model.selected_index = 2;
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 6, "calendar right from 2 reaches right-column skip button");
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 7, "calendar right from 6 reaches restore button");
+    ptc_ui_move_bedtime_focus(&model, 0, 1);
+    check_int(model.selected_index, 4, "calendar down from 7 reaches save button");
+
+    model.bedtime_section = PTC_UI_BEDTIME_SCHEDULED;
+    model.selected_index = 3;
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 6, "scheduled right from 3 reaches right-column skip button");
+    ptc_ui_move_bedtime_focus(&model, 1, 0);
+    check_int(model.selected_index, 7, "scheduled right from 6 reaches restore button");
+    ptc_ui_move_bedtime_focus(&model, -1, 0);
+    ptc_ui_move_bedtime_focus(&model, -1, 0);
+    check_int(model.selected_index, 3, "scheduled left from 6 returns to left card");
+
+    /* 5. 离线加时主页 Mode 1 文件配对下载源开关导航（28=GitHub, 29=Gitee；中文默认选中 Gitee） */
+    memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    model.parent_page = PTC_UI_PARENT_GRANT;
+    model.grant_hub_mode = 1;
+    model.selected_index = 5;
+    ptc_ui_move_parent_selection(&model, 0, -1);
+    check_int(model.selected_index, 29, "grant mode 1 up from primary lands on active Gitee source");
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    check_int(model.selected_index, 28, "grant mode 1 left from Gitee reaches GitHub source");
+    ptc_ui_move_parent_selection(&model, 1, 0);
+    check_int(model.selected_index, 29, "grant mode 1 right from GitHub returns to Gitee");
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    ptc_ui_move_parent_selection(&model, -1, 0);
+    check_int(model.selected_index, 1, "grant mode 1 left from GitHub returns to mode tab 1");
+    model.selected_index = 29;
+    ptc_ui_move_parent_selection(&model, 0, 1);
+    check_int(model.selected_index, 5, "grant mode 1 down from Gitee returns to primary button");
+
+    /* 6. 日历管理与排障指引打开时的初始焦点 */
+    memset(&model, 0, sizeof(model));
+    model.view = PTC_UI_PARENT;
+    check_true(ptc_ui_open_calendar_manager(&model), "open calendar manager succeeds");
+    check_true(model.calendar_focus_zone == 1 && model.calendar_focus_index == 0,
+               "calendar manager opens with content zone index 0 focused");
+    memset(&model, 0, sizeof(model));
+    ptc_ui_open_support_guide(&model);
+    check_true(model.support_guide_focus_zone == 2 && model.support_guide_focus_index == 2,
+               "support guide opens with footer return button focused");
+}
+
 int main(void)
 {
     test_stage5_modal_geometry();
@@ -7069,6 +7274,7 @@ int main(void)
     test_balanced_feature_state();
     test_typed_usage_history();
     test_usage_history_and_dual_tab_state();
+    test_cursor_and_history_detail_navigation();
     test_forecast_day_decision_and_navigation();
     if (failures) return 1;
     puts("PTC release UI state tests passed");

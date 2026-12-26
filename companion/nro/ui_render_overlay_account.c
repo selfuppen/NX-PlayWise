@@ -286,14 +286,16 @@ static void draw_auth_error_overlay(uint32_t *pixels, uint32_t stride, const Ptc
     }
     draw_candidate_button(pixels, stride, ptc_ui_cancel_rect(model->overlay),
                           ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_B_BACK : PTC_UI_T_B_CANCEL),
-                          UI_RAISED, UI_INK, cooldown, false);
+                          UI_RAISED, UI_INK, model->overlay_selection == 0, false);
     UiRect guide = to_uirect(ptc_ui_auth_error_guide_rect());
-    draw_control_surface(pixels, stride, guide, 12, UI_WARNING_SOFT, UI_WARNING_BORDER, false, false);
+    bool guide_focus = (model->overlay_selection == 1);
+    draw_control_surface(pixels, stride, guide, 12, UI_WARNING_SOFT, UI_WARNING_BORDER, guide_focus, false);
     draw_button_label(pixels, stride, guide,
                       ptc_ui_text(model->auth_error_parent_entry ? PTC_UI_T_X_SUPPORT_RECOVERY : PTC_UI_T_X_SUPPORT_GUIDE),
                       18, UI_WARNING_TEXT);
     UiRect retry = to_uirect(ptc_ui_confirm_rect(model->overlay));
-    draw_control_surface(pixels, stride, retry, 12, UI_ACCENT, UI_ACCENT, !cooldown, cooldown);
+    bool retry_focus = (!cooldown && model->overlay_selection == 2);
+    draw_control_surface(pixels, stride, retry, 12, UI_ACCENT, UI_ACCENT, retry_focus, cooldown);
     draw_button_label(pixels, stride, retry, retry_label, 18, cooldown ? UI_MUTED : UI_ON_ACCENT);
 }
 
@@ -330,6 +332,133 @@ static void draw_history_stat_card(
     draw_text(pixels, stride, rect.x + 24, rect.y + 23, fitted, 12, UI_MUTED);
     fit_text(fitted, sizeof(fitted), value, 17, rect.width - 36);
     draw_text_bold(pixels, stride, rect.x + 24, rect.y + 49, fitted, 17, accent);
+}
+
+static void draw_history_detail_kv_row(
+    uint32_t *pixels, uint32_t stride, UiRect box, int y,
+    const char *label, const char *value, uint32_t value_color, bool bold)
+{
+    char fitted[192];
+    int lbl_w = measure_text(label, 14);
+    int max_val_w = box.width - 36 - lbl_w - 20;
+    if (max_val_w < 80) max_val_w = 80;
+    draw_text(pixels, stride, box.x + 18, y, label, 14, UI_MUTED);
+    fit_text(fitted, sizeof(fitted), value, 15, max_val_w);
+    int vw = measure_text(fitted, 15);
+    if (bold) draw_text_bold(pixels, stride, box.x + box.width - 18 - vw, y, fitted, 15, value_color);
+    else draw_text(pixels, stride, box.x + box.width - 18 - vw, y, fitted, 15, value_color);
+}
+
+static void draw_history_detail_footer(
+    uint32_t *pixels, uint32_t stride, bool can_prev, bool can_next)
+{
+    home_button(pixels, stride, ptc_ui_history_detail_prev_rect(),
+                ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_PREV), false, false, !can_prev);
+    home_button(pixels, stride, ptc_ui_history_detail_next_rect(),
+                ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_NEXT), false, false, !can_next);
+    home_button(pixels, stride, ptc_ui_history_detail_close_rect(),
+                ptc_ui_text(PTC_UI_T_A_B_RETURN), true, true, false);
+}
+
+static void draw_redemption_detail_modal(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    int idx = model->redemption_detail_record_index;
+    if (idx < 0 || idx >= model->redemption_history_count) return;
+    const PtcRedemptionHistoryRecord *record = &model->redemption_history[idx];
+    UiRect dialog = to_uirect(ptc_ui_history_detail_dialog_rect());
+    char buf[192], fitted[192], date_str[24] = "--", time_str[48] = "--";
+    int pos = 0, total = 0;
+
+    {
+        uint32_t dim = pack_rgb(0x000000);
+        for (int y = 0; y < SCREEN_HEIGHT; ++y)
+            for (int x = 0; x < SCREEN_WIDTH; ++x)
+                blend_pixel(pixels, stride, x, y, dim, 140);
+    }
+    draw_card_shadow(pixels, stride, dialog, 18);
+    fill_round_rect(pixels, stride, dialog, 18, UI_SURFACE);
+    draw_rect_outline(pixels, stride, dialog, 18, 2, UI_BORDER);
+
+    ptc_ui_redemption_detail_position(model, &pos, &total);
+    snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_ENTRY_FMT), pos, total);
+    int pos_w = measure_text(buf, 12) + 20;
+    UiRect pos_pill = {dialog.x + dialog.width - 36 - pos_w, dialog.y + 28, pos_w, 26};
+    fill_round_rect(pixels, stride, pos_pill, 13, UI_RAISED);
+    draw_rect_outline(pixels, stride, pos_pill, 13, 1, UI_BORDER);
+    draw_text_center(pixels, stride, pos_pill, buf, 12, UI_MUTED);
+
+    const char *ver_txt = record->token_version == 3u
+        ? ptc_ui_text(PTC_UI_T_PASSCODE_HISTORY_BADGE)
+        : (record->token_version == 2u
+            ? ptc_ui_text(PTC_UI_T_V2_SUCCESSFUL) : ptc_ui_text(PTC_UI_T_V1_SUCCESSFUL));
+    int vw = measure_text(ver_txt, 12) + 20;
+    UiRect vpill = {pos_pill.x - 10 - vw, dialog.y + 28, vw, 26};
+    fill_round_rect(pixels, stride, vpill, 13, UI_SUCCESS_SOFT);
+    draw_rect_outline(pixels, stride, vpill, 13, 1, UI_SUCCESS_BORDER);
+    draw_text_center(pixels, stride, vpill, ver_txt, 12, UI_SUCCESS);
+
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_TITLE_REDEMPTION),
+             24, ui_leading_width(vpill.x - (dialog.x + 36), 0, 12));
+    draw_text_bold(pixels, stride, dialog.x + 36, dialog.y + 49, fitted, 24, UI_INK);
+    draw_line(pixels, stride, dialog.x + 36, dialog.y + 72, dialog.x + dialog.width - 36, dialog.y + 72, 1, UI_BORDER);
+
+    UiRect card = {dialog.x + 36, dialog.y + 92, dialog.width - 72, 290};
+    fill_round_rect(pixels, stride, card, 14, UI_PAGE);
+    draw_rect_outline(pixels, stride, card, 14, 1, UI_BORDER);
+
+    format_event_time(record->redeemed_at, true, time_str, sizeof(time_str));
+    if (record->day_index > 0) (void)ptc_format_date(record->day_index, date_str);
+
+    const char *type_desc = record->token_version == 3u
+        ? ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_PASSCODE_SOURCE)
+        : (record->token_version == 2u
+            ? ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_ONETIME_V2)
+            : ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_ONETIME_V1));
+    if (record->token_version == 3u && (record->passcode_label[0] || record->passcode_id > 0)) {
+        snprintf(buf, sizeof(buf), "%s  (%s #%u)", type_desc,
+                 record->passcode_label[0] ? record->passcode_label : "-", (unsigned)record->passcode_id);
+    } else {
+        snprintf(buf, sizeof(buf), "%s", type_desc);
+    }
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 40,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_CODE_TYPE), buf, UI_INK, true);
+    draw_line(pixels, stride, card.x + 18, card.y + 62, card.x + card.width - 18, card.y + 62, 1, UI_BORDER);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 94,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_TIME), time_str, UI_INK, false);
+    draw_line(pixels, stride, card.x + 18, card.y + 116, card.x + card.width - 18, card.y + 116, 1, UI_BORDER);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 148,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_DATE), date_str, UI_INK, false);
+    draw_line(pixels, stride, card.x + 18, card.y + 170, card.x + card.width - 18, card.y + 170, 1, UI_BORDER);
+
+    format_duration((int)record->grant_minutes, buf, sizeof(buf));
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 202,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_GRANT_AMOUNT), buf, UI_INK, true);
+    draw_line(pixels, stride, card.x + 18, card.y + 224, card.x + card.width - 18, card.y + 224, 1, UI_BORDER);
+
+    {
+        char add_str[48], rem_str[64];
+        format_duration((int)record->effective_add_minutes, add_str, sizeof(add_str));
+        if (record->effective_add_minutes < record->grant_minutes) {
+            snprintf(buf, sizeof(buf), "%s  (%s)", add_str, ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED));
+        } else {
+            snprintf(buf, sizeof(buf), "%s", add_str);
+        }
+        draw_history_detail_kv_row(pixels, stride, card, card.y + 256,
+                                   ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_EFFECTIVE_ADD), buf,
+                                   record->effective_add_minutes < record->grant_minutes ? UI_WARNING_TEXT : UI_SUCCESS, true);
+
+        if (record->remaining_after_available) format_duration((int)record->remaining_after_minutes, rem_str, sizeof(rem_str));
+        else snprintf(rem_str, sizeof(rem_str), "%s", ptc_ui_text(PTC_UI_T_TEMPORARILY_UNAVAILABLE_AFTER_REDEMPTION));
+        draw_text(pixels, stride, dialog.x + 36, dialog.y + 398,
+                  ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_REMAINING_AFTER), 13, UI_MUTED);
+        fit_text(fitted, sizeof(fitted), rem_str, 14, dialog.width - 220);
+        int rw = measure_text(fitted, 14);
+        draw_text_bold(pixels, stride, dialog.x + dialog.width - 36 - rw, dialog.y + 398, fitted, 14, UI_ACCENT);
+    }
+
+    draw_history_detail_footer(pixels, stride, pos > 1, pos < total);
 }
 
 static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -396,7 +525,10 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
         for (row = 0; row < visible; ++row) {
             int source = model->redemption_history_count - 1 - first - row;
             const PtcRedemptionHistoryRecord *record = &model->redemption_history[source];
-            UiRect item = {54, 270 + row * 60, 1172, 52};
+            UiRect item = to_uirect(ptc_ui_redemption_row_rect(row));
+            bool row_focused = (!model->redemption_detail_open &&
+                                model->redemption_focus_zone == 0 &&
+                                model->redemption_focus_index == row);
             char time_text[48];
             char allowance[160];
             char remaining[96];
@@ -426,8 +558,12 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
                          record->effective_add_minutes < record->grant_minutes ? ptc_ui_text(PTC_UI_T_DAILY_LIMIT_REACHED) : "");
             }
 
-            fill_round_rect(pixels, stride, item, 12, UI_SURFACE);
-            draw_rect_outline(pixels, stride, item, 12, 1, UI_BORDER);
+            if (row_focused) {
+                draw_control_surface(pixels, stride, item, 12, UI_ACCENT_SOFT, UI_ACCENT, true, false);
+            } else {
+                fill_round_rect(pixels, stride, item, 12, UI_SURFACE);
+                draw_rect_outline(pixels, stride, item, 12, 1, UI_BORDER);
+            }
 
             /* Left side: green dot + version badge + timestamp (all dynamically measured) */
             fill_round_rect(pixels, stride, (UiRect){item.x + 14, item.y + 21, 10, 10}, 5, UI_SUCCESS);
@@ -443,10 +579,12 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
             int tw = measure_text(time_text, 14);
             draw_text(pixels, stride, tx, item.y + 31, time_text, 14, UI_MUTED);
 
-            /* Right side: measured edge-to-edge right-aligned remaining + allowance */
-            fit_text(fitted, sizeof(fitted), remaining, 14, 320);
+            /* Right side: chevron indicator + edge-to-edge right-aligned remaining + allowance */
+            draw_text(pixels, stride, item.x + item.width - 20, item.y + 31, ">", 15,
+                      row_focused ? UI_ACCENT : UI_MUTED);
+            fit_text(fitted, sizeof(fitted), remaining, 14, 300);
             int rw = measure_text(fitted, 14);
-            int rx = item.x + item.width - 16 - rw;
+            int rx = item.x + item.width - 34 - rw;
             draw_text(pixels, stride, rx, item.y + 31, fitted, 14,
                       record->remaining_after_available ? UI_INK : UI_MUTED);
 
@@ -459,12 +597,26 @@ static void draw_redemption_history_overlay(uint32_t *pixels, uint32_t stride, c
         }
     }
 
-    home_button(pixels, stride, ptc_ui_redemption_history_prev_rect(),
-                ptc_ui_text(PTC_UI_T_L_LEFT_PREVIOUS_PAGE), false, false, model->redemption_history_page <= 0);
-    home_button(pixels, stride, ptc_ui_redemption_history_next_rect(),
-                ptc_ui_text(PTC_UI_T_R_RIGHT_NEXT_PAGE), false, false, model->redemption_history_page + 1 >= pages);
-    home_button(pixels, stride, ptc_ui_confirm_rect(model->overlay),
-                ptc_ui_text(PTC_UI_T_X_CLEAR_ALL), false, false, model->redemption_history_count == 0);
+    {
+        bool footer_active = (!model->redemption_detail_open && model->redemption_focus_zone == 1);
+        if (footer_active && model->redemption_focus_index == 0) {
+            home_button(pixels, stride, ptc_ui_settings_page_back_rect(),
+                        ptc_ui_text(PTC_UI_T_B_BACK_TO_OFFLINE_GRANTS), false, true, false);
+        }
+        home_button(pixels, stride, ptc_ui_redemption_history_prev_rect(),
+                    ptc_ui_text(PTC_UI_T_L_LEFT_PREVIOUS_PAGE), false,
+                    footer_active && model->redemption_focus_index == 1, model->redemption_history_page <= 0);
+        home_button(pixels, stride, ptc_ui_redemption_history_next_rect(),
+                    ptc_ui_text(PTC_UI_T_R_RIGHT_NEXT_PAGE), false,
+                    footer_active && model->redemption_focus_index == 2, model->redemption_history_page + 1 >= pages);
+        home_button(pixels, stride, ptc_ui_confirm_rect(model->overlay),
+                    ptc_ui_text(PTC_UI_T_X_CLEAR_ALL), false,
+                    footer_active && model->redemption_focus_index == 3, model->redemption_history_count == 0);
+    }
+
+    if (model->redemption_detail_open) {
+        draw_redemption_detail_modal(pixels, stride, model);
+    }
 }
 
 const char *activity_label(const char *action)
@@ -649,8 +801,44 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
         } else {
             snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_DAILY_TITLE));
         }
-        fit_text(fitted, sizeof(fitted), line, 15, 860);
-        draw_text_bold(pixels, stride, card.x + 18, card.y + 29, fitted, 15, UI_INK);
+        /* Right-to-left measured legend for daily bar chart */
+        int legend_left = ptc_ui_usage_range_rect(0).x - 16;
+        {
+            static const PtcUiTextId bar_legend_ids[4] = {
+                PTC_UI_T_USAGE_LEGEND_AVERAGE,
+                PTC_UI_T_USAGE_LEGEND_ESTIMATE,
+                PTC_UI_T_USAGE_LEGEND_DIRECT,
+                PTC_UI_T_USAGE_LEGEND_SELECTED
+            };
+            int lx = legend_left;
+            for (int k = 0; k < 4; ++k) {
+                const char *lbl = ptc_ui_text(bar_legend_ids[k]);
+                int lw = measure_text(lbl, 11);
+                int tx = lx - lw;
+                int sx = tx - 14;
+                if (sx < card.x + 260) break;
+                draw_text(pixels, stride, tx, card.y + 28, lbl, 11, UI_MUTED);
+                if (k == 0) {
+                    draw_line(pixels, stride, sx, card.y + 24, sx + 4, card.y + 24, 2, UI_SUCCESS);
+                    draw_line(pixels, stride, sx + 6, card.y + 24, sx + 10, card.y + 24, 2, UI_SUCCESS);
+                } else if (k == 1) {
+                    fill_round_rect(pixels, stride, (UiRect){sx, card.y + 19, 10, 10}, 2, UI_WARNING);
+                } else if (k == 2) {
+                    fill_round_rect(pixels, stride, (UiRect){sx, card.y + 19, 10, 10}, 2, UI_ACCENT_SOFT);
+                    draw_rect_outline(pixels, stride, (UiRect){sx, card.y + 19, 10, 10}, 2, 1, UI_ACCENT);
+                } else {
+                    fill_round_rect(pixels, stride, (UiRect){sx, card.y + 19, 10, 10}, 2, UI_ACCENT);
+                }
+                lx = sx - 14;
+            }
+            legend_left = lx;
+        }
+        {
+            int title_max_w = legend_left - (card.x + 18) - 8;
+            if (title_max_w < 140) title_max_w = 140;
+            fit_text(fitted, sizeof(fitted), line, 15, title_max_w);
+            draw_text_bold(pixels, stride, card.x + 18, card.y + 29, fitted, 15, UI_INK);
+        }
 
         for (int r = 0; r < 2; ++r) {
             UiRect rr = to_uirect(ptc_ui_usage_range_rect(r));
@@ -810,7 +998,9 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
     /* 3. Selected Day 24h Timeline Card (Y=432, H=208) */
     {
         UiRect card = {54, 432, 1172, 208};
-        draw_plan_card(pixels, stride, card, false);
+        bool timeline_focused = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TIMELINE &&
+                                 model->usage_days[sel_offset].timeline_available);
+        draw_plan_card(pixels, stride, card, timeline_focused);
 
         if (sel_day_idx > 0 && ptc_format_date(sel_day_idx, sel_date)) {
             uint8_t wd = ptc_weekday_from_day_index(sel_day_idx);
@@ -855,37 +1045,64 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
         fit_text(fitted, sizeof(fitted), line, 15, title_max);
         draw_text_bold(pixels, stride, card.x + 18, card.y + 29, fitted, 15, UI_INK);
 
-        draw_text(pixels, stride, card.x + 18, card.y + 52,
-                  ptc_ui_text(PTC_UI_T_USAGE_TIMELINE_TITLE), 12, UI_MUTED);
+        /* Right-to-left measured legend for 24h timeline slots */
+        int sub_right = card.x + card.width - 18;
+        {
+            const char *night_lbl = ptc_ui_text(PTC_UI_T_USAGE_LEGEND_NIGHT);
+            const char *day_lbl = ptc_ui_text(PTC_UI_T_USAGE_LEGEND_DAYTIME);
+            int nw = measure_text(night_lbl, 11);
+            int ntx = sub_right - nw;
+            int nsx = ntx - 14;
+            draw_text(pixels, stride, ntx, card.y + 52, night_lbl, 11, UI_MUTED);
+            fill_round_rect(pixels, stride, (UiRect){nsx, card.y + 43, 10, 10}, 2, UI_NIGHT);
+            int dw = measure_text(day_lbl, 11);
+            int dtx = nsx - 14 - dw;
+            int dsx = dtx - 14;
+            draw_text(pixels, stride, dtx, card.y + 52, day_lbl, 11, UI_MUTED);
+            fill_round_rect(pixels, stride, (UiRect){dsx, card.y + 43, 10, 10}, 2, UI_ACCENT);
+            sub_right = dsx - 14;
+        }
+        fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_USAGE_TIMELINE_TITLE), 12,
+                 sub_right - (card.x + 18));
+        draw_text(pixels, stride, card.x + 18, card.y + 52, fitted, 12, UI_MUTED);
 
-        int grid_x = card.x + 24;
-        int grid_w = card.width - 48;
-        int slot_gap = 3;
-        int slot_w = (grid_w - slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u)) / (int)PTC_USAGE_TIMELINE_SLOTS;
-        int actual_w = slot_w * (int)PTC_USAGE_TIMELINE_SLOTS + slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u);
-        int start_x = grid_x + (grid_w - actual_w) / 2;
-        int base_y = card.y + 148;
-        int max_h = 80;
+        PtcUiRect first_slot = ptc_ui_usage_timeline_slot_rect(0);
+        PtcUiRect last_slot = ptc_ui_usage_timeline_slot_rect((int)PTC_USAGE_TIMELINE_SLOTS - 1);
+        int start_x = first_slot.x;
+        int actual_w = (last_slot.x + last_slot.w) - first_slot.x;
+        int base_y = first_slot.y + first_slot.h;
+        int max_h = first_slot.h;
 
         if (!model->usage_days[sel_offset].timeline_available) {
-            fill_round_rect(pixels, stride, (UiRect){start_x, card.y + 68, actual_w, 82}, 10, UI_PAGE);
-            draw_rect_outline(pixels, stride, (UiRect){start_x, card.y + 68, actual_w, 82}, 10, 1, UI_BORDER);
-            draw_text_center(pixels, stride, (UiRect){start_x + 16, card.y + 68, actual_w - 32, 82},
+            fill_round_rect(pixels, stride, (UiRect){start_x, first_slot.y, actual_w, 82}, 10, UI_PAGE);
+            draw_rect_outline(pixels, stride, (UiRect){start_x, first_slot.y, actual_w, 82}, 10, 1, UI_BORDER);
+            draw_text_center(pixels, stride, (UiRect){start_x + 16, first_slot.y, actual_w - 32, 82},
                              ptc_ui_text(PTC_UI_T_USAGE_NO_TIMELINE), 15, UI_MUTED);
         } else {
+            int sel_slot = model->usage_timeline_selected_slot;
+            if (sel_slot < 0) sel_slot = 0;
+            if (sel_slot >= (int)PTC_USAGE_TIMELINE_SLOTS) sel_slot = (int)PTC_USAGE_TIMELINE_SLOTS - 1;
             draw_line(pixels, stride, start_x, base_y, start_x + actual_w, base_y, 1, UI_BORDER);
             for (size_t s = 0; s < PTC_USAGE_TIMELINE_SLOTS; ++s) {
                 uint16_t sec = model->usage_days[sel_offset].slot_seconds[s];
-                int sx = start_x + (int)s * (slot_w + slot_gap);
+                UiRect sr = to_uirect(ptc_ui_usage_timeline_slot_rect((int)s));
                 bool night = (s < 12u || s >= 44u);
-                fill_round_rect(pixels, stride, (UiRect){sx, base_y - max_h, slot_w, max_h}, 3,
+                bool is_sel_slot = timeline_focused && ((int)s == sel_slot);
+                fill_round_rect(pixels, stride, sr, 3,
                                 night ? UI_NIGHT_SOFT : UI_PAGE);
                 if (sec > 0) {
                     int h = (int)(((uint32_t)sec * (uint32_t)max_h) / PTC_USAGE_TIMELINE_SLOT_MAX_SECONDS);
                     if (h < 5) h = 5;
                     if (h > max_h) h = max_h;
-                    fill_round_rect(pixels, stride, (UiRect){sx, base_y - h, slot_w, h}, 3,
+                    fill_round_rect(pixels, stride, (UiRect){sr.x, base_y - h, sr.width, h}, 3,
                                     night ? UI_NIGHT : UI_ACCENT);
+                }
+                if (is_sel_slot) {
+                    int cx = sr.x + sr.width / 2;
+                    draw_rect_outline(pixels, stride, (UiRect){sr.x - 1, sr.y - 1, sr.width + 2, sr.height + 2},
+                                      4, 2, night ? UI_NIGHT : UI_INK);
+                    draw_line(pixels, stride, cx - 4, sr.y - 6, cx + 4, sr.y - 6, 2, night ? UI_NIGHT : UI_ACCENT);
+                    draw_line(pixels, stride, cx - 2, sr.y - 4, cx + 2, sr.y - 4, 2, night ? UI_NIGHT : UI_ACCENT);
                 }
             }
             for (int hr = 0; hr <= 24; hr += 3) {
@@ -899,31 +1116,63 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
                 else draw_text(pixels, stride, tx - tw / 2, base_y + 16, tick, 11, UI_MUTED);
             }
 
-            PtcUsageTimelineDay tday;
-            PtcUsageTimelineSpan spans[8];
-            size_t span_count;
-            memset(&tday, 0, sizeof(tday));
-            tday.day_index = sel_day_idx;
-            memcpy(tday.slot_seconds, model->usage_days[sel_offset].slot_seconds, sizeof(tday.slot_seconds));
-            span_count = ptc_usage_timeline_extract_spans(&tday, spans, 8u);
-            if (span_count > 0) {
-                size_t used = (size_t)snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_SPANS_PREFIX));
-                for (size_t k = 0; k < span_count && used + 28u < sizeof(line); ++k) {
-                    unsigned sm = spans[k].start_minute;
-                    unsigned em = spans[k].end_minute;
-                    unsigned amin = (spans[k].active_seconds + 30u) / 60u;
-                    if (amin == 0 && spans[k].active_seconds > 0) amin = 1;
-                    int n = snprintf(line + used, sizeof(line) - used, "%s%02u:%02u-%02u:%02u (%u m)",
-                                     k == 0 ? "" : "  |  ",
-                                     sm / 60u, sm % 60u, em / 60u, em % 60u, amin);
-                    if (n < 0 || (size_t)n >= sizeof(line) - used) break;
-                    used += (size_t)n;
+            if (timeline_focused) {
+                unsigned sm = (unsigned)sel_slot * 30u;
+                unsigned em = sm + 30u;
+                bool night = (sel_slot < 12 || sel_slot >= 44);
+                uint16_t sec = model->usage_days[sel_offset].slot_seconds[sel_slot];
+                const char *period_lbl = ptc_ui_text(night ? PTC_UI_T_USAGE_SLOT_NIGHT : PTC_UI_T_USAGE_SLOT_DAYTIME);
+                const char *hint = ptc_ui_text(PTC_UI_T_USAGE_TIMELINE_HINT);
+                int hw = measure_text(hint, 12);
+                int hx = card.x + card.width - 18 - hw;
+                draw_text(pixels, stride, hx, card.y + 190, hint, 12, UI_MUTED);
+
+                if (sec == 0u) {
+                    snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_SLOT_IDLE_FMT),
+                             sm / 60u, sm % 60u, em / 60u, em % 60u, period_lbl);
+                } else if (sec < 60u) {
+                    snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_SLOT_UNDER_MIN_FMT),
+                             sm / 60u, sm % 60u, em / 60u, em % 60u, period_lbl, (unsigned)sec);
+                } else {
+                    unsigned amin = (sec + 30u) / 60u;
+                    snprintf(line, sizeof(line), ptc_ui_text(PTC_UI_T_USAGE_SLOT_ACTIVE_FMT),
+                             sm / 60u, sm % 60u, em / 60u, em % 60u, period_lbl, amin, (unsigned)sec);
                 }
-                fit_text(fitted, sizeof(fitted), line, 13, card.width - 36);
-                draw_text(pixels, stride, card.x + 18, card.y + 190, fitted, 13, UI_INK);
+                int max_info_w = hx - (card.x + 18) - 16;
+                fit_text(fitted, sizeof(fitted), line, 13, max_info_w);
+                int pill_w = measure_text(fitted, 13) + 20;
+                if (pill_w > max_info_w) pill_w = max_info_w;
+                UiRect info_pill = {card.x + 18, card.y + 174, pill_w, 24};
+                fill_round_rect(pixels, stride, info_pill, 12, night ? UI_NIGHT_SOFT : UI_ACCENT_SOFT);
+                draw_rect_outline(pixels, stride, info_pill, 12, 1, night ? UI_NIGHT_BORDER : UI_ACCENT);
+                draw_text_center(pixels, stride, info_pill, fitted, 13, night ? UI_NIGHT : UI_ACCENT);
             } else {
-                draw_text(pixels, stride, card.x + 18, card.y + 190,
-                          ptc_ui_text(PTC_UI_T_USAGE_NO_TIMELINE), 13, UI_MUTED);
+                PtcUsageTimelineDay tday;
+                PtcUsageTimelineSpan spans[8];
+                size_t span_count;
+                memset(&tday, 0, sizeof(tday));
+                tday.day_index = sel_day_idx;
+                memcpy(tday.slot_seconds, model->usage_days[sel_offset].slot_seconds, sizeof(tday.slot_seconds));
+                span_count = ptc_usage_timeline_extract_spans(&tday, spans, 8u);
+                if (span_count > 0) {
+                    size_t used = (size_t)snprintf(line, sizeof(line), "%s", ptc_ui_text(PTC_UI_T_USAGE_SPANS_PREFIX));
+                    for (size_t k = 0; k < span_count && used + 28u < sizeof(line); ++k) {
+                        unsigned sm = spans[k].start_minute;
+                        unsigned em = spans[k].end_minute;
+                        unsigned amin = (spans[k].active_seconds + 30u) / 60u;
+                        if (amin == 0 && spans[k].active_seconds > 0) amin = 1;
+                        int n = snprintf(line + used, sizeof(line) - used, "%s%02u:%02u-%02u:%02u (%u m)",
+                                         k == 0 ? "" : "  |  ",
+                                         sm / 60u, sm % 60u, em / 60u, em % 60u, amin);
+                        if (n < 0 || (size_t)n >= sizeof(line) - used) break;
+                        used += (size_t)n;
+                    }
+                    fit_text(fitted, sizeof(fitted), line, 13, card.width - 36);
+                    draw_text(pixels, stride, card.x + 18, card.y + 190, fitted, 13, UI_INK);
+                } else {
+                    draw_text(pixels, stride, card.x + 18, card.y + 190,
+                              ptc_ui_text(PTC_UI_T_USAGE_NO_TIMELINE), 13, UI_MUTED);
+                }
             }
         }
     }
@@ -940,6 +1189,112 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
                     ptc_ui_text(count == 7 ? PTC_UI_T_USAGE_TOGGLE_30D : PTC_UI_T_USAGE_TOGGLE_7D),
                     false, footer_active && model->activity_focus_index == 3, false);
     }
+}
+
+static void draw_activity_detail_modal(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
+{
+    int idx = model->activity_detail_record_index;
+    if (idx < 0 || idx >= model->activity_history_count) return;
+    const PtcActivityHistoryRecord *record = &model->activity_history[idx];
+    UiRect dialog = to_uirect(ptc_ui_history_detail_dialog_rect());
+    char buf[192], fitted[192], date_str[24] = "--", time_str[48] = "--";
+    int pos = 0, total = 0;
+
+    bool is_safety = ptc_ui_activity_matches_filter(record, 4);
+    bool is_control = ptc_ui_activity_matches_filter(record, 1);
+    bool is_buffer = (strcmp(record->action, "daily_buffer") == 0);
+    bool is_grant = (strcmp(record->action, "offline_grant") == 0 ||
+                     strcmp(record->action, "passcode_redeem") == 0 ||
+                     strcmp(record->action, "today_add") == 0);
+    bool is_resumed = (strcmp(record->action, "control_resumed") == 0);
+    bool is_danger = (is_safety && !is_resumed) || strcmp(record->action, "daily_limit_reached") == 0;
+    bool is_night = strncmp(record->action, "bedtime_", 8) == 0 || strncmp(record->action, "school_", 7) == 0;
+    const char *badge_txt = ptc_ui_text(is_safety ? PTC_UI_T_HISTORY_BADGE_PROTECT
+        : (is_control ? PTC_UI_T_HISTORY_BADGE_CONTROL
+           : (is_buffer ? PTC_UI_T_HISTORY_BADGE_BUFFER
+              : (is_grant ? PTC_UI_T_HISTORY_BADGE_GRANT : PTC_UI_T_HISTORY_BADGE_RULE))));
+    uint32_t b_bg = is_danger ? UI_DANGER_SOFT : ((is_grant || is_buffer || is_resumed) ? UI_SUCCESS_SOFT : (is_night ? UI_NIGHT_SOFT : (is_control ? UI_WARNING_SOFT : UI_ACCENT_SOFT)));
+    uint32_t b_bd = is_danger ? UI_DANGER_BORDER : ((is_grant || is_buffer || is_resumed) ? UI_SUCCESS_BORDER : (is_night ? UI_NIGHT_BORDER : (is_control ? UI_WARNING_BORDER : UI_ACCENT)));
+    uint32_t b_fg = is_danger ? UI_DANGER : ((is_grant || is_buffer || is_resumed) ? UI_SUCCESS : (is_night ? UI_NIGHT : (is_control ? UI_WARNING_TEXT : UI_ACCENT)));
+
+    {
+        uint32_t dim = pack_rgb(0x000000);
+        for (int y = 0; y < SCREEN_HEIGHT; ++y)
+            for (int x = 0; x < SCREEN_WIDTH; ++x)
+                blend_pixel(pixels, stride, x, y, dim, 140);
+    }
+    draw_card_shadow(pixels, stride, dialog, 18);
+    fill_round_rect(pixels, stride, dialog, 18, UI_SURFACE);
+    draw_rect_outline(pixels, stride, dialog, 18, 2, UI_BORDER);
+
+    ptc_ui_activity_detail_position(model, &pos, &total);
+    snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_ENTRY_FMT), pos, total);
+    int pos_w = measure_text(buf, 12) + 20;
+    UiRect pos_pill = {dialog.x + dialog.width - 36 - pos_w, dialog.y + 28, pos_w, 26};
+    fill_round_rect(pixels, stride, pos_pill, 13, UI_RAISED);
+    draw_rect_outline(pixels, stride, pos_pill, 13, 1, UI_BORDER);
+    draw_text_center(pixels, stride, pos_pill, buf, 12, UI_MUTED);
+
+    int bw = measure_text(badge_txt, 12) + 20;
+    UiRect bpill = {pos_pill.x - 10 - bw, dialog.y + 28, bw, 26};
+    fill_round_rect(pixels, stride, bpill, 13, b_bg);
+    draw_rect_outline(pixels, stride, bpill, 13, 1, b_bd);
+    draw_text_center(pixels, stride, bpill, badge_txt, 12, b_fg);
+
+    fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_TITLE_ACTIVITY),
+             24, ui_leading_width(bpill.x - (dialog.x + 36), 0, 12));
+    draw_text_bold(pixels, stride, dialog.x + 36, dialog.y + 49, fitted, 24, UI_INK);
+    draw_line(pixels, stride, dialog.x + 36, dialog.y + 72, dialog.x + dialog.width - 36, dialog.y + 72, 1, UI_BORDER);
+
+    /* Action name headline strip */
+    UiRect head = {dialog.x + 36, dialog.y + 88, dialog.width - 72, 54};
+    fill_round_rect(pixels, stride, head, 12, b_bg);
+    draw_rect_outline(pixels, stride, head, 12, 1, b_bd);
+    fit_text(fitted, sizeof(fitted), activity_label(record->action), 20, head.width - 36);
+    draw_text_bold(pixels, stride, head.x + 18, head.y + 34, fitted, 20, b_fg);
+
+    UiRect card = {dialog.x + 36, dialog.y + 156, dialog.width - 72, 232};
+    fill_round_rect(pixels, stride, card, 14, UI_PAGE);
+    draw_rect_outline(pixels, stride, card, 14, 1, UI_BORDER);
+
+    format_event_time(record->occurred_at, true, time_str, sizeof(time_str));
+    if (record->day_index > 0) (void)ptc_format_date(record->day_index, date_str);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 34,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_TIME), time_str, UI_INK, false);
+    draw_line(pixels, stride, card.x + 18, card.y + 52, card.x + card.width - 18, card.y + 52, 1, UI_BORDER);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 80,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_DATE), date_str, UI_INK, false);
+    draw_line(pixels, stride, card.x + 18, card.y + 98, card.x + card.width - 18, card.y + 98, 1, UI_BORDER);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 126,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_ACTION_CODE), record->action, UI_MUTED, false);
+    draw_line(pixels, stride, card.x + 18, card.y + 144, card.x + card.width - 18, card.y + 144, 1, UI_BORDER);
+
+    if (record->minutes > 0 || record->effective_minutes > 0) {
+        if ((is_grant || is_buffer) && record->minutes != record->effective_minutes) {
+            snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_HISTORY_MINUTES_FMT),
+                     (unsigned)record->minutes, (unsigned)record->effective_minutes);
+        } else {
+            unsigned shown = record->effective_minutes > 0 ? (unsigned)record->effective_minutes : (unsigned)record->minutes;
+            snprintf(buf, sizeof(buf), ptc_ui_text(PTC_UI_T_HISTORY_SINGLE_MINUTES_FMT), shown);
+        }
+    } else {
+        snprintf(buf, sizeof(buf), "%s", ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_NO_MINUTES));
+    }
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 172,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_MINUTES), buf,
+                               (record->minutes > 0 || record->effective_minutes > 0) ? (is_danger ? UI_DANGER : UI_ACCENT) : UI_MUTED,
+                               record->minutes > 0 || record->effective_minutes > 0);
+    draw_line(pixels, stride, card.x + 18, card.y + 190, card.x + card.width - 18, card.y + 190, 1, UI_BORDER);
+
+    draw_history_detail_kv_row(pixels, stride, card, card.y + 218,
+                               ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_LABEL),
+                               record->label[0] ? record->label : ptc_ui_text(PTC_UI_T_HISTORY_DETAIL_NO_LABEL),
+                               record->label[0] ? UI_INK : UI_MUTED, false);
+
+    draw_history_detail_footer(pixels, stride, pos > 1, pos < total);
 }
 
 static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -1038,7 +1393,10 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             if (!ptc_ui_activity_matches_filter(record, filter)) continue;
             if (matched++ < first) continue;
 
-            UiRect item = {54, 292 + drawn * 44, 1172, 40};
+            UiRect item = to_uirect(ptc_ui_activity_row_rect(drawn));
+            bool row_focused = (!model->activity_detail_open &&
+                                model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_LIST &&
+                                model->activity_focus_index == drawn);
             char time_text[48];
             char mins_text[80];
             bool is_safety = ptc_ui_activity_matches_filter(record, 4);
@@ -1075,8 +1433,12 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
                    : (is_night_row ? UI_NIGHT
                       : (is_control ? UI_WARNING_TEXT : UI_ACCENT)));
 
-            fill_round_rect(pixels, stride, item, 10, UI_SURFACE);
-            draw_rect_outline(pixels, stride, item, 10, 1, UI_BORDER);
+            if (row_focused) {
+                draw_control_surface(pixels, stride, item, 10, UI_ACCENT_SOFT, UI_ACCENT, true, false);
+            } else {
+                fill_round_rect(pixels, stride, item, 10, UI_SURFACE);
+                draw_rect_outline(pixels, stride, item, 10, 1, UI_BORDER);
+            }
 
             int bw = measure_text(badge_txt, 12) + 16;
             if (bw > 92) bw = 92;
@@ -1086,10 +1448,12 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
             fit_text(fitted, sizeof(fitted), badge_txt, 12, bpill.width - 8);
             draw_text_center(pixels, stride, bpill, fitted, 12, b_fg);
 
-            /* Edge-to-edge dynamic right alignment: timestamp on far right, optional minutes left of it */
+            /* Edge-to-edge dynamic right alignment: chevron + timestamp + optional minutes */
+            draw_text(pixels, stride, item.x + item.width - 18, item.y + 25, ">", 13,
+                      row_focused ? UI_ACCENT : UI_MUTED);
             format_event_time(record->occurred_at, true, time_text, sizeof(time_text));
             int tw = measure_text(time_text, 13);
-            int tx = item.x + item.width - 14 - tw;
+            int tx = item.x + item.width - 32 - tw;
             draw_text(pixels, stride, tx, item.y + 25, time_text, 13, UI_MUTED);
 
             int mx = tx;
@@ -1128,7 +1492,8 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
     }
 
     {
-        bool footer_active = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER);
+        bool footer_active = (!model->activity_detail_open &&
+                              model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER);
         home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
                     ptc_ui_text(PTC_UI_T_L_LEFT_PREVIOUS_PAGE), false,
                     footer_active && model->activity_focus_index == 1, page <= 0);
@@ -1138,6 +1503,10 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
         home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
                     ptc_ui_text(PTC_UI_T_X_CLEAR_ALL), false,
                     footer_active && model->activity_focus_index == 3, model->activity_history_count == 0);
+    }
+
+    if (model->activity_detail_open) {
+        draw_activity_detail_modal(pixels, stride, model);
     }
 }
 
@@ -1527,10 +1896,12 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
             for (int s = 0; s < 2; ++s) {
                 UiRect btn = to_uirect(ptc_ui_grant_offline_source_rect(s));
                 bool active = (src == s);
+                bool btn_focus = nav_active && model->selected_index == 28 + s;
                 if (active) {
                     fill_round_rect(pixels, stride, (UiRect){btn.x + 2, btn.y + 2, btn.width - 4, btn.height - 4},
                                     6, UI_ACCENT);
                 }
+                if (btn_focus) draw_focus_ring(pixels, stride, btn, 6);
                 draw_text_center(pixels, stride, btn, SRC_LABELS[s], 11, active ? UI_ON_ACCENT : UI_MUTED);
             }
 

@@ -3376,6 +3376,7 @@ static int check_batch5_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
         model.auth_error_parent_entry = true;
         model.auth_cooldown_seconds = cd ? 30 : 0;
+        model.overlay_selection = cd ? 0 : 2;
         snprintf(model.auth_error_title, sizeof(model.auth_error_title), "%s",
                  ptc_ui_text(cd ? PTC_UI_T_PIN_TEMPORARILY_LOCKED : PTC_UI_T_PIN_IS_INCORRECT));
         snprintf(model.auth_error_message, sizeof(model.auth_error_message), "%s",

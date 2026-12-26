@@ -325,7 +325,7 @@ void select_bedtime_section(UiState *ui, int section)
         ui->pending_bedtime_section = section;
         ui->model.bedtime_switch_pending = true;
         ui->model.overlay = PTC_UI_OVERLAY_BEDTIME_LEAVE;
-        ui->model.overlay_selection = ui->model.disable_flag_present ? 2 : 0;
+        ui->model.overlay_selection = ui->model.disable_flag_present ? 1 : 2;
         snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), ptc_ui_text(PTC_UI_T_SAVE_S_DRAFT_BEFORE_SWITCHING),
             bedtime_section_name(ui->model.bedtime_section));
         snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body),
@@ -545,7 +545,7 @@ void request_bedtime_leave(UiState *ui, int target_page, bool leave_parent)
     ui->pending_leave_parent = leave_parent;
     ui->model.bedtime_switch_pending = false;
     ui->model.overlay = PTC_UI_OVERLAY_BEDTIME_LEAVE;
-    ui->model.overlay_selection = ui->model.disable_flag_present ? 2 : 0;
+    ui->model.overlay_selection = ui->model.disable_flag_present ? 1 : 2;
     snprintf(ui->model.overlay_title, sizeof(ui->model.overlay_title), ptc_ui_text(PTC_UI_T_LEAVE_S_EDITING),
         bedtime_section_name(ui->model.bedtime_section));
     snprintf(ui->model.overlay_body, sizeof(ui->model.overlay_body), "%s",

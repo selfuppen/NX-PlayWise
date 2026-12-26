@@ -309,6 +309,7 @@ static void open_auth_error(UiState *ui, const char *title, const char *message,
     ui->auth_return_overlay = ui->model.overlay == PTC_UI_OVERLAY_AUTH_ERROR
         ? ui->auth_return_overlay : ui->model.overlay;
     ui->model.overlay = PTC_UI_OVERLAY_AUTH_ERROR;
+    ui->model.overlay_selection = retry_after > 0 ? 0 : 2;
     ui->auth_cooldown_until = retry_after > 0 ? (int64_t)time(NULL) + retry_after : 0;
     ui->model.auth_cooldown_seconds = retry_after > 0 ? (int)retry_after : 0;
     snprintf(ui->model.auth_error_title, sizeof(ui->model.auth_error_title), "%s",

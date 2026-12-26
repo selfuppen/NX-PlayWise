@@ -1057,9 +1057,12 @@ static void draw_today_rules(uint32_t *pixels, uint32_t stride, const PtcUiModel
 
         /* Right action button: X Guard Principles (shared hit rect) */
         UiRect explain_btn = to_uirect(ptc_ui_rules_independent_tip_rect(model));
-        bool exp_focus = (model->home_details_focus == 0);
+        bool exp_focus = (model->overlay == PTC_UI_OVERLAY_DAY_DECISION)
+            ? (model->day_decision_focus == 0)
+            : (model->home_details_focus == 0);
         fill_round_rect(pixels, stride, explain_btn, 10, exp_focus ? UI_ACCENT_SOFT : UI_SURFACE);
-        draw_rect_outline(pixels, stride, explain_btn, 10, exp_focus ? 2 : 1, exp_focus ? UI_ACCENT : bd);
+        if (exp_focus) draw_focus_ring(pixels, stride, explain_btn, 10);
+        else draw_rect_outline(pixels, stride, explain_btn, 10, 1, bd);
         char fitted_btn[64];
         fit_text(fitted_btn, sizeof(fitted_btn), ptc_ui_text(PTC_UI_T_RULES_EXPLAIN_KEY_BTN), 14, explain_btn.width - 16);
         draw_text_center(pixels, stride, explain_btn, fitted_btn, 14, exp_focus ? UI_ACCENT : UI_INK);
@@ -1783,9 +1786,10 @@ static void draw_forecast_day_details(uint32_t *pixels, uint32_t stride, const P
     draw_text(pixels, stride, 114, 630, ptc_ui_text(PTC_UI_T_DAY_DECISION_SWITCH_HINT), 11, UI_MUTED);
 
     draw_refresh_action_button(pixels, stride, ptc_ui_day_decision_refresh_rect(),
-                ptc_ui_text(PTC_UI_T_Y_REFRESH), needs_refresh, refresh_failed, false, model->waiting);
+                ptc_ui_text(PTC_UI_T_Y_REFRESH), needs_refresh, refresh_failed,
+                model->day_decision_focus == 1, model->waiting);
     home_button(pixels, stride, ptc_ui_cancel_rect(model->overlay), ptc_ui_text(PTC_UI_T_A_B_RETURN),
-                false, !needs_refresh, false);
+                false, model->day_decision_focus == 2, false);
 
     if (model->rules_dialog_open) {
         draw_rules_help_dialog(pixels, stride, model);

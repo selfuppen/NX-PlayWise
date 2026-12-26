@@ -416,6 +416,7 @@ void handle_parent_action(UiState *ui)
                 ui->model.forecast_detail_day_offset = index - 7;
                 ui->model.overlay = PTC_UI_OVERLAY_DAY_DECISION;
                 ui->model.overlay_selection = index - 7;
+                ui->model.day_decision_focus = 2;
             }
             break;
         default:
@@ -507,6 +508,18 @@ void handle_parent_action(UiState *ui)
             break;
         case 27:
             if (active_mode == 3) open_redemption_history(ui);
+            break;
+        case 28:
+            if (active_mode == 1) {
+                ptc_audio_play(PTC_SE_TAB);
+                ui->model.grant_offline_html_source = 1u;
+            }
+            break;
+        case 29:
+            if (active_mode == 1) {
+                ptc_audio_play(PTC_SE_TAB);
+                ui->model.grant_offline_html_source = 2u;
+            }
             break;
         case 13:
             if (active_mode == 3) toggle_passcode_reveal(ui);

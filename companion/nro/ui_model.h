@@ -28,6 +28,12 @@ enum {
     PTC_UI_NOTIFICATION_OPTION_COUNT
 };
 
+enum {
+    PTC_UI_NOTIFICATION_FOCUS_PRELOAD = 3,
+    PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0 = 4,
+    PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1 = 5
+};
+
 typedef enum {
     PTC_UI_DOCK_PREVIEW_UNKNOWN = 0,
     PTC_UI_DOCK_PREVIEW_OFF,
@@ -78,8 +84,10 @@ typedef enum {
     PTC_UI_ACTIVITY_FOCUS_TABS = 0,
     PTC_UI_ACTIVITY_FOCUS_RANGE = 1,
     PTC_UI_ACTIVITY_FOCUS_MAIN = 2,
-    PTC_UI_ACTIVITY_FOCUS_FILTER = 3,
-    PTC_UI_ACTIVITY_FOCUS_FOOTER = 4
+    PTC_UI_ACTIVITY_FOCUS_TIMELINE = 3,
+    PTC_UI_ACTIVITY_FOCUS_FILTER = 4,
+    PTC_UI_ACTIVITY_FOCUS_LIST = 5,
+    PTC_UI_ACTIVITY_FOCUS_FOOTER = 6
 } PtcUiActivityFocusZone;
 
 typedef enum {
@@ -590,11 +598,17 @@ typedef struct {
     bool redemption_history_available;
     int redemption_history_count;
     int redemption_history_page;
+    int redemption_focus_zone; /* 0 = list rows, 1 = footer buttons */
+    int redemption_focus_index;
+    bool redemption_detail_open;
+    int redemption_detail_record_index;
     PtcRedemptionHistoryRecord redemption_history[PTC_REDEMPTION_HISTORY_MAX_RECORDS];
     bool activity_history_available;
     int activity_history_count;
     int activity_history_page;
     int activity_history_filter;
+    bool activity_detail_open;
+    int activity_detail_record_index;
     PtcActivityHistoryRecord activity_history[PTC_ACTIVITY_HISTORY_MAX_RECORDS];
     PtcResultForecastDay forecast[PTC_RESULT_FORECAST_DAYS];
     char forecast_rule_sources[PTC_RESULT_FORECAST_DAYS][32];
@@ -695,6 +709,7 @@ typedef struct {
     bool usage_history_available;
     int usage_history_range;
     int usage_history_selected_offset;
+    int usage_timeline_selected_slot;
     uint16_t usage_history_today;
     struct {
         uint16_t day_index;
@@ -727,6 +742,8 @@ typedef struct {
     bool setup_more;
     bool setup_time_help;
     int support_guide_page;
+    int support_guide_focus_zone; /* 0 = 4 step tabs, 1 = retest, 2 = footer (prev/next/back) */
+    int support_guide_focus_index;
     bool setup_pin_ready;
     bool parent_support_only;
     bool setup_activation_pending;
@@ -810,6 +827,8 @@ typedef struct {
     bool holiday_calendar_has_next_year;
     int holiday_last_rule;
     int calendar_manager_tab;
+    int calendar_focus_zone; /* 0 = tabs, 1 = content, 2 = footer refresh */
+    int calendar_focus_index;
     PtcUiCalendarFocus calendar_sources_focus;
     int calendar_update_status;
     bool calendar_check_on_startup;
@@ -846,6 +865,7 @@ typedef struct {
     int home_details_page;
     int home_details_entry_page;
     int home_details_focus;
+    int day_decision_focus; /* 0 = guard principles, 1 = refresh, 2 = back */
     bool home_details_data_expanded;
     int home_details_scroll;
     bool home_details_refresh_failed;
@@ -971,6 +991,8 @@ typedef struct {
     int update_notes_page;
     int update_backup_count;
     int update_backup_index;
+    int update_backups_focus_zone; /* 0 = list, 1 = right detail buttons, 2 = footer buttons */
+    int update_backups_focus_index;
     bool update_cleanup_failed;
     char update_backup_labels[16][192];
     char app_release_id[96];

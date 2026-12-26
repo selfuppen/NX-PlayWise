@@ -448,6 +448,14 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
         model->update_repo_qr_open = false;
         return true;
     }
+    if (model->overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY && model->activity_detail_open) {
+        model->activity_detail_open = false;
+        return true;
+    }
+    if (model->overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY && model->redemption_detail_open) {
+        model->redemption_detail_open = false;
+        return true;
+    }
     if (model->overlay == PTC_UI_OVERLAY_CALENDAR_FORMAT) {
         model->overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
         snprintf(model->overlay_title, sizeof(model->overlay_title), "%s",
@@ -457,6 +465,7 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
     }
     if (model->overlay == PTC_UI_OVERLAY_SCHEDULED && ptc_ui_scheduled_dirty(model)) {
         model->overlay = PTC_UI_OVERLAY_SCHEDULED_LEAVE;
+        model->overlay_selection = 0;
         return true;
     }
     if (model->overlay == PTC_UI_OVERLAY_SCHEDULED_LEAVE) {
@@ -510,6 +519,8 @@ bool ptc_ui_cancel_overlay(PtcUiModel *model)
         model->operation = PTC_UI_OPERATION_NONE;
         model->confirm_hold_required = false;
         model->update_repo_qr_open = false;
+        model->activity_detail_open = false;
+        model->redemption_detail_open = false;
     }
     if (clear_pending_code) model->pending_code[0] = '\0';
     return true;

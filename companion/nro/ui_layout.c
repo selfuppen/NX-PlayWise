@@ -1029,6 +1029,8 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
         if (index >= 14 && index <= 18) return (PtcUiRect){70 + (index - 14) * 149, 552, 141, 62};
         if (index == 9) return (PtcUiRect){838, 578, 180, 54};
         if (index == 10) return (PtcUiRect){1030, 578, 196, 54};
+        if (index == 19) return ptc_ui_bedtime_manage_rect(0);
+        if (index == 20) return ptc_ui_bedtime_manage_rect(1);
     } else if (section == PTC_UI_BEDTIME_CALENDAR) {
         if (index == 0) return (PtcUiRect){54, 228, 768, 66};
         if (index == 1) return (PtcUiRect){54, 308, 376, 240};
@@ -1036,6 +1038,8 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
         if (index == 3) return (PtcUiRect){838, 578, 180, 54};
         if (index == 4) return (PtcUiRect){1030, 578, 196, 54};
         if (index == PTC_UI_BEDTIME_CALENDAR_MANAGER_FIELD) return (PtcUiRect){588, 574, 218, 44};
+        if (index == 6) return ptc_ui_bedtime_manage_rect(0);
+        if (index == 7) return ptc_ui_bedtime_manage_rect(1);
     } else if (section == PTC_UI_BEDTIME_SCHEDULED) {
         if (index == 0) return (PtcUiRect){68, 240, 740, 48};
         if (index == 1) return (PtcUiRect){68, 338, 362, 56};
@@ -1043,6 +1047,8 @@ PtcUiRect ptc_ui_bedtime_field_rect(int section, int index)
         if (index == 3) return (PtcUiRect){54, 418, 768, 134};
         if (index == 4) return (PtcUiRect){838, 578, 180, 54};
         if (index == 5) return (PtcUiRect){1030, 578, 196, 54};
+        if (index == 6) return ptc_ui_bedtime_manage_rect(0);
+        if (index == 7) return ptc_ui_bedtime_manage_rect(1);
     }
     return (PtcUiRect){0, 0, 0, 0};
 }
@@ -1670,6 +1676,54 @@ PtcUiRect ptc_ui_usage_day_bar_rect(int range, int index)
     total_w = slot_w * count + gap * (count - 1);
     start_x = chart_x + (chart_w - total_w) / 2;
     return (PtcUiRect){start_x + index * (slot_w + gap), chart_y, slot_w, chart_h};
+}
+
+PtcUiRect ptc_ui_usage_timeline_slot_rect(int slot)
+{
+    int grid_x = 54 + 24;
+    int grid_w = 1172 - 48;
+    int slot_gap = 3;
+    int slot_w = (grid_w - slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u)) / (int)PTC_USAGE_TIMELINE_SLOTS;
+    int actual_w = slot_w * (int)PTC_USAGE_TIMELINE_SLOTS + slot_gap * (int)(PTC_USAGE_TIMELINE_SLOTS - 1u);
+    int start_x = grid_x + (grid_w - actual_w) / 2;
+    int top_y = 432 + 148 - 80;
+    if (slot < 0 || slot >= (int)PTC_USAGE_TIMELINE_SLOTS) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){start_x + slot * (slot_w + slot_gap), top_y, slot_w, 80};
+}
+
+PtcUiRect ptc_ui_activity_row_rect(int row)
+{
+    if (row < 0 || row >= 8) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54, 292 + row * 44, 1172, 40};
+}
+
+PtcUiRect ptc_ui_redemption_row_rect(int row)
+{
+    if (row < 0 || row >= 6) return (PtcUiRect){0, 0, 0, 0};
+    return (PtcUiRect){54, 270 + row * 60, 1172, 52};
+}
+
+PtcUiRect ptc_ui_history_detail_dialog_rect(void)
+{
+    return ptc_ui_dialog_rect(860, 476);
+}
+
+PtcUiRect ptc_ui_history_detail_prev_rect(void)
+{
+    PtcUiRect dialog = ptc_ui_history_detail_dialog_rect();
+    return (PtcUiRect){dialog.x + 36, dialog.y + dialog.h - 68, 190, 44};
+}
+
+PtcUiRect ptc_ui_history_detail_next_rect(void)
+{
+    PtcUiRect dialog = ptc_ui_history_detail_dialog_rect();
+    return (PtcUiRect){dialog.x + 242, dialog.y + dialog.h - 68, 190, 44};
+}
+
+PtcUiRect ptc_ui_history_detail_close_rect(void)
+{
+    PtcUiRect dialog = ptc_ui_history_detail_dialog_rect();
+    return (PtcUiRect){dialog.x + dialog.w - 36 - 200, dialog.y + dialog.h - 68, 200, 44};
 }
 
 PtcUiRect ptc_ui_scheduled_field_rect(int index)

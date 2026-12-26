@@ -41,9 +41,16 @@ static void draw_version_update_shell(uint32_t *pixels, uint32_t stride, const P
     draw_text_center(pixels, stride, repo_btn, fitted, 14, repo_disabled ? UI_DISABLED : UI_ACCENT);
 
     draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK));
-    home_button(pixels, stride, ptc_ui_update_check_footer_rect(),
-                ptc_ui_text(PTC_UI_T_UPDATE_CHECK_REFRESH), false, false,
-                model->update_busy || !ptc_ui_update_action_enabled(model, 0));
+    {
+        PtcUiRect check_rect = ptc_ui_update_check_footer_rect();
+        bool check_disabled = model->update_busy || !ptc_ui_update_action_enabled(model, 0);
+        bool check_focused = (model->overlay == PTC_UI_OVERLAY_ONLINE_UPDATE &&
+                              !model->update_notes_open && !model->update_repo_qr_open &&
+                              !model->update_busy && model->overlay_selection == 6);
+        home_button(pixels, stride, check_rect,
+                    ptc_ui_text(PTC_UI_T_UPDATE_CHECK_REFRESH), false, check_focused, check_disabled);
+        if (check_focused && check_disabled) draw_focus_ring(pixels, stride, to_uirect(check_rect), 12);
+    }
     if (model->message[0]) {
         fit_text(fitted, sizeof(fitted), model->message, 14, 460);
         draw_text(pixels, stride, 540, 692, fitted, 14, UI_WARNING_TEXT);
@@ -465,13 +472,18 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
 
     if (m->overlay == PTC_UI_OVERLAY_UPDATE_BACKUPS) {
         char fitted[256];
+        int bzone = m->update_backups_focus_zone;
+        int bfidx = m->update_backups_focus_index;
+        bool has_any = m->update_backup_count > 0;
+        if (!has_any) { bzone = 2; bfidx = 0; }
+        else if (bzone < 0 || bzone > 2) { bzone = 0; bfidx = 0; }
         draw_subpage_shell(pixels, stride, m,
                            ptc_ui_text(PTC_UI_T_UPDATE_BACKUPS),
                            ptc_ui_text(PTC_UI_T_UPDATE_BACKUPS_SUB),
                            ptc_ui_text(PTC_UI_T_UPDATE_BACK_TO_UPDATE),
                            ptc_ui_text(PTC_UI_T_UPDATE_BACKUPS_PATH));
 
-        if (!m->update_backup_count) {
+        if (!has_any) {
             UiRect empty_card = {54, 174, 1172, 464};
             draw_plan_card(pixels, stride, empty_card, false);
             UiRect icon_box = {empty_card.x + (empty_card.width - 68) / 2, empty_card.y + 116, 68, 68};
@@ -509,11 +521,15 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 int abs_i = m->update_backup_index + i;
                 PtcUiRect pr = ptc_ui_update_backup_rect(i);
                 UiRect r = {pr.x, pr.y, pr.w, pr.h};
-                bool focused = (abs_i == sel_idx);
+                bool selected = (abs_i == sel_idx);
+                bool focused = (bzone == 0 && selected);
                 BackupLabelInfo info;
                 parse_backup_label(m->update_backup_labels[abs_i], &info);
 
                 draw_plan_card(pixels, stride, r, focused);
+                if (selected && !focused) {
+                    draw_rect_outline(pixels, stride, r, 14, 2, UI_ACCENT);
+                }
 
                 /* Row 1: Version + optional latest badge + right verification pill */
                 const char *st_txt = ptc_ui_text(info.verified
@@ -642,22 +658,48 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
                 /* Action divider + Restore / Clean buttons (shared layout rects) */
                 draw_line(pixels, stride, detail.x + 20, detail.y + 390,
                           detail.x + detail.width - 20, detail.y + 390, 1, UI_BORDER);
-                home_button(pixels, stride, ptc_ui_update_backup_action_rect(0),
-                            ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_RESTORE_BTN),
-                            true, false, !sel.verified || m->parent_support_only);
-                home_button(pixels, stride, ptc_ui_update_backup_action_rect(1),
-                            ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_CLEAN_BTN),
-                            false, false, m->parent_support_only);
+                {
+                    PtcUiRect r_btn = ptc_ui_update_backup_action_rect(0);
+                    PtcUiRect c_btn = ptc_ui_update_backup_action_rect(1);
+                    bool r_dis = !sel.verified || m->parent_support_only;
+                    bool c_dis = m->parent_support_only;
+                    bool r_foc = (bzone == 1 && bfidx == 0);
+                    bool c_foc = (bzone == 1 && bfidx == 1);
+                    home_button(pixels, stride, r_btn,
+                                ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_RESTORE_BTN),
+                                true, r_foc, r_dis);
+                    if (r_foc && r_dis) draw_focus_ring(pixels, stride, to_uirect(r_btn), 12);
+                    home_button(pixels, stride, c_btn,
+                                ptc_ui_text(PTC_UI_T_UPDATE_BACKUP_CLEAN_BTN),
+                                false, c_foc, c_dis);
+                    if (c_foc && c_dis) draw_focus_ring(pixels, stride, to_uirect(c_btn), 12);
+                }
             }
         }
 
-        bool has_any = m->update_backup_count > 0;
-        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
-                    ptc_ui_text(PTC_UI_T_UPDATE_DELETE), false, false, !has_any || m->parent_support_only);
-        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
-                    ptc_ui_text(PTC_UI_T_GUIDE_PREV), false, false, m->update_backup_index == 0);
-        home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                    ptc_ui_text(PTC_UI_T_GUIDE_NEXT), false, false, m->update_backup_index + 4 >= m->update_backup_count);
+        if (bzone == 2 && bfidx == 0) {
+            draw_focus_ring(pixels, stride, to_uirect(ptc_ui_settings_page_back_rect()), 12);
+        }
+        {
+            PtcUiRect d_btn = ptc_ui_settings_page_footer_rect(1);
+            PtcUiRect p_btn = ptc_ui_settings_page_footer_rect(2);
+            PtcUiRect n_btn = ptc_ui_settings_page_primary_rect();
+            bool d_dis = !has_any || m->parent_support_only;
+            bool p_dis = m->update_backup_index == 0;
+            bool n_dis = m->update_backup_index + 4 >= m->update_backup_count;
+            bool d_foc = (bzone == 2 && bfidx == 1);
+            bool p_foc = (bzone == 2 && bfidx == 2);
+            bool n_foc = (bzone == 2 && bfidx == 3);
+            home_button(pixels, stride, d_btn,
+                        ptc_ui_text(PTC_UI_T_UPDATE_DELETE), false, d_foc, d_dis);
+            if (d_foc && d_dis) draw_focus_ring(pixels, stride, to_uirect(d_btn), 12);
+            home_button(pixels, stride, p_btn,
+                        ptc_ui_text(PTC_UI_T_GUIDE_PREV), false, p_foc, p_dis);
+            if (p_foc && p_dis) draw_focus_ring(pixels, stride, to_uirect(p_btn), 12);
+            home_button(pixels, stride, n_btn,
+                        ptc_ui_text(PTC_UI_T_GUIDE_NEXT), false, n_foc, n_dis);
+            if (n_foc && n_dis) draw_focus_ring(pixels, stride, to_uirect(n_btn), 12);
+        }
         return;
     }
 
@@ -799,8 +841,12 @@ static void draw_online_update(uint32_t *pixels, uint32_t stride, const PtcUiMod
         const char *box_title = ptc_ui_text(m->update_busy ? PTC_UI_T_UPDATE_PROGRESS_TITLE : PTC_UI_T_UPDATE_NOTES_SUMMARY_TITLE);
         fit_text(text, sizeof(text), box_title, 14, notes_btn.x - (notes_box.x + 16) - 10);
         draw_text_bold(pixels, stride, notes_box.x + 16, notes_box.y + 29, text, 14, UI_INK);
-        home_button(pixels, stride, notes_btn, ptc_ui_text(PTC_UI_T_UPDATE_NOTES), false, false,
-            m->update_busy || !m->update_notes[0]);
+        {
+            bool notes_dis = m->update_busy || !m->update_notes[0];
+            bool notes_foc = (m->overlay_selection == 5 && !m->update_repo_qr_open && !m->update_busy);
+            home_button(pixels, stride, notes_btn, ptc_ui_text(PTC_UI_T_UPDATE_NOTES), false, notes_foc, notes_dis);
+            if (notes_foc && notes_dis) draw_focus_ring(pixels, stride, to_uirect(notes_btn), 12);
+        }
 
         if (m->update_busy) {
             if (m->update_status == PTC_UPDATE_VERIFYING) {
@@ -1077,11 +1123,13 @@ static void draw_shortcut_manager_overlay(uint32_t *pixels, uint32_t stride, con
     for (int p = 0; p < 3; ++p) {
         UiRect pr = to_uirect(ptc_ui_shortcut_prefix_rect(p));
         bool active = (p == active_prefix);
+        bool focused = (model->overlay_selection == p);
         uint32_t pbg = active ? (p == 0 ? UI_DANGER_SOFT : UI_ACCENT) : UI_RAISED;
         uint32_t pbd = active ? (p == 0 ? UI_DANGER : UI_ACCENT) : UI_BORDER;
         uint32_t pfg = active ? (p == 0 ? UI_DANGER : UI_ON_ACCENT) : UI_INK;
         fill_round_rect(pixels, stride, pr, 10, pbg);
-        draw_rect_outline(pixels, stride, pr, 10, active ? 2 : 1, pbd);
+        if (focused) draw_focus_ring(pixels, stride, pr, 10);
+        else draw_rect_outline(pixels, stride, pr, 10, active ? 2 : 1, pbd);
         fit_text(fitted, sizeof(fitted), prefix_labels[p], 16, pr.width - 16);
         draw_text_center(pixels, stride, pr, fitted, 16, pfg);
     }
@@ -1095,12 +1143,14 @@ static void draw_shortcut_manager_overlay(uint32_t *pixels, uint32_t stride, con
         UiRect option = to_uirect(ptc_ui_shortcut_option_rect(index));
         bool selected = (index == model->setup_shortcut_index);
         bool chosen = model->shortcut_draft_enabled && selected;
+        bool focused = (model->overlay_selection == 3 + index);
         bool same_group = model->shortcut_draft_enabled &&
             ((active_prefix == 1 && index < 7) || (active_prefix == 2 && index >= 7));
         fill_round_rect(pixels, stride, option, 9,
                         chosen ? UI_ACCENT_SOFT : (selected ? UI_PAGE : UI_RAISED));
-        draw_rect_outline(pixels, stride, option, 9, chosen ? 2 : 1,
-                          chosen ? UI_ACCENT : (selected ? UI_CONTROL : UI_BORDER));
+        if (focused) draw_focus_ring(pixels, stride, option, 9);
+        else draw_rect_outline(pixels, stride, option, 9, chosen ? 2 : 1,
+                               chosen ? UI_ACCENT : (selected ? UI_CONTROL : UI_BORDER));
         int badge_w = 0;
         if (chosen) {
             const char *save_text = ptc_ui_text(PTC_UI_T_PENDING_SAVE);
@@ -1158,12 +1208,13 @@ static void draw_shortcut_manager_overlay(uint32_t *pixels, uint32_t stride, con
     /* Child-area shortcut hint toggle card */
     {
         UiRect hint_card = to_uirect(ptc_ui_shortcut_hint_rect());
-        draw_plan_card(pixels, stride, hint_card, false);
+        bool hint_focused = (model->overlay_selection == 17);
+        draw_plan_card(pixels, stride, hint_card, hint_focused);
         UiRect sw = {hint_card.x + hint_card.width - 62, hint_card.y + 20, 44, 24};
         fit_text(fitted, sizeof(fitted), ptc_ui_text(PTC_UI_T_SHORTCUT_HINT_CARD_TITLE), 16,
                  sw.x - (hint_card.x + 18) - 10);
         draw_text_bold(pixels, stride, hint_card.x + 18, hint_card.y + 38, fitted, 16, UI_INK);
-        draw_toggle_switch(pixels, stride, sw, model->shortcut_draft_show_hint, false, false, NULL, NULL);
+        draw_toggle_switch(pixels, stride, sw, model->shortcut_draft_show_hint, hint_focused, false, NULL, NULL);
         draw_wrapped_text(pixels, stride, hint_card.x + 18, hint_card.y + 68,
                           model->shortcut_draft_show_hint
                               ? ptc_ui_text(PTC_UI_T_Y_CHILD_AREA_PROMPT_DISPLAY)
@@ -1182,8 +1233,13 @@ static void draw_shortcut_manager_overlay(uint32_t *pixels, uint32_t stride, con
                           fixed_card.width - 44, 22, 4, UI_MUTED);
     }
 
-    home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                ptc_ui_text(PTC_UI_T_CONFIRM_TO_SAVE), true, false, model->waiting);
+    {
+        PtcUiRect save_rect = ptc_ui_settings_page_primary_rect();
+        bool save_focused = (model->overlay_selection == 18);
+        home_button(pixels, stride, save_rect,
+                    ptc_ui_text(PTC_UI_T_CONFIRM_TO_SAVE), true, save_focused, model->waiting);
+        if (save_focused && model->waiting) draw_focus_ring(pixels, stride, to_uirect(save_rect), 12);
+    }
 }
 
 static void draw_album_flow_diagram(uint32_t *pixels, uint32_t stride, UiRect box, bool protected_mode)
@@ -2030,6 +2086,9 @@ static void draw_support_guide(uint32_t *pixels, uint32_t stride, const PtcUiMod
         PTC_UI_T_GUIDE_CODES_BODY, PTC_UI_T_GUIDE_BACKEND_BODY};
     int page = model->support_guide_page >= 0 && model->support_guide_page < 4
         ? model->support_guide_page : 0;
+    int fzone = model->support_guide_focus_zone;
+    int fidx = model->support_guide_focus_index;
+    if (fzone < 0 || fzone > 2) { fzone = 2; fidx = 2; }
     char heading[192];
     char fitted[160];
 
@@ -2042,8 +2101,10 @@ static void draw_support_guide(uint32_t *pixels, uint32_t stride, const PtcUiMod
     for (int i = 0; i < 4; ++i) {
         UiRect sr = to_uirect(ptc_ui_support_guide_step_rect(i));
         bool active = (i == page);
+        bool focused = (fzone == 0 && fidx == i);
         fill_round_rect(pixels, stride, sr, 12, active ? UI_ACCENT : UI_SURFACE);
-        draw_rect_outline(pixels, stride, sr, 12, active ? 2 : 1, active ? UI_ACCENT : UI_BORDER);
+        if (focused) draw_focus_ring(pixels, stride, sr, 12);
+        else draw_rect_outline(pixels, stride, sr, 12, active ? 2 : 1, active ? UI_ACCENT : UI_BORDER);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(step_labels[i]), 15, sr.width - 20);
         draw_text_center(pixels, stride, sr, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
     }
@@ -2079,8 +2140,13 @@ static void draw_support_guide(uint32_t *pixels, uint32_t stride, const PtcUiMod
             draw_text_center(pixels, stride, clock_pill, fitted, 14, UI_WARNING_TEXT);
         }
 
-        home_button(pixels, stride, ptc_ui_support_guide_refresh_rect(),
-                    ptc_ui_text(PTC_UI_T_SUPPORT_GUIDE_RETEST), false, false, model->waiting);
+        {
+            PtcUiRect ref_rect = ptc_ui_support_guide_refresh_rect();
+            bool ref_foc = (fzone == 1);
+            home_button(pixels, stride, ref_rect,
+                        ptc_ui_text(PTC_UI_T_SUPPORT_GUIDE_RETEST), false, ref_foc, model->waiting);
+            if (ref_foc && model->waiting) draw_focus_ring(pixels, stride, to_uirect(ref_rect), 12);
+        }
     }
 
     /* 3. Main Structured Guidance Card */
@@ -2097,11 +2163,11 @@ static void draw_support_guide(uint32_t *pixels, uint32_t stride, const PtcUiMod
     }
 
     home_button(pixels, stride, ptc_ui_support_guide_nav_rect(0),
-                ptc_ui_text(PTC_UI_T_GUIDE_PREV), false, false, false);
+                ptc_ui_text(PTC_UI_T_GUIDE_PREV), false, fzone == 2 && fidx == 0, false);
     home_button(pixels, stride, ptc_ui_support_guide_nav_rect(1),
-                ptc_ui_text(PTC_UI_T_GUIDE_NEXT), false, false, false);
+                ptc_ui_text(PTC_UI_T_GUIDE_NEXT), false, fzone == 2 && fidx == 1, false);
     home_button(pixels, stride, ptc_ui_cancel_rect(model->overlay),
-                ptc_ui_text(PTC_UI_T_A_B_RETURN), true, false, false);
+                ptc_ui_text(PTC_UI_T_A_B_RETURN), true, fzone == 2 && fidx == 2, false);
 }
 
 /* Work in the reference screenshot's 1280x720 space. Vendored libtesla uses
@@ -2451,9 +2517,12 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
         UiRect desc = to_uirect(ptc_ui_notification_info_rect(i));
         bool is_detail = (i == 0);
         bool emphasized = (m->notification_preview == i);
+        bool card_focused = (m->overlay_selection == (is_detail ? PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0 : PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1));
 
         draw_plan_card(pixels, stride, card, false);
-        if (emphasized) {
+        if (card_focused) {
+            draw_focus_ring(pixels, stride, card, 14);
+        } else if (emphasized) {
             draw_rect_outline(pixels, stride, card, 14, 2, is_detail ? UI_ACCENT : UI_WARNING_BORDER);
         }
 
@@ -2479,7 +2548,11 @@ static void draw_notification_preferences(uint32_t *pixels, uint32_t stride, con
             pill_fg = UI_WARNING_TEXT;
         }
         fill_round_rect(pixels, stride, pill, 12, pill_bg);
-        draw_rect_outline(pixels, stride, pill, 12, 1, pill_bd);
+        if (is_detail && m->overlay_selection == PTC_UI_NOTIFICATION_FOCUS_PRELOAD) {
+            draw_focus_ring(pixels, stride, pill, 12);
+        } else {
+            draw_rect_outline(pixels, stride, pill, 12, 1, pill_bd);
+        }
         fit_text(fitted, sizeof(fitted), pill_txt, 12, pill.width - 10);
         draw_text_center(pixels, stride, pill, fitted, 12, pill_fg);
 

@@ -20,6 +20,8 @@ void ptc_ui_open_support_guide(PtcUiModel *model)
     model->parent_footer_focused = false;
     model->overlay = PTC_UI_OVERLAY_SUPPORT_GUIDE;
     model->support_guide_page = 0;
+    model->support_guide_focus_zone = 2;
+    model->support_guide_focus_index = 2;
     snprintf(model->overlay_title, sizeof(model->overlay_title), "%s", ptc_ui_text(PTC_UI_T_SUPPORT_GUIDE));
     model->overlay_body[0] = '\0';
 }
@@ -239,7 +241,7 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     index = model->selected_index;
     if (index < 0 ||
         (model->parent_page == PTC_UI_PARENT_GRANT
-            ? index > 27
+            ? index > 29
             : (model->parent_page == PTC_UI_PARENT_SUPPORT
                 ? index > count + model->recent_event_count
                 : (model->parent_page == PTC_UI_PARENT_PLAN && model->plan_page == PTC_UI_PLAN_PAGE_ROOT && model->forecast_available
@@ -274,7 +276,7 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
     if (model->parent_page == PTC_UI_PARENT_GRANT) {
         int active = model->grant_hub_mode;
         if (active < 0 || active > 3) active = 0;
-        if (index < 0 || index > 27) index = active == 3 ? 12 : active;
+        if (index < 0 || index > 29) index = active == 3 ? 12 : active;
         if (index == 23 || index == 12) {
             if (horizontal < 0 && index == 12) {
                 int back = model->grant_last_onetime_mode;
@@ -426,6 +428,30 @@ void ptc_ui_move_parent_selection(PtcUiModel *model, int horizontal, int vertica
                 else if (vertical < 0) index = 5;
                 else if (vertical > 0) {
                     model->parent_content_selection = 6;
+                    model->parent_footer_focused = true;
+                    model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
+                        PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
+                }
+            }
+        } else if (active == 1) {
+            int cur_src = ptc_ui_grant_offline_html_source(model);
+            if (index == 28 || index == 29) {
+                if (horizontal < 0) {
+                    if (index == 29) index = 28;
+                    else index = 1;
+                } else if (horizontal > 0) {
+                    if (index == 28) index = 29;
+                } else if (vertical < 0) {
+                    index = 23;
+                } else if (vertical > 0) {
+                    index = 5;
+                }
+            } else {
+                index = 5;
+                if (horizontal < 0) index = 1;
+                else if (vertical < 0) index = 28 + (cur_src == 1 ? 1 : 0);
+                else if (vertical > 0) {
+                    model->parent_content_selection = 5;
                     model->parent_footer_focused = true;
                     model->parent_footer_selection = ptc_ui_parent_footer_status_visible(model) ?
                         PTC_UI_PARENT_FOOTER_STATUS : PTC_UI_PARENT_FOOTER_REFRESH;
@@ -763,8 +789,8 @@ void ptc_ui_move_bedtime_focus(PtcUiModel *model, int horizontal, int vertical)
         model->bedtime_section > PTC_UI_BEDTIME_SCHEDULED) {
         model->bedtime_section = PTC_UI_BEDTIME_WEEKLY;
     }
-    field_count = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 19 :
-        (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? PTC_UI_BEDTIME_CALENDAR_FIELD_COUNT : 6);
+    field_count = model->bedtime_section == PTC_UI_BEDTIME_WEEKLY ? 21 :
+        (model->bedtime_section == PTC_UI_BEDTIME_CALENDAR ? 8 : 8);
 
     if (model->bedtime_master_focused) {
         if (horizontal > 0) {
@@ -841,7 +867,35 @@ void ptc_ui_move_bedtime_focus(PtcUiModel *model, int horizontal, int vertical)
                 best_index = index;
             }
         }
+        if (best_index < 0) {
+            bool cur_right = current_x >= 830;
+            for (int index = 0; index < field_count; ++index) {
+                PtcUiRect candidate;
+                int candidate_x;
+                int candidate_y;
+                int dy;
+                int score;
+                if (index == model->selected_index) continue;
+                candidate = ptc_ui_bedtime_field_rect(model->bedtime_section, index);
+                candidate_x = candidate.x + candidate.w / 2;
+                candidate_y = candidate.y + candidate.h / 2;
+                bool cand_right = candidate_x >= 830;
+                if (cand_right == cur_right) continue;
+                if ((horizontal > 0 && (cur_right || !cand_right)) ||
+                    (horizontal < 0 && (!cur_right || cand_right))) continue;
+                dy = abs(candidate_y - current_y);
+                if (dy > 80) continue;
+                score = dy * 4 + abs(candidate_x - current_x);
+                if (score < best_score) {
+                    best_score = score;
+                    best_index = index;
+                }
+            }
+        }
     } else {
+        bool cur_right = current_x >= 830;
+        int best_same_col = -1;
+        int best_same_score = INT_MAX;
         for (int index = 0; index < field_count; ++index) {
             PtcUiRect candidate;
             int candidate_x;
@@ -856,10 +910,18 @@ void ptc_ui_move_bedtime_focus(PtcUiModel *model, int horizontal, int vertical)
                 (vertical > 0 && candidate_y <= current_y)) continue;
             dy = abs(candidate_y - current_y);
             score = dy * 4 + abs(candidate_x - current_x);
+            if ((candidate_x >= 830) == cur_right && score < best_same_score) {
+                best_same_score = score;
+                best_same_col = index;
+            }
             if (score < best_score) {
                 best_score = score;
                 best_index = index;
             }
+        }
+        if (best_same_col >= 0) {
+            best_index = best_same_col;
+            best_score = best_same_score;
         }
         if (vertical < 0) {
             PtcUiRect tab = ptc_ui_bedtime_section_rect(model->bedtime_section);
@@ -887,10 +949,6 @@ void ptc_ui_home_details_scroll(PtcUiModel *model, int pixels)
 void ptc_ui_home_details_move(PtcUiModel *model, int direction)
 {
     if (!model) return;
-    if (model->home_details_page == 1) {
-        model->home_details_focus = (model->home_details_focus == 2) ? 1 : 2;
-        return;
-    }
     int count = 3;
     int position = (model->home_details_focus + (direction < 0 ? -1 : 1) + count) % count;
     model->home_details_focus = position;

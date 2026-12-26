@@ -20,6 +20,8 @@ bool ptc_ui_open_calendar_manager(PtcUiModel *model)
     model->calendar_manager_count = 0;
     model->calendar_manager_page = 0;
     model->calendar_sources_focus = PTC_UI_CALENDAR_FOCUS_CHECK;
+    model->calendar_focus_zone = 1;
+    model->calendar_focus_index = 0;
     model->overlay = PTC_UI_OVERLAY_CALENDAR_MANAGER;
     snprintf(model->overlay_title, sizeof(model->overlay_title), "%s",
         ptc_ui_text(PTC_UI_T_REGION_CALENDAR_MANAGER));

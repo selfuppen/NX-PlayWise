@@ -311,7 +311,9 @@ void online_update_action(UiState *ui, int action)
     if (action == 4 && !u->worker_live) {
         ptc_audio_play(PTC_SE_POPUP);
         ui->model.update_cleanup_failed = false;
-        list_backups(ui); ui->model.overlay = PTC_UI_OVERLAY_UPDATE_BACKUPS; ui->model.overlay_selection = 0; return;
+        list_backups(ui); ui->model.overlay = PTC_UI_OVERLAY_UPDATE_BACKUPS; ui->model.overlay_selection = 0;
+        ui->model.update_backups_focus_zone = ui->model.update_backup_count > 0 ? 0 : 2;
+        ui->model.update_backups_focus_index = 0; return;
     }
     if (action == 6 && u->worker_live && (u->job <= 2 || u->job == PTC_ONLINE_JOB_CALENDAR)) {
         ptc_audio_play(PTC_SE_CANCEL);
@@ -396,34 +398,133 @@ void handle_online_update_input(UiState *ui, u64 down)
             list_backups(ui);
             return;
         }
+        int zone = ui->model.update_backups_focus_zone;
+        int fidx = ui->model.update_backups_focus_index;
         int selected = ui->model.update_backup_index + ui->model.overlay_selection;
         int previous_selected = selected;
         int previous_page = ui->model.update_backup_index;
-        if (down & (HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Left | HidNpadButton_Right)) {
+        bool has_any = ui->model.update_backup_count > 0;
+        if (!has_any) { zone = 2; fidx = 0; }
+        if (zone < 0 || zone > 2) { zone = has_any ? 0 : 2; fidx = 0; }
+
+        if (down & HidNpadButton_ZL) {
             int first = ui->model.update_backup_index;
-            if (down & (HidNpadButton_ZL | HidNpadButton_Left)) first = first >= 4 ? first - 4 : 0;
-            else if (first + 4 < ui->model.update_backup_count) first += 4;
-            ui->model.update_backup_index = first; selected = first;
+            first = first >= 4 ? first - 4 : 0;
+            ui->model.update_backup_index = first;
+            selected = first;
+            ui->model.overlay_selection = 0;
+            if (ui->model.update_backup_index != previous_page) ptc_audio_play(PTC_SE_STEP);
+            ui->model.update_backups_focus_zone = zone;
+            ui->model.update_backups_focus_index = fidx;
+            return;
         }
-        if ((down & HidNpadButton_Up) && selected > 0) --selected;
-        if ((down & HidNpadButton_Down) && selected + 1 < ui->model.update_backup_count) ++selected;
+        if (down & HidNpadButton_ZR) {
+            int first = ui->model.update_backup_index;
+            if (first + 4 < ui->model.update_backup_count) first += 4;
+            ui->model.update_backup_index = first;
+            selected = first;
+            ui->model.overlay_selection = 0;
+            if (ui->model.update_backup_index != previous_page) ptc_audio_play(PTC_SE_STEP);
+            ui->model.update_backups_focus_zone = zone;
+            ui->model.update_backups_focus_index = fidx;
+            return;
+        }
+
+        if (zone == 0) {
+            if ((down & HidNpadButton_Up) && selected > 0) --selected;
+            else if (down & HidNpadButton_Down) {
+                if (selected + 1 < ui->model.update_backup_count) ++selected;
+                else { zone = 2; fidx = 0; }
+            } else if (down & HidNpadButton_Right) {
+                zone = 1;
+                fidx = 0;
+            } else if (down & HidNpadButton_Left) {
+                int first = ui->model.update_backup_index;
+                first = first >= 4 ? first - 4 : 0;
+                ui->model.update_backup_index = first;
+                selected = first;
+            }
+        } else if (zone == 1) {
+            if (down & HidNpadButton_Left) {
+                if (fidx == 1) fidx = 0;
+                else zone = 0;
+            } else if (down & HidNpadButton_Right) {
+                if (fidx == 0) fidx = 1;
+            } else if (down & HidNpadButton_Up) {
+                zone = 0;
+            } else if (down & HidNpadButton_Down) {
+                zone = 2;
+                fidx = fidx == 0 ? 2 : 3;
+            }
+        } else {
+            if (down & HidNpadButton_Left) fidx = fidx <= 0 ? 3 : fidx - 1;
+            else if (down & HidNpadButton_Right) fidx = (fidx + 1) % 4;
+            else if ((down & HidNpadButton_Up) && has_any) {
+                if (fidx <= 1) zone = 0;
+                else { zone = 1; fidx = fidx == 2 ? 0 : 1; }
+            }
+        }
+
         if (selected < ui->model.update_backup_index) ui->model.update_backup_index = selected;
         if (selected >= ui->model.update_backup_index + 4) ui->model.update_backup_index = selected - 3;
         ui->model.overlay_selection = selected - ui->model.update_backup_index;
         if (ui->model.update_backup_index != previous_page) ptc_audio_play(PTC_SE_STEP);
-        else if (selected != previous_selected) ptc_audio_play(PTC_SE_FOCUS);
-        if (selected < 0 || selected >= ui->model.update_backup_count || ui->model.parent_support_only) return;
+        else if (selected != previous_selected || zone != ui->model.update_backups_focus_zone ||
+                 fidx != ui->model.update_backups_focus_index) ptc_audio_play(PTC_SE_FOCUS);
+        ui->model.update_backups_focus_zone = zone;
+        ui->model.update_backups_focus_index = fidx;
+
+        if (down & HidNpadButton_X) {
+            if (selected >= 0 && selected < ui->model.update_backup_count && !ui->model.parent_support_only) {
+                if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP))) return;
+                strcpy(ui->update_cleanup_id, ui->update_backup_ids[selected]);
+                open_confirm_overlay(ui, PTC_UI_OPERATION_UPDATE_CLEANUP, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP), ptc_ui_text(PTC_UI_T_UPDATE_DELETE_CONFIRM));
+                ui->model.confirm_hold_required = true;
+            }
+            return;
+        }
         if (down & HidNpadButton_A) {
-            PtcUpdateJournal j;
-            if (!history(&ui->updater, ui->update_backup_ids[selected], &j)) return;
-            ptc_audio_play(PTC_SE_POPUP);
-            snprintf(ui->config_backup_selected_path, sizeof(ui->config_backup_selected_path), APP_ROOT "/updates/%s/config-backup.json", j.transaction_id);
-            open_config_backup(ui); ui->model.config_backup_tab = 1; ui->model.overlay_selection = 14;
-        } else if (down & HidNpadButton_X) {
-            if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP))) return;
-            strcpy(ui->update_cleanup_id, ui->update_backup_ids[selected]);
-            open_confirm_overlay(ui, PTC_UI_OPERATION_UPDATE_CLEANUP, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP), ptc_ui_text(PTC_UI_T_UPDATE_DELETE_CONFIRM));
-            ui->model.confirm_hold_required = true;
+            if (zone == 2) {
+                if (fidx == 0) {
+                    ptc_audio_play(PTC_SE_CANCEL);
+                    open_version_update(ui, 0);
+                } else if (fidx == 1) {
+                    if (selected >= 0 && selected < ui->model.update_backup_count && !ui->model.parent_support_only) {
+                        if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP))) return;
+                        strcpy(ui->update_cleanup_id, ui->update_backup_ids[selected]);
+                        open_confirm_overlay(ui, PTC_UI_OPERATION_UPDATE_CLEANUP, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP), ptc_ui_text(PTC_UI_T_UPDATE_DELETE_CONFIRM));
+                        ui->model.confirm_hold_required = true;
+                    }
+                } else if (fidx == 2) {
+                    int first = ui->model.update_backup_index;
+                    first = first >= 4 ? first - 4 : 0;
+                    if (first != ui->model.update_backup_index) {
+                        ptc_audio_play(PTC_SE_STEP);
+                        ui->model.update_backup_index = first;
+                        ui->model.overlay_selection = 0;
+                    }
+                } else if (fidx == 3) {
+                    int first = ui->model.update_backup_index;
+                    if (first + 4 < ui->model.update_backup_count) {
+                        ptc_audio_play(PTC_SE_STEP);
+                        ui->model.update_backup_index = first + 4;
+                        ui->model.overlay_selection = 0;
+                    }
+                }
+            } else if (selected >= 0 && selected < ui->model.update_backup_count && !ui->model.parent_support_only) {
+                if (zone == 1 && fidx == 1) {
+                    if (!verify_sensitive_pin(ui, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP))) return;
+                    strcpy(ui->update_cleanup_id, ui->update_backup_ids[selected]);
+                    open_confirm_overlay(ui, PTC_UI_OPERATION_UPDATE_CLEANUP, ptc_ui_text(PTC_UI_T_UPDATE_CLEANUP), ptc_ui_text(PTC_UI_T_UPDATE_DELETE_CONFIRM));
+                    ui->model.confirm_hold_required = true;
+                } else {
+                    PtcUpdateJournal j;
+                    if (!history(&ui->updater, ui->update_backup_ids[selected], &j)) return;
+                    ptc_audio_play(PTC_SE_POPUP);
+                    snprintf(ui->config_backup_selected_path, sizeof(ui->config_backup_selected_path), APP_ROOT "/updates/%s/config-backup.json", j.transaction_id);
+                    open_config_backup(ui); ui->model.config_backup_tab = 1; ui->model.overlay_selection = 14;
+                }
+            }
         }
 #endif
         return;
@@ -469,19 +570,27 @@ void handle_online_update_input(UiState *ui, u64 down)
     if (down & HidNpadButton_X) { online_update_action(ui, 8); return; }
     /* Unified Version & Update focus slots:
        0 = Primary contextual CTA, 1 = Auto check (action 2), 2 = Release track (action 3),
-       3 = Backups (action 4), 4 = Top-right Repo & Docs QR modal button */
+       3 = Backups (action 4), 4 = Top-right Repo & Docs QR modal button,
+       5 = Release notes button (action 8), 6 = Footer check update button */
     int selection = ui->model.overlay_selection;
-    if (selection < 0 || selection > 4) selection = 0;
+    bool has_notes = (!ui->model.update_busy && ui->model.update_notes[0] != '\0');
+    if (selection < 0 || selection > 6) selection = 0;
     if (down & HidNpadButton_Down) {
-        if (selection == 4) selection = 0;
+        if (selection == 4) selection = has_notes ? 5 : 0;
+        else if (selection == 5) selection = 0;
         else if (selection == 0) selection = 1;
+        else if (selection >= 1 && selection <= 3) selection = 6;
     } else if (down & HidNpadButton_Up) {
-        if (selection >= 1 && selection <= 3) selection = 0;
-        else if (selection == 0 && !ui->model.update_busy) selection = 4;
+        if (selection == 6) selection = 1;
+        else if (selection >= 1 && selection <= 3) selection = 0;
+        else if (selection == 0) selection = has_notes ? 5 : (!ui->model.update_busy ? 4 : 0);
+        else if (selection == 5 && !ui->model.update_busy) selection = 4;
     } else if (down & HidNpadButton_Left) {
         if (selection >= 1 && selection <= 3) selection = (selection == 1 ? 3 : selection - 1);
+        else if (selection == 5) selection = 0;
     } else if (down & HidNpadButton_Right) {
         if (selection >= 1 && selection <= 3) selection = (selection == 3 ? 1 : selection + 1);
+        else if (selection == 0 && has_notes) selection = 5;
     }
     if (selection != ui->model.overlay_selection) ptc_audio_play(PTC_SE_FOCUS);
     ui->model.overlay_selection = selection;
@@ -493,6 +602,10 @@ void handle_online_update_input(UiState *ui, u64 down)
             } else {
                 ptc_audio_play(PTC_SE_ERROR);
             }
+        } else if (selection == 5) {
+            online_update_action(ui, 8);
+        } else if (selection == 6) {
+            online_update_refresh_check(ui);
         } else {
             int action = selection == 0 ? ptc_ui_update_primary_action(&ui->model) : (selection + 1);
             online_update_action(ui, action);
@@ -510,6 +623,8 @@ void confirm_online_update(UiState *ui, PtcUiOperation operation)
         ui->model.update_cleanup_failed = !removed;
         ui->update_cleanup_id[0] = '\0';
         list_backups(ui); ui->model.overlay = PTC_UI_OVERLAY_UPDATE_BACKUPS; ui->model.overlay_selection = 0;
+        ui->model.update_backups_focus_zone = ui->model.update_backup_count > 0 ? 0 : 2;
+        ui->model.update_backups_focus_index = 0;
     } else {
         if (operation == PTC_UI_OPERATION_UPDATE_RECOVER) {
             if (ptc_update_journal_load(&u->fs.io, &u->journal) && ptc_online_update_can_recover(u)) (void)ptc_online_update_start(u, 4);

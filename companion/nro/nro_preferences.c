@@ -148,32 +148,63 @@ bool toggle_notification_preload(UiState *ui)
 
 void handle_notification_preferences_input(UiState *ui, u64 down)
 {
+    int sel = ui->model.overlay_selection;
+    if (sel < 0 || sel > PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1) sel = PTC_UI_NOTIFICATION_TOGGLE;
     if (down & HidNpadButton_B) ptc_ui_cancel_overlay(&ui->model);
-    else if (down & HidNpadButton_L) ui->model.notification_preview = 0;
-    else if (down & HidNpadButton_R) ui->model.notification_preview = 1;
-    else if (down & HidNpadButton_X) {
+    else if (down & HidNpadButton_L) {
+        ui->model.notification_preview = 0;
+    } else if (down & HidNpadButton_R) {
+        ui->model.notification_preview = 1;
+    } else if (down & HidNpadButton_X) {
         if (toggle_notification_preload(ui)) ptc_audio_play(PTC_SE_TOGGLE);
         else ptc_audio_play(PTC_SE_ERROR);
-    } else if (down & HidNpadButton_Up) ui->model.overlay_selection = PTC_UI_NOTIFICATION_TOGGLE;
-    else if (down & HidNpadButton_Down) {
-        if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TOGGLE)
-            ui->model.overlay_selection = PTC_UI_NOTIFICATION_PROBE;
+    } else if (down & HidNpadButton_Up) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel == PTC_UI_NOTIFICATION_PROBE) ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0;
+        else if (sel == PTC_UI_NOTIFICATION_TEST) ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0) ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PRELOAD;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1) ui->model.overlay_selection = PTC_UI_NOTIFICATION_TOGGLE;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PRELOAD) ui->model.overlay_selection = PTC_UI_NOTIFICATION_TOGGLE;
+    } else if (down & HidNpadButton_Down) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel == PTC_UI_NOTIFICATION_TOGGLE) ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PRELOAD;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PRELOAD) {
+            ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0;
+            ui->model.notification_preview = 0;
+        } else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0) ui->model.overlay_selection = PTC_UI_NOTIFICATION_PROBE;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1) ui->model.overlay_selection = PTC_UI_NOTIFICATION_TEST;
     } else if (down & HidNpadButton_Left) {
-        if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TEST)
-            ui->model.overlay_selection = PTC_UI_NOTIFICATION_PROBE;
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel == PTC_UI_NOTIFICATION_TEST) ui->model.overlay_selection = PTC_UI_NOTIFICATION_PROBE;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1) {
+            ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0;
+            ui->model.notification_preview = 0;
+        }
     } else if (down & HidNpadButton_Right) {
-        if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_PROBE)
-            ui->model.overlay_selection = PTC_UI_NOTIFICATION_TEST;
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (sel == PTC_UI_NOTIFICATION_PROBE) ui->model.overlay_selection = PTC_UI_NOTIFICATION_TEST;
+        else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0) {
+            ui->model.overlay_selection = PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1;
+            ui->model.notification_preview = 1;
+        }
     } else if (down & HidNpadButton_A) {
-        if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_PROBE) {
+        if (sel == PTC_UI_NOTIFICATION_PROBE) {
             probe_notification_environment(ui);
             ui->model.notification_checked = true;
             PtcUiTextId result = ui->model.reason_app_muted ? PTC_UI_T_NOTICE_PROBED_MUTED :
                 !ui->model.reason_overlay_installed ? PTC_UI_T_NOTICE_PROBED_MISSING :
                 !ui->model.reason_detail_ready ? PTC_UI_T_NOTICE_PROBED_NEED_HIDE : PTC_UI_T_NOTICE_PROBED;
             snprintf(ui->model.reason_test_message, sizeof(ui->model.reason_test_message), "%s", ptc_ui_text(result));
-        } else if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TEST) test_notification(ui);
-        else if (ui->model.overlay_selection == PTC_UI_NOTIFICATION_TOGGLE) {
+        } else if (sel == PTC_UI_NOTIFICATION_TEST) {
+            test_notification(ui);
+        } else if (sel == PTC_UI_NOTIFICATION_FOCUS_PRELOAD) {
+            if (toggle_notification_preload(ui)) ptc_audio_play(PTC_SE_TOGGLE);
+            else ptc_audio_play(PTC_SE_ERROR);
+        } else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_0) {
+            ui->model.notification_preview = 0;
+        } else if (sel == PTC_UI_NOTIFICATION_FOCUS_PREVIEW_1) {
+            ui->model.notification_preview = 1;
+        } else if (sel == PTC_UI_NOTIFICATION_TOGGLE) {
             ui->model.message[0] = '\0';
             if (!toggle_notification_preference(ui, PTC_UI_NOTIFICATION_TOGGLE))
                 snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_REASON_NOTICE_SAVE_FAILED));

@@ -177,7 +177,13 @@ typedef enum {
     PTC_UI_HIT_PASSCODE_EDITOR_MINUTE,
     PTC_UI_HIT_GRANT_TYPE_TAB,
     PTC_UI_HIT_GRANT_LOCAL_DATE,
-    PTC_UI_HIT_NUMPAD_MODE_TOGGLE
+    PTC_UI_HIT_NUMPAD_MODE_TOGGLE,
+    PTC_UI_HIT_USAGE_TIMELINE_SLOT,
+    PTC_UI_HIT_ACTIVITY_ROW,
+    PTC_UI_HIT_REDEMPTION_ROW,
+    PTC_UI_HIT_HISTORY_DETAIL_PREV,
+    PTC_UI_HIT_HISTORY_DETAIL_NEXT,
+    PTC_UI_HIT_HISTORY_DETAIL_CLOSE
 } PtcUiHitKind;
 
 typedef struct {
@@ -359,6 +365,13 @@ PtcUiRect ptc_ui_activity_shoulder_rect(int index);
 PtcUiRect ptc_ui_activity_tab_rect(int index);
 PtcUiRect ptc_ui_usage_range_rect(int index);
 PtcUiRect ptc_ui_usage_day_bar_rect(int range, int index);
+PtcUiRect ptc_ui_usage_timeline_slot_rect(int slot);
+PtcUiRect ptc_ui_activity_row_rect(int row);
+PtcUiRect ptc_ui_redemption_row_rect(int row);
+PtcUiRect ptc_ui_history_detail_dialog_rect(void);
+PtcUiRect ptc_ui_history_detail_prev_rect(void);
+PtcUiRect ptc_ui_history_detail_next_rect(void);
+PtcUiRect ptc_ui_history_detail_close_rect(void);
 PtcUiRect ptc_ui_redemption_history_prev_rect(void);
 PtcUiRect ptc_ui_redemption_history_next_rect(void);
 PtcUiRect ptc_ui_scheduled_field_rect(int index);
