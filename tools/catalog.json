@@ -2,7 +2,7 @@
   "schema_version": 2,
   "reviewed_date": "2026-12-14",
   "scope": "playwise/tools",
-  "script_count": 86,
+  "script_count": 87,
   "scripts": [
     {
       "path": "automation/evidence_index.py",
@@ -95,6 +95,11 @@
       "path": "device/school_device_run.py",
       "category": "device",
       "purpose": "标准版禁玩时段真机回归、浮窗状态回执取证、停采和离线核验"
+    },
+    {
+      "path": "device/lan_remote_e2e.py",
+      "category": "device",
+      "purpose": "局域网管控（BD2301）真机端到端检查、四端版本/哈希核对与离线双验"
     },
     {
       "path": "device/pctl_production_midnight.py",

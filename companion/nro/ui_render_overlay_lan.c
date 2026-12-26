@@ -7,6 +7,7 @@ PtcUiTextId lan_status_text(const PtcUiModel *model)
         return PTC_UI_T_LAN_INSTALL_MISSING;
     if (!model->lan_enabled) return PTC_UI_T_LAN_OFF;
     if (model->lan_display_url[0]) return PTC_UI_T_LAN_LISTENING;
+    if (model->lan_version_mismatch) return PTC_UI_T_LAN_VERSION_MISMATCH;
     if (!model->lan_running || !model->lan_boot2_enabled) return PTC_UI_T_LAN_WAIT_SERVICE;
     if (strcmp(model->lan_runtime_state, "waiting_network") == 0) return PTC_UI_T_LAN_WAIT_NETWORK;
     return PTC_UI_T_LAN_SYNC_PENDING;
@@ -90,6 +91,7 @@ static void draw_lan_pairing(uint32_t *pixels, uint32_t stride, const PtcUiModel
         if (state == PTC_UI_T_LAN_CONFIG_BAD) mask = PTC_UI_T_LAN_CONFIG_INVALID;
         else if (state == PTC_UI_T_LAN_INSTALL_MISSING) mask = PTC_UI_T_LAN_INSTALL_REQUIRED;
         else if (state == PTC_UI_T_LAN_OFF) mask = PTC_UI_T_LAN_PAIRING_OFF;
+        else if (state == PTC_UI_T_LAN_VERSION_MISMATCH) mask = PTC_UI_T_LAN_VERSION_MISMATCH_HINT;
         else if (state == PTC_UI_T_LAN_LISTENING) mask = PTC_UI_T_LAN_PAIRING_MASKED;
         draw_control_surface(pixels, stride, qr, 12, UI_RAISED, UI_BORDER, false, false);
         draw_card_action_icon(pixels, stride, qr.x + qr.width / 2, qr.y + 74, UI_ACTION_ICON_KEY, UI_ACCENT);

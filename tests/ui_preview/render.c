@@ -3785,6 +3785,8 @@ static int check_batch6_pages_text(const PtcUiModel *baseline, int dark, int sty
         model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
         model.activity_overlay_tab = 0;
         model.usage_history_range = range;
+        model.activity_focus_zone = range == 0 ? PTC_UI_ACTIVITY_FOCUS_RANGE : PTC_UI_ACTIVITY_FOCUS_FOOTER;
+        model.activity_focus_index = range == 0 ? 0 : 3;
         model.usage_history_selected_offset = 0;
         model.usage_history_today = 2380;
         model.usage_history_available = true;
@@ -4242,7 +4244,8 @@ static int check_wrapped_paragraph_rendered(const char *paragraph, const char *c
 static int check_lan_remote_scenes(const PtcUiModel *baseline)
 {
     static const PtcUiTextId states[] = {PTC_UI_T_LAN_OFF, PTC_UI_T_LAN_INSTALL_MISSING,
-        PTC_UI_T_LAN_WAIT_NETWORK, PTC_UI_T_LAN_LISTENING, PTC_UI_T_LAN_LISTENING};
+        PTC_UI_T_LAN_WAIT_NETWORK, PTC_UI_T_LAN_LISTENING, PTC_UI_T_LAN_LISTENING,
+        PTC_UI_T_LAN_VERSION_MISMATCH};
     uint8_t fixture[PTC_UI_LAN_QR_BUFFER_SIZE], scratch[PTC_UI_LAN_QR_BUFFER_SIZE];
     if (!qrcodegen_encodeText("http://192.168.1.25:8787/#d=fixture&k="
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -4276,15 +4279,17 @@ static int check_lan_remote_scenes(const PtcUiModel *baseline)
             model.overlay = model.rendered_overlay = PTC_UI_OVERLAY_LAN_REMOTE;
             model.overlay_open_frames = PTC_UI_OVERLAY_OPEN_FRAMES;
             for (unsigned state = 0; state < sizeof(states) / sizeof(states[0]); ++state) {
-                model.lan_enabled = model.lan_boot2_enabled = model.lan_running = state >= 2;
+                model.lan_enabled = model.lan_boot2_enabled = state >= 2;
+                model.lan_running = state >= 2 && state != 5;
                 model.lan_nsp_installed = model.lan_web_ready = state != 1;
+                model.lan_version_mismatch = state == 5;
                 model.lan_qr_visible = state == 4;
                 model.lan_qr_matrix = model.lan_qr_visible ? fixture : NULL;
                 model.overlay_selection = PTC_UI_LAN_REMOTE_QR;
                 snprintf(model.lan_display_url, sizeof(model.lan_display_url), "%s",
-                         state >= 3 ? "http://192.168.1.25:8787/" : "");
+                         (state == 3 || state == 4) ? "http://192.168.1.25:8787/" : "");
                 snprintf(model.lan_runtime_state, sizeof(model.lan_runtime_state), "%s",
-                         state == 2 ? "waiting_network" : state >= 3 ? "listening" : "");
+                         state == 2 ? "waiting_network" : (state == 3 || state == 4) ? "listening" : "");
                 snprintf(model.lan_feedback, sizeof(model.lan_feedback), "%s", ptc_ui_text(PTC_UI_T_LAN_RESTART_REQUIRED));
                 failed += !ptc_ui_graphics_draw(&model, &theme);
                 memset(&action_trace, 0, sizeof(action_trace));

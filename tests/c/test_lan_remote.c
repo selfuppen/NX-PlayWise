@@ -58,10 +58,12 @@ static void test_runtime(PtcStorage *s)
     CHECK(status.runtime_present && status.running && strcmp(status.ip, "192.168.1.25") == 0);
     CHECK(status.runtime_port == 8787 && status.runtime_key_epoch == 1 && status.updated_at == 1234);
     CHECK(strcmp(status.runtime_state, "listening") == 0);
+    CHECK(strcmp(status.runtime_release, "fixture") == 0);
     PtcIpcNetHeartbeat beat = {.pid = 12, .updated_at = 1280, .release = "fixture"};
     memcpy(beat.digest, status.runtime_digest, sizeof(beat.digest));
     CHECK(ptc_lan_remote_renew(&status, &beat, "fixture") && status.updated_at == 1280);
     CHECK(!ptc_lan_remote_renew(&status, &beat, "other"));
+    CHECK(strcmp(status.runtime_release, "fixture") == 0);
     beat.pid = 13;
     CHECK(!ptc_lan_remote_renew(&status, &beat, "fixture"));
     beat.pid = 12;

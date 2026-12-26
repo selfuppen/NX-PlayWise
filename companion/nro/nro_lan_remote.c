@@ -19,11 +19,21 @@ void refresh_lan_remote_state(UiState *ui)
     PtcLanRemoteStatus status;
     PtcUiModel *model = &ui->model;
     char address[sizeof(model->lan_display_url)] = "";
+    bool version_mismatch = false;
     (void)ptc_lan_remote_probe(ui->client.storage, APP_ROOT, NET_CONTENT_ROOT, &status);
 #ifndef PLAYWISE_EDEN
     PtcIpcNetHeartbeat beat;
-    if (status.running && !ui->transport.suspended && ptc_switch_ipc_query_net_heartbeat(&ui->ipc, &beat))
-        (void)ptc_lan_remote_renew(&status, &beat, PLAYWISE_BUILD_RELEASE_ID);
+    if (status.runtime_present && status.running) {
+        if (status.runtime_release[0] != '\0' &&
+            strcmp(status.runtime_release, PLAYWISE_BUILD_RELEASE_ID) != 0)
+            version_mismatch = true;
+        if (!ui->transport.suspended && ptc_switch_ipc_query_net_heartbeat(&ui->ipc, &beat)) {
+            if (beat.pid == status.runtime_pid && memchr(beat.release, 0, sizeof(beat.release)) &&
+                beat.release[0] != '\0' && strcmp(beat.release, PLAYWISE_BUILD_RELEASE_ID) != 0)
+                version_mismatch = true;
+            (void)ptc_lan_remote_renew(&status, &beat, PLAYWISE_BUILD_RELEASE_ID);
+        }
+    }
     /* The handover file survives process exits and boots. */
     int64_t now = (int64_t)time(NULL);
     if (status.updated_at <= 0 || status.updated_at > now || now - status.updated_at > 15)
@@ -49,6 +59,7 @@ void refresh_lan_remote_state(UiState *ui)
     model->lan_running = status.runtime_present && status.running;
     model->lan_has_secret = status.has_remote_secret;
     model->lan_runtime_present = status.runtime_present;
+    model->lan_version_mismatch = version_mismatch;
     snprintf(model->lan_ip, sizeof(model->lan_ip), "%s", status.ip);
     snprintf(model->lan_runtime_state, sizeof(model->lan_runtime_state), "%s", status.runtime_state);
     snprintf(model->lan_display_url, sizeof(model->lan_display_url), "%s", address);

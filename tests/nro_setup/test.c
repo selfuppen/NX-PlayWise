@@ -2749,6 +2749,7 @@ int main(void)
             open_activity_history(&hist_ui);
             check(hist_ui.model.overlay == PTC_UI_OVERLAY_ACTIVITY_HISTORY &&
                   hist_ui.model.activity_overlay_tab == 0 &&
+                  hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN &&
                   hist_ui.model.usage_history_range == 0 &&
                   hist_ui.model.usage_history_available &&
                   hist_ui.model.usage_days[0].timeline_available &&
@@ -2756,6 +2757,87 @@ int main(void)
                   hist_ui.model.usage_days[1].timeline_available &&
                   hist_ui.model.usage_days[1].slot_seconds[20] == 1800,
                   "open_activity_history loads merged summaries and timelines on tab 0");
+
+            /* Usage tab: D-pad Up to RANGE -> Left/Right/A toggle 7/30d */
+            handle_overlay_input(&hist_ui, HidNpadButton_Up);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE &&
+                  hist_ui.model.activity_focus_index == 0,
+                  "usage tab Up moves focus to range pills");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            check(hist_ui.model.activity_focus_index == 1 &&
+                  hist_ui.model.usage_history_range == 1,
+                  "usage range Right switches to 30-day range");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.usage_history_range == 0 &&
+                  hist_ui.model.activity_focus_index == 0,
+                  "usage range A toggles back to 7-day range");
+
+            /* Usage tab: Up to TABS -> Right/A switches to activity log */
+            handle_overlay_input(&hist_ui, HidNpadButton_Up);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS &&
+                  hist_ui.model.activity_focus_index == 0,
+                  "usage range Up moves focus to top tabs");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            check(hist_ui.model.activity_focus_index == 1,
+                  "tabs Right focuses activity log tab");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.activity_overlay_tab == 1 &&
+                  hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER &&
+                  hist_ui.model.activity_focus_index == hist_ui.model.activity_history_filter,
+                  "tabs A switches to activity log and focuses active filter pill");
+
+            /* Log tab: Left/Right cycle all 5 filter categories immediately */
+            hist_ui.model.activity_history_filter = 0;
+            hist_ui.model.activity_focus_index = 0;
+            for (int f = 1; f <= PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
+                handle_overlay_input(&hist_ui, HidNpadButton_Right);
+                check(hist_ui.model.activity_history_filter == (f % PTC_UI_ACTIVITY_FILTER_COUNT) &&
+                      hist_ui.model.activity_focus_index == hist_ui.model.activity_history_filter &&
+                      hist_ui.model.activity_history_page == 0,
+                      "activity log Right switches filter category live");
+            }
+            handle_overlay_input(&hist_ui, HidNpadButton_Left);
+            check(hist_ui.model.activity_history_filter == PTC_UI_ACTIVITY_FILTER_COUNT - 1,
+                  "activity log Left wraps to last filter category");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            check(hist_ui.model.activity_history_filter == 0,
+                  "activity log Right wraps back to All filter");
+
+            /* Log tab: Down to FOOTER -> paginate via A on Next/Prev */
+            handle_overlay_input(&hist_ui, HidNpadButton_Down);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER &&
+                  hist_ui.model.activity_focus_index == 1,
+                  "activity log Down moves focus to footer buttons");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            check(hist_ui.model.activity_focus_index == 2, "log footer Right moves to next page button");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.activity_history_page == 1, "log footer A advances page");
+            handle_overlay_input(&hist_ui, HidNpadButton_Left);
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.activity_history_page == 0, "log footer A returns to previous page");
+            handle_overlay_input(&hist_ui, HidNpadButton_L);
+            check(hist_ui.model.activity_overlay_tab == 0 &&
+                  hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN,
+                  "activity overlay L returns to usage tab main chart focus");
+
+            /* Usage tab: Down to FOOTER -> prev/next/toggle range via A */
+            handle_overlay_input(&hist_ui, HidNpadButton_Down);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER &&
+                  hist_ui.model.activity_focus_index == 1,
+                  "usage tab Down moves focus to footer buttons");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.usage_history_selected_offset == 1, "usage footer A moves to older day");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.usage_history_selected_offset == 0, "usage footer A moves back to today");
+            handle_overlay_input(&hist_ui, HidNpadButton_Right);
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.usage_history_range == 1, "usage footer A toggles to 30-day range");
+            handle_overlay_input(&hist_ui, HidNpadButton_A);
+            check(hist_ui.model.usage_history_range == 0, "usage footer A toggles back to 7-day range");
+            handle_overlay_input(&hist_ui, HidNpadButton_Up);
+            check(hist_ui.model.activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN,
+                  "usage footer Up returns focus to main chart");
 
             /* Usage tab: ZL/ZR step days, Y toggles 7/30 range, L/R switch tabs */
             handle_overlay_input(&hist_ui, HidNpadButton_ZL);

@@ -71,6 +71,7 @@ python -X utf8 tools/compat/run_archived.py device-reports/<批次>/verify.py
 | [device/ui_status_trace.py](device/ui_status_trace.py) | 离线准备有期限的status来源取证配置，审计已停采客户端日志并配对原请求回执；不操作设备、不证明输入隔离 |
 | [device/pctl_standard_evidence.py](device/pctl_standard_evidence.py) | 标准候选prepare、stage、只读拉回和原始审计；不授予完整资格 |
 | [device/school_device_run.py](device/school_device_run.py) | 禁玩时段的标准版真机测试，提交并核对各阶段原回执，保留原生采样、停采证明和离线画廊 |
+| [device/lan_remote_e2e.py](device/lan_remote_e2e.py) | 局域网管控（BD2301）真机端到端检查工具：四端版本/哈希一致性、15s+ IPC 心跳存活、HTTP 安全头、PIN 认证与签名 API 回归及离线双验 |
 | [device/pctl_production_midnight.py](device/pctl_production_midnight.py) | 新标准raw的自然午夜离线核验；不创建时间窗口或设备采集 |
 | [device/bounded_input_batch.py](device/bounded_input_batch.py) | 受限输入辅助库，限制动作／期限并释放detach，不是任意导航脚本 |
 | [device/input_connection.py](device/input_connection.py) | 授权输入前可选的中立连接等待，沿用同一租期和收尾；截图不调用 |

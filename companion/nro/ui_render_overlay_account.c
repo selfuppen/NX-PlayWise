@@ -548,14 +548,28 @@ static void draw_activity_history_shell_and_tabs(uint32_t *pixels, uint32_t stri
     for (int t = 0; t < 2; ++t) {
         UiRect tr = to_uirect(ptc_ui_activity_tab_rect(t));
         bool active = (model->activity_overlay_tab == t);
+        bool focused = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS &&
+                        model->activity_focus_index == t);
         const char *label = ptc_ui_text(t == 0 ? PTC_UI_T_USAGE_TAB_STATS : PTC_UI_T_USAGE_TAB_LOG);
         char fitted[64];
         fill_round_rect(pixels, stride, tr, 10, active ? UI_ACCENT : UI_SURFACE);
+        if (focused) {
+            draw_rect_outline(pixels, stride,
+                              (UiRect){tr.x - 2, tr.y - 2, tr.width + 4, tr.height + 4},
+                              12, 2, active ? UI_INK : UI_ACCENT);
+        }
         fit_text(fitted, sizeof(fitted), label, 15, tr.width - 16);
         draw_text_center(pixels, stride, tr, fitted, 15, active ? UI_ON_ACCENT : UI_INK);
     }
 
-    draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(), ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS));
+    if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER &&
+        model->activity_focus_index == 0) {
+        home_button(pixels, stride, ptc_ui_settings_page_back_rect(),
+                    ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS), false, true, false);
+    } else {
+        draw_footer_button(pixels, stride, ptc_ui_settings_page_back_rect(),
+                           ptc_ui_text(PTC_UI_T_B_BACK_TO_SETTINGS));
+    }
     if (model->message[0]) {
         char fitted_msg[192];
         fit_text(fitted_msg, sizeof(fitted_msg), model->message, 14, 330);
@@ -641,6 +655,13 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
         for (int r = 0; r < 2; ++r) {
             UiRect rr = to_uirect(ptc_ui_usage_range_rect(r));
             bool active = (model->usage_history_range == r);
+            bool focused = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE &&
+                            model->activity_focus_index == r);
+            if (focused) {
+                draw_rect_outline(pixels, stride,
+                                  (UiRect){rr.x - 3, rr.y - 3, rr.width + 6, rr.height + 6},
+                                  17, 2, active ? UI_INK : UI_ACCENT);
+            }
             fill_round_rect(pixels, stride, rr, 14, active ? UI_ACCENT : UI_PAGE);
             draw_rect_outline(pixels, stride, rr, 14, 1, active ? UI_ACCENT : UI_BORDER);
             fit_text(fitted, sizeof(fitted),
@@ -739,10 +760,11 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
                 bool known = model->usage_days[off].total_known;
                 UiRect slot = to_uirect(ptc_ui_usage_day_bar_rect(model->usage_history_range, i));
                 if (is_sel) {
+                    bool chart_focused = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN);
                     fill_round_rect(pixels, stride, (UiRect){slot.x - 1, slot.y, slot.width + 2, slot.height},
                                     count == 7 ? 10 : 6, UI_ACCENT_SOFT);
                     draw_rect_outline(pixels, stride, (UiRect){slot.x - 1, slot.y, slot.width + 2, slot.height},
-                                      count == 7 ? 10 : 6, 1, UI_ACCENT);
+                                      count == 7 ? 10 : 6, chart_focused ? 2 : 1, UI_ACCENT);
                 }
                 int bar_w = count == 7 ? (slot.width - 28) : (slot.width - 6);
                 if (bar_w < 8) bar_w = 8;
@@ -906,13 +928,18 @@ static void draw_usage_stats_tab(uint32_t *pixels, uint32_t stride, const PtcUiM
         }
     }
 
-    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
-                ptc_ui_text(PTC_UI_T_USAGE_PREV_DAY), false, false, sel_offset + 1 >= count);
-    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
-                ptc_ui_text(PTC_UI_T_USAGE_NEXT_DAY), false, false, sel_offset <= 0);
-    home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                ptc_ui_text(count == 7 ? PTC_UI_T_USAGE_RANGE_30D : PTC_UI_T_USAGE_RANGE_7D),
-                false, false, false);
+    {
+        bool footer_active = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER);
+        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
+                    ptc_ui_text(PTC_UI_T_USAGE_PREV_DAY), false,
+                    footer_active && model->activity_focus_index == 1, sel_offset + 1 >= count);
+        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
+                    ptc_ui_text(PTC_UI_T_USAGE_NEXT_DAY), false,
+                    footer_active && model->activity_focus_index == 2, sel_offset <= 0);
+        home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
+                    ptc_ui_text(count == 7 ? PTC_UI_T_USAGE_TOGGLE_30D : PTC_UI_T_USAGE_TOGGLE_7D),
+                    false, footer_active && model->activity_focus_index == 3, false);
+    }
 }
 
 static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
@@ -974,6 +1001,13 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
     for (int f = 0; f < PTC_UI_ACTIVITY_FILTER_COUNT; ++f) {
         UiRect fr = to_uirect(ptc_ui_activity_filter_rect(f));
         bool active = (f == filter);
+        bool focused = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER &&
+                        model->activity_focus_index == f);
+        if (focused) {
+            draw_rect_outline(pixels, stride,
+                              (UiRect){fr.x - 3, fr.y - 3, fr.width + 6, fr.height + 6},
+                              20, 2, active ? UI_INK : UI_ACCENT);
+        }
         fill_round_rect(pixels, stride, fr, 17, active ? UI_ACCENT : UI_SURFACE);
         draw_rect_outline(pixels, stride, fr, 17, 1, active ? UI_ACCENT : UI_BORDER);
         fit_text(fitted, sizeof(fitted), ptc_ui_text(FILTER_LABELS[f]), 13, fr.width - 14);
@@ -1093,12 +1127,18 @@ static void draw_activity_history_overlay(uint32_t *pixels, uint32_t stride, con
         }
     }
 
-    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
-                ptc_ui_text(PTC_UI_T_L_LEFT_PREVIOUS_PAGE), false, false, page <= 0);
-    home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
-                ptc_ui_text(PTC_UI_T_R_RIGHT_NEXT_PAGE), false, false, page + 1 >= pages);
-    home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
-                ptc_ui_text(PTC_UI_T_X_CLEAR_ALL), false, false, model->activity_history_count == 0);
+    {
+        bool footer_active = (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER);
+        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(1),
+                    ptc_ui_text(PTC_UI_T_L_LEFT_PREVIOUS_PAGE), false,
+                    footer_active && model->activity_focus_index == 1, page <= 0);
+        home_button(pixels, stride, ptc_ui_settings_page_footer_rect(2),
+                    ptc_ui_text(PTC_UI_T_R_RIGHT_NEXT_PAGE), false,
+                    footer_active && model->activity_focus_index == 2, page + 1 >= pages);
+        home_button(pixels, stride, ptc_ui_settings_page_primary_rect(),
+                    ptc_ui_text(PTC_UI_T_X_CLEAR_ALL), false,
+                    footer_active && model->activity_focus_index == 3, model->activity_history_count == 0);
+    }
 }
 
 /* Pure CPU vector illustrations for the 3-in-1 Grant & Pairing main page (Option B). */

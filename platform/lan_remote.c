@@ -110,6 +110,10 @@ static void probe_runtime(PtcStorage *storage, const char *root, PtcLanRemoteSta
     out->updated_at = updated;
     strcpy(out->ip, ip);
     strcpy(out->runtime_state, state);
+    const char *release_field = "release_id";
+    JsonSpan release_span;
+    if (net_json_fields(text, &release_field, &release_span, 1, false))
+        (void)net_json_string(release_span, out->runtime_release, sizeof(out->runtime_release));
     const char *pid_field = "pid";
     JsonSpan pid;
     if (net_json_fields(text, &pid_field, &pid, 1, false) && json_uint64(pid, &out->runtime_pid)) {

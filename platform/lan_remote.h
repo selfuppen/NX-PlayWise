@@ -27,6 +27,7 @@ typedef struct {
     uint16_t runtime_port;
     uint32_t runtime_key_epoch;
     char runtime_state[32];
+    char runtime_release[96];
     int64_t updated_at;
     uint64_t runtime_pid;
     uint8_t runtime_digest[32];

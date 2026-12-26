@@ -75,6 +75,14 @@ typedef enum {
 } PtcUiShortcutPreset;
 
 typedef enum {
+    PTC_UI_ACTIVITY_FOCUS_TABS = 0,
+    PTC_UI_ACTIVITY_FOCUS_RANGE = 1,
+    PTC_UI_ACTIVITY_FOCUS_MAIN = 2,
+    PTC_UI_ACTIVITY_FOCUS_FILTER = 3,
+    PTC_UI_ACTIVITY_FOCUS_FOOTER = 4
+} PtcUiActivityFocusZone;
+
+typedef enum {
     PTC_UI_PARENT_TODAY = 0,
     PTC_UI_PARENT_PLAN = 1,
     PTC_UI_PARENT_GRANT = 2,
@@ -515,6 +523,7 @@ typedef struct {
     bool lan_running;
     bool lan_has_secret;
     bool lan_runtime_present;
+    bool lan_version_mismatch;
     bool lan_qr_visible;
     uint8_t *lan_qr_matrix; /* NRO-owned buffer; render snapshots only copy the reference. */
     char lan_ip[46];
@@ -681,6 +690,8 @@ typedef struct {
     uint32_t usage_direct_minutes_30;
     bool usage_latest_available;
     int activity_overlay_tab;
+    int activity_focus_zone;
+    int activity_focus_index;
     bool usage_history_available;
     int usage_history_range;
     int usage_history_selected_offset;

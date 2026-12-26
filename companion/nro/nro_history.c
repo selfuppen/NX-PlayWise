@@ -106,6 +106,8 @@ void open_activity_history(UiState *ui)
     (void)load_activity_history(ui);
     ui->model.overlay = PTC_UI_OVERLAY_ACTIVITY_HISTORY;
     ui->model.activity_overlay_tab = 0;
+    ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+    ui->model.activity_focus_index = 0;
     ui->model.usage_history_range = 0;
     ui->model.usage_history_selected_offset = 0;
     ui->model.confirm_hold_required = false;

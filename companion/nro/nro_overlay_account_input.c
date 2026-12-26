@@ -121,48 +121,252 @@ void handle_config_backup_input(UiState *ui, u64 down)
     return;
 }
 
+static void switch_activity_tab(PtcUiModel *model, int tab)
+{
+    model->activity_overlay_tab = tab == 1 ? 1 : 0;
+    if (model->activity_overlay_tab == 0) {
+        model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+        model->activity_focus_index = 0;
+    } else {
+        if (model->activity_history_filter < 0 ||
+            model->activity_history_filter >= PTC_UI_ACTIVITY_FILTER_COUNT) {
+            model->activity_history_filter = 0;
+        }
+        model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+        model->activity_focus_index = model->activity_history_filter;
+    }
+}
+
 static void handle_activity_history_overlay_input(UiState *ui, u64 down)
 {
+    PtcUiModel *model = &ui->model;
     if (down & HidNpadButton_B) {
-        ptc_ui_cancel_overlay(&ui->model);
+        ptc_ui_cancel_overlay(model);
         return;
     }
     if (down & HidNpadButton_L) {
         ptc_audio_play(PTC_SE_TAB);
-        ui->model.activity_overlay_tab = 0;
+        switch_activity_tab(model, 0);
         return;
     }
     if (down & HidNpadButton_R) {
         ptc_audio_play(PTC_SE_TAB);
-        ui->model.activity_overlay_tab = 1;
+        switch_activity_tab(model, 1);
         return;
     }
-    if (ui->model.activity_overlay_tab == 0) {
-        if (down & (HidNpadButton_ZL | HidNpadButton_Left)) {
+
+    if (model->activity_overlay_tab == 0) {
+        /* Tab 0 (Usage Stats) global shortcuts */
+        if (down & HidNpadButton_ZL) {
             ptc_audio_play(PTC_SE_FOCUS);
-            ptc_ui_step_usage_day(&ui->model, 1);
-        } else if (down & (HidNpadButton_ZR | HidNpadButton_Right)) {
+            ptc_ui_step_usage_day(model, 1);
+            return;
+        }
+        if (down & HidNpadButton_ZR) {
             ptc_audio_play(PTC_SE_FOCUS);
-            ptc_ui_step_usage_day(&ui->model, -1);
-        } else if (down & HidNpadButton_Y) {
+            ptc_ui_step_usage_day(model, -1);
+            return;
+        }
+        if (down & HidNpadButton_Y) {
             ptc_audio_play(PTC_SE_TAB);
-            ptc_ui_toggle_usage_range(&ui->model);
+            ptc_ui_toggle_usage_range(model);
+            if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE)
+                model->activity_focus_index = model->usage_history_range;
+            return;
+        }
+
+        /* Tab 0 directional navigation: TABS <-> RANGE <-> MAIN <-> FOOTER */
+        if (down & HidNpadButton_Up) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_RANGE;
+                model->activity_focus_index = model->usage_history_range;
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TABS;
+                model->activity_focus_index = model->activity_overlay_tab;
+            }
+            return;
+        }
+        if (down & HidNpadButton_Down) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_RANGE;
+                model->activity_focus_index = model->usage_history_range;
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
+                model->activity_focus_index = 0;
+            } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_MAIN) {
+                model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
+                model->activity_focus_index = 1;
+            }
+            return;
+        }
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS) {
+            if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                model->activity_focus_index = model->activity_focus_index == 0 ? 1 : 0;
+            } else if (down & HidNpadButton_A) {
+                ptc_audio_play(PTC_SE_TAB);
+                switch_activity_tab(model, model->activity_focus_index);
+            }
+            return;
+        }
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_RANGE) {
+            if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
+                int next = model->activity_focus_index == 0 ? 1 : 0;
+                ptc_audio_play(PTC_SE_TAB);
+                model->activity_focus_index = next;
+                model->usage_history_range = next;
+                ptc_ui_select_usage_day(model, model->usage_history_selected_offset);
+            } else if (down & HidNpadButton_A) {
+                ptc_audio_play(PTC_SE_TAB);
+                if (model->usage_history_range != model->activity_focus_index) {
+                    model->usage_history_range = model->activity_focus_index;
+                    ptc_ui_select_usage_day(model, model->usage_history_selected_offset);
+                } else {
+                    ptc_ui_toggle_usage_range(model);
+                    model->activity_focus_index = model->usage_history_range;
+                }
+            }
+            return;
+        }
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
+            if (down & HidNpadButton_Left) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                model->activity_focus_index = model->activity_focus_index <= 0 ? 3 : model->activity_focus_index - 1;
+            } else if (down & HidNpadButton_Right) {
+                ptc_audio_play(PTC_SE_FOCUS);
+                model->activity_focus_index = (model->activity_focus_index + 1) % 4;
+            } else if (down & HidNpadButton_A) {
+                if (model->activity_focus_index == 0) {
+                    ptc_ui_cancel_overlay(model);
+                } else if (model->activity_focus_index == 1) {
+                    ptc_audio_play(PTC_SE_FOCUS);
+                    ptc_ui_step_usage_day(model, 1);
+                } else if (model->activity_focus_index == 2) {
+                    ptc_audio_play(PTC_SE_FOCUS);
+                    ptc_ui_step_usage_day(model, -1);
+                } else if (model->activity_focus_index == 3) {
+                    ptc_audio_play(PTC_SE_TAB);
+                    ptc_ui_toggle_usage_range(model);
+                }
+            }
+            return;
+        }
+        /* PTC_UI_ACTIVITY_FOCUS_MAIN (chart day selection) */
+        if (down & HidNpadButton_Left) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ptc_ui_step_usage_day(model, 1);
+        } else if (down & HidNpadButton_Right) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            ptc_ui_step_usage_day(model, -1);
         }
         return;
     }
+
+    /* Tab 1 (Activity Log) global shortcuts */
     if (down & HidNpadButton_Y) {
         ptc_audio_play(PTC_SE_FOCUS);
-        ui->model.activity_history_filter =
-            (ui->model.activity_history_filter + 1) % PTC_UI_ACTIVITY_FILTER_COUNT;
-        ui->model.activity_history_page = 0;
-    } else if (down & (HidNpadButton_ZL | HidNpadButton_Left)) {
+        model->activity_history_filter =
+            (model->activity_history_filter + 1) % PTC_UI_ACTIVITY_FILTER_COUNT;
+        model->activity_history_page = 0;
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER)
+            model->activity_focus_index = model->activity_history_filter;
+        return;
+    }
+    if (down & HidNpadButton_ZL) {
         ptc_audio_play(PTC_SE_TAB);
-        ptc_ui_change_activity_history_page(&ui->model, -1);
-    } else if (down & (HidNpadButton_ZR | HidNpadButton_Right)) {
+        ptc_ui_change_activity_history_page(model, -1);
+        return;
+    }
+    if (down & HidNpadButton_ZR) {
         ptc_audio_play(PTC_SE_TAB);
-        ptc_ui_change_activity_history_page(&ui->model, 1);
-    } else if (down & HidNpadButton_X) {
+        ptc_ui_change_activity_history_page(model, 1);
+        return;
+    }
+    if (down & HidNpadButton_X) {
         request_clear_activity_history(ui);
+        return;
+    }
+
+    /* Tab 1 directional navigation: TABS <-> FILTER <-> FOOTER */
+    if (down & HidNpadButton_Up) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+            model->activity_focus_index = model->activity_history_filter;
+        } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER) {
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_TABS;
+            model->activity_focus_index = model->activity_overlay_tab;
+        }
+        return;
+    }
+    if (down & HidNpadButton_Down) {
+        ptc_audio_play(PTC_SE_FOCUS);
+        if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS) {
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+            model->activity_focus_index = model->activity_history_filter;
+        } else if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FILTER) {
+            model->activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FOOTER;
+            model->activity_focus_index = 1;
+        }
+        return;
+    }
+    if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_TABS) {
+        if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->activity_focus_index = model->activity_focus_index == 0 ? 1 : 0;
+        } else if (down & HidNpadButton_A) {
+            ptc_audio_play(PTC_SE_TAB);
+            switch_activity_tab(model, model->activity_focus_index);
+        }
+        return;
+    }
+    if (model->activity_focus_zone == PTC_UI_ACTIVITY_FOCUS_FOOTER) {
+        if (down & HidNpadButton_Left) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->activity_focus_index = model->activity_focus_index <= 0 ? 3 : model->activity_focus_index - 1;
+        } else if (down & HidNpadButton_Right) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->activity_focus_index = (model->activity_focus_index + 1) % 4;
+        } else if (down & HidNpadButton_A) {
+            if (model->activity_focus_index == 0) {
+                ptc_ui_cancel_overlay(model);
+            } else if (model->activity_focus_index == 1) {
+                ptc_audio_play(PTC_SE_TAB);
+                ptc_ui_change_activity_history_page(model, -1);
+            } else if (model->activity_focus_index == 2) {
+                ptc_audio_play(PTC_SE_TAB);
+                ptc_ui_change_activity_history_page(model, 1);
+            } else if (model->activity_focus_index == 3) {
+                request_clear_activity_history(ui);
+            }
+        }
+        return;
+    }
+    /* PTC_UI_ACTIVITY_FOCUS_FILTER (category pills) */
+    if (down & HidNpadButton_Left) {
+        int next = model->activity_history_filter <= 0
+            ? PTC_UI_ACTIVITY_FILTER_COUNT - 1 : model->activity_history_filter - 1;
+        ptc_audio_play(PTC_SE_FOCUS);
+        model->activity_history_filter = next;
+        model->activity_focus_index = next;
+        model->activity_history_page = 0;
+    } else if (down & HidNpadButton_Right) {
+        int next = (model->activity_history_filter + 1) % PTC_UI_ACTIVITY_FILTER_COUNT;
+        ptc_audio_play(PTC_SE_FOCUS);
+        model->activity_history_filter = next;
+        model->activity_focus_index = next;
+        model->activity_history_page = 0;
+    } else if (down & HidNpadButton_A) {
+        if (model->activity_focus_index >= 0 && model->activity_focus_index < PTC_UI_ACTIVITY_FILTER_COUNT) {
+            ptc_audio_play(PTC_SE_FOCUS);
+            model->activity_history_filter = model->activity_focus_index;
+            model->activity_history_page = 0;
+        }
     }
     return;
 }

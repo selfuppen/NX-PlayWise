@@ -1165,23 +1165,34 @@ void handle_touch(UiState *ui, int x, int y)
             ptc_audio_play(PTC_SE_FOCUS);
             ui->model.activity_history_filter = hit.index;
             ui->model.activity_history_page = 0;
+            ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_FILTER;
+            ui->model.activity_focus_index = hit.index;
         }
         break;
     case PTC_UI_HIT_ACTIVITY_TAB:
         if (hit.index == 0 || hit.index == 1) {
             ptc_audio_play(PTC_SE_TAB);
             ui->model.activity_overlay_tab = hit.index;
+            ui->model.activity_focus_zone = hit.index == 0
+                ? PTC_UI_ACTIVITY_FOCUS_MAIN : PTC_UI_ACTIVITY_FOCUS_FILTER;
+            ui->model.activity_focus_index = hit.index == 0
+                ? 0 : ui->model.activity_history_filter;
         }
         break;
     case PTC_UI_HIT_USAGE_RANGE:
-        if ((hit.index == 0 || hit.index == 1) && ui->model.usage_history_range != hit.index) {
-            ptc_audio_play(PTC_SE_TAB);
-            ui->model.usage_history_range = hit.index;
-            ptc_ui_select_usage_day(&ui->model, ui->model.usage_history_selected_offset);
+        if (hit.index == 0 || hit.index == 1) {
+            ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_RANGE;
+            ui->model.activity_focus_index = hit.index;
+            if (ui->model.usage_history_range != hit.index) {
+                ptc_audio_play(PTC_SE_TAB);
+                ui->model.usage_history_range = hit.index;
+                ptc_ui_select_usage_day(&ui->model, ui->model.usage_history_selected_offset);
+            }
         }
         break;
     case PTC_UI_HIT_USAGE_DAY:
         ptc_audio_play(PTC_SE_FOCUS);
+        ui->model.activity_focus_zone = PTC_UI_ACTIVITY_FOCUS_MAIN;
         ptc_ui_select_usage_day(&ui->model, hit.index);
         break;
     case PTC_UI_HIT_THEME_OPTION:
