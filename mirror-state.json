@@ -1360,6 +1360,47 @@
       },
       "id": 1508593
     },
+    "v4.3.0": {
+      "assets": {
+        "SHA256SUMS.txt": {
+          "digest": "sha256:4be360efcfac413586ca8c1934197f81e4f86ca0bd2993ab5127ed8607cdb651",
+          "gitee_id": 4368402,
+          "github_id": 945174779,
+          "md5": "3c91a3e427328b9f34eb36480666ab17",
+          "sha256": "4be360efcfac413586ca8c1934197f81e4f86ca0bd2993ab5127ed8607cdb651",
+          "size": 267,
+          "updated_at": "2026-12-26T07:48:01Z"
+        },
+        "playwise-4.3.0.zip": {
+          "digest": "sha256:2076d0b09b04f9ef9eb0aef1b84526bfb83fb9902581bf533e417c0296d0f23f",
+          "gitee_id": 4368309,
+          "github_id": 945174761,
+          "md5": "5d9e4a1623207b71ffef9c3829acf6e9",
+          "sha256": "2076d0b09b04f9ef9eb0aef1b84526bfb83fb9902581bf533e417c0296d0f23f",
+          "size": 4290591,
+          "updated_at": "2026-12-26T07:48:13Z"
+        },
+        "playwise-complete-4.3.0.zip": {
+          "digest": "sha256:9ce6a04791a672f9b1377e256fe591a299af575172ef856ab1a881c3fb261fa6",
+          "gitee_id": 4368398,
+          "github_id": 945174778,
+          "md5": "8a377fe12aedfda2a0d1f177bd117e12",
+          "sha256": "9ce6a04791a672f9b1377e256fe591a299af575172ef856ab1a881c3fb261fa6",
+          "size": 4307873,
+          "updated_at": "2026-12-26T07:48:14Z"
+        },
+        "playwise-offline.html": {
+          "digest": "sha256:b7c2402e620b47d83ccbfa12e42e0ab96dfae748eb63fd7a7a322ec4f7d63789",
+          "gitee_id": 4368401,
+          "github_id": 945174751,
+          "md5": "7c36364ff570de082405da237480fcae",
+          "sha256": "b7c2402e620b47d83ccbfa12e42e0ab96dfae748eb63fd7a7a322ec4f7d63789",
+          "size": 97805,
+          "updated_at": "2026-12-26T07:48:02Z"
+        }
+      },
+      "id": 1518349
+    },
     "v4.3.0-beta.1": {
       "assets": {
         "SHA256SUMS.txt": {
@@ -1451,6 +1492,7 @@
     494382473,
     495620064,
     496170886,
-    496508224
+    496508224,
+    498169217
   ]
 }

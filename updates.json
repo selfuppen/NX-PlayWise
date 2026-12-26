@@ -54,6 +54,20 @@
   ],
   "releases": [
     {
+      "notes": "## 简体中文\n\n`v4.3.0` 是自 `v3.4.6` 以来的重要稳定大版本更新（冻结提交 `a978a61818dfb2f4edb9d1163f73c745edbdf76e`，发布 ID `playwise-4.3.0+a978a61818df.3ef95740441ee38a`）。\n\n### 核心更新（v3.4.6 → v4.3.0）\n\n- **局域网远程管控与标准包整合**：新增独立低内存网络伴生模块（`4200000000BD2301`）与同源单页 Web 家长控制台，整合进标准安装包（15 项资产）与在线更新 v2；支持扫码/临时家长 PIN 登录、看板与趋势、八类规则编辑、双层 CAS 冲突保护（`409/606`）与并发请求安全排队。\n- **极简 Tesla Overlay 与防窥摇杆 PIN**：精简浮窗交互并明确 NRO/Overlay 双端分工；采用严格 `1:1` 正圆罗盘与共享摇杆盲输采样引擎（含峰值回中与反向回弹抑制）；固定家长 PIN 卡片高度消除提示切换跳变（实测 `delta_y = 0`），优化盲输底部提示字号缩放与三语文案防裁切，修正就寝跳过后的重复按钮。\n- **多孩周期加时码增强档**：原“固定口令”升级为「周期加时码」，支持 **每日 / 每自然周 / 每自然月 / 每隔 N 天（2–365） / 总计次卡** 五种周期、周期次数上限与适用星期过滤（不限 / 仅工作日 / 仅周末，不匹配时返回 `216`，不消耗次数、不累加失败冷却），同步纳入配置备份第 13 组并兼容旧版 `passcodes.json`。\n- **离线加时方案 B 重构**：顶层页签分离「一次性加时码」与「周期加时码」全宽工作台；本机直接签发支持选择生效日期（今天 / 明天 / 指定日期），`issued_nonces.json` 升级为 `v2` 按日存储并兼容旧版。\n- **48 槽使用时段分布与活动记录审计**：新增 24 小时（48 槽）游玩时段统计与主机/局域网双端展示，优化 7 天柱状图图层与全应用 NS 导航/翻页快捷键；细分周期加时码与管控操作日志，严格脱敏（严禁写入明文加时码、PIN 或密钥）。\n- **后台 I/O 与稳定性优化**：降低常",
+      "package": {
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.3.0/playwise-4.3.0.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.3.0/playwise-4.3.0.zip",
+        "md5": "5d9e4a1623207b71ffef9c3829acf6e9",
+        "name": "playwise-4.3.0.zip",
+        "sha256": "2076d0b09b04f9ef9eb0aef1b84526bfb83fb9902581bf533e417c0296d0f23f",
+        "size": 4290591
+      },
+      "prerelease": false,
+      "tag": "v4.3.0",
+      "version": "4.3.0"
+    },
+    {
       "notes": "# PlayWise v4.3.0-beta.1 (Beta 预发布)\n\n本次预发布版本基于 `main` 分支（冻结提交 `51396f2635336354060ffc5017feb5d7a3781a38`），重点完成「离线加时」方案 B 菜单重构、「周期加时码」增强档、家庭活动记录细分审计及局域网管理同步。`stable` 稳定通道仍保持 `v3.4.6`。\n\n## 主要更新\n\n- **离线加时菜单重构（方案 B）**\n  - 顶层页签「离线加时」新增顶部双段切换条，分离 **「一次性加时码」**（单次有效）与 **「周期加时码」**（原“固定口令”更名，固定 8 位可周期复用）。\n  - 「一次性加时码」保留左侧 3 渠道卡（扫码配对 / 文件配对 / 本机直接签发）与底部 2 附属卡（使用记录 / 生成设置）；本机直接签发新增生效日期选择（今天 / 明天 / 指定日期），`issued_nonces.json` 升级为 `version: 2` 按日存储（兼容 `v1`）。\n  - 「周期加时码」独占 `1172×420` 全宽工作台（顶栏含使用记录 / 显隐 / 新建 3 按钮 + 2×4 宽卡），并修复顶栏语言切换截胡 `ZL/ZR` 的问题。\n  - 调整 QR 配对右侧网址框高度（84px）与换行行数上限（5 行），确保超长 256 字节配对 URL 完整显示不裁切。\n- **周期加时码增强档**\n  - 支持 5 种周期类型：**每日**、**每自然周（周一至周日）**、**每自然月**、**每隔 N 天（2–365）** 与 **总计次卡**。\n  - 支持每周期 / 总计可用次数上限（周期模式 `1–10` 次，次卡 `1–99` 次）及按周期窗口裁剪账本（不再按同日折叠）。\n  - 支持适用星期过滤：**不限 / 仅工作日 / 仅周末**；星期不匹配时返回新错误码 `216 (passcode_day_not_allowed)`，不消耗次数、不累加冷却计数。\n  - 100% 向后兼容旧版 `passcodes.json`（`version: 1`）与旧配置备份。\n- **家庭活动记录与审计完善**\n  - `activity/history.jsonl` 新增可选脱敏 `label`（最长 24 字节，严禁写入 8 位明文数字、家长 PIN 或密",
       "package": {
         "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.3.0-beta.1/playwise-4.3.0-beta.1.zip",
@@ -66,20 +80,6 @@
       "prerelease": true,
       "tag": "v4.3.0-beta.1",
       "version": "4.3.0-beta.1"
-    },
-    {
-      "notes": "## 简体中文\n\n- 地区日历管理改为「放假日程」「地区日历库」「更新与导入」三个页签。手柄可分别切换页签、年份和分页，触控可直接操作。地区库会预览应用后的今日额度、就寝状态和未来七天日历属性。\n- 在线检查、启动时自动检查和 SD 卡导入各有独立入口。SD 卡列表每页四个文件，`Y` 用于刷新和扫描，`X` 打开格式说明。\n- 节假日就寝与上课时段都可直接打开地区日历管理，返回时保留编辑草稿。\n- 游戏内浮窗切换 PIN 输入方式时会恢复合适的焦点，避免把已偏离中心的摇杆误判为数字输入。浮窗首开复用有效回执，主机应用减少静置时的重复绘制。\n- 首次安装可下载 `playwise-complete-3.4.6.zip`，只需 Switch 端可下载 `playwise-3.4.6.zip`。家长离线网页可单独下载 `playwise-offline.html`。请用 `SHA256SUMS.txt` 校验下载文件。\n\n- Host 回归、UI 布局和发布包校验通过。Eden 主流程 17 项、计划专项 7 项通过。Switch 真机资格待验。\n\n## English\n\n- Region calendars now has three tabs for the holiday schedule, the regional library, and updates and import. Controller inputs separately change tabs, years, and pages. The same controls are available by touch. The library previews today's allowance, current bedtime status, and calendar classifications for the next seven days.\n- Online checks, automatic startup checks, and SD card import have independent controls. The SD card list shows four files per page. `Y` refreshes and scans, and `X` opens the format guide.\n- Holiday bedtime and school hours both link directly to Region calendars. Your draft remains in place when you return.\n- Switching PIN input modes in the in-game overlay resets focus and prevents an already tilted stick from entering a digit. The overlay reuses a valid receipt on open, and the console app draws fewer redundant frames while idle.\n- For a first-time installation, download `playwise-complete-3.4.6.zip`.",
-      "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v3.4.6/playwise-3.4.6.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v3.4.6/playwise-3.4.6.zip",
-        "md5": "25b337d93d1e6f36e31a35ad3e44916c",
-        "name": "playwise-3.4.6.zip",
-        "sha256": "ffb06fffc219c44ca6ae276dd6a0eef7b76f97401b98d076f8081edd7299e9d4",
-        "size": 3973838
-      },
-      "prerelease": false,
-      "tag": "v3.4.6",
-      "version": "3.4.6"
     }
   ],
   "schema_version": 1
