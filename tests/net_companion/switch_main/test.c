@@ -164,10 +164,10 @@ Result nifmGetCurrentIpAddress(u32 *value)
 Result socketInitialize(const SocketInitConfig *cfg)
 {
     CHECK(connected && active(&nifm));
-    CHECK(cfg->tcp_tx_buf_size == 0x4000 && cfg->tcp_rx_buf_size == 0x4000);
+    CHECK(cfg->tcp_tx_buf_size == 0x2000 && cfg->tcp_rx_buf_size == 0x2000);
     CHECK(cfg->tcp_tx_buf_max_size == 0 && cfg->tcp_rx_buf_max_size == 0);
     CHECK(cfg->udp_tx_buf_size == 0 && cfg->udp_rx_buf_size == 0);
-    CHECK(cfg->sb_efficiency == 2 && cfg->num_bsd_sessions == 2 && cfg->bsd_service_type == BsdServiceType_User);
+    CHECK(cfg->sb_efficiency == 4 && cfg->num_bsd_sessions == 2 && cfg->bsd_service_type == BsdServiceType_User);
     return start(&bsd);
 }
 
@@ -365,7 +365,10 @@ int test_listen(int fd, int backlog)
 int test_accept(int fd, struct sockaddr *peer_address, void *size)
 {
     CHECK(fd == listening && descriptor(fd)->bound && !peer_address && !size);
-    CHECK(exchange.active && exchange.fd < 0);
+    if (!exchange.active || exchange.fd >= 0) {
+        errno = EAGAIN;
+        return -1;
+    }
     ++accepted;
     exchange.fd = open_fd(FD_PEER);
     return exchange.fd;

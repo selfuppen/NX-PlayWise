@@ -760,8 +760,6 @@
         const auto state = current_state_line(stale);
         if (parent_view_ == ParentView::Actions) {
             draw_parent_state_strip(renderer, state, stale);
-        } else if (parent_view_ == ParentView::Pin && !state.normal && !pin_message_[0]) {
-            draw_parent_state_strip(renderer, state, stale);
         }
         if (parent_view_ == ParentView::Pin) {
             std::memset(page_layout_.pin_keys, 0, sizeof(page_layout_.pin_keys));
@@ -769,11 +767,12 @@
             const int card_x = vp.x + 4;
             const int card_w = vp.w - 8;
             const bool has_msg = pin_message_[0] != '\0';
-            const int msg_h = has_msg ? overlay_text_height(renderer, pin_message_, card_w - 24, PTC_OVERLAY_FONT_CAPTION) : 0;
+            const bool show_state_hint = !has_msg && !state.normal && state.text[0] != '\0';
 
-            // Compact Blind PIN status + circular masked dot well
+            // Fixed-height Blind PIN card: reserves a permanent 1-line feedback slot
+            // so keypad/compass buttons never jump vertically when hints appear or clear.
             {
-                const int pin_card_h = 84 + (has_msg ? (msg_h + 6) : 0);
+                const int pin_card_h = 110;
                 const int py = flow_y_ - static_cast<int>(page_scroll_);
                 const auto card_bg = has_msg ? pal.danger_soft : pal.card_bg;
                 const auto card_bd = has_msg ? pal.danger : pal.border_control;
@@ -823,9 +822,21 @@
                     dx += dot_d + dot_gap;
                 }
 
-                if (has_msg) {
-                    overlay_text(renderer, pin_message_, card_x + 12, well_y + well_h + 6,
-                        card_w - 24, PTC_OVERLAY_FONT_CAPTION, pal.danger);
+                if (has_msg || show_state_hint) {
+                    const char *slot_txt = has_msg ? pin_message_ : state.text;
+                    const tsl::Color slot_col = has_msg ? pal.danger : state.color;
+                    const int slot_max_w = card_w - 24;
+                    float slot_font = 16.0f;
+                    for (const float candidate : {18.0f, 16.0f, 15.0f, 14.0f, 12.0f}) {
+                        if (static_cast<int>(measure_localized(renderer, slot_txt, candidate).first) <= slot_max_w) {
+                            slot_font = candidate;
+                            break;
+                        }
+                    }
+                    renderer->enableScissoring(card_x + 12, well_y + well_h + 2, slot_max_w, 28);
+                    draw_localized_center(renderer, slot_txt, card_x + 12, well_y + well_h + 3,
+                        slot_max_w, 26, slot_font, slot_col);
+                    renderer->disableScissoring();
                 }
                 flow_y_ += pin_card_h + 6;
             }
@@ -880,10 +891,10 @@
                 renderer->drawCircle(hub_cx, hub_cy, static_cast<u16>(hub_r - 1), false,
                     renderer->a(pal.accent));
                 const char *hub_label = ptc_ui_text(PTC_UI_T_OVERLAY_PIN_STICK_HUB);
-                const int hub_max_w = hub_r * 2 - 6;
-                float hub_font = 14.0f;
+                const int hub_max_w = std::max(18, hub_r * 2 - 14);
+                float hub_font = 12.0f;
                 bool hub_fits = false;
-                for (const float candidate : {20.0f, 18.0f, 16.0f, 14.0f}) {
+                for (const float candidate : {18.0f, 16.0f, 14.0f, 13.0f, 12.0f}) {
                     if (static_cast<int>(measure_localized(renderer, hub_label, candidate).first) <= hub_max_w) {
                         hub_font = candidate;
                         hub_fits = true;
@@ -892,7 +903,7 @@
                 }
                 if (!hub_fits) {
                     hub_label = "L/R";
-                    hub_font = hub_r >= 26 ? 18.0f : 14.0f;
+                    hub_font = hub_r >= 26 ? 16.0f : 13.0f;
                 }
                 draw_localized_center(renderer, hub_label,
                     hub_cx - hub_r + 2, hub_cy - hub_r, hub_r * 2 - 4, hub_r * 2,
@@ -1578,9 +1589,20 @@
                 draw_localized_center(renderer, digit_lbl[i], nx, ny, 36, 30,
                     PTC_OVERLAY_FONT_SECONDARY, pal.text_primary);
             }
-            draw_localized_center(renderer, ptc_ui_text(PTC_UI_T_CODE_STICK_KEYS_FOOTER),
-                card_x + 8, compass_y + compass_h - 30, card_w - 16, 24,
-                PTC_OVERLAY_FONT_CAPTION, pal.text_secondary);
+            const char *footer_txt = ptc_ui_text(PTC_UI_T_CODE_STICK_KEYS_FOOTER);
+            const int footer_max_w = card_w - 16;
+            float footer_font = 12.0f;
+            for (const float candidate : {static_cast<float>(PTC_OVERLAY_FONT_CAPTION), 20.0f, 18.0f, 16.0f, 15.0f, 14.0f, 13.0f, 12.0f}) {
+                if (static_cast<int>(measure_localized(renderer, footer_txt, candidate).first) <= footer_max_w) {
+                    footer_font = candidate;
+                    break;
+                }
+            }
+            renderer->enableScissoring(card_x + 8, compass_y + compass_h - 32, footer_max_w, 28);
+            draw_localized_center(renderer, footer_txt,
+                card_x + 8, compass_y + compass_h - 30, footer_max_w, 24,
+                footer_font, pal.text_secondary);
+            renderer->disableScissoring();
         } else {
             const char *charset = ptc_overlay_input_charset();
             for (unsigned i = 0; i < PTC_OVERLAY_KEY_COUNT; ++i) {

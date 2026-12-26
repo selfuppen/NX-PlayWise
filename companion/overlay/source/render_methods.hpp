@@ -334,9 +334,9 @@
             if (i > start) {
                 // Keep 8px on both sides of the separator. Drawing it at the slot
                 // start left 0px before and 16px after, which crowded the node text.
-                const int sep = node_width(">");
-                overlay_text(renderer, ">", cursor + 8, y, 16, PTC_OVERLAY_FONT_CAPTION,
-                    pal.text_disabled);
+                const int sep = std::max(8, node_width(">"));
+                overlay_text(renderer, ">", cursor + 8, y, sep + 4, PTC_OVERLAY_FONT_CAPTION,
+                    pal.text_secondary);
                 cursor += 8 + sep + 8;
             }
             const int available = width - (cursor - x);

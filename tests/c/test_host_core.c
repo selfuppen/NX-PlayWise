@@ -1274,6 +1274,11 @@ static void test_overlay_parent_actions_and_input(void)
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_CLEAR_BEDTIME_SKIP) == NULL,
         "parent can restore the saved skipped bedtime window");
+    check_int((long)ptc_overlay_parent_skip_instance_id(&summary), 0,
+        "skipped bedtime hides skip-next-bedtime so only restore appears");
+    check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
+        PTC_OVERLAY_PARENT_SKIP_BEDTIME) != NULL,
+        "skip bedtime is unavailable while the current bedtime skip can be restored");
     check_true(ptc_overlay_parent_action_unavailable_reason(&summary,
         PTC_OVERLAY_PARENT_CLEAR_SCHOOL_SKIP) == NULL,
         "parent can restore the saved skipped school window independently");

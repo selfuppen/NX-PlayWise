@@ -9,6 +9,7 @@
 
 static void lan_feedback(UiState *ui, PtcUiTextId text, bool ok)
 {
+    ui->model.message[0] = '\0';
     snprintf(ui->model.lan_feedback, sizeof(ui->model.lan_feedback), "%s", ptc_ui_text(text));
     ptc_audio_play(ok ? PTC_SE_CONFIRM : PTC_SE_ERROR);
 }
@@ -60,6 +61,7 @@ void open_lan_remote_overlay(UiState *ui)
     ui->model.overlay = PTC_UI_OVERLAY_LAN_REMOTE;
     ui->model.overlay_selection = PTC_UI_LAN_REMOTE_TOGGLE;
     ui->model.lan_feedback[0] = '\0';
+    ui->model.message[0] = '\0';
 }
 
 static void toggle_lan_remote(UiState *ui)

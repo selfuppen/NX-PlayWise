@@ -183,11 +183,11 @@ static bool temporary_socket_error(void)
 
 static bool start_listener(uint32_t ipv4_be)
 {
-    /* libnx computes 64 KiB of BSD transfer memory for these fixed TCP buffers. */
+    /* Keep BSD transfer memory at 64 KiB (4 * 16 KiB) while increasing concurrency efficiency. */
     static const SocketInitConfig minimal_cfg = {
-        .tcp_tx_buf_size = 0x4000,
-        .tcp_rx_buf_size = 0x4000,
-        .sb_efficiency = 2,
+        .tcp_tx_buf_size = 0x2000,
+        .tcp_rx_buf_size = 0x2000,
+        .sb_efficiency = 4,
         .num_bsd_sessions = 2,
         .bsd_service_type = BsdServiceType_User,
     };
@@ -217,17 +217,22 @@ static void socket_failed(int64_t now)
 
 static void accept_peer(int64_t now)
 {
-    int slot = ptc_net_pool_accept(&pool, now);
-    int fd;
-    if (slot < 0) return;
-    fd = accept(listener, NULL, NULL);
-    if (fd < 0) {
-        ptc_net_pool_close(&pool, (unsigned)slot);
-        if (!temporary_socket_error()) socket_failed(now);
-        return;
+    for (;;) {
+        int slot = ptc_net_pool_accept(&pool, now);
+        int fd;
+        if (slot < 0) return;
+        fd = accept(listener, NULL, NULL);
+        if (fd < 0) {
+            ptc_net_pool_close(&pool, (unsigned)slot);
+            if (!temporary_socket_error()) socket_failed(now);
+            return;
+        }
+        peers[slot] = fd;
+        if (fcntl(fd, F_SETFL, O_NONBLOCK) != 0) {
+            socket_failed(now);
+            return;
+        }
     }
-    peers[slot] = fd;
-    if (fcntl(fd, F_SETFL, O_NONBLOCK) != 0) socket_failed(now);
 }
 
 static void service_peer(unsigned slot, short events, int64_t now)

@@ -120,7 +120,11 @@ static void dock_project(const PtcCompanionResultSummary *s, PtcPolicyStatus *ou
     if (!s->force_docked && !s->undocked_limit_enabled) {
         message(dock, PTC_POLICY_OFF, PTC_UI_T_DISABLED_2, PTC_UI_T_DOCK_CARD_OFF);
     } else if (s->dock_waived_today) {
-        message(dock, PTC_POLICY_WAIVED, PTC_UI_T_SKIPPED, PTC_UI_T_DOCK_CARD_WAIVED);
+        dock->state = PTC_POLICY_WAIVED;
+        dock->badge = PTC_UI_T_SKIPPED;
+        dock->minutes = dock->time_minute = -1;
+        snprintf(dock->compact, sizeof(dock->compact), "%s", ptc_ui_text(PTC_UI_T_DOCK_WAIVED));
+        snprintf(dock->detail, sizeof(dock->detail), "%s", ptc_ui_text(PTC_UI_T_DOCK_CARD_WAIVED));
     } else if (s->force_docked || s->undocked_daily_minutes == 0) {
         message(dock, s->dock_restriction_active ? PTC_POLICY_ACTIVE : PTC_POLICY_TV_ONLY,
             s->dock_restriction_active ? PTC_UI_T_RESTRICTED : PTC_UI_T_DOCK_FORCE,

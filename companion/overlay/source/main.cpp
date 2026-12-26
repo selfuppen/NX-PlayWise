@@ -237,8 +237,9 @@ private:
 
 class PctcGui final : public tsl::Gui {
 public:
-    PctcGui(PtcOverlayBridge *bridge, PtcOverlayInput *input, PtcUiResolvedTheme theme = s_overlay_theme)
-        : bridge_(bridge), input_(input), theme_(theme)
+    PctcGui(PtcOverlayBridge *bridge, PtcOverlayInput *input, PtcUiResolvedTheme theme = s_overlay_theme,
+        Event *reason_event = nullptr)
+        : bridge_(bridge), input_(input), theme_(theme), reason_event_(reason_event)
     {
         ptc_companion_auth_init(&auth_, APP_ROOT, bridge_ ? bridge_->transport.file.storage : nullptr);
     }
@@ -402,6 +403,19 @@ public:
         if (countdown_recheck_pending_ && !bridge_->waiting) {
             countdown_recheck_pending_ = false;
             (void)begin_status_refresh(PTC_UI_STATUS_COUNTDOWN_END);
+        }
+        // Keep a visible child overview aligned when the backend switches
+        // active restriction reasons (e.g. daily exhaustion -> eye care rest).
+        if (s_owner_visible && child_detail_page_available() &&
+            !bridge_->waiting && !open_status_pending_ &&
+            reason_event_ != nullptr && eventActive(reason_event_) &&
+            R_SUCCEEDED(eventWait(reason_event_, 0))) {
+            const uint64_t now_ns = armTicksToNs(armGetSystemTick());
+            if (last_reason_auto_refresh_ns_ == 0 ||
+                now_ns - last_reason_auto_refresh_ns_ >= UINT64_C(1500000000)) {
+                last_reason_auto_refresh_ns_ = now_ns;
+                (void)begin_status_refresh(PTC_UI_STATUS_OTHER);
+            }
         }
         if (!bridge_->waiting) return;
         PtcCompanionStatus status = poll_active_request();
@@ -1416,6 +1430,8 @@ private:
     u64 usage_snapshot_tick_ = 0;
     u64 last_input_tick_ = 0;
     u64 last_refresh_tick_ = 0;
+    Event *reason_event_ = nullptr;
+    uint64_t last_reason_auto_refresh_ns_ = 0;
     int last_elapsed_ms_ = 0;
     bool error_ = false;
     bool has_status_snapshot_ = false;
@@ -1879,7 +1895,7 @@ public:
 
     std::unique_ptr<tsl::Gui> loadInitialGui() override
     {
-        auto gui = initially<PctcGui>(&bridge_, &input_, s_overlay_theme);
+        auto gui = initially<PctcGui>(&bridge_, &input_, s_overlay_theme, &reason_event_);
         gui_ = static_cast<PctcGui *>(gui.get());
         return gui;
     }

@@ -232,7 +232,7 @@ PTC_OVERLAY_TEXT(PTC_UI_T_CODE_MASK_LOCKED_BTN, "PTC_UI_T_CODE_MASK_LOCKED_BTN",
 PTC_OVERLAY_TEXT(PTC_UI_T_CODE_STICK_MODE_BTN, "PTC_UI_T_CODE_STICK_MODE_BTN", "ZR 摇杆盲输", "ZR 搖桿盲輸", "ZR Stick Entry")
 PTC_OVERLAY_TEXT(PTC_UI_T_CODE_KEYPAD_MODE_BTN, "PTC_UI_T_CODE_KEYPAD_MODE_BTN", "ZR 标准键盘", "ZR 標準鍵盤", "ZR Keypad")
 PTC_OVERLAY_TEXT(PTC_UI_T_CODE_STICK_BLIND_HINT, "PTC_UI_T_CODE_STICK_BLIND_HINT", "静态防窥 · 不会高亮推动方向", "靜態防窺 · 不會高亮推動方向", "Static dial · No live direction highlight")
-PTC_OVERLAY_TEXT(PTC_UI_T_CODE_STICK_KEYS_FOOTER, "PTC_UI_T_CODE_STICK_KEYS_FOOTER", "十字键 1/3/5/7 · X=0 · Y=9 · ZL退格 · -清空", "十字鍵 1/3/5/7 · X=0 · Y=9 · ZL退格 · -清空", "D-Pad 1/3/5/7 · X=0 · Y=9 · ZL Del · - Clr")
+PTC_OVERLAY_TEXT(PTC_UI_T_CODE_STICK_KEYS_FOOTER, "PTC_UI_T_CODE_STICK_KEYS_FOOTER", "十字键1/3/5/7 · X=0 Y=9 · ZL退格 · -清空", "十字鍵1/3/5/7 · X=0 Y=9 · ZL退格 · -清空", "D-Pad 1/3/5/7 · X=0 Y=9 · ZL Del · - Clr")
 PTC_OVERLAY_TEXT(PTC_UI_T_PIN_ENTER_FIRST, "PTC_UI_T_PIN_ENTER_FIRST", "请先输入家长密码", "請先輸入家長密碼", "Enter the parent PIN first")
 PTC_OVERLAY_TEXT(PTC_UI_T_PIN_COOLDOWN, "PTC_UI_T_PIN_COOLDOWN", "家长密码暂时锁定，请等待 {seconds} 秒", "家長密碼暫時鎖定，請等待 {seconds} 秒", "Parent PIN locked; wait {seconds} seconds")
 PTC_OVERLAY_TEXT(PTC_UI_T_PIN_MISSING, "PTC_UI_T_PIN_MISSING", "未设置家长密码；只能使用外部恢复", "未設定家長密碼；只能使用外部復原", "Parent PIN is not set; use external recovery")

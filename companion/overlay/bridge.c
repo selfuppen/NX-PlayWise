@@ -405,11 +405,12 @@ uint64_t ptc_overlay_parent_skip_instance_id(const PtcCompanionResultSummary *su
         return summary->bedtime_window_instance_id;
     if (summary->school.current.active) return summary->school.current.window_instance_id;
     if (summary->school.next.active && (!summary->bedtime_next_available ||
+        summary->bedtime_skipped_window_available ||
         summary->school.next.start_day_index < summary->bedtime_next_start_day_index ||
         (summary->school.next.start_day_index == summary->bedtime_next_start_day_index &&
          summary->school.next.start_minute < summary->bedtime_next_start_minute)))
         return summary->school.next.window_instance_id;
-    if (summary->bedtime_next_available)
+    if (summary->bedtime_next_available && !summary->bedtime_skipped_window_available)
         return summary->bedtime_next_window_instance_id;
     return 0;
 }
