@@ -120,16 +120,6 @@ static void handle_weekly_page_input(UiState *ui, u64 down)
         } else {
             ptc_audio_play(PTC_SE_ERROR);
         }
-    } else if (down & HidNpadButton_ZL) {
-        ptc_audio_play(PTC_SE_CANCEL);
-        ui->model.selected_index = 3;
-        if (ui->model.weekly_dirty) {
-            memcpy(ui->model.draft_week, ui->model.current_week, sizeof(ui->model.draft_week));
-            ui->model.weekly_dirty = false;
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_UNSAVED_WEEKLY_SCHEDULE_MODIFICATIONS_ABANDONED));
-        } else {
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_THE_WEEKLY_PLAN_HAS_NOT_BEEN_MODIFIED));
-        }
     }
 }
 
@@ -156,9 +146,6 @@ static bool handle_school_page_input(UiState *ui, u64 down)
             school_page_action(ui, PTC_UI_SCHOOL_SAVE);
         } else if (down & HidNpadButton_Minus) {
             school_page_action(ui, PTC_UI_SCHOOL_ENABLE);
-        } else if (down & HidNpadButton_ZL) {
-            ptc_audio_play(PTC_SE_CANCEL);
-            school_page_action(ui, PTC_UI_SCHOOL_DISCARD);
         } else if (down & HidNpadButton_Y) {
             submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
         }
@@ -167,10 +154,7 @@ static bool handle_school_page_input(UiState *ui, u64 down)
     if (down & HidNpadButton_A) school_page_action(ui, model->selected_index);
     else if (down & HidNpadButton_Plus) school_page_action(ui, PTC_UI_SCHOOL_SAVE);
     else if (down & HidNpadButton_Minus) school_page_action(ui, PTC_UI_SCHOOL_ENABLE);
-    else if (down & HidNpadButton_ZL) {
-        ptc_audio_play(PTC_SE_CANCEL);
-        school_page_action(ui, PTC_UI_SCHOOL_DISCARD);
-    } else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
+    else if (down & HidNpadButton_Y) submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
     else if (down & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right)) {
         int horizontal = (down & HidNpadButton_Right ? 1 : 0) - (down & HidNpadButton_Left ? 1 : 0);
         int vertical = (down & HidNpadButton_Down ? 1 : 0) - (down & HidNpadButton_Up ? 1 : 0);
@@ -247,39 +231,11 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
         } else {
             ptc_audio_play(PTC_SE_ERROR);
         }
-    } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED &&
-               !ui->model.bedtime_section_focused &&
-               (down & (HidNpadButton_ZL | HidNpadButton_ZR))) {
-        int direction = down & HidNpadButton_ZR ? 1 : -1;
-        int date_step = 7;
-        ptc_audio_play(PTC_SE_STEP);
-        if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED &&
-            ui->model.selected_index == 1) {
-            uint32_t duration = draft->scheduled_override.end_day_index >=
-                draft->scheduled_override.start_day_index
-                ? (uint32_t)draft->scheduled_override.end_day_index -
-                  draft->scheduled_override.start_day_index + 1u : 1u;
-            int next = (int)draft->scheduled_override.start_day_index + direction * date_step;
-            if (next < (int)ui->model.day_index) next = ui->model.day_index;
-            if ((uint32_t)next + duration - 1u > UINT16_MAX) next = UINT16_MAX - (int)duration + 1;
-            draft->scheduled_override.start_day_index = (uint16_t)next;
-            draft->scheduled_override.end_day_index = (uint16_t)(next + (int)duration - 1);
-            update_bedtime_dirty(ui);
-        } else if (ui->model.bedtime_section == PTC_UI_BEDTIME_SCHEDULED &&
-                   ui->model.selected_index == 2) {
-            uint32_t duration = draft->scheduled_override.end_day_index >=
-                draft->scheduled_override.start_day_index
-                ? (uint32_t)draft->scheduled_override.end_day_index -
-                  draft->scheduled_override.start_day_index + 1u : 1u;
-            int next = (int)duration + direction * date_step;
-            if (next < 1) next = 1;
-            if (next > 366) next = 366;
-            if ((uint32_t)draft->scheduled_override.start_day_index + (uint32_t)next - 1u > UINT16_MAX)
-                next = UINT16_MAX - draft->scheduled_override.start_day_index + 1;
-            draft->scheduled_override.end_day_index =
-                (uint16_t)(draft->scheduled_override.start_day_index + next - 1);
-            update_bedtime_dirty(ui);
-        }
+    } else if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) {
+        int next = ((int)ui->model.bedtime_section + ((down & HidNpadButton_ZR) ? 1 : 2)) % 3;
+        ptc_audio_play(PTC_SE_TAB);
+        select_bedtime_section(ui, next);
+        if (ui->model.overlay == PTC_UI_OVERLAY_NONE) ui->model.bedtime_section_focused = true;
     } else if ((down & HidNpadButton_A) && ui->model.bedtime_master_focused) {
         if (!ui->model.disable_flag_present) {
             ptc_audio_play(PTC_SE_TOGGLE);
@@ -384,9 +340,6 @@ static void handle_bedtime_page_input(UiState *ui, u64 down)
     } else if (down & HidNpadButton_Plus) {
         ptc_audio_play(PTC_SE_CONFIRM);
         save_bedtime_from_page(ui);
-    } else if (down & HidNpadButton_ZL) {
-        ptc_audio_play(PTC_SE_CANCEL);
-        discard_bedtime_draft(ui);
     }
 }
 
@@ -396,7 +349,6 @@ static void handle_dock_page_input(UiState *ui, u64 down)
         if (down & HidNpadButton_B) dock_page_action(ui, 10, 0);
         else if (down & HidNpadButton_Y) dock_page_action(ui, 6, 0);
         else if (down & HidNpadButton_X) dock_page_action(ui, 4, 0);
-        else if (down & HidNpadButton_ZL) dock_page_action(ui, 9, 0);
         else if (down & HidNpadButton_Plus) dock_page_action(ui, 3, 0);
         else if (down & HidNpadButton_Up) {
             int old_focus = ui->model.dock_field_focus;
@@ -482,15 +434,6 @@ static void handle_eye_care_page_input(UiState *ui, u64 down)
         else if (f == 5) ui->model.eye_care_field_focus = resting ? 4 : 3;
         else if (f == 4) ui->model.eye_care_field_focus = 3;
         else ui->model.eye_care_field_focus = 0;
-    } else if ((down & HidNpadButton_ZL) &&
-               ui->model.eye_care_field_focus != 1 && ui->model.eye_care_field_focus != 2) {
-        if (ui->model.eye_care_dirty) {
-            ptc_audio_play(PTC_SE_CANCEL);
-            ui->model.draft_eye_care_policy = ui->model.eye_care_policy;
-            ui->model.eye_care_dirty = false;
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s",
-                     ptc_ui_text(PTC_UI_T_MODIFICATION_CANCELED));
-        }
     } else if (down & (HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_ZL | HidNpadButton_ZR)) {
         int delta = 0;
         if (down & HidNpadButton_Left) delta = -1;
@@ -605,13 +548,19 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_POPUP);
         ptc_ui_open_home_details_page(&ui->model, 1);
     } else if ((down & (HidNpadButton_ZL | HidNpadButton_ZR)) &&
-               ptc_ui_header_language_visible(&ui->model) &&
-               !(ui->model.parent_page == PTC_UI_PARENT_GRANT &&
-                 ptc_ui_grant_hub_active_mode(&ui->model) == 3 &&
-                 !ui->model.parent_footer_focused &&
-                 !ui->model.header_language_focused)) {
-        ptc_audio_play(PTC_SE_POPUP);
-        open_language_overlay(ui);
+               ui->model.parent_page == PTC_UI_PARENT_GRANT &&
+               !ui->model.parent_footer_focused &&
+               !ui->model.header_language_focused) {
+        ptc_audio_play(PTC_SE_TAB);
+        if (down & HidNpadButton_ZR) {
+            ui->model.selected_index = 12;
+            select_grant_hub_mode(ui, 3);
+        } else {
+            int back_mode = ui->model.grant_last_onetime_mode;
+            if (back_mode < 0 || back_mode > 2) back_mode = 0;
+            ui->model.selected_index = back_mode;
+            select_grant_hub_mode(ui, back_mode);
+        }
     } else if (ui->model.parent_footer_focused) {
         if (down & HidNpadButton_B) {
             ptc_audio_play(PTC_SE_CANCEL);
@@ -730,11 +679,6 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_CONFIRM);
         ui->model.selected_index = 5;
         save_holiday_from_page(ui);
-    } else if (down & HidNpadButton_ZL && ui->model.parent_page == PTC_UI_PARENT_PLAN &&
-               ui->model.plan_page == PTC_UI_PLAN_PAGE_HOLIDAY) {
-        ptc_audio_play(PTC_SE_CANCEL);
-        ui->model.selected_index = 4;
-        discard_holiday_draft(ui);
     } else if ((down & HidNpadButton_Plus) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
                ptc_ui_grant_hub_active_mode(&ui->model) == 2 && !ui->model.parent_footer_focused) {
         ptc_audio_play(PTC_SE_CONFIRM);
@@ -745,22 +689,12 @@ static void handle_parent_page_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_POPUP);
         ui->model.selected_index = 14;
         open_passcode_editor(ui, -1);
-    } else if ((down & HidNpadButton_ZR) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
-               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused) {
-        ptc_audio_play(PTC_SE_TOGGLE);
-        toggle_passcode_reveal(ui);
     } else if ((down & HidNpadButton_X) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
                ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused &&
                ui->model.selected_index >= 15 &&
                ui->model.selected_index < 15 + (int)ui->model.passcodes.count) {
         ptc_audio_play(PTC_SE_TOGGLE);
         toggle_passcode_enabled(ui, ui->model.selected_index - 15);
-    } else if ((down & HidNpadButton_ZL) && ui->model.parent_page == PTC_UI_PARENT_GRANT &&
-               ptc_ui_grant_hub_active_mode(&ui->model) == 3 && !ui->model.parent_footer_focused &&
-               ui->model.selected_index >= 15 &&
-               ui->model.selected_index < 15 + (int)ui->model.passcodes.count) {
-        ptc_audio_play(PTC_SE_POPUP);
-        request_delete_passcode(ui, ui->model.selected_index - 15);
     } else if (down & HidNpadButton_A) {
         if (ui->model.header_language_focused && ptc_ui_header_language_visible(&ui->model)) {
             ptc_audio_play(PTC_SE_POPUP);
@@ -818,9 +752,6 @@ static bool handle_child_page_input(UiState *ui, u64 down, bool custom_combo_can
         submit_status_with_origin(ui, PTC_UI_STATUS_BUTTON_Y);
     } else if (down & HidNpadButton_Plus) {
         activate_child_control(ui, ptc_ui_child_action_rect(2));
-    } else if (down & (HidNpadButton_ZL | HidNpadButton_ZR)) {
-        ptc_audio_play(PTC_SE_POPUP);
-        open_language_overlay(ui);
     } else if (down & HidNpadButton_X) {
         activate_child_control(ui, ptc_ui_child_action_rect(1));
     }

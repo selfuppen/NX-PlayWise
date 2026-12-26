@@ -5016,6 +5016,13 @@ static void test_language_and_short_weekly_limits(void)
         "Grant type tab 0 (one-time) is touchable");
     check_hit(hit_center(&model, ptc_ui_grant_type_tab_rect(1)), PTC_UI_HIT_GRANT_TYPE_TAB, 1,
         "Grant type tab 1 (recurring passcodes) is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_type_shoulder_key_rect(0)), PTC_UI_HIT_GRANT_TYPE_TAB, 0,
+        "Grant type shoulder cap ZL is touchable");
+    check_hit(hit_center(&model, ptc_ui_grant_type_shoulder_key_rect(1)), PTC_UI_HIT_GRANT_TYPE_TAB, 1,
+        "Grant type shoulder cap ZR is touchable");
+    check_true(!rects_overlap(ptc_ui_grant_type_shoulder_key_rect(0), ptc_ui_grant_type_tab_rect(0)) &&
+        !rects_overlap(ptc_ui_grant_type_shoulder_key_rect(1), ptc_ui_grant_type_tab_rect(1)),
+        "Grant type shoulder caps do not overlap tabs");
     model.grant_hub_mode = 2;
     for (int d = 0; d < 3; ++d) {
         check_hit(hit_center(&model, ptc_ui_grant_local_date_rect(d)), PTC_UI_HIT_GRANT_LOCAL_DATE, d,
@@ -5149,6 +5156,44 @@ static void test_language_and_short_weekly_limits(void)
         check_hit(hit_center(&model, ptc_ui_grant_preset_rect(i)), PTC_UI_HIT_GRANT_PRESET, i,
             "Grant Hub local voucher preset chip is touchable");
         check_true(ptc_ui_grant_preset_minutes(i) > 0, "Grant Hub preset minutes are positive");
+    }
+    /* Scheme A Passcode Editor geometry & hit-test checks */
+    {
+        PtcUiModel pe;
+        memset(&pe, 0, sizeof(pe));
+        pe.overlay = PTC_UI_OVERLAY_PASSCODE_EDITOR;
+        pe.passcode_draft.id = 7u;
+        pe.passcode_draft.period_kind = PTC_PASSCODE_PERIOD_INTERVAL;
+        pe.passcode_validity_preset = 4;
+        for (int m = 0; m < 4; ++m) {
+            check_hit(hit_center(&pe, ptc_ui_passcode_editor_minute_chip_rect(m)),
+                PTC_UI_HIT_PASSCODE_EDITOR_MINUTE, m, "Passcode editor minute chip is touchable");
+        }
+        check_hit(hit_center(&pe, ptc_ui_passcode_editor_delete_rect()),
+            PTC_UI_HIT_PASSCODE_EDITOR_FIELD, 12, "Passcode editor delete button is touchable in edit mode");
+        check_hit(hit_center(&pe, ptc_ui_confirm_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR)),
+            PTC_UI_HIT_OVERLAY_CONFIRM, 0, "Passcode editor confirm button is touchable");
+        check_hit(hit_center(&pe, ptc_ui_cancel_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR)),
+            PTC_UI_HIT_OVERLAY_CANCEL, 0, "Passcode editor cancel button is touchable");
+        check_true(!rects_overlap(ptc_ui_passcode_editor_field_rect(9), ptc_ui_passcode_editor_field_rect(10)),
+            "Passcode editor max uses and interval fields do not overlap");
+        check_true(!rects_overlap(ptc_ui_passcode_editor_field_rect(4), ptc_ui_passcode_editor_field_rect(7)) &&
+            !rects_overlap(ptc_ui_passcode_editor_field_rect(4), ptc_ui_passcode_editor_field_rect(5)),
+            "Passcode editor custom date and enable toggle do not overlap");
+        check_true(!rects_overlap(ptc_ui_passcode_editor_delete_rect(), ptc_ui_confirm_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR)) &&
+            !rects_overlap(ptc_ui_cancel_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR), ptc_ui_confirm_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR)),
+            "Passcode editor action buttons do not overlap");
+        pe.passcode_draft.id = 0u;
+        check_true(hit_center(&pe, ptc_ui_passcode_editor_delete_rect()).kind != PTC_UI_HIT_PASSCODE_EDITOR_FIELD,
+            "Passcode editor delete button is hidden when creating new code");
+    }
+    /* Bedtime sub-tab shoulder caps non-overlap */
+    {
+        check_true(!rects_overlap(ptc_ui_bedtime_sub_shoulder_key_rect(0), ptc_ui_bedtime_section_rect(0)) &&
+            !rects_overlap(ptc_ui_bedtime_sub_shoulder_key_rect(1), ptc_ui_bedtime_section_rect(2)) &&
+            !rects_overlap(ptc_ui_bedtime_section_rect(0), ptc_ui_bedtime_section_rect(1)) &&
+            !rects_overlap(ptc_ui_bedtime_section_rect(1), ptc_ui_bedtime_section_rect(2)),
+            "Bedtime sub-tabs and ZL/ZR shoulder caps do not overlap");
     }
     memset(&model, 0, sizeof(model));
     model.overlay = PTC_UI_OVERLAY_MINUTE_EDITOR;

@@ -529,10 +529,17 @@ int ptc_ui_grant_hub_active_mode(const PtcUiModel *model)
     return model->grant_hub_mode;
 }
 
+PtcUiRect ptc_ui_grant_type_shoulder_key_rect(int index)
+{
+    if (index == 0) return (PtcUiRect){62, 179, 34, 28};
+    if (index == 1) return (PtcUiRect){1184, 179, 34, 28};
+    return (PtcUiRect){0, 0, 0, 0};
+}
+
 PtcUiRect ptc_ui_grant_type_tab_rect(int index)
 {
-    if (index == 0) return (PtcUiRect){58, 176, 578, 34};
-    if (index == 1) return (PtcUiRect){644, 176, 578, 34};
+    if (index == 0) return (PtcUiRect){104, 176, 532, 34};
+    if (index == 1) return (PtcUiRect){644, 176, 532, 34};
     return (PtcUiRect){0, 0, 0, 0};
 }
 
@@ -582,54 +589,88 @@ PtcUiRect ptc_ui_passcode_row_rect(int index)
 PtcUiRect ptc_ui_passcode_editor_field_rect(int index)
 {
     PtcUiRect dialog = ptc_ui_dialog_for(PTC_UI_OVERLAY_PASSCODE_EDITOR);
-    int x = dialog.x + 40;
-    int w = dialog.w - 80;
-    int half = (w - 16) / 2;
+    int lx = dialog.x + 26;
+    int cw = 636;
+    int ix = lx + 12;
+    int iw = cw - 24;          /* 612 */
+    int label_col = 84;        /* 74px label + 10px gap */
+    int track_x = ix + label_col;
+    int track_w = iw - label_col; /* 528 */
+    int half = (iw - 10) / 2;  /* 301 */
+    int rx = lx + cw + 18;
+    int rw = dialog.w - 52 - cw - 18; /* 354 */
     switch (index) {
-    case 0: return (PtcUiRect){x, dialog.y + 78, w, 46};                /* label */
-    case 1: return (PtcUiRect){x, dialog.y + 132, w - 186, 46};         /* 8-digit code */
-    case 6: return (PtcUiRect){x + w - 174, dialog.y + 132, 174, 46};   /* random code */
-    case 2: return (PtcUiRect){x, dialog.y + 186, w, 46};               /* minutes */
-    case 8: return (PtcUiRect){x, dialog.y + 240, w, 42};               /* period kind row */
-    case 9: return (PtcUiRect){x, dialog.y + 290, half, 44};            /* max uses */
-    case 10: return (PtcUiRect){x + half + 16, dialog.y + 290, half, 44}; /* interval days */
-    case 11: return (PtcUiRect){x, dialog.y + 342, w, 42};              /* day filter row */
-    case 3: return (PtcUiRect){x, dialog.y + 392, w, 42};               /* validity preset row */
-    case 4: return (PtcUiRect){x, dialog.y + 442, half, 44};            /* start date */
-    case 7: return (PtcUiRect){x + half + 16, dialog.y + 442, half, 44}; /* valid days */
-    case 5: return (PtcUiRect){x, dialog.y + 494, w, 44};               /* enabled toggle */
+    case 0: return (PtcUiRect){ix, dialog.y + 104, iw, 38};                  /* label */
+    case 1: return (PtcUiRect){ix, dialog.y + 148, iw - 142, 38};            /* 8-digit code */
+    case 6: return (PtcUiRect){ix + iw - 134, dialog.y + 148, 134, 38};      /* random code */
+    case 2: return (PtcUiRect){track_x, dialog.y + 192, track_w, 36};        /* minutes preset row */
+    case 8: return (PtcUiRect){track_x, dialog.y + 280, track_w, 38};        /* period kind track */
+    case 9: return (PtcUiRect){ix, dialog.y + 326, half, 38};                /* max uses */
+    case 10: return (PtcUiRect){ix + half + 10, dialog.y + 326, half, 38};   /* interval days */
+    case 11: return (PtcUiRect){track_x, dialog.y + 372, track_w, 38};       /* day filter track */
+    case 3: return (PtcUiRect){track_x, dialog.y + 458, track_w, 38};        /* validity preset track */
+    case 4: return (PtcUiRect){ix, dialog.y + 502, half, 36};                /* start date */
+    case 7: return (PtcUiRect){ix + half + 10, dialog.y + 502, half, 36};    /* valid days */
+    case 5: return (PtcUiRect){ix, dialog.y + 544, iw, 34};                  /* enabled toggle */
+    case 12: return (PtcUiRect){rx, dialog.y + 486, rw, 42};                 /* delete (edit mode) */
+    case 13: return ptc_ui_confirm_rect(PTC_UI_OVERLAY_PASSCODE_EDITOR);     /* save */
     default: return (PtcUiRect){0, 0, 0, 0};
     }
+}
+
+PtcUiRect ptc_ui_passcode_editor_minute_chip_rect(int index)
+{
+    PtcUiRect row = ptc_ui_passcode_editor_field_rect(2);
+    int gap = 6;
+    int chip_w;
+    if (index < 0 || index >= 4) return (PtcUiRect){0, 0, 0, 0};
+    chip_w = (row.w - gap * 3) / 4;
+    if (index == 3) {
+        int x = row.x + 3 * (chip_w + gap);
+        return (PtcUiRect){x, row.y, row.x + row.w - x, row.h};
+    }
+    return (PtcUiRect){row.x + index * (chip_w + gap), row.y, chip_w, row.h};
 }
 
 PtcUiRect ptc_ui_passcode_editor_period_rect(int index)
 {
     PtcUiRect row = ptc_ui_passcode_editor_field_rect(8);
-    int gap = 8;
+    int arrow_pad = 18;
+    int inner_w = row.w - arrow_pad * 2;
+    int gap = 5;
     int btn_w;
     if (index < 0 || index >= 5) return (PtcUiRect){0, 0, 0, 0};
-    btn_w = (row.w - gap * 4) / 5;
-    return (PtcUiRect){row.x + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
+    btn_w = (inner_w - gap * 4) / 5;
+    return (PtcUiRect){row.x + arrow_pad + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
 }
 
 PtcUiRect ptc_ui_passcode_editor_day_filter_rect(int index)
 {
     PtcUiRect row = ptc_ui_passcode_editor_field_rect(11);
-    int gap = 10;
+    int arrow_pad = 18;
+    int inner_w = row.w - arrow_pad * 2;
+    int gap = 6;
     int btn_w;
     if (index < 0 || index >= 3) return (PtcUiRect){0, 0, 0, 0};
-    btn_w = (row.w - gap * 2) / 3;
-    return (PtcUiRect){row.x + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
+    btn_w = (inner_w - gap * 2) / 3;
+    return (PtcUiRect){row.x + arrow_pad + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
 }
 
 PtcUiRect ptc_ui_passcode_editor_preset_rect(int index)
 {
     PtcUiRect row = ptc_ui_passcode_editor_field_rect(3);
-    int gap = 8;
+    int arrow_pad = 18;
+    int inner_w = row.w - arrow_pad * 2;
+    int gap = 5;
     int btn_w;
     if (index < 0 || index >= 5) return (PtcUiRect){0, 0, 0, 0};
-    btn_w = (row.w - gap * 4) / 5;
-    return (PtcUiRect){row.x + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
+    btn_w = (inner_w - gap * 4) / 5;
+    return (PtcUiRect){row.x + arrow_pad + index * (btn_w + gap), row.y + 3, btn_w, row.h - 6};
+}
+
+PtcUiRect ptc_ui_passcode_editor_delete_rect(void)
+{
+    return ptc_ui_passcode_editor_field_rect(12);
 }
 
 PtcUiRect ptc_ui_numpad_mode_toggle_rect(int index)
@@ -899,11 +940,18 @@ PtcUiRect ptc_ui_block_primary_tab_rect(int index)
     return (PtcUiRect){710 + index * 236, 120, 228, 36};
 }
 
+PtcUiRect ptc_ui_bedtime_sub_shoulder_key_rect(int index)
+{
+    if (index == 0) return (PtcUiRect){420, 182, 34, 28};
+    if (index == 1) return (PtcUiRect){782, 182, 34, 28};
+    return (PtcUiRect){0, 0, 0, 0};
+}
+
 PtcUiRect ptc_ui_bedtime_section_rect(int index)
 {
     if (index == PTC_UI_BEDTIME_SCHOOL) return ptc_ui_block_primary_tab_rect(1);
     if (index < 0 || index > PTC_UI_BEDTIME_SCHEDULED) return (PtcUiRect){0, 0, 0, 0};
-    return (PtcUiRect){418 + index * 135, 176, 130, 40};
+    return (PtcUiRect){460 + index * 106, 176, 102, 40};
 }
 
 PtcUiRect ptc_ui_bedtime_inline_editor_rect(void)
@@ -1416,8 +1464,8 @@ static void dialog_dims(PtcUiOverlay overlay, int *width, int *height)
         *height = 500;
         break;
     case PTC_UI_OVERLAY_PASSCODE_EDITOR:
-        *width = 920;
-        *height = 652;
+        *width = 1060;
+        *height = 636;
         break;
     case PTC_UI_OVERLAY_GRANT_MANAGER:
         *width = 1120;
@@ -1899,6 +1947,8 @@ PtcUiRect ptc_ui_confirm_rect(PtcUiOverlay overlay)
         return ptc_ui_grant_generate_rect();
     if (overlay == PTC_UI_OVERLAY_REDEMPTION_HISTORY)
         return ptc_ui_settings_page_primary_rect();
+    if (overlay == PTC_UI_OVERLAY_PASSCODE_EDITOR)
+        return (PtcUiRect){dialog.x + 26 + 636 + 18 + 152, dialog.y + 540, 202, 46};
     if (overlay == PTC_UI_OVERLAY_AUTH_ERROR)
         return (PtcUiRect){dialog.x + dialog.w - 36 - 220, dialog_button_top(dialog), 220, PTC_UI_DIALOG_BTN_H};
     if (overlay == PTC_UI_OVERLAY_UPGRADE_FLOW)
@@ -1918,6 +1968,8 @@ PtcUiRect ptc_ui_cancel_rect(PtcUiOverlay overlay)
         return ptc_ui_settings_page_back_rect();
     if (overlay == PTC_UI_OVERLAY_SUPPORT_GUIDE)
         return ptc_ui_settings_page_primary_rect();
+    if (overlay == PTC_UI_OVERLAY_PASSCODE_EDITOR)
+        return (PtcUiRect){dialog.x + 26 + 636 + 18, dialog.y + 540, 142, 46};
     if (overlay == PTC_UI_OVERLAY_AUTH_ERROR)
         return (PtcUiRect){dialog.x + 36, dialog_button_top(dialog), 220, PTC_UI_DIALOG_BTN_H};
     if (overlay == PTC_UI_OVERLAY_UPGRADE_FLOW)

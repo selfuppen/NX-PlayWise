@@ -213,6 +213,22 @@ void handle_passcode_editor_day_filter(UiState *ui, int day_filter)
     ui->model.passcode_editor_error[0] = '\0';
 }
 
+void handle_passcode_editor_minute_chip(UiState *ui, int chip)
+{
+    static const uint16_t PRESETS[3] = {15u, 30u, 60u};
+    uint16_t max_m;
+    if (!ui || chip < 0 || chip > 3) return;
+    ui->model.passcode_editor_field = 2;
+    ui->model.passcode_editor_error[0] = '\0';
+    max_m = (ui->model.grant_max_minutes >= 1u && ui->model.grant_max_minutes <= PTC_PASSCODE_MAX_MINUTES)
+        ? ui->model.grant_max_minutes : PTC_PASSCODE_MAX_MINUTES;
+    if (chip < 3) {
+        ui->model.passcode_draft.minutes = PRESETS[chip] > max_m ? max_m : PRESETS[chip];
+    } else {
+        handle_passcode_editor_field(ui, 2);
+    }
+}
+
 void handle_passcode_editor_field(UiState *ui, int field)
 {
     if (!ui) return;
@@ -305,6 +321,19 @@ void handle_passcode_editor_field(UiState *ui, int field)
         break;
     case 5:
         ui->model.passcode_draft.enabled = !ui->model.passcode_draft.enabled;
+        break;
+    case 12:
+        if (ui->model.passcode_draft.id != 0u) {
+            int idx = ptc_passcode_store_find_by_id(&ui->model.passcodes, ui->model.passcode_draft.id);
+            if (idx >= 0) {
+                ui->model.overlay = PTC_UI_OVERLAY_NONE;
+                ui->model.passcode_editor_error[0] = '\0';
+                request_delete_passcode(ui, idx);
+            }
+        }
+        break;
+    case 13:
+        submit_passcode_draft(ui);
         break;
     default:
         break;
@@ -413,10 +442,12 @@ bool handle_passcode_editor_input(UiState *ui, u64 down)
     int f;
     bool is_interval;
     bool is_custom_range;
+    bool is_edit;
     if (!ui || ui->model.overlay != PTC_UI_OVERLAY_PASSCODE_EDITOR) return false;
     f = ui->model.passcode_editor_field;
     is_interval = (ui->model.passcode_draft.period_kind == PTC_PASSCODE_PERIOD_INTERVAL);
     is_custom_range = (ui->model.passcode_validity_preset == 4);
+    is_edit = (ui->model.passcode_draft.id != 0u);
     if (down & HidNpadButton_B) {
         ptc_audio_play(PTC_SE_CANCEL);
         ui->model.overlay = PTC_UI_OVERLAY_NONE;
@@ -444,6 +475,8 @@ bool handle_passcode_editor_input(UiState *ui, u64 down)
         case 3: f = 11; break;
         case 4: case 7: f = 3; break;
         case 5: f = is_custom_range ? 4 : 3; break;
+        case 12: f = 5; break;
+        case 13: f = is_edit ? 12 : 5; break;
         default: break;
         }
         ui->model.passcode_editor_field = f;
@@ -460,6 +493,8 @@ bool handle_passcode_editor_input(UiState *ui, u64 down)
         case 11: f = 3; break;
         case 3: f = is_custom_range ? 4 : 5; break;
         case 4: case 7: f = 5; break;
+        case 5: f = is_edit ? 12 : 13; break;
+        case 12: f = 13; break;
         default: break;
         }
         ui->model.passcode_editor_field = f;
@@ -468,21 +503,37 @@ bool handle_passcode_editor_input(UiState *ui, u64 down)
     if (down & HidNpadButton_Left) {
         ptc_audio_play(PTC_SE_FOCUS);
         if (f == 6) ui->model.passcode_editor_field = 1;
+        else if (f == 2) {
+            static const uint16_t PRESETS[3] = {15u, 30u, 60u};
+            uint16_t cur = ui->model.passcode_draft.minutes;
+            int idx = (cur == 15u ? 0 : (cur == 30u ? 1 : (cur == 60u ? 2 : 3)));
+            idx = (idx + 2) % 3;
+            handle_passcode_editor_minute_chip(ui, idx);
+            (void)PRESETS;
+        }
         else if (f == 10) ui->model.passcode_editor_field = 9;
         else if (f == 7) ui->model.passcode_editor_field = 4;
         else if (f == 8) handle_passcode_editor_period(ui, (ui->model.passcode_draft.period_kind + 4) % 5);
         else if (f == 11) handle_passcode_editor_day_filter(ui, (ui->model.passcode_draft.day_filter + 2) % 3);
         else if (f == 3) handle_passcode_editor_preset(ui, (ui->model.passcode_validity_preset + 4) % 5);
+        else if (f == 12 || f == 13) ui->model.passcode_editor_field = 5;
         return true;
     }
     if (down & HidNpadButton_Right) {
         ptc_audio_play(PTC_SE_FOCUS);
         if (f == 1) ui->model.passcode_editor_field = 6;
+        else if (f == 2) {
+            uint16_t cur = ui->model.passcode_draft.minutes;
+            int idx = (cur == 15u ? 0 : (cur == 30u ? 1 : (cur == 60u ? 2 : 3)));
+            idx = (idx + 1) % 3;
+            handle_passcode_editor_minute_chip(ui, idx);
+        }
         else if (f == 9 && is_interval) ui->model.passcode_editor_field = 10;
         else if (f == 4 && is_custom_range) ui->model.passcode_editor_field = 7;
         else if (f == 8) handle_passcode_editor_period(ui, (ui->model.passcode_draft.period_kind + 1) % 5);
         else if (f == 11) handle_passcode_editor_day_filter(ui, (ui->model.passcode_draft.day_filter + 1) % 3);
         else if (f == 3) handle_passcode_editor_preset(ui, (ui->model.passcode_validity_preset + 1) % 5);
+        else if (f == 5) ui->model.passcode_editor_field = is_edit ? 12 : 13;
         return true;
     }
     if (down & HidNpadButton_A) {

@@ -1283,6 +1283,10 @@ void handle_touch(UiState *ui, int x, int y)
         ptc_audio_play(PTC_SE_STEP);
         handle_passcode_editor_day_filter(ui, hit.index);
         break;
+    case PTC_UI_HIT_PASSCODE_EDITOR_MINUTE:
+        ptc_audio_play(PTC_SE_STEP);
+        handle_passcode_editor_minute_chip(ui, hit.index);
+        break;
     case PTC_UI_HIT_NUMPAD_MODE_TOGGLE:
         ptc_audio_play(PTC_SE_TOGGLE);
         if (hit.index == 0) toggle_numpad_code_mask(ui);

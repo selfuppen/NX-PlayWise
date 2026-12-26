@@ -297,6 +297,7 @@ void handle_passcode_editor_field(UiState *ui, int field);
 void handle_passcode_editor_preset(UiState *ui, int preset);
 void handle_passcode_editor_period(UiState *ui, int period_kind);
 void handle_passcode_editor_day_filter(UiState *ui, int day_filter);
+void handle_passcode_editor_minute_chip(UiState *ui, int chip);
 void submit_passcode_draft(UiState *ui);
 bool handle_passcode_editor_input(UiState *ui, u64 down);
 void toggle_numpad_code_mask(UiState *ui);

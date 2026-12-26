@@ -861,6 +861,11 @@ static void draw_block_sections(uint32_t *pixels, uint32_t stride, const PtcUiMo
     UiRect sub_track = {414, 172, 408, 48};
     fill_round_rect(pixels, stride, sub_track, 14, UI_NIGHT_SOFT);
     draw_rect_outline(pixels, stride, sub_track, 14, 1, UI_NIGHT_BORDER);
+    for (int k = 0; k < 2; ++k) {
+        UiRect key = to_uirect(ptc_ui_bedtime_sub_shoulder_key_rect(k));
+        draw_shoulder_key_glyph(pixels, stride, key.x, key.y, key.width, key.height,
+                                k ? "ZR" : "ZL", false);
+    }
     for (int i = 0; i <= PTC_UI_BEDTIME_SCHEDULED; ++i) {
         UiRect tab = to_uirect(ptc_ui_bedtime_section_rect(i));
         bool selected = model->bedtime_section == (PtcUiBedtimeSection)i;
@@ -1416,7 +1421,7 @@ static void draw_bedtime_scheduled_section(uint32_t *pixels, uint32_t stride, co
         draw_control_surface(pixels, stride, cell, 9, focused ? UI_NIGHT_SOFT : UI_RAISED,
                              UI_BORDER, focused, model->disable_flag_present || model->waiting);
         const char *lbl = ptc_ui_text(f == 0 ? PTC_UI_T_START_DATE : PTC_UI_T_NUMBER_OF_DAYS_TO_LAST);
-        const char *hint = "A | ZL/ZR +-7d";
+        const char *hint = ptc_ui_text(PTC_UI_T_A_FINE_ADJUSTMENT);
         int hw = measure_text(hint, 11);
         fit_text(fitted, sizeof(fitted), lbl, 12, ui_leading_width(cell.width - 24, hw, 8));
         draw_text(pixels, stride, cell.x + 14, cell.y + 20, fitted, 12, UI_MUTED);

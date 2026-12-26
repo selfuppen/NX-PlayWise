@@ -1271,7 +1271,9 @@ static void test_weekly_page_contract(void)
           "P01 refresh and cancelled leave preserve both markers and cancel navigation");
     check(!ui.pending_leave_parent && ui.pending_parent_page < 0, "P01 B cancels pending navigation");
     handle_weekly_page_input(&ui, HidNpadButton_ZL);
-    check(!m->weekly_dirty && same_week(original, m->draft_week), "P01 discard both days");
+    check(m->weekly_dirty, "P01 ZL no longer silently discards weekly draft");
+    tap_rect(&ui, ptc_ui_weekly_discard_rect());
+    check(!m->weekly_dirty && same_week(original, m->draft_week), "P01 discard button abandons both days");
     tap_rect(&ui, ptc_ui_weekly_step_rect(1));
     handle_weekly_page_input(&ui, HidNpadButton_X);
     check(m->draft_week[2].mode == PTC_RULE_MODE_UNLIMITED && m->draft_week[2].minutes == 135,
@@ -1339,7 +1341,9 @@ static void test_weekly_page_contract(void)
     check(m->editor_index == 3 && m->draft_week[3].minutes == 90 && m->draft_week[3].mode == PTC_RULE_MODE_LIMIT &&
           !ui.waiting && pending_requests(&mem, "set_weekly_template") == 2, "P04 inspect only while disabled");
     handle_weekly_page_input(&ui, HidNpadButton_ZL);
-    check(!m->weekly_dirty && same_week(original, m->draft_week), "P04 read-only discard");
+    check(m->weekly_dirty, "P04 ZL does not silently discard while read-only");
+    tap_rect(&ui, ptc_ui_weekly_discard_rect());
+    check(!m->weekly_dirty && same_week(original, m->draft_week), "P04 read-only discard button");
 }
 
 static void select_quick_add(UiState *ui, PtcMemStorage *mem, int option)
@@ -1585,9 +1589,22 @@ static void test_child_action_inputs(void)
     ptc_ui_home_details_back(&ui.model);
     for (int i = 0; i < 2; ++i) {
         handle_child_page_input(&ui, i ? HidNpadButton_ZR : HidNpadButton_ZL, false, false);
-        check(ui.model.overlay == PTC_UI_OVERLAY_LANGUAGE, "I01 both shoulders open language");
-        ui.model.overlay = PTC_UI_OVERLAY_NONE;
+        check(ui.model.overlay == PTC_UI_OVERLAY_NONE, "I01 child shoulders no longer open language");
     }
+    /* Verify Grant Hub ZL/ZR switches One-Time <-> Recurring Codes */
+    ui.model.view = PTC_UI_PARENT;
+    ui.model.parent_page = PTC_UI_PARENT_GRANT;
+    ui.model.parent_footer_focused = false;
+    ui.model.header_language_focused = false;
+    ui.model.grant_hub_mode = 0;
+    ui.model.grant_last_onetime_mode = 2;
+    handle_parent_page_input(&ui, HidNpadButton_ZR);
+    check(ui.model.grant_hub_mode == 3 && ui.model.overlay == PTC_UI_OVERLAY_NONE,
+          "Grant Hub ZR switches to recurring codes without opening language");
+    handle_parent_page_input(&ui, HidNpadButton_ZL);
+    check(ui.model.grant_hub_mode == 2 && ui.model.overlay == PTC_UI_OVERLAY_NONE,
+          "Grant Hub ZL returns to last one-time mode without opening language");
+    ui.model.view = PTC_UI_CHILD;
     check(!handle_child_page_input(&ui, HidNpadButton_B, false, false), "I01 B exits");
     handle_child_page_input(&ui, HidNpadButton_Y, false, false);
     check(ui.waiting && ui.active_request_id[0], "I01 Y refreshes");

@@ -1184,6 +1184,11 @@ void draw_grant_main_page(uint32_t *pixels, uint32_t stride, const PtcUiModel *m
         UiRect track = {54, 172, 1172, 42};
         fill_round_rect(pixels, stride, track, 12, UI_SURFACE);
         draw_rect_outline(pixels, stride, track, 12, 1, UI_BORDER);
+        for (int k = 0; k < 2; ++k) {
+            UiRect key = to_uirect(ptc_ui_grant_type_shoulder_key_rect(k));
+            draw_shoulder_key_glyph(pixels, stride, key.x, key.y, key.width, key.height,
+                                    k ? "ZR" : "ZL", false);
+        }
         for (int t = 0; t < 2; ++t) {
             UiRect seg = to_uirect(ptc_ui_grant_type_tab_rect(t));
             bool active = (t == 1) ? is_recurring : !is_recurring;

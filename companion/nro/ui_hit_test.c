@@ -520,6 +520,11 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
         }
         break;
     case PTC_UI_OVERLAY_PASSCODE_EDITOR:
+        for (i = 0; i < 4; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_passcode_editor_minute_chip_rect(i), x, y)) {
+                return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_MINUTE, i);
+            }
+        }
         for (i = 0; i < 5; ++i) {
             if (ptc_ui_rect_contains(ptc_ui_passcode_editor_period_rect(i), x, y)) {
                 return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_PERIOD, i);
@@ -535,8 +540,12 @@ static PtcUiHit hit_test_overlay(const PtcUiModel *model, int x, int y, int64_t 
                 return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_PRESET, i);
             }
         }
+        if (model->passcode_draft.id != 0u &&
+            ptc_ui_rect_contains(ptc_ui_passcode_editor_delete_rect(), x, y)) {
+            return make_hit(PTC_UI_HIT_PASSCODE_EDITOR_FIELD, 12);
+        }
         for (i = 0; i <= 10; ++i) {
-            if (i == 3 || i == 8) continue;
+            if (i == 2 || i == 3 || i == 8) continue;
             if (i == 10 && model->passcode_draft.period_kind != PTC_PASSCODE_PERIOD_INTERVAL) continue;
             if ((i == 4 || i == 7) && model->passcode_validity_preset != 4) continue;
             if (ptc_ui_rect_contains(ptc_ui_passcode_editor_field_rect(i), x, y)) {
@@ -889,6 +898,12 @@ static PtcUiHit hit_test(const PtcUiModel *model, int x, int y, int64_t now, Ptc
         for (i = 0; i <= PTC_UI_BEDTIME_SCHEDULED; ++i)
             if (ptc_ui_rect_contains(ptc_ui_bedtime_section_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_BEDTIME_SECTION, i);
+        for (i = 0; i < 2; ++i) {
+            if (ptc_ui_rect_contains(ptc_ui_bedtime_sub_shoulder_key_rect(i), x, y)) {
+                int next = ((int)model->bedtime_section + (i == 1 ? 1 : 2)) % 3;
+                return make_hit(PTC_UI_HIT_BEDTIME_SECTION, next);
+            }
+        }
         for (int i = 0; i < 2; ++i)
             if (ptc_ui_rect_contains(ptc_ui_bedtime_manage_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_BEDTIME_MANAGE, i);
@@ -969,7 +984,8 @@ static PtcUiHit hit_test(const PtcUiModel *model, int x, int y, int64_t now, Ptc
     if (model->parent_page == PTC_UI_PARENT_GRANT) {
         int active_mode = ptc_ui_grant_hub_active_mode(model);
         for (i = 0; i < 2; ++i) {
-            if (ptc_ui_rect_contains(ptc_ui_grant_type_tab_rect(i), x, y))
+            if (ptc_ui_rect_contains(ptc_ui_grant_type_tab_rect(i), x, y) ||
+                ptc_ui_rect_contains(ptc_ui_grant_type_shoulder_key_rect(i), x, y))
                 return make_hit(PTC_UI_HIT_GRANT_TYPE_TAB, i);
         }
         if (active_mode == 3) {

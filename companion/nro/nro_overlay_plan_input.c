@@ -203,13 +203,6 @@ static void handle_scheduled_overlay_input(UiState *ui, u64 down)
     } else if (down & HidNpadButton_X) {
         ptc_audio_play(PTC_SE_TOGGLE);
         draft->rule.mode = ptc_ui_next_rule_mode(draft->rule.mode);
-    } else if ((down & HidNpadButton_ZL) &&
-               (ui->model.overlay_selection == 0 || ui->model.overlay_selection == 3)) {
-        if (ptc_ui_scheduled_dirty(&ui->model)) {
-            ptc_audio_play(PTC_SE_CANCEL);
-            ui->model.draft_scheduled_override = ui->model.scheduled_override;
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s", ptc_ui_text(PTC_UI_T_MODIFICATION_CANCELED));
-        }
     } else if ((down & HidNpadButton_A) && ui->model.overlay_selection == 0) {
         ptc_audio_play(PTC_SE_TOGGLE);
         draft->enabled = !draft->enabled;
@@ -255,17 +248,6 @@ static void handle_autonomy_overlay_input(UiState *ui, u64 down)
         ptc_audio_play(PTC_SE_CONFIRM);
         refresh_disable_flag(ui);
         submit_status(ui);
-    } else if (down & HidNpadButton_ZL) {
-        if (ui->model.draft_autonomy_policy.daily_buffer_minutes !=
-            ui->model.autonomy_policy.daily_buffer_minutes) {
-            ptc_audio_play(PTC_SE_CANCEL);
-            ui->model.draft_autonomy_policy = ui->model.autonomy_policy;
-            ui->model.overlay_selection = ui->model.draft_autonomy_policy.daily_buffer_minutes / 5;
-            if (ui->model.overlay_selection < 0 || ui->model.overlay_selection > 3)
-                ui->model.overlay_selection = 0;
-            snprintf(ui->model.message, sizeof(ui->model.message), "%s",
-                     ptc_ui_text(PTC_UI_T_MODIFICATION_CANCELED));
-        }
     } else if (down & (HidNpadButton_Left | HidNpadButton_Right)) {
         ptc_audio_play(PTC_SE_STEP);
         ui->model.overlay_selection = (ui->model.overlay_selection >= 0 && ui->model.overlay_selection < 4)

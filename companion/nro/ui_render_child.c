@@ -984,12 +984,18 @@ static void draw_child_action_pill(uint32_t *pixels, uint32_t stride, PtcUiRect 
     draw_control_surface(pixels, stride, box, 12, bg, bd, selected, disabled);
 
     int cy = box.y + box.height / 2;
-    int key_size = 22;
-    draw_child_keycap(pixels, stride, box.x + 12, cy - key_size / 2, key_size, key, highlighted && !disabled, disabled);
-    draw_child_action_icon_mini(pixels, stride, box.x + 48, cy, icon_kind, ic);
+    int text_x;
+    if (key && key[0]) {
+        int key_size = 22;
+        draw_child_keycap(pixels, stride, box.x + 12, cy - key_size / 2, key_size, key, highlighted && !disabled, disabled);
+        draw_child_action_icon_mini(pixels, stride, box.x + 48, cy, icon_kind, ic);
+        text_x = box.x + 64;
+    } else {
+        draw_child_action_icon_mini(pixels, stride, box.x + 22, cy, icon_kind, ic);
+        text_x = box.x + 38;
+    }
 
     char fitted[96];
-    int text_x = box.x + 64;
     int text_max = box.x + box.width - 12 - text_x;
     fit_text(fitted, sizeof(fitted), label, 15, text_max);
     draw_text_bold(pixels, stride, text_x, cy + 5, fitted, 15, fg);
@@ -1051,7 +1057,7 @@ void draw_child(uint32_t *pixels, uint32_t stride, const PtcUiModel *model)
         bool unavailable = !enabled[i];
 
         if (kind == PTC_UI_HIT_CHILD_SUBMIT_CODE) {
-            key = "A";
+            key = NULL;
             label = code_unavailable ? ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE_UNLIM) : ptc_ui_text(PTC_UI_T_CHILD_ACT_CODE);
             icon = 0;
             highlighted = redeem_recommended;
