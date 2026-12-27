@@ -23,12 +23,17 @@ typedef struct {
     PtcNetConnectionPhase phase;
     int64_t deadline_ns;
     int64_t next_query_ns;
-    /* Streaming starts only after routing has finished consuming the request. */
+    /* Parser, static file chunk and inline JSON body share one per-slot buffer;
+       responses larger than inline_body spill to heap_body for the WRITE phase. */
     union {
         PtcNetHttpParser parser;
         uint8_t chunk[PTC_NET_IO_SIZE];
+        char inline_body[sizeof(PtcNetHttpParser)];
     };
-    PtcNetResponse response;
+    char *heap_body;
+    char request_id[80];
+    PtcRequestType request_type;
+    PtcNetResponseKind response_kind;
     char header[640];
     size_t header_length;
     size_t header_sent;
@@ -43,6 +48,7 @@ typedef struct {
     PtcNetApi *api;
     const PtcNetPageOps *pages;
     void *page_ctx;
+    PtcNetResponse scratch;
     PtcNetConnection slots[PTC_NET_MAX_CONNECTIONS];
 } PtcNetConnectionPool;
 

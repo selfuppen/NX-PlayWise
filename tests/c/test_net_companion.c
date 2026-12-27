@@ -1030,6 +1030,106 @@ static void test_extended_lan_apis(void)
     CHECK(strcmp(response.body, issued_first) == 0);
 }
 
+static void drain_pool_response(unsigned slot, char *out, size_t out_cap, size_t *out_len)
+{
+    const void *bytes;
+    size_t length, total = 0;
+    while ((length = ptc_net_pool_output(&pool, slot, &bytes))) {
+        CHECK(total + length < out_cap);
+        memcpy(out + total, bytes, length);
+        total += length;
+        ptc_net_pool_sent(&pool, slot, length);
+    }
+    out[total] = '\0';
+    *out_len = total;
+}
+
+static size_t format_signed_pool_get(const char *path, char *out, size_t out_cap)
+{
+    char http_nonce[17], signature[65];
+    int length;
+    nonce(http_nonce);
+    CHECK(ptc_remote_compute_http_signature(session_key, "GET", path, test_now(NULL), http_nonce,
+        (const uint8_t *)"", 0, signature));
+    length = snprintf(out, out_cap,
+        "GET %s HTTP/1.1\r\n"
+        "X-PlayWise-Session: %s\r\nX-PlayWise-Timestamp: %" PRId64 "\r\n"
+        "X-PlayWise-Nonce: %s\r\nX-PlayWise-Signature: %s\r\n\r\n",
+        path, session_id, test_now(NULL), http_nonce, signature);
+    CHECK(length > 0 && (size_t)length < out_cap);
+    return (size_t)length;
+}
+
+static void test_pool_shared_response_buffers(void)
+{
+    static const PtcNetPageOps pages = {web_open, web_read, web_close};
+    static const char health_req[] = "GET /api/v1/health HTTP/1.1\r\n\r\n";
+    static char req_large[1024], req_dash[1024];
+    static char wire0[2048], wire1[PTC_NET_RESPONSE_SIZE + 1024u], wire2[PTC_NET_RESPONSE_SIZE + 1024u];
+    const char *body1, *body0, *body2;
+    size_t len_req, len0, len1, len2;
+    unsigned i;
+
+    CHECK(sizeof(PtcNetConnectionPool) <= 65536u);
+
+    fixture();
+    handshake(SECRET, true, 200);
+    for (i = 0; i < 100u; ++i) {
+        char line[256];
+        snprintf(line, sizeof(line),
+            "{\"version\":1,\"occurred_at\":%u,\"day_index\":2380,"
+            "\"action\":\"today_add\",\"minutes\":30,\"effective_minutes\":30,"
+            "\"label\":\"Kid%02uLongLabelText12\"}",
+            1783526000u + i, i);
+        CHECK(mem.storage.vtable->append_line(&mem.storage, "app/activity/history.jsonl", line));
+    }
+
+    ptc_net_pool_init(&pool, &api, &pages, NULL);
+
+    /* Slot 0: small JSON response uses inline_body without heap allocation. */
+    CHECK(ptc_net_pool_accept(&pool, 0) == 0);
+    ptc_net_pool_input(&pool, 0, health_req, sizeof(health_req) - 1u, 1);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_WRITE);
+    CHECK(pool.slots[0].heap_body == NULL && pool.slots[0].body_length > 0);
+    CHECK(pool.slots[0].body_length <= sizeof(pool.slots[0].inline_body));
+
+    /* Slot 1: large signed activity response spills cleanly to heap_body. */
+    len_req = format_signed_pool_get("/api/v1/activity?limit=100&offset=0", req_large, sizeof(req_large));
+    CHECK(ptc_net_pool_accept(&pool, 0) == 1);
+    ptc_net_pool_input(&pool, 1, req_large, len_req, 2);
+    CHECK(pool.slots[1].phase == PTC_NET_CONNECTION_WRITE);
+    CHECK(pool.slots[1].body_length > sizeof(pool.slots[1].inline_body));
+    CHECK(pool.slots[1].heap_body != NULL);
+
+    /* Slot 2: deferred dashboard enters WAIT, then polls to WRITE without clobbering slots 0/1. */
+    defer_processing = true;
+    len_req = format_signed_pool_get("/api/v1/dashboard", req_dash, sizeof(req_dash));
+    CHECK(ptc_net_pool_accept(&pool, 0) == 2);
+    ptc_net_pool_input(&pool, 2, req_dash, len_req, 3);
+    CHECK(pool.slots[2].phase == PTC_NET_CONNECTION_WAIT);
+    defer_processing = false;
+    CHECK(ptc_sysmodule_process_all(&core) == 1);
+    ptc_net_pool_tick(&pool, 2, INT64_C(200000000));
+    CHECK(pool.slots[2].phase == PTC_NET_CONNECTION_WRITE);
+
+    /* Verify all three concurrent outputs stay intact and properly freed on close. */
+    drain_pool_response(0, wire0, sizeof(wire0), &len0);
+    drain_pool_response(1, wire1, sizeof(wire1), &len1);
+    drain_pool_response(2, wire2, sizeof(wire2), &len2);
+    CHECK(len0 > 0 && len1 > 0 && len2 > 0);
+    CHECK(pool.slots[0].phase == PTC_NET_CONNECTION_FREE && pool.slots[0].heap_body == NULL);
+    CHECK(pool.slots[1].phase == PTC_NET_CONNECTION_FREE && pool.slots[1].heap_body == NULL);
+    CHECK(pool.slots[2].phase == PTC_NET_CONNECTION_FREE && pool.slots[2].heap_body == NULL);
+
+    body0 = strstr(wire0, "\r\n\r\n");
+    body1 = strstr(wire1, "\r\n\r\n");
+    body2 = strstr(wire2, "\r\n\r\n");
+    CHECK(body0 && strstr(wire0, "HTTP/1.1 200 OK") && strstr(body0 + 4, "\"backend_ready\":true"));
+    CHECK(body1 && strstr(wire1, "HTTP/1.1 200 OK") && strstr(body1 + 4, "\"activity\":[") &&
+        strstr(body1 + 4, "Kid99LongLabelText12") && strlen(body1 + 4) > sizeof(pool.slots[1].inline_body));
+    CHECK(body2 && strstr(wire2, "HTTP/1.1 200 OK") && strstr(body2 + 4, "\"device_id\":\"" DEVICE "\""));
+}
+
 int main(void)
 {
     test_parser();
@@ -1041,6 +1141,7 @@ int main(void)
     test_snapshot_activity_capacity();
     test_signed_rule_edits();
     test_pool();
+    test_pool_shared_response_buffers();
     test_recovery();
     test_pin_login();
     puts("net companion tests passed");

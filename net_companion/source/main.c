@@ -22,7 +22,9 @@
 #define NET_ROOT PLAYWISE_RELEASE_SD_ROOT
 #define NET_BOOT_FLAG "sdmc:/atmosphere/contents/" PLAYWISE_NET_TITLE_ID "/flags/boot2.flag"
 #define NET_RUNTIME_PATH NET_ROOT "/handover/net-runtime.json"
-#define NET_INNER_HEAP_SIZE 0x60000
+/* Single-threaded router with shared response scratch; 160 KiB leaves >2.5x headroom
+   for concurrent large JSON snapshots (activity/calendar/issued) without hitting pool limits. */
+#define NET_INNER_HEAP_SIZE 0x28000
 #define NET_ACTIVE_POLL_MS 1000
 #define NET_HEARTBEAT_NS INT64_C(9000000000)
 #define NS_PER_MS INT64_C(1000000)

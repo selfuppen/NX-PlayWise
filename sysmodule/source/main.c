@@ -38,10 +38,12 @@ static void capture_tick(PtcSysmodule *sysmodule, const char *stage, bool force)
 #endif
 
 #define PTC_APP_ROOT PLAYWISE_SD_ROOT
-#define PTC_INNER_HEAP_SIZE 0x80000
+/* 500-entry activity compaction uses streaming read_lines (~185 KiB peak);
+   288 KiB keeps >100 KiB headroom while reducing System Pool footprint. */
+#define PTC_INNER_HEAP_SIZE 0x48000
 #define PTC_STARTUP_DELAY_NS 15000000000LL
 
-__attribute__((used)) static const char PLAYWISE_EMBEDDED_MANIFEST[] = PLAYWISE_RELEASE_MANIFEST_JSON;
+__attribute__((used)) const char PLAYWISE_EMBEDDED_MANIFEST[] = PLAYWISE_RELEASE_MANIFEST_JSON;
 
 u32 __nx_applet_type = AppletType_None;
 u32 __nx_fs_num_sessions = 1;
@@ -231,7 +233,7 @@ static bool handoff_tick(PtcSysmodule *sysmodule, PtcIpcServer *ipc_server,
 int main(int argc, char **argv)
 {
     /* Process-lifetime singletons kept in .bss, not on the stack: PtcIpcServer is
-       ~68 KiB (result_cache[8] of 8 KiB each) and PtcSysmodule ~10 KiB, which left
+       ~36 KiB (result_cache[4] of 8 KiB each) and PtcSysmodule ~28 KiB, which left
        too little of the main thread stack for the retention and request paths. */
     static PtcFsStorage fs;
     static PtcSwitchPctl pctl;

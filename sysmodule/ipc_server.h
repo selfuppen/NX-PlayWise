@@ -5,9 +5,9 @@
 #include <switch.h>
 
 #include "sysmodule_core.h"
+#include "../common/protocol/ipc_protocol.h"
 #ifndef PLAYWISE_DEVICE_LAB
 #include "../platform/reason_detail.h"
-#include "../common/protocol/ipc_protocol.h"
 #endif
 
 typedef struct {
@@ -54,7 +54,7 @@ typedef struct {
     Event completed_event;
     Thread thread;
     PtcIpcWaiter waiters[16];
-    PtcIpcResultCacheEntry result_cache[8];
+    PtcIpcResultCacheEntry result_cache[PTC_IPC_RESULT_CACHE_SIZE];
     unsigned int result_cache_next;
     bool running;
     bool accepting;
