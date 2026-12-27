@@ -54,18 +54,18 @@
   ],
   "releases": [
     {
-      "notes": "PlayWise 4.3.3\n\n- 修复「家庭活动记录」页面手柄导航缺失：新增焦点区状态，补齐方向键+A操作（近7/30天切换、页签切换、柱状图选天、活动日志5类筛选、底栏翻页/清空/返回），同步触控焦点、焦点外环高亮与三语按键提示\n- 增强局域网管控「版本不一致」诊断：不放宽 IPC 心跳 release_id 校验的前提下识别混装版本，避免误报“等待服务”\n- 新增可复用真机局域网管控 E2E 验证工具 tools/device/lan_remote_e2e.py 及 Host 单元测试\n- 完成 Switch OLED 干净完整标准包（15 项资产）重启后真机验收、15/15 LAN E2E 与离线双验（fatal 35→35 零新增）",
+      "notes": "PlayWise 4.4.0\n\n- **双后台系统内存瘦身（-740.0 KiB / -30.2%）**：针对 HOS 21.0.0–22.5.0 额外系统内存池收紧至 7 MiB 的约束，优化 pctc-sysmodule 与 playwise-net 编译链接参数（-Os、-fdata-sections、--gc-sections、移除纯 C 无用展开表），收敛双后台内堆、主线程栈与 IPC 结果缓存，并重构 playwise-net 连接池为共享响应缓冲（保留 4 并发槽，超长响应按需堆分配并优雅 OOM 回退）。双后台合计从 2,452.0 KiB 降至 1,712.0 KiB（playwise-net: 737,280 / 1,048,576 B，余量 304 KiB）。\n- **局域网管控功能大幅扩展**：新增 issue_offline_code（enum 59）单次离线加时码签发与 217 配额错误码、LAN 白名单扩至 24 项（含已装地区日历切换），新增只读签名接口 /api/v1/redemptions、/api/v1/activity、/api/v1/calendars，升级网页端「加时码中心」、设备健康弹窗、活动分页搜索/CSV 导出、近 7 天对比与全年节假日月历标示。\n- **NRO 使用统计与全页手柄导航补齐**：新增每日柱状图与 24 小时时段图例及单条历史详情弹窗，补齐 15 处页面手柄光标导航与翻页键位统一，并同步刷新 31 张中英文文档预览图。\n- **调研与真机验收**：新增 HOS 22.5.0 与 23.0.0–23.6.0 系统资源池限制调研；完成 Switch OLED（HOS 22.5.0 / Atmosphère 1.11.2、memory_expansion=false）完整 15 项资产重启后验收（lan_remote_e2e 15/15、新接口与 2×10 并发大响应全 200、签发/兑换/审计脱敏、双地区日历切换 uiltin-cn ↔ PW-UI-TEST、人工实操手柄菜单无异常，atal_reports 36→36 零新增崩溃）。",
       "package": {
-        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.3.3/playwise-4.3.3.zip",
-        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.3.3/playwise-4.3.3.zip",
-        "md5": "1151060d63fa141dc9ab64a22e9f29de",
-        "name": "playwise-4.3.3.zip",
-        "sha256": "7cd4265192ddff43765de0776f048c9a9f2564bbbce5ac97b187e46b8401fd9c",
-        "size": 4303476
+        "gitee_url": "https://gitee.com/selfuppen/nx-playwise/releases/download/v4.4.0/playwise-4.4.0.zip",
+        "github_url": "https://github.com/selfuppen/NX-PlayWise/releases/download/v4.4.0/playwise-4.4.0.zip",
+        "md5": "d1a954f3af3faa521cba26641bdf4383",
+        "name": "playwise-4.4.0.zip",
+        "sha256": "55a272c202deb8ca2208b895d92ec3e5052e8d199b9fca4c772b15b97cbc7a64",
+        "size": 4289741
       },
       "prerelease": false,
-      "tag": "v4.3.3",
-      "version": "4.3.3"
+      "tag": "v4.4.0",
+      "version": "4.4.0"
     },
     {
       "notes": "# PlayWise v4.3.0-beta.1 (Beta 预发布)\n\n本次预发布版本基于 `main` 分支（冻结提交 `51396f2635336354060ffc5017feb5d7a3781a38`），重点完成「离线加时」方案 B 菜单重构、「周期加时码」增强档、家庭活动记录细分审计及局域网管理同步。`stable` 稳定通道仍保持 `v3.4.6`。\n\n## 主要更新\n\n- **离线加时菜单重构（方案 B）**\n  - 顶层页签「离线加时」新增顶部双段切换条，分离 **「一次性加时码」**（单次有效）与 **「周期加时码」**（原“固定口令”更名，固定 8 位可周期复用）。\n  - 「一次性加时码」保留左侧 3 渠道卡（扫码配对 / 文件配对 / 本机直接签发）与底部 2 附属卡（使用记录 / 生成设置）；本机直接签发新增生效日期选择（今天 / 明天 / 指定日期），`issued_nonces.json` 升级为 `version: 2` 按日存储（兼容 `v1`）。\n  - 「周期加时码」独占 `1172×420` 全宽工作台（顶栏含使用记录 / 显隐 / 新建 3 按钮 + 2×4 宽卡），并修复顶栏语言切换截胡 `ZL/ZR` 的问题。\n  - 调整 QR 配对右侧网址框高度（84px）与换行行数上限（5 行），确保超长 256 字节配对 URL 完整显示不裁切。\n- **周期加时码增强档**\n  - 支持 5 种周期类型：**每日**、**每自然周（周一至周日）**、**每自然月**、**每隔 N 天（2–365）** 与 **总计次卡**。\n  - 支持每周期 / 总计可用次数上限（周期模式 `1–10` 次，次卡 `1–99` 次）及按周期窗口裁剪账本（不再按同日折叠）。\n  - 支持适用星期过滤：**不限 / 仅工作日 / 仅周末**；星期不匹配时返回新错误码 `216 (passcode_day_not_allowed)`，不消耗次数、不累加冷却计数。\n  - 100% 向后兼容旧版 `passcodes.json`（`version: 1`）与旧配置备份。\n- **家庭活动记录与审计完善**\n  - `activity/history.jsonl` 新增可选脱敏 `label`（最长 24 字节，严禁写入 8 位明文数字、家长 PIN 或密",
