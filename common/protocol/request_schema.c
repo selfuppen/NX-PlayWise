@@ -543,6 +543,7 @@ PtcRequestType ptc_request_type_from_string(const char *value)
     if (strcmp(value, "set_daily_passcode_enabled") == 0) return PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED;
     if (strcmp(value, "delete_daily_passcode") == 0) return PTC_REQUEST_DELETE_DAILY_PASSCODE;
     if (strcmp(value, "log_activity") == 0) return PTC_REQUEST_LOG_ACTIVITY;
+    if (strcmp(value, "issue_offline_code") == 0) return PTC_REQUEST_ISSUE_OFFLINE_CODE;
     if (strcmp(value, "skip_bedtime") == 0) return PTC_REQUEST_SKIP_BEDTIME;
     if (strcmp(value, "clear_bedtime_skip") == 0) return PTC_REQUEST_CLEAR_BEDTIME_SKIP;
     if (strcmp(value, "disable_bedtime") == 0) return PTC_REQUEST_DISABLE_BEDTIME;
@@ -620,6 +621,7 @@ const char *ptc_request_type_name(PtcRequestType type)
     case PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED: return "set_daily_passcode_enabled";
     case PTC_REQUEST_DELETE_DAILY_PASSCODE: return "delete_daily_passcode";
     case PTC_REQUEST_LOG_ACTIVITY: return "log_activity";
+    case PTC_REQUEST_ISSUE_OFFLINE_CODE: return "issue_offline_code";
     case PTC_REQUEST_SKIP_BEDTIME: return "skip_bedtime";
     case PTC_REQUEST_CLEAR_BEDTIME_SKIP: return "clear_bedtime_skip";
     case PTC_REQUEST_DISABLE_BEDTIME: return "disable_bedtime";
@@ -969,6 +971,32 @@ PtcErrorCode ptc_request_parse(const char *text, PtcRequest *out)
             id_item->valuedouble <= (double)UINT32_MAX &&
             id_item->valuedouble == (double)(uint32_t)id_item->valuedouble;
         if (ok) out->passcode.id = (uint32_t)id_item->valuedouble;
+        cJSON_Delete(json);
+        return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
+    }
+    case PTC_REQUEST_ISSUE_OFFLINE_CODE: {
+        cJSON *json = cJSON_ParseWithOpts(text, NULL, true);
+        const cJSON *payload = school_field(json, "payload");
+        const cJSON *day_item = school_field(payload, "day_index");
+        const cJSON *min_item = school_field(payload, "minutes");
+        const cJSON *count_item = school_field(payload, "count");
+        uint16_t count_val = 1u;
+        uint16_t minutes = 0u;
+        bool ok = cJSON_IsObject(payload) &&
+            school_number(day_item, &out->issue_offline_code.day_index) &&
+            out->issue_offline_code.day_index >= 1u &&
+            school_number(min_item, &minutes) &&
+            ((minutes >= 1u && minutes <= 4u) ||
+             (minutes >= 5u && minutes <= 120u && (minutes % 5u) == 0u) ||
+             minutes == 150u || minutes == 180u || minutes == 210u || minutes == 240u);
+        if (ok && count_item) {
+            ok = school_number(count_item, &count_val) &&
+                 count_val >= 1u && count_val <= PTC_ISSUE_OFFLINE_CODE_MAX_COUNT;
+        }
+        if (ok) {
+            out->issue_offline_code.minutes = minutes;
+            out->issue_offline_code.count = (uint8_t)count_val;
+        }
         cJSON_Delete(json);
         return ok ? PTC_ERR_OK : PTC_ERR_BAD_REQUEST;
     }

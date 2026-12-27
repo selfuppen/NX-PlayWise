@@ -81,7 +81,7 @@ static bool action_is_valid(const char *action)
         "daily_limit_reached", "daily_limit_cleared",
         "offline_grant", "passcode_redeem", "passcode_create", "passcode_update",
         "passcode_enable", "passcode_disable", "passcode_delete",
-        "grant_local_issue", "grant_device_update", "grant_secret_update", "grant_url_update",
+        "grant_local_issue", "grant_lan_issue", "grant_device_update", "grant_secret_update", "grant_url_update",
         "daily_buffer", "protection", "emergency_disabled", "control_resumed",
         "install_restored", "activity_cleared"
     };

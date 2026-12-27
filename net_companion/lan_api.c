@@ -402,22 +402,58 @@ static void action(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse 
     submit(api, r, verified.payload_json);
 }
 
+static bool parse_uint_query(bool has_query, const char *query, const char *const *keys,
+    unsigned *values, const unsigned *mins, const unsigned *maxs, size_t count)
+{
+    bool seen[4] = {false};
+    const char *p = query;
+    if (has_query && (!query || !*query)) return false;
+    if (!query || !*query) return true;
+    if (count > 4u) return false;
+    while (*p) {
+        const char *amp = strchr(p, '&');
+        const char *end = amp ? amp : p + strlen(p);
+        const char *eq = memchr(p, '=', (size_t)(end - p));
+        size_t klen, idx = count;
+        const char *v;
+        unsigned long parsed = 0ul;
+        if (!eq || eq == p || eq + 1 == end) return false;
+        klen = (size_t)(eq - p);
+        for (size_t i = 0u; i < count; ++i) {
+            if (strlen(keys[i]) == klen && memcmp(p, keys[i], klen) == 0) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == count || seen[idx]) return false;
+        seen[idx] = true;
+        for (v = eq + 1; v < end; ++v) {
+            if (*v < '0' || *v > '9') return false;
+            parsed = parsed * 10ul + (unsigned long)(*v - '0');
+            if (parsed > (unsigned long)maxs[idx]) return false;
+        }
+        if (parsed < (unsigned long)mins[idx]) return false;
+        values[idx] = (unsigned)parsed;
+        if (!amp) break;
+        p = amp + 1;
+        if (!*p) return false;
+    }
+    return true;
+}
+
 void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetResponse *r)
 {
     static const char prefix[] = "/api/v1/results/";
-    bool page = strcmp(req->path, "/") == 0 || strcmp(req->path, "/index.html") == 0;
-    bool health = strcmp(req->path, "/api/v1/health") == 0;
-    bool challenge_path = strcmp(req->path, "/api/v1/challenge") == 0;
-    bool session_path = strcmp(req->path, "/api/v1/session") == 0;
-    bool pin_session_path = strcmp(req->path, "/api/v1/pin-session") == 0;
-    bool dashboard_path = strcmp(req->path, "/api/v1/dashboard") == 0;
-    bool timeline_path = strcmp(req->path, "/api/v1/usage-timeline") == 0;
-    bool passcodes_path = strcmp(req->path, "/api/v1/passcodes") == 0;
-    bool action_path = strcmp(req->path, "/api/v1/actions") == 0;
-    bool lookup = strncmp(req->path, prefix, sizeof(prefix) - 1u) == 0;
-    bool post = strcmp(req->method, "POST") == 0;
+    const char *qmark = strchr(req->path, '?');
+    const char *query = qmark ? qmark + 1 : NULL;
+    char base_path[128];
+    bool has_query = qmark != NULL;
+    bool page, health, challenge_path, session_path, pin_session_path;
+    bool dashboard_path, timeline_path, passcodes_path;
+    bool redemptions_path, activity_path, calendars_path, action_path, lookup, post;
     int64_t now;
     PtcErrorCode error;
+
     r->kind = PTC_NET_JSON;
     r->body[0] = '\0';
     r->request_id[0] = '\0';
@@ -425,10 +461,43 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     r->status = 200;
     r->retry_after = 0;
     r->head_only = strcmp(req->method, "HEAD") == 0;
+    r->allow_post = false;
+
+    if (qmark) {
+        size_t blen = (size_t)(qmark - req->path);
+        if (blen < sizeof(base_path)) {
+            memcpy(base_path, req->path, blen);
+            base_path[blen] = '\0';
+        } else {
+            base_path[0] = '\0';
+        }
+    } else {
+        size_t plen = strlen(req->path);
+        if (plen < sizeof(base_path)) {
+            memcpy(base_path, req->path, plen + 1u);
+        } else {
+            base_path[0] = '\0';
+        }
+    }
+    page = !has_query && (strcmp(req->path, "/") == 0 || strcmp(req->path, "/index.html") == 0);
+    health = !has_query && strcmp(req->path, "/api/v1/health") == 0;
+    challenge_path = !has_query && strcmp(req->path, "/api/v1/challenge") == 0;
+    session_path = !has_query && strcmp(req->path, "/api/v1/session") == 0;
+    pin_session_path = !has_query && strcmp(req->path, "/api/v1/pin-session") == 0;
+    dashboard_path = !has_query && strcmp(req->path, "/api/v1/dashboard") == 0;
+    timeline_path = !has_query && strcmp(req->path, "/api/v1/usage-timeline") == 0;
+    passcodes_path = !has_query && strcmp(req->path, "/api/v1/passcodes") == 0;
+    redemptions_path = strcmp(base_path, "/api/v1/redemptions") == 0;
+    activity_path = strcmp(base_path, "/api/v1/activity") == 0;
+    calendars_path = strcmp(base_path, "/api/v1/calendars") == 0;
+    action_path = !has_query && strcmp(req->path, "/api/v1/actions") == 0;
+    lookup = !has_query && strncmp(req->path, prefix, sizeof(prefix) - 1u) == 0;
+    post = strcmp(req->method, "POST") == 0;
     r->allow_post = session_path || pin_session_path || action_path;
 
     if (!(page || health || challenge_path || session_path || pin_session_path ||
-          dashboard_path || timeline_path || passcodes_path || action_path || lookup)) {
+          dashboard_path || timeline_path || passcodes_path ||
+          redemptions_path || activity_path || calendars_path || action_path || lookup)) {
         server_error(r, 404, "not_found");
         return;
     }
@@ -484,6 +553,41 @@ void ptc_net_api_route(PtcNetApi *api, const PtcNetHttpRequest *req, PtcNetRespo
     } else if (passcodes_path) {
         uint16_t today = api->ops->current_day_index(api->backend);
         if (!ptc_net_build_passcodes_json(api->storage, api->app_root, today,
+                &api->snapshot, r->body, sizeof(r->body)))
+            ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
+    } else if (redemptions_path) {
+        static const char *const keys[] = {"limit"};
+        static const unsigned mins[] = {1u}, maxs[] = {100u};
+        unsigned vals[] = {50u};
+        uint16_t today = api->ops->current_day_index(api->backend);
+        if (!parse_uint_query(has_query, query, keys, vals, mins, maxs, 1u)) {
+            ptc_net_response_error(r, 400, PTC_ERR_BAD_REQUEST);
+            return;
+        }
+        if (!ptc_net_build_redemptions_json(api->storage, api->app_root, today, vals[0],
+                &api->snapshot, r->body, sizeof(r->body)))
+            ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
+    } else if (activity_path) {
+        static const char *const keys[] = {"limit", "offset"};
+        static const unsigned mins[] = {1u, 0u}, maxs[] = {100u, 500u};
+        unsigned vals[] = {80u, 0u};
+        if (!parse_uint_query(has_query, query, keys, vals, mins, maxs, 2u)) {
+            ptc_net_response_error(r, 400, PTC_ERR_BAD_REQUEST);
+            return;
+        }
+        if (!ptc_net_build_activity_json(api->storage, api->app_root, vals[0], vals[1],
+                &api->snapshot, r->body, sizeof(r->body)))
+            ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
+    } else if (calendars_path) {
+        static const char *const keys[] = {"year"};
+        static const unsigned mins[] = {2020u}, maxs[] = {2198u};
+        unsigned vals[] = {0u};
+        uint16_t today = api->ops->current_day_index(api->backend);
+        if (!parse_uint_query(has_query, query, keys, vals, mins, maxs, 1u)) {
+            ptc_net_response_error(r, 400, PTC_ERR_BAD_REQUEST);
+            return;
+        }
+        if (!ptc_net_build_calendars_json(api->storage, api->app_root, today, (uint16_t)vals[0],
                 &api->snapshot, r->body, sizeof(r->body)))
             ptc_net_response_error(r, 500, PTC_ERR_STORAGE_READ_FAILED);
     }

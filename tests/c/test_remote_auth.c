@@ -319,7 +319,9 @@ static void test_action_allowlist(const uint8_t lan[32])
         {PTC_REQUEST_CREATE_CONFIG_BACKUP, "", DENIED},
         {PTC_REQUEST_RESTORE_CONFIG_BACKUP, "\"groups\":1,\"stage_id\":\"staged\",\"sha256\":\"" HASH_A "\"", DENIED},
         {PTC_REQUEST_IMPORT_HOLIDAY_CALENDAR, "\"file_name\":\"calendar.json\",\"sha256\":\"" HASH_A "\"", DENIED},
-        {PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR, "\"option_id\":\"JP\",\"catalog_sha256\":\"" HASH_A "\"", DENIED},
+        {PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR, "\"option_id\":\"JP\",\"catalog_sha256\":\"" HASH_A "\"", ALLOWED},
+        {PTC_REQUEST_ISSUE_OFFLINE_CODE, "\"day_index\":2380,\"minutes\":30,\"count\":2", ALLOWED},
+        {PTC_REQUEST_LOG_ACTIVITY, "\"action\":\"grant_local_issue\",\"minutes\":15", DENIED},
         {PTC_REQUEST_CONFIRM_BEDTIME_REQUIREMENTS, "\"official_setting_confirmed\":true,\"overlay_risk_accepted\":true,"
             "\"confirmation_version\":1,\"environment_fingerprint\":\"" HASH_A "\"", DENIED},
         {PTC_REQUEST_DISABLE_BEDTIME, "", DENIED},
@@ -381,7 +383,7 @@ static void test_action_allowlist(const uint8_t lan[32])
             assert(strcmp(out.payload_json, payload) == 0);
         }
     }
-    for (type = -1; type <= 55; ++type) {
+    for (type = -1; type <= 60; ++type) {
         int access = DENIED;
         for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
             if ((int)cases[i].type == type) access = cases[i].access;

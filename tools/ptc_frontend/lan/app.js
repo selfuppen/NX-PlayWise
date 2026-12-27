@@ -15,7 +15,7 @@
     bedtime_skip: "skip_bedtime", bedtime_skip_cleared: "clear_bedtime_skip",
     school_skip: "skip_school", school_skip_cleared: "clear_school_skip",
     eye_care_skip: "skip_eye_care_break", dock_waive: "waive_dock_policy_today"};
-  const GRANT_ACTIONS = new Set(["offline_grant", "daily_buffer", "today_add", "passcode_redeem"]);
+  const GRANT_ACTIONS = new Set(["offline_grant", "daily_buffer", "today_add", "passcode_redeem", "grant_lan_issue"]);
   const SAFETY_ACTIONS = new Set(["protection", "emergency_disabled", "control_resumed", "install_restored"]);
   const CONTROL_ACTIONS = new Set([
     "eye_care_rest_start", "eye_care_rest_end", "eye_care_skip",
@@ -34,7 +34,8 @@
     set_holiday_policy: "holidayPlan", set_autonomy_policy: "autonomy", set_bedtime_policy: "bedtime",
     set_school_policy: "schoolPlan", set_eye_care_policy: "eye_care", set_dock_policy: "dock",
     upsert_daily_passcode: "upsert_daily_passcode", set_daily_passcode_enabled: "set_daily_passcode_enabled",
-    delete_daily_passcode: "delete_daily_passcode"};
+    delete_daily_passcode: "delete_daily_passcode", issue_offline_code: "issue_offline_code",
+    activate_holiday_calendar: "activate_holiday_calendar"};
   const weekdays = [1, 2, 3, 4, 5, 6, 0];
   const quotaModes = [["limit", "limited"], ["unlimited", "unlimited"]];
   const exceptions = [["inherit", "inherit"], ["disabled", "suspend"], ["custom", "custom"]];
@@ -47,7 +48,7 @@
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const activityKind = action =>
     ["passcode_delete", "protection", "emergency_disabled", "install_restored", "daily_limit_reached"].includes(action) ? "danger" :
-    ["today_add", "daily_buffer", "offline_grant", "passcode_redeem", "passcode_enable", "control_resumed",
+    ["today_add", "daily_buffer", "offline_grant", "grant_lan_issue", "passcode_redeem", "passcode_enable", "control_resumed",
       "eye_care_rest_end", "eye_care_skip", "bedtime_end", "school_end",
       "dock_limit_end", "dock_waive", "daily_limit_cleared", "today_restore"].includes(action) ? "add" :
     ["today_limit", "today_unlimited", "eye_care_rest_start", "dock_limit_start"].includes(action) ? "limit" :
@@ -83,6 +84,21 @@
   let usageTimeline = new Map();
   let selectedUsageDay = null;
   let passcodesData = null;
+  let redemptionsData = null;
+  let codesFilter = "all";
+  let singleDateMode = "today";
+  let onetimeMinutes = 30;
+  let onetimeCount = 1;
+  let sessionIssuedCodes = [];
+  let extendedActivity = null;
+  let activityTotalCount = 0;
+  let activityHasMore = false;
+  let activitySearchQuery = "";
+  let calendarCache = new Map();
+  let calendarMeta = null;
+  let calendarViewYear = 0;
+  let pendingCalendarOption = null;
+  let lastAutoRefreshAt = performance.now();
   let passcodeDigitsVisible = false;
   let editingPasscodeId = 0;
   let deletingPasscode = null;
@@ -106,11 +122,14 @@
     }
   }
 
+  const autoRefreshOptions = ["off", "30", "60"];
+  const prefIds = {appearance: "appearance", mode: "mode", language: "language", autoRefresh: "auto-refresh"};
   const saved = load(PREFS_KEY);
   const prefs = {
     appearance: themes.includes(saved?.appearance) ? saved.appearance : "slate",
     mode: modes.includes(saved?.mode) ? saved.mode : "system",
-    language: LAN_LANGUAGES.includes(saved?.language) ? saved.language : "zh-Hans"
+    language: LAN_LANGUAGES.includes(saved?.language) ? saved.language : "zh-Hans",
+    autoRefresh: autoRefreshOptions.includes(saved?.autoRefresh) ? saved.autoRefresh : "off"
   };
   const t = (key, values) => lanText(prefs.language, key, values);
   const minutes = value => Number.isFinite(value) && value >= 0 ? t("minutes", {value}) : t("unknown");
@@ -127,7 +146,7 @@
     for (const element of document.querySelectorAll("[data-label]")) {
       element.setAttribute("aria-label", t(element.dataset.label));
     }
-    for (const key of Object.keys(prefs)) $(key).value = prefs[key];
+    for (const [key, id] of Object.entries(prefIds)) $(id).value = prefs[key];
     for (const button of $("palettes").children) {
       button.setAttribute("aria-pressed", String(button.dataset.palette === prefs.appearance));
       button.setAttribute("aria-label", t(button.dataset.palette));
@@ -383,7 +402,88 @@
     }
   }
 
-  async function readDashboard() {
+  async function readRedemptions() {
+    if (!canConnect()) return;
+    try {
+      const {data} = await signedRequest("GET", API + "/redemptions?limit=50");
+      if (!data?.ok || !Array.isArray(data.redemptions)) return;
+      redemptionsData = data;
+      renderOnetimeControls();
+      renderRedemptions();
+    } catch {
+      // Keep dashboard usable if addon predates redemptions API.
+    }
+  }
+
+  async function loadMoreActivity() {
+    if (!canConnect() || busy) return;
+    const currentOffset = extendedActivity ? extendedActivity.length : 0;
+    try {
+      const {data} = await signedRequest("GET", `${API}/activity?limit=80&offset=${currentOffset}`);
+      if (!data?.ok || !Array.isArray(data.activity)) return;
+      extendedActivity = extendedActivity ? [...extendedActivity, ...data.activity] : [...data.activity];
+      activityTotalCount = Number.isInteger(data.total_count) ? data.total_count : extendedActivity.length;
+      activityHasMore = Boolean(data.has_more);
+      renderActivity();
+    } catch {
+      showToast("serverError", undefined, "warning");
+    }
+  }
+
+  function buildCalendarLookup(yearsData) {
+    const map = new Map();
+    for (const yearObj of yearsData ?? []) {
+      for (const h of yearObj.holidays ?? []) {
+        for (let day = h.start_day; day <= h.end_day; day++) {
+          map.set(day, {type: "statutory_holiday", name: h.name || "", covered: true});
+        }
+      }
+      for (const day of yearObj.makeup_workdays ?? []) {
+        map.set(day, {type: "makeup_workday", name: "", covered: true});
+      }
+    }
+    return map;
+  }
+
+  function activeCalendarLookup() {
+    const merged = new Map();
+    for (const entry of calendarCache.values()) {
+      for (const [day, info] of entry.lookup.entries()) merged.set(day, info);
+    }
+    return merged.size ? merged : null;
+  }
+
+  async function ensureCalendarData(year = 0, force = false) {
+    if (!canConnect()) return;
+    const targetYear = year || Number((dayIndexToDateStr(snapshot?.state.day_index) || "").slice(0, 4)) || 2026;
+    if (!force && calendarCache.has(targetYear)) {
+      if (activeView === "planner") renderCalendarPanel();
+      return;
+    }
+    try {
+      const path = year ? `${API}/calendars?year=${year}` : `${API}/calendars`;
+      const {data} = await signedRequest("GET", path);
+      if (!data?.ok || !Array.isArray(data.years)) return;
+      calendarMeta = {
+        active_option_id: data.active_option_id || "builtin-cn",
+        active_source: data.active_source || "builtin",
+        catalog_sha256: data.catalog_sha256 || "",
+        options: Array.isArray(data.options) ? data.options : []
+      };
+      for (const yObj of data.years) {
+        if (!Number.isInteger(yObj?.year)) continue;
+        calendarCache.set(yObj.year, {raw: yObj, lookup: buildCalendarLookup([yObj])});
+      }
+      if (activeView === "planner" && snapshot) {
+        renderCalendarPanel();
+        selectDate(selectedDate ?? snapshot.state.day_index);
+      }
+    } catch {
+      // Keep planner usable if addon predates calendars API.
+    }
+  }
+
+  async function readDashboard({withTimeline = true} = {}) {
     const {data} = await signedRequest("GET", API + "/dashboard");
     if (!data.ok || !data.state || data.remote?.device_id !== activeDeviceId()) {
       throw new ApiError(503);
@@ -395,8 +495,8 @@
     syncRuleDrafts();
     connection = "connected";
     maintenance = false;
-    await readUsageTimeline();
-    if (activeView === "passcodes" || passcodesData !== null) await readPasscodes();
+    lastAutoRefreshAt = performance.now();
+    if (withTimeline) await readUsageTimeline();
   }
 
   async function refresh() {
@@ -407,6 +507,10 @@
     render();
     try {
       await readDashboard();
+      if (activeView === "passcodes") {
+        await readPasscodes();
+        await readRedemptions();
+      }
     } catch (error) {
       connection = error.pinExpired ? "unpaired" : "disconnected";
       reportError(error);
@@ -496,18 +600,36 @@
 
     policyActions = {
       "bedtime-action": skippedBed && !bedActive
-        ? ["clear_bedtime_skip", "window_instance_id", skippedBed.window_instance_id]
-        : ["skip_bedtime", "window_instance_id", bed.active ? bed.window_instance_id : 0],
+        ? ["clear_bedtime_skip", "window_instance_id", skippedBed.window_instance_id, "clear_bedtime_skip"]
+        : bed.active
+          ? ["skip_bedtime", "window_instance_id", bed.window_instance_id, "skip_bedtime"]
+          : bed.enabled && bed.next_available && positiveId(bed.next_window_instance_id)
+            ? ["skip_bedtime", "window_instance_id", bed.next_window_instance_id, "skip_bedtime_next"]
+            : ["skip_bedtime", "window_instance_id", 0, "skip_bedtime"],
       "school-action": school.skipped && !school.current
-        ? ["clear_school_skip", "window_instance_id", school.skipped.id]
-        : ["skip_school", "window_instance_id", school.current?.id],
-      "eye-action": ["skip_eye_care_break", "break_id", eye.phase === "resting" ? eye.break_id : 0],
+        ? ["clear_school_skip", "window_instance_id", school.skipped.id, "clear_school_skip"]
+        : school.current?.id
+          ? ["skip_school", "window_instance_id", school.current.id, "skip_school"]
+          : school.enabled && positiveId(school.next?.id)
+            ? ["skip_school", "window_instance_id", school.next.id, "skip_school_next"]
+            : ["skip_school", "window_instance_id", 0, "skip_school"],
+      "eye-action": ["skip_eye_care_break", "break_id", eye.phase === "resting" ? eye.break_id : 0, "skip_eye_care_break"],
       "dock-action": ["waive_dock_policy_today", "expected_day_index",
-        dock.available && (dock.force_docked || dock.undocked_limit_enabled) && !dock.waived_today ? state.day_index : 0]
+        dock.available && (dock.force_docked || dock.undocked_limit_enabled) && !dock.waived_today ? state.day_index : 0, "waive_dock_policy_today"]
     };
-    for (const [id, [type, , value]] of Object.entries(policyActions)) {
-      setText(id, t(type));
+    for (const [id, [, , value, labelKey]] of Object.entries(policyActions)) {
+      setText(id, t(labelKey));
       $(id).hidden = !positiveId(value);
+    }
+    const auto = state.autonomy ?? {};
+    const autoStrip = $("autonomy-strip");
+    const autoMins = auto.daily_buffer_minutes ?? 0;
+    autoStrip.hidden = autoMins <= 0;
+    if (!autoStrip.hidden) {
+      const statusKey = auto.claimed_today ? "bufferClaimed" : auto.available ? "bufferAvailable" : "bufferUnavailable";
+      const tone = auto.claimed_today ? "accent" : auto.available ? "success" : "warning";
+      showBadge("autonomy-strip-badge", statusKey, tone);
+      setText("autonomy-strip-detail", t("bufferPreview", {value: minutes(autoMins)}));
     }
   }
 
@@ -665,6 +787,87 @@
       detail.textContent = firstActive.desc;
     }
     container.append(grid, axis, detail, spanList);
+    if (snapshot?.rules_summary && dayIndexToDateStr(day)) {
+      const rules = draftFromSnapshot(snapshot);
+      const calHit = activeCalendarLookup()?.get(day);
+      const overlayTrack = element("div", "timeline-schedule-overlay");
+      overlayTrack.setAttribute("aria-hidden", "true");
+      const addSeg = (cls, start, end) => {
+        if (end <= start) return;
+        const seg = element("span", cls);
+        seg.style.left = `${(start / 14.4).toFixed(2)}%`;
+        seg.style.width = `${((end - start) / 14.4).toFixed(2)}%`;
+        overlayTrack.append(seg);
+      };
+      const isToday = day === snapshot.state.day_index;
+      const dType = (isToday && snapshot.state.calendar_day_type) || calHit?.type || "ordinary";
+      const dCov = Boolean((isToday && snapshot.state.calendar_covered) || calHit?.covered);
+      if (rules.school.enabled) {
+        const sWin = resolveSchoolForDay(rules.school, day, dCov, dType).windows;
+        for (const [s, e] of sWin) addSeg("lesson", s, e);
+      }
+      if (rules.bedtime.enabled) {
+        const prevB = resolveBedtimeForStartDay(rules.bedtime, day - 1, false, "ordinary").window;
+        if (prevB?.enabled && prevB.end_minute < prevB.start_minute) addSeg("night", 0, prevB.end_minute);
+        const curB = resolveBedtimeForStartDay(rules.bedtime, day, dCov, dType).window;
+        if (curB?.enabled) addSeg("night", curB.start_minute, curB.end_minute < curB.start_minute ? 1440 : curB.end_minute);
+      }
+      if (overlayTrack.childElementCount) {
+        container.append(element("div", "timeline-overlay-row", [
+          element("small", "quiet", t("overlayTrackLabel")), overlayTrack
+        ]));
+      }
+    }
+  }
+
+  function renderUsageInsights(today, data) {
+    const box = $("usage-insights");
+    if (!box) return;
+    if (!data || !dayIndexToDateStr(today)) {
+      box.hidden = true;
+      return;
+    }
+    const series = data.direct.some(v => v !== null) ? data.direct : data.estimate;
+    const recent7 = series.slice(-7).filter(v => v !== null);
+    const prev7 = series.slice(-14, -7).filter(v => v !== null);
+    let trendVal = t("insightNoPrev");
+    if (recent7.length && prev7.length) {
+      const rSum = recent7.reduce((a, b) => a + b, 0);
+      const pSum = prev7.reduce((a, b) => a + b, 0);
+      const diff = rSum - pSum;
+      if (diff === 0) trendVal = t("insightEqual");
+      else if (pSum > 0) {
+        const pct = Math.round(100 * diff / pSum);
+        trendVal = `${diff > 0 ? "+" : ""}${diff} ${t("minuteUnit")} (${pct > 0 ? "+" : ""}${pct}%)`;
+      } else {
+        trendVal = `${diff > 0 ? "+" : ""}${diff} ${t("minuteUnit")}`;
+      }
+    }
+    const workVals = [], restVals = [];
+    for (let i = 0; i < series.length; i++) {
+      if (series[i] === null) continue;
+      const wd = weekdayFromDayIndex(today - 29 + i);
+      if (wd === 0 || wd === 6) restVals.push(series[i]);
+      else workVals.push(series[i]);
+    }
+    const avg = arr => arr.length ? minutes(Math.round(arr.reduce((a, b) => a + b, 0) / arr.length)) : t("unknown");
+    const targetDay = Number.isInteger(selectedUsageDay) && selectedUsageDay <= today ? selectedUsageDay : today;
+    const tl = usageTimeline.get(targetDay);
+    let nightText = t("unknown");
+    if (tl && tl.slots.length) {
+      let totalS = 0, nightS = 0;
+      for (const [s, sec] of tl.slots) {
+        totalS += sec;
+        if (s < 12 || s >= 44) nightS += sec;
+      }
+      if (totalS > 0) nightText = `${Math.round(100 * nightS / totalS)}% (${minutes(Math.round(nightS / 60))})`;
+    }
+    box.replaceChildren(
+      element("div", "insight-pill", [element("small", "quiet", t("insightTrendLabel")), element("strong", "", trendVal)]),
+      element("div", "insight-pill", [element("small", "quiet", t("insightWorkRestLabel")), element("strong", "", `${avg(workVals)} / ${avg(restVals)}`)]),
+      element("div", "insight-pill", [element("small", "quiet", t("insightNightLabel")), element("strong", "", nightText)])
+    );
+    box.hidden = false;
   }
 
   function renderUsage() {
@@ -731,6 +934,7 @@
     }
     if (!root.childElementCount) root.append(element("p", "quiet", t("noUsage")));
     else root.append(element("p", "quiet usage-note", t("usageNote")));
+    renderUsageInsights(today, data);
   }
 
   function renderDashboard() {
@@ -782,35 +986,57 @@
     setText("used", state.played_minutes_available ? minutes(state.played_minutes) : t("unknown"));
     setText("source", t(today?.rule_source ?? state.rule_source ?? "unknown"));
     setText("updated", formatDate(snapshot.remote.server_time, {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
+    $("temp-unlock-notice").hidden = !(state.temporary_unlocked_available && state.temporary_unlocked);
+    $("calendar-warning-notice").hidden = !state.calendar_update_warning;
     renderPolicies(state);
     renderUsage();
     renderActivity();
+  }
+
+  function formatActivityLabel(record) {
+    const key = activityNames[record.action] || record.action;
+    const baseLabel = Object.prototype.hasOwnProperty.call(LAN_MESSAGES, key) ? t(key) : t("otherActivity");
+    const label = record.label ? baseLabel + " · " + record.label : baseLabel;
+    return Number.isFinite(record.minutes) && record.minutes > 0 ? label + " · " + minutes(record.minutes) : label;
   }
 
   function renderActivity() {
     for (const button of $("activity-filters").querySelectorAll("button[data-activity-filter]")) {
       button.setAttribute("aria-pressed", String(button.dataset.activityFilter === activityFilter));
     }
-    const all = Array.isArray(snapshot?.activity) ? snapshot.activity : [];
-    const filtered = activityFilter === "all" ? all : all.filter(record => activityCategory(record.action) === activityFilter);
+    const baseList = extendedActivity !== null ? extendedActivity :
+      (Array.isArray(snapshot?.activity) ? snapshot.activity.slice().reverse() : []);
+    const q = activitySearchQuery.trim().toLowerCase();
+    const filtered = baseList.filter(record => {
+      if (activityFilter !== "all" && activityCategory(record.action) !== activityFilter) return false;
+      if (!q) return true;
+      const text = (formatActivityLabel(record) + " " + formatDate(record.occurred_at, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})).toLowerCase();
+      return text.includes(q);
+    });
     const empty = $("no-activity");
     empty.hidden = filtered.length > 0;
     if (filtered.length === 0) {
-      empty.textContent = t(all.length === 0 ? "noActivity" : "noActivityInFilter");
+      empty.textContent = t(baseList.length === 0 ? "noActivity" : "noActivityInFilter");
     }
-    $("activity-list").replaceChildren(...filtered.slice().reverse().map(record => {
+    $("activity-list").replaceChildren(...filtered.map(record => {
       const row = document.createElement("li");
       row.dataset.kind = activityKind(record.action);
       const name = document.createElement("strong");
       const time = document.createElement("time");
-      const key = activityNames[record.action] || record.action;
-      const baseLabel = Object.prototype.hasOwnProperty.call(LAN_MESSAGES, key) ? t(key) : t("otherActivity");
-      const label = record.label ? baseLabel + " · " + record.label : baseLabel;
-      name.textContent = Number.isFinite(record.minutes) && record.minutes > 0 ? label + " · " + minutes(record.minutes) : label;
+      name.textContent = formatActivityLabel(record);
       time.textContent = formatDate(record.occurred_at, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
       row.append(name, time);
       return row;
     }));
+    const moreBtn = $("activity-load-more");
+    moreBtn.hidden = extendedActivity === null ? baseList.length < 30 : !activityHasMore;
+    moreBtn.disabled = !canConnect() || busy;
+    const metaEl = $("activity-meta");
+    if (extendedActivity !== null) {
+      metaEl.textContent = t("activityLoadedCount", {shown: extendedActivity.length, total: activityTotalCount});
+    } else {
+      metaEl.textContent = "";
+    }
   }
 
   function renderStatus() {
@@ -834,6 +1060,16 @@
       $("notice").dataset.tone = banner.tone;
       const label = t(banner.key);
       if ($("notice").textContent !== label) setText("notice", label);
+    }
+    if (session?.fromPin && connection === "connected") {
+      const leftSec = Math.max(0, Math.ceil(session.expiresAt - (wallTime() + clockOffsetSec)));
+      const mm = String(Math.floor(leftSec / 60)).padStart(2, "0");
+      const ss = String(leftSec % 60).padStart(2, "0");
+      setText("connection-label", `${t(connection)} · ${t("pinCountdown", {time: `${mm}:${ss}`})}`);
+      $("connection").dataset.tone = leftSec < 120 ? "warning" : "success";
+    } else {
+      setText("connection-label", t(connection));
+      $("connection").dataset.tone = {connected: "success", connecting: "accent", disconnected: "warning"}[connection] ?? "";
     }
     const viewState = [snapshotFresh(), busy, canAct()];
     if (viewState.some((value, i) => value !== ruleViewState?.[i])) {
@@ -918,13 +1154,39 @@
       const entry = ruleEntries[action.kind];
       entry.original = JSON.stringify(entry.draft);
       entry.conflict = false;
+    } else if (result.status === "ok" && action.payload.type === "issue_offline_code" && result.issued) {
+      const info = result.issued;
+      if (Array.isArray(info.codes)) {
+        const added = info.codes.map(code => ({
+          code, minutes: info.minutes, day_index: info.day_index, issued_at: Math.floor(wallTime())
+        }));
+        sessionIssuedCodes = [...added, ...sessionIssuedCodes].slice(0, 20);
+      }
+      if (info.day_index === snapshot?.state.day_index && redemptionsData) {
+        redemptionsData.issued_today_count = info.issued_count;
+        redemptionsData.max_add_minutes = info.max_add_minutes;
+      }
+      renderOnetimeControls();
+    } else if (result.status === "ok" && action.payload.type === "activate_holiday_calendar") {
+      calendarCache.clear();
     }
     const key = result.status === "ok" ? "success" :
       Object.prototype.hasOwnProperty.call(LAN_MESSAGES, "error" + code) ? "error" + code : "serverError";
     receipt = {type: action.payload.type, key};
     if (result.status === "ok") showToast(key);
     try {
-      await readDashboard();
+      const type = action.payload.type;
+      const isPasscode = type === "upsert_daily_passcode" ||
+        type === "set_daily_passcode_enabled" ||
+        type === "delete_daily_passcode";
+      const isIssue = type === "issue_offline_code";
+      const isCalendar = type === "activate_holiday_calendar";
+      await readDashboard({withTimeline: !isPasscode && !isIssue && !isCalendar && activeView === "today"});
+      if (isPasscode) {
+        await readPasscodes();
+      } else if (isCalendar && result.status === "ok" && activeView === "planner") {
+        await ensureCalendarData(calendarViewYear, true);
+      }
     } catch (error) {
       if (!error.pinExpired) connection = "disconnected";
       reportError(error);
@@ -1022,6 +1284,21 @@
     activeView = "today";
     selectedDate = null;
     passcodesData = null;
+    redemptionsData = null;
+    codesFilter = "all";
+    singleDateMode = "today";
+    onetimeMinutes = 30;
+    onetimeCount = 1;
+    sessionIssuedCodes = [];
+    extendedActivity = null;
+    activityTotalCount = 0;
+    activityHasMore = false;
+    activitySearchQuery = "";
+    if ($("activity-search")) $("activity-search").value = "";
+    calendarCache.clear();
+    calendarMeta = null;
+    calendarViewYear = 0;
+    pendingCalendarOption = null;
     passcodeDigitsVisible = false;
     editingPasscodeId = 0;
     deletingPasscode = null;
@@ -1186,8 +1463,270 @@
     const entry = ruleEntries.scheduled;
     const existing = entry.draft.enabled || ruleDirty(entry);
     setText("plan-date", t(existing ? "existingPlan" : "planDate"));
-    renderPlanner(snapshot, day, selectDate, {t, element, ruleButton, minutes, windowText, $, weekdays, language: prefs.language});
+    renderPlanner(snapshot, day, selectDate, {t, element, ruleButton, minutes, windowText, $, weekdays,
+      language: prefs.language, calendarLookup: activeCalendarLookup()});
     if (focus) $("month-grid").querySelector('[aria-pressed="true"]').focus({preventScroll: true});
+  }
+
+  function legalTokenV2Minutes(maxMinutes) {
+    const out = [1, 2, 3, 4];
+    for (let m = 5; m <= 120; m += 5) out.push(m);
+    out.push(150, 180, 210, 240);
+    return out.filter(m => m <= maxMinutes);
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        showToast("onetimeCopied");
+        return;
+      }
+    } catch {
+      // Fallback below for insecure HTTP LAN contexts.
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      showToast(ok ? "onetimeCopied" : "onetimeCopyFailed", undefined, ok ? "success" : "warning");
+    } catch {
+      showToast("onetimeCopyFailed", undefined, "warning");
+    }
+  }
+
+  function downloadTextFile(filename, content, mime) {
+    const blob = new Blob([content], {type: mime});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function csvCell(value) {
+    const s = String(value ?? "");
+    const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+
+  function exportActivityCsv() {
+    const rows = extendedActivity !== null ? extendedActivity :
+      (Array.isArray(snapshot?.activity) ? snapshot.activity.slice().reverse() : []);
+    const header = ["occurred_at", "date", "action", "label", "minutes", "effective_minutes"].map(csvCell).join(",");
+    const body = rows.map(r => [
+      formatDate(r.occurred_at, {year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"}),
+      dayIndexToDateStr(r.day_index) || String(r.day_index ?? ""),
+      formatActivityLabel(r),
+      r.label || "",
+      r.minutes ?? 0,
+      r.effective_minutes ?? 0
+    ].map(csvCell).join(","));
+    const dayStr = dayIndexToDateStr(snapshot?.state.day_index) || "export";
+    downloadTextFile(`playwise-activity-${dayStr}.csv`, "\uFEFF" + [header, ...body].join("\r\n"), "text/csv;charset=utf-8");
+    showToast("exportCsvDone");
+  }
+
+  function exportRulesJson() {
+    if (!snapshot?.rules_summary) return;
+    const payload = {
+      format: "playwise-lan-rules-export",
+      version: 1,
+      exported_at: Math.floor(wallTime()),
+      device_id: activeDeviceId() || "",
+      day_index: snapshot.state.day_index,
+      rules_sha256: snapshot.rules_sha256,
+      rules_summary: snapshot.rules_summary
+    };
+    const dayStr = dayIndexToDateStr(snapshot.state.day_index) || "export";
+    downloadTextFile(`playwise-rules-${dayStr}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+    showToast("exportRulesDone");
+  }
+
+  function renderOnetimeControls() {
+    const maxMins = Number.isInteger(redemptionsData?.max_add_minutes) ? redemptionsData.max_add_minutes : 240;
+    const usedToday = Number.isInteger(redemptionsData?.issued_today_count) ? redemptionsData.issued_today_count : 0;
+    const maxNonces = Number.isInteger(redemptionsData?.max_daily_nonces) ? redemptionsData.max_daily_nonces : 512;
+    const disabledFlag = Boolean(snapshot?.disable_flag_present);
+    const allowed = canAct();
+    setText("onetime-quota", t("onetimeQuota", {used: usedToday, max: maxNonces}));
+    setText("onetime-minutes-label", t("onetimeMinutesLabel", {max: maxMins}));
+    const validMins = legalTokenV2Minutes(maxMins);
+    if (!validMins.includes(onetimeMinutes)) onetimeMinutes = validMins[validMins.length - 1] ?? 15;
+    const sel = $("onetime-minutes");
+    const sig = validMins.join(",");
+    if (sel.dataset.sig !== sig) {
+      sel.replaceChildren(...validMins.map(m => new Option(minutes(m), String(m))));
+      sel.dataset.sig = sig;
+    }
+    sel.value = String(onetimeMinutes);
+    for (const btn of $("onetime-minute-presets").querySelectorAll("button")) {
+      const m = Number(btn.dataset.otMin);
+      btn.hidden = m > maxMins;
+      btn.setAttribute("aria-pressed", String(m === onetimeMinutes));
+      btn.disabled = !allowed;
+    }
+    for (const btn of $("onetime-date-mode").querySelectorAll("button")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.otDate === singleDateMode));
+      btn.disabled = !allowed;
+    }
+    const dateInput = $("onetime-date-input");
+    dateInput.hidden = singleDateMode !== "custom";
+    const today = snapshot?.state.day_index ?? 0;
+    if (today > 0) {
+      dateInput.min = dayIndexToDateStr(today) || "";
+      dateInput.max = dayIndexToDateStr(today + 365) || "";
+      if (!dateInput.value) dateInput.value = dayIndexToDateStr(today + 2) || dateInput.min;
+    }
+    dateInput.disabled = !allowed;
+    for (const btn of $("onetime-count-group").querySelectorAll("button")) {
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.otCount) === onetimeCount));
+      btn.disabled = !allowed;
+    }
+    sel.disabled = !allowed;
+    $("issue-code-btn").disabled = !allowed || disabledFlag;
+
+    const resBox = $("issued-codes-result");
+    resBox.hidden = sessionIssuedCodes.length === 0;
+    if (!resBox.hidden) {
+      $("issued-codes-list").replaceChildren(...sessionIssuedCodes.map(entry => {
+        const grouped = entry.code.length === 8 ? `${entry.code.slice(0, 4)} ${entry.code.slice(4)}` : entry.code;
+        const copyBtn = ruleButton(t("onetimeCopy"), () => copyText(entry.code));
+        const row = element("li", "issued-code-item", [
+          element("span", "issued-code-digits", grouped),
+          element("span", "quiet", `${dayIndexToDateStr(entry.day_index) || entry.day_index} · +${minutes(entry.minutes)}`),
+          copyBtn
+        ]);
+        return row;
+      }));
+    }
+  }
+
+  function renderRedemptions() {
+    const items = Array.isArray(redemptionsData?.redemptions) ? redemptionsData.redemptions : [];
+    setText("redemptions-count", String(items.length));
+    $("redemptions-empty").hidden = items.length > 0;
+    $("redemptions-list").replaceChildren(...items.map(rec => {
+      const kindText = rec.token_version === 3
+        ? `${t("redemptionRecurring")}${rec.passcode_label ? " · " + rec.passcode_label : ""}`
+        : rec.token_version === 1 ? t("redemptionLegacy") : t("redemptionOnetime");
+      const detailParts = [
+        `+${minutes(rec.grant_minutes)}`,
+        ...(rec.effective_add_minutes !== rec.grant_minutes ? [t("redemptionEffective", {value: rec.effective_add_minutes})] : []),
+        ...(rec.remaining_after_available ? [t("redemptionRemaining", {value: minutes(rec.remaining_after_minutes)})] : [])
+      ];
+      return element("li", "redemption-item", [
+        element("div", "redemption-main", [element("strong", "", kindText), element("span", "quiet", detailParts.join(" · "))]),
+        element("time", "quiet", formatDate(rec.redeemed_at, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}))
+      ]);
+    }));
+  }
+
+  function renderCodesSections() {
+    for (const btn of $("codes-filter").querySelectorAll("button[data-codes-filter]")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.codesFilter === codesFilter));
+    }
+    $("onetime-section").hidden = codesFilter !== "all" && codesFilter !== "onetime";
+    $("recurring-section").hidden = codesFilter !== "all" && codesFilter !== "recurring";
+    $("redemptions-section").hidden = codesFilter !== "all" && codesFilter !== "redemptions";
+  }
+
+  function renderCalendarPanel() {
+    const panel = $("calendar-panel");
+    if (!panel || !snapshot) return;
+    const todayYear = Number((dayIndexToDateStr(snapshot.state.day_index) || "").slice(0, 4)) || 2026;
+    if (!calendarViewYear) calendarViewYear = todayYear;
+    const activeId = calendarMeta?.active_option_id || snapshot.state.calendar_option_id || "builtin-cn";
+    const activeOpt = calendarMeta?.options?.find(o => o.option_id === activeId);
+    setText("calendar-active-badge", t("calendarActiveBadge", {name: activeOpt?.name || activeId}));
+    setText("calendar-year-label", String(calendarViewYear));
+    $("calendar-prev-year").disabled = calendarViewYear <= 2020;
+    $("calendar-next-year").disabled = calendarViewYear >= 2198;
+
+    const options = calendarMeta?.options ?? [];
+    const switchRow = $("calendar-switch-row");
+    switchRow.hidden = options.length <= 1;
+    if (!switchRow.hidden) {
+      const sel = $("calendar-select");
+      const sig = options.map(o => `${o.option_id}:${o.name}`).join("|");
+      if (sel.dataset.sig !== sig) {
+        sel.replaceChildren(...options.map(o => new Option(o.name, o.option_id)));
+        sel.dataset.sig = sig;
+      }
+      if (!sel.matches(":focus")) sel.value = activeId;
+      $("calendar-activate").disabled = !canAct() || !calendarMeta?.catalog_sha256;
+    }
+
+    const body = $("calendar-body");
+    const yearData = calendarCache.get(calendarViewYear)?.raw;
+    if (!yearData || !yearData.covered) {
+      body.replaceChildren(element("p", "quiet", t("calendarUncoveredYear")));
+      return;
+    }
+    const holItems = (yearData.holidays ?? []).map(h => {
+      const s = dayIndexToDateStr(h.start_day) || String(h.start_day);
+      const e = dayIndexToDateStr(h.end_day) || String(h.end_day);
+      const range = s === e ? s.slice(5) : `${s.slice(5)}–${e.slice(5)}`;
+      return element("span", "badge", `${h.name} ${range}`);
+    });
+    const makeupItems = (yearData.makeup_workdays ?? []).map(day => {
+      const ds = dayIndexToDateStr(day) || String(day);
+      return element("span", "badge", ds.slice(5));
+    });
+    for (const h of holItems) h.dataset.tone = "danger";
+    for (const m of makeupItems) m.dataset.tone = "warning";
+    body.replaceChildren(
+      element("div", "calendar-group", [
+        element("strong", "", t("calendarHolidaysHeading")),
+        element("div", "calendar-chips", holItems.length ? holItems : [element("span", "quiet", t("calendarNone"))])
+      ]),
+      element("div", "calendar-group", [
+        element("strong", "", t("calendarMakeupHeading")),
+        element("div", "calendar-chips", makeupItems.length ? makeupItems : [element("span", "quiet", t("calendarNone"))])
+      ])
+    );
+  }
+
+  function openHealthDialog() {
+    if (!snapshot) return;
+    const {state, setup = {}, environment: env, remote = {}, recent_events: events = []} = snapshot;
+    const yesNo = v => v === true ? t("healthYes") : v === false ? t("healthNo") : t("unknown");
+    const row = (k, v) => element("div", "health-row", [element("span", "quiet", t(k)), element("strong", "", v)]);
+    const envBlock = element("section", "health-section", [
+      element("h3", "", t("healthSystem")),
+      row("healthModel", env?.model || t("unknown")),
+      row("healthHos", env?.hos || t("unknown")),
+      row("healthAms", env?.atmosphere_version || (env?.atmosphere ? t("healthYes") : t("unknown"))),
+      row("healthCompat", setup.compatibility_status || t("unknown"))
+    ]);
+    const ctlBlock = element("section", "health-section", [
+      element("h3", "", t("healthControls")),
+      row("healthOfficialPctl", state.restriction_enabled_available ? yesNo(state.restriction_enabled) : t("unknown")),
+      row("healthTempUnlock", state.temporary_unlocked_available
+        ? t(state.temporary_unlocked ? "healthActive" : "healthNormal") : t("unknown")),
+      row("healthBedtimeReady", `${yesNo(state.bedtime?.official_setting_confirmed)} / ${yesNo(state.bedtime?.overlay_verified)}`),
+      row("healthLan", `${remote.device_id || ""} · :${remote.lan_port || "?"} · v${remote.protocol_version || 1} #${remote.key_epoch || 1}`)
+    ]);
+    const evtList = Array.isArray(events) && events.length
+      ? element("ul", "health-events", events.slice().reverse().map(ev => element("li", "", [
+          element("strong", "", `${ev.type || ""} · ${ev.event || ""}${ev.error && ev.error !== "ok" ? " (" + ev.error + ")" : ""}`),
+          element("time", "quiet", formatDate(ev.ts, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}))
+        ])))
+      : element("p", "quiet", t("healthNoEvents"));
+    const evtBlock = element("section", "health-section", [
+      element("h3", "", t("healthRecentEvents")), evtList
+    ]);
+    $("health-content").replaceChildren(envBlock, ctlBlock, evtBlock);
+    showDialog($("health-dialog"));
   }
 
   function passcodeStatus(item, today) {
@@ -1264,6 +1803,7 @@
         submitAction("set_daily_passcode_enabled", {id: item.id, enabled: !item.enabled});
       });
       toggleItemBtn.disabled = !baseAllowed || (!item.enabled && disabledFlag);
+      const copyPcBtn = ruleButton(t("onetimeCopy"), () => copyText(item.code));
       const delBtn = ruleButton(t("passcodeBtnDelete"), () => {
         deletingPasscode = item;
         setText("passcode-delete-help", t("passcodeDeleteBody", {label: item.label}));
@@ -1271,7 +1811,7 @@
       });
       delBtn.classList.add("danger-btn");
       delBtn.disabled = !baseAllowed || disabledFlag;
-      actions.append(editBtn, toggleItemBtn, delBtn);
+      actions.append(copyPcBtn, editBtn, toggleItemBtn, delBtn);
       card.append(head, codeEl, meta, actions);
       return card;
     }));
@@ -1313,8 +1853,16 @@
       $(view + "-tab").setAttribute("aria-pressed", String(activeView === view));
     }
     $("planner-tab").disabled = !plannerAvailable;
-    if (activeView === "planner") selectDate(selectedDate ?? snapshot.state.day_index);
-    if (activeView === "passcodes") renderPasscodes();
+    if (activeView === "planner") {
+      selectDate(selectedDate ?? snapshot.state.day_index);
+      renderCalendarPanel();
+    }
+    if (activeView === "passcodes") {
+      renderCodesSections();
+      renderOnetimeControls();
+      renderPasscodes();
+      renderRedemptions();
+    }
     setLandscapeAnimation($("scene"), Boolean(snapshot) && !reducedMotion.matches && activeView === "today");
     if (activeView === "rules" && snapshot) {
       const entry = ruleEntries[selectedRule];
@@ -1845,9 +2393,118 @@
     $(view + "-tab").addEventListener("click", () => {
       activeView = view;
       renderRuleView();
-      if (view === "passcodes") readPasscodes();
+      if (view === "planner") ensureCalendarData();
+      if (view === "passcodes") {
+        readPasscodes();
+        readRedemptions();
+      }
     });
   }
+  $("codes-filter").addEventListener("click", event => {
+    const btn = event.target.closest("button[data-codes-filter]");
+    if (!btn) return;
+    codesFilter = btn.dataset.codesFilter;
+    renderCodesSections();
+  });
+  $("onetime-date-mode").addEventListener("click", event => {
+    const btn = event.target.closest("button[data-ot-date]");
+    if (!btn) return;
+    singleDateMode = btn.dataset.otDate;
+    $("onetime-error").hidden = true;
+    renderOnetimeControls();
+  });
+  $("onetime-minute-presets").addEventListener("click", event => {
+    const btn = event.target.closest("button[data-ot-min]");
+    if (!btn) return;
+    onetimeMinutes = Number(btn.dataset.otMin);
+    renderOnetimeControls();
+  });
+  $("onetime-minutes").addEventListener("change", () => {
+    onetimeMinutes = Number($("onetime-minutes").value);
+    renderOnetimeControls();
+  });
+  $("onetime-count-group").addEventListener("click", event => {
+    const btn = event.target.closest("button[data-ot-count]");
+    if (!btn) return;
+    onetimeCount = Number(btn.dataset.otCount);
+    renderOnetimeControls();
+  });
+  $("onetime-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const errEl = $("onetime-error");
+    const today = snapshot?.state.day_index ?? 0;
+    let targetDay = today;
+    if (singleDateMode === "tomorrow") targetDay = today + 1;
+    else if (singleDateMode === "custom") {
+      const parsed = dateStrToDayIndex($("onetime-date-input").value);
+      if (parsed === null || parsed < today || parsed > today + 365) {
+        errEl.hidden = false;
+        setText("onetime-error", t("onetimeInvalidDate"));
+        return;
+      }
+      targetDay = parsed;
+    }
+    errEl.hidden = true;
+    submitAction("issue_offline_code", {day_index: targetDay, minutes: onetimeMinutes, count: onetimeCount});
+  });
+  $("issued-copy-all").addEventListener("click", () => {
+    if (!sessionIssuedCodes.length) return;
+    copyText(sessionIssuedCodes.map(e => `${e.code} (${dayIndexToDateStr(e.day_index) || e.day_index} +${e.minutes}m)`).join("\n"));
+  });
+  $("issued-clear").addEventListener("click", () => {
+    sessionIssuedCodes = [];
+    renderOnetimeControls();
+  });
+  $("activity-search").addEventListener("input", () => {
+    activitySearchQuery = $("activity-search").value;
+    renderActivity();
+  });
+  $("activity-load-more").addEventListener("click", loadMoreActivity);
+  $("activity-export-csv").addEventListener("click", exportActivityCsv);
+  $("calendar-prev-year").addEventListener("click", () => {
+    if (calendarViewYear > 2020) {
+      calendarViewYear -= 1;
+      renderCalendarPanel();
+      ensureCalendarData(calendarViewYear);
+    }
+  });
+  $("calendar-next-year").addEventListener("click", () => {
+    if (calendarViewYear < 2198) {
+      calendarViewYear += 1;
+      renderCalendarPanel();
+      ensureCalendarData(calendarViewYear);
+    }
+  });
+  $("calendar-activate").addEventListener("click", () => {
+    const chosen = $("calendar-select").value;
+    const opt = calendarMeta?.options?.find(o => o.option_id === chosen);
+    if (!opt || !calendarMeta?.catalog_sha256) return;
+    if (chosen === calendarMeta.active_option_id) return;
+    pendingCalendarOption = {option_id: chosen, catalog_sha256: calendarMeta.catalog_sha256, name: opt.name};
+    setText("calendar-confirm-help", t("calendarSwitchConfirmBody", {name: opt.name}));
+    showDialog($("calendar-confirm-dialog"));
+  });
+  $("calendar-confirm-cancel").addEventListener("click", () => {
+    pendingCalendarOption = null;
+    closeDialog($("calendar-confirm-dialog"));
+  });
+  $("calendar-confirm-ok").addEventListener("click", () => {
+    const target = pendingCalendarOption;
+    pendingCalendarOption = null;
+    closeDialog($("calendar-confirm-dialog"));
+    if (target) submitAction("activate_holiday_calendar", {
+      option_id: target.option_id, catalog_sha256: target.catalog_sha256
+    });
+  });
+  $("open-health").addEventListener("click", () => {
+    closeDialog($("settings-drawer"));
+    openHealthDialog();
+  });
+  $("connection").addEventListener("click", () => {
+    if (snapshot) openHealthDialog();
+  });
+  $("close-health").addEventListener("click", () => closeDialog($("health-dialog")));
+  $("export-rules-json").addEventListener("click", exportRulesJson);
   $("passcodes-toggle-digits").addEventListener("click", () => {
     passcodeDigitsVisible = !passcodeDigitsVisible;
     renderPasscodes();
@@ -2015,9 +2672,10 @@
     closeDialog($("settings-drawer"));
     resetPairing(null);
   });
-  for (const key of Object.keys(prefs)) {
-    $(key).addEventListener("change", () => {
-      prefs[key] = $(key).value;
+  for (const [key, id] of Object.entries(prefIds)) {
+    $(id).addEventListener("change", () => {
+      prefs[key] = $(id).value;
+      if (key === "autoRefresh") lastAutoRefreshAt = performance.now();
       save(PREFS_KEY, prefs);
       applyPrefs();
     });
@@ -2088,6 +2746,12 @@
   setInterval(() => {
     renderStatus();
     if (snapshot?.state.eye_care?.phase === "resting") renderEyeCountdown();
+    if (prefs.autoRefresh !== "off" && !document.hidden && connection === "connected" &&
+        !busy && !pending && !document.querySelector("dialog[open]") &&
+        performance.now() - lastAutoRefreshAt >= Number(prefs.autoRefresh) * 1000) {
+      lastAutoRefreshAt = performance.now();
+      refresh();
+    }
   }, 1000);
   refresh();
 })();

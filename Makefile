@@ -331,9 +331,9 @@ NET_COMPANION_SRCS := $(wildcard net_companion/*.c)
 NET_HOST_TEST_SRCS := $(NET_COMPANION_SRCS) common/crypto/sha256.c common/protocol/remote_auth.c \
 	common/usage/daily_summary.c \
 	common/usage/usage_timeline.c \
-	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c common/token/passcode.c \
+	common/protocol/request_schema.c common/protocol/error_code.c common/protocol/activity_history.c common/protocol/redemption_history.c common/token/passcode.c \
 	common/security/credential_policy.c common/time/ptc_time.c common/rules/rules.c \
-	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c third_party/cjson/cJSON.c \
+	common/rules/holiday_calendar.c common/rules/holiday_calendar_import.c platform/calendar_store.c third_party/cjson/cJSON.c \
 	platform/host/mem_storage.c
 NET_SWITCH_SHIM := tests/net_companion/switch_main
 $(HOST_NET_COMPANION_TEST) $(HOST_NET_COMPANION_TEST)_asan: $(NET_COMPANION_SRCS) $(COMMON_SRCS) $(THIRD_PARTY_SRCS) $(filter-out platform/switch/fs_storage.c,$(PLATFORM_HOST_SRCS)) $(ORCH_SRCS) tests/c/test_net_companion.c | $(HOST_BUILD_DIR)

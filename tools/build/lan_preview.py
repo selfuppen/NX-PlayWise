@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.build.build_lan_web import build_bundle
+from tools.lib import ptc_token_v2
 
 
 API = "/api/v1"
@@ -56,14 +57,17 @@ ACTIONS = {
     "skip_bedtime", "clear_bedtime_skip", "skip_school", "clear_school_skip",
     "skip_eye_care_break", "waive_dock_policy_today",
     "upsert_daily_passcode", "set_daily_passcode_enabled", "delete_daily_passcode",
+    "issue_offline_code", "activate_holiday_calendar",
     *RULE_EDIT_ACTIVITY,
 }
 ERRORS = {
     101: (400, "bad_request"), 103: (409, "request_expired"),
+    205: (200, "wrong_date"), 207: (200, "minutes_exceed_limit"),
     209: (200, "passcode_used_today"), 210: (200, "passcode_disabled"),
     211: (200, "passcode_expired"), 212: (200, "passcode_limit_reached"),
     213: (200, "passcode_duplicate"), 214: (200, "passcode_not_found"),
-    215: (200, "passcode_conflicts_pin"),
+    215: (200, "passcode_conflicts_pin"), 216: (200, "passcode_day_not_allowed"),
+    217: (200, "offline_code_quota_exhausted"),
     300: (200, "disabled"), 317: (200, "bedtime_active"),
     318: (200, "bedtime_instance_not_active"), 319: (200, "bedtime_confirmation_required"),
     321: (200, "overlay_unverified"), 322: (200, "eye_care_break_not_active"),
@@ -71,7 +75,8 @@ ERRORS = {
     326: (200, "dock_active"), 327: (200, "dock_mode_unavailable"), 328: (200, "dock_confirmation_required"),
     329: (200, "dock_date_mismatch"), 330: (200, "dock_unsupported"),
     331: (200, "school_active"), 332: (200, "school_instance_not_active"),
-    500: (500, "storage_read_failed"),
+    500: (500, "storage_read_failed"), 502: (200, "config_invalid"),
+    505: (200, "calendar_invalid"), 506: (200, "calendar_catalog_changed"),
     600: (401, "remote_auth_required"), 601: (401, "remote_auth_invalid"),
     602: (401, "remote_challenge_expired"), 603: (409, "remote_replay_detected"),
     604: (429, "remote_auth_locked"), 605: (403, "remote_request_forbidden"),
@@ -418,6 +423,19 @@ class Preview:
              "period": "weekly", "interval_days": 1, "max_uses": 2, "day_filter": "weekend",
              "used_count": 0, "day_allowed": weekday(self.day) in (0, 6), "used_today": False},
         ]
+        self.max_add_minutes = 240
+        self.grant_secret = secrets.token_hex(32)
+        self.issued_nonces: dict[int, set[int]] = {}
+        self.redemptions: list[Json] = [
+            {"redeemed_at": int(time.time()) - 7200, "day_index": self.day, "token_version": 2,
+             "grant_minutes": 30, "effective_add_minutes": 30, "remaining_after_available": True,
+             "remaining_after_minutes": 55, "passcode_id": 0, "passcode_label": ""},
+            {"redeemed_at": int(time.time()) - 3600, "day_index": self.day, "token_version": 3,
+             "grant_minutes": 30, "effective_add_minutes": 30, "remaining_after_available": True,
+             "remaining_after_minutes": 85, "passcode_id": 1, "passcode_label": "大宝"},
+        ]
+        self.active_calendar = "builtin-cn"
+        self.calendar_catalog_sha = sha256(b"preview-calendar-catalog-v1")
         self.record("today_add", 15, int(time.time()) - 1200)
 
     def check_lock(self, now: int) -> None:
@@ -530,7 +548,7 @@ class Preview:
         if label:
             item["label"] = label
         self.activity.append(item)
-        del self.activity[:-30]
+        del self.activity[:-500]
 
     def allowance(self, day: int) -> Json:
         rules = self.rule_model
@@ -680,7 +698,11 @@ class Preview:
             "remaining_minutes": remaining, "played_minutes_available": True, "played_minutes": self.used,
             "forecast": forecast, "rule_source": today["rule_source"], "restriction_reasons": reasons,
             "calendar_covered": today["calendar_covered"], "calendar_day_type": calendar_day(self.day)[1],
-            "calendar_option_id": "builtin-cn", "calendar_source": "builtin",
+            "calendar_option_id": self.active_calendar,
+            "calendar_source": "builtin" if self.active_calendar == "builtin-cn" else "user_import",
+            "calendar_update_warning": False,
+            "restriction_enabled_available": True, "restriction_enabled": True,
+            "temporary_unlocked_available": True, "temporary_unlocked": False,
             "autonomy": {"daily_buffer_minutes": buffer, "claimed_today": False,
                          "available": buffer_reason == "available", "reason": buffer_reason},
             "bedtime": bedtime, "school": school,
@@ -700,7 +722,7 @@ class Preview:
                                           45, 65, 20, 33, 49, 60, 85, 40, 38, 51, None, 0, 85, 60, self.used],
                                "estimate": [45, 31, 60] + [None] * 27},
                 "rules_sha256": sha256(encode(rules)), "rules_summary": {**rules, "today": today},
-                "activity": self.activity, "disable_flag_present": self.disabled,
+                "activity": self.activity[-30:], "disable_flag_present": self.disabled,
                 "remote": {"protocol_version": 1, "device_id": DEVICE, "lan_port": self.port, "key_epoch": 1,
                            "server_time": now}}
 
@@ -753,16 +775,78 @@ class Preview:
             if self.results[request_id].payload_raw != payload_raw:
                 return 409, {"ok": False, "reason": "request_id_conflict"}
             return self.lookup(request_id, include_id=True)
-        code = self.apply(kind, args, now, changes)
+        code, extra = self.apply(kind, args, now, changes)
         receipt = {"version": 1, "request_id": request_id, "type": kind, "status": "error" if code else "ok",
                    "state": self.dashboard(now)["state"]}
         if code:
             receipt["error"] = {"code": code, "reason": ERRORS[code][1]}
+        elif extra:
+            receipt.update(extra)
         self.results[request_id] = Result(payload_raw, receipt, time.monotonic() + .2)
         return self.lookup(request_id, include_id=True)
 
     def get_passcodes(self) -> Json:
         return {"ok": True, "today": self.day, "max_count": 8, "passcodes": [dict(item) for item in self.passcodes]}
+
+    def get_redemptions(self, limit: int) -> Json:
+        rows = list(reversed(self.redemptions[-limit:]))
+        return {
+            "ok": True, "today": self.day, "max_add_minutes": self.max_add_minutes,
+            "issued_today_count": len(self.issued_nonces.get(self.day, set())),
+            "max_daily_nonces": 512, "total_count": len(self.redemptions),
+            "redemptions": rows,
+        }
+
+    def get_activity(self, limit: int, offset: int) -> Json:
+        total = len(self.activity)
+        rev = list(reversed(self.activity))
+        page = rev[offset:offset + limit]
+        return {"ok": True, "total_count": total, "offset": offset, "limit": limit,
+                "has_more": offset + len(page) < total, "activity": page}
+
+    def get_calendars(self, requested_year: int) -> Json:
+        today_year = (EPOCH_DATE + timedelta(days=self.day)).year
+        target_years = [requested_year] if requested_year else [today_year, today_year + 1]
+        names = {
+            2026: [(1, 1, 1, 3, "元旦"), (2, 15, 2, 23, "春节"), (4, 4, 4, 6, "清明节"),
+                   (5, 1, 5, 5, "劳动节"), (6, 19, 6, 21, "端午节"), (9, 25, 9, 27, "中秋节"),
+                   (10, 1, 10, 7, "国庆节")],
+            2027: [(1, 1, 1, 3, "元旦"), (2, 5, 2, 13, "春节"), (4, 3, 4, 5, "清明节"),
+                   (5, 1, 5, 5, "劳动节"), (6, 9, 6, 9, "端午节"), (9, 15, 9, 15, "中秋节"),
+                   (10, 1, 10, 7, "国庆节")],
+        }
+        jp_names = {
+            2026: [(1, 1, 1, 1, "元日"), (5, 3, 5, 5, "黄金周")],
+            2027: [(1, 1, 1, 1, "元日"), (5, 3, 5, 5, "黄金周")],
+        }
+        years_out = []
+        for y in target_years:
+            if self.active_calendar == "builtin-cn" and y in names:
+                holidays = [{"name": label,
+                             "start_day": (date(y, sm, sd) - EPOCH_DATE).days,
+                             "end_day": (date(y, em, ed) - EPOCH_DATE).days}
+                            for sm, sd, em, ed, label in names[y]]
+                makeups = [(date(y, m, d) - EPOCH_DATE).days for m, d in sorted(MAKEUP_DAYS.get(y, set()))]
+                years_out.append({"year": y, "covered": True, "holidays": holidays, "makeup_workdays": makeups})
+            elif self.active_calendar == "demo-jp" and y in jp_names:
+                holidays = [{"name": label,
+                             "start_day": (date(y, sm, sd) - EPOCH_DATE).days,
+                             "end_day": (date(y, em, ed) - EPOCH_DATE).days}
+                            for sm, sd, em, ed, label in jp_names[y]]
+                years_out.append({"year": y, "covered": True, "holidays": holidays, "makeup_workdays": []})
+            else:
+                years_out.append({"year": y, "covered": False, "holidays": [], "makeup_workdays": []})
+        return {
+            "ok": True, "today": self.day,
+            "active_option_id": self.active_calendar,
+            "active_source": "builtin" if self.active_calendar == "builtin-cn" else "user_import",
+            "catalog_sha256": self.calendar_catalog_sha,
+            "options": [
+                {"option_id": "builtin-cn", "name": "中国大陆（内置）", "source": "builtin", "years": [2026, 2027]},
+                {"option_id": "demo-jp", "name": "日本示例（预览）", "source": "user_import", "years": [2026, 2027]},
+            ],
+            "years": years_out,
+        }
 
     @staticmethod
     def validate_args(kind: str, args: Json) -> Json:
@@ -851,25 +935,78 @@ class Preview:
                     "enabled": validated_bool(args.get("enabled"))}
         if kind == "delete_daily_passcode":
             return {"id": validated_int(args.get("id"), 1, 0xFFFFFFFF)}
+        if kind == "issue_offline_code":
+            day_index = validated_int(args.get("day_index"), 1, 65535)
+            minutes = validated_int(args.get("minutes"), 1, 240)
+            try:
+                ptc_token_v2.tier_for_minutes(minutes)
+            except ptc_token_v2.TokenError as error:
+                raise ProtocolError(101) from error
+            count = validated_int(args.get("count", 1), 1, 5)
+            return {"day_index": day_index, "minutes": minutes, "count": count}
+        if kind == "activate_holiday_calendar":
+            option_id = args.get("option_id")
+            catalog_sha = args.get("catalog_sha256")
+            if not isinstance(option_id, str) or not option_id or len(option_id) > 16 or not is_hex(catalog_sha, 64):
+                raise ProtocolError(101)
+            return {"option_id": option_id, "catalog_sha256": catalog_sha.lower()}
         return {}
 
-    def apply(self, kind: str, args: Json, now: int, changes: Json) -> int:
+    def apply(self, kind: str, args: Json, now: int, changes: Json) -> tuple[int, Json | None]:
         if self.disabled and kind not in {"status", "skip_bedtime", "skip_school",
                                          "waive_dock_policy_today", "skip_eye_care_break"}:
             if not (kind == "set_daily_passcode_enabled" and args.get("enabled") is False):
-                return 300
+                return 300, None
+        if kind == "issue_offline_code":
+            target_day = changes["day_index"]
+            minutes = changes["minutes"]
+            count = changes["count"]
+            if target_day < self.day or target_day > self.day + 365:
+                return 205, None
+            if minutes > self.max_add_minutes:
+                return 207, None
+            used_set = self.issued_nonces.setdefault(target_day, set())
+            available = 512 - len(used_set)
+            if available < count:
+                return 217, None
+            tier = ptc_token_v2.tier_for_minutes(minutes)
+            codes = []
+            for _ in range(count):
+                start = secrets.randbelow(512)
+                for offset in range(512):
+                    nonce = (start + offset) & 0x1FF
+                    if nonce not in used_set:
+                        used_set.add(nonce)
+                        codes.append(ptc_token_v2.encode_token(tier, nonce, DEVICE, self.grant_secret, target_day))
+                        break
+            date_str = (EPOCH_DATE + timedelta(days=target_day)).isoformat()
+            label = f"{date_str} x{count}" if count > 1 else date_str
+            self.record("grant_lan_issue", minutes, now, label)
+            return 0, {"issued": {
+                "day_index": target_day, "minutes": minutes, "codes": codes,
+                "issued_count": len(used_set), "remaining_nonces": 512 - len(used_set),
+                "max_add_minutes": self.max_add_minutes,
+            }}
+        if kind == "activate_holiday_calendar":
+            if changes["catalog_sha256"] != self.calendar_catalog_sha:
+                return 506, None
+            if changes["option_id"] not in {"builtin-cn", "demo-jp"}:
+                return 505, None
+            self.active_calendar = changes["option_id"]
+            self.record("calendar_activate", 0, now, self.active_calendar)
+            return 0, None
         if kind == "upsert_daily_passcode":
             candidate_hash = hmac.digest(
                 changes["code"].encode("ascii"), b"PTC-PIN1" + self.pin_salt, "sha256"
             ).hex()
             if hmac.compare_digest(candidate_hash, self.pin_hash):
-                return 215
+                return 215, None
             target_id = changes["id"]
             if target_id == 0:
                 if len(self.passcodes) >= 8:
-                    return 212
+                    return 212, None
                 if any(item["code"] == changes["code"] for item in self.passcodes):
-                    return 213
+                    return 213, None
                 wd = weekday(self.day)
                 day_allowed = (changes["day_filter"] == "any" or
                                (changes["day_filter"] == "weekday" and 1 <= wd <= 5) or
@@ -882,9 +1019,9 @@ class Preview:
             else:
                 match = next((item for item in self.passcodes if item["id"] == target_id), None)
                 if match is None:
-                    return 214
+                    return 214, None
                 if any(item["id"] != target_id and item["code"] == changes["code"] for item in self.passcodes):
-                    return 213
+                    return 213, None
                 wd = weekday(self.day)
                 match.update({k: v for k, v in changes.items() if k != "id"})
                 match["day_allowed"] = (match["day_filter"] == "any" or
@@ -892,22 +1029,22 @@ class Preview:
                                         (match["day_filter"] == "weekend" and wd in (0, 6)))
                 match["used_today"] = match.get("used_count", 0) >= match.get("max_uses", 1)
                 self.record("passcode_update", 0, now, match["label"])
-            return 0
+            return 0, None
         if kind == "set_daily_passcode_enabled":
             match = next((item for item in self.passcodes if item["id"] == changes["id"]), None)
             if match is None:
-                return 214
+                return 214, None
             match["enabled"] = changes["enabled"]
             self.record("passcode_enable" if changes["enabled"] else "passcode_disable", 0, now, match["label"])
-            return 0
+            return 0, None
         if kind == "delete_daily_passcode":
             idx = next((i for i, item in enumerate(self.passcodes) if item["id"] == changes["id"]), None)
             if idx is None:
-                return 214
+                return 214, None
             removed_label = self.passcodes[idx]["label"]
             del self.passcodes[idx]
             self.record("passcode_delete", 0, now, removed_label)
-            return 0
+            return 0, None
         rules = self.rule_model
         if kind in RULE_EDIT_ACTIVITY:
             bedtime_was_active = kind == "set_bedtime_policy" and self.bedtime_state()["active"]
@@ -926,13 +1063,13 @@ class Preview:
                 elif self.rest_end > time.monotonic():
                     self.rest_end += (rules["eye_care_rest_minutes"] - old_rest_minutes) * 60
             self.record(RULE_EDIT_ACTIVITY[kind], 0, now)
-            return 0
+            return 0, None
         mins = args.get("minutes", 0)
         if kind == "add_today_minutes":
             reasons = self.dashboard(now)["state"]["restriction_reasons"]
             for reason, code in (("bedtime", 317), ("school", 331), ("dock", 326), ("eye_care", 324)):
                 if reasons[reason]:
-                    return code
+                    return code, None
             today = self.allowance(self.day)
             base = self.used if today["mode"] == 2 else max(today["minutes"], self.used)
             rules.update(today_override_present=True, today_override_day_index=self.day,
@@ -957,7 +1094,7 @@ class Preview:
             else:
                 target = bedtime["skipped_window"]["window_instance_id"]
             if not target or args["window_instance_id"] != target or (skip and target == self.bed_skip):
-                return 318
+                return 318, None
             self.bed_skip = target if skip else 0
             self.record("bedtime_skip" if skip else "bedtime_skip_cleared", 0, now)
         elif kind in {"skip_school", "clear_school_skip"}:
@@ -965,7 +1102,7 @@ class Preview:
             school = self.school_state()
             target = (school["current"] or school["next"]) if skip else school["skipped"]
             if not target or args["window_instance_id"] != target["id"]:
-                return 332
+                return 332, None
             if skip:
                 self.school_skips.add(target["id"])
             else:
@@ -973,16 +1110,16 @@ class Preview:
             self.record("school_skip" if skip else "school_skip_cleared", 0, now)
         elif kind == "skip_eye_care_break":
             if time.monotonic() >= self.rest_end or args["break_id"] != self.break_id:
-                return 322
+                return 322, None
             self.rest_end = 0
             self.eye_used = 0
             self.record("eye_care_skip", 0, now)
         elif kind == "waive_dock_policy_today":
             if args["expected_day_index"] != self.day:
-                return 329
+                return 329, None
             self.waived = True
             self.record("dock_waive", 0, now)
-        return 0
+        return 0, None
 
     def lookup(self, request_id: str, *, include_id: bool = False) -> tuple[int, Json]:
         result = self.results.get(request_id)
@@ -1051,10 +1188,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self) -> None:
         path = self.path
+        qmark = path.find("?")
+        base_path = path[:qmark] if qmark >= 0 else path
+        query = path[qmark + 1:] if qmark >= 0 else None
         app = self.server.preview
-        page = path in {"/", "/index.html"}
-        post = path in {API + "/actions", API + "/session", API + "/pin-session"}
-        known_get = path in {API + "/health", API + "/challenge", API + "/dashboard", API + "/usage-timeline", API + "/passcodes"} or path.startswith(RESULTS)
+        page = qmark < 0 and path in {"/", "/index.html"}
+        post = qmark < 0 and path in {API + "/actions", API + "/session", API + "/pin-session"}
+        query_gets = {API + "/redemptions", API + "/activity", API + "/calendars"}
+        known_get = (qmark < 0 and (path in {API + "/health", API + "/challenge", API + "/dashboard", API + "/usage-timeline", API + "/passcodes"} or path.startswith(RESULTS))) or (base_path in query_gets)
         if not (page or post or known_get):
             self.reply(404, encode({"ok": False, "reason": "not_found"}))
             return
@@ -1109,12 +1250,44 @@ class Handler(BaseHTTPRequestHandler):
         if path == API + "/pin-session":
             return 200, app.pin_login(body, now)
         session = app.authenticate(self.command, path, self.headers, body, now)
+        qmark = path.find("?")
+        base_path = path[:qmark] if qmark >= 0 else path
+        query = path[qmark + 1:] if qmark >= 0 else None
+        def parse_q(specs: dict[str, tuple[int, int, int]]) -> dict[str, int]:
+            values = {k: default for k, (default, _, _) in specs.items()}
+            if qmark >= 0 and not query:
+                raise ProtocolError(101)
+            if not query:
+                return values
+            seen: set[str] = set()
+            for part in query.split("&"):
+                if "=" not in part:
+                    raise ProtocolError(101)
+                k, v = part.split("=", 1)
+                if k not in specs or k in seen or not v or not v.isascii() or not v.isdecimal():
+                    raise ProtocolError(101)
+                seen.add(k)
+                num = int(v)
+                _, lo, hi = specs[k]
+                if not lo <= num <= hi:
+                    raise ProtocolError(101)
+                values[k] = num
+            return values
         if path == API + "/dashboard":
             return 200, app.dashboard(now)
         if path == API + "/usage-timeline":
             return 200, app.usage_timeline(now)
         if path == API + "/passcodes":
             return 200, app.get_passcodes()
+        if base_path == API + "/redemptions":
+            q = parse_q({"limit": (50, 1, 100)})
+            return 200, app.get_redemptions(q["limit"])
+        if base_path == API + "/activity":
+            q = parse_q({"limit": (80, 1, 100), "offset": (0, 0, 500)})
+            return 200, app.get_activity(q["limit"], q["offset"])
+        if base_path == API + "/calendars":
+            q = parse_q({"year": (0, 2020, 2198)})
+            return 200, app.get_calendars(q["year"])
         if path == API + "/actions":
             return app.action(session, body, now)
         request_id = path[len(RESULTS):]

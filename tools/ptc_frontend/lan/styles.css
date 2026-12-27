@@ -1401,3 +1401,257 @@ dialog::backdrop {
 .danger-btn:hover:enabled {
   filter: brightness(1.06);
 }
+
+/* LAN Extended Features: Autonomy Strip, Insights, Activity Tools, Calendar Panel, Code Center, Health */
+.connection { cursor: pointer; }
+.autonomy-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .8rem 1rem;
+}
+.autonomy-strip .card-heading { gap: .6rem; }
+.autonomy-strip p { margin: 0; font-size: .88rem; }
+
+.usage-insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: .55rem;
+  margin-top: .75rem;
+}
+.insight-pill {
+  display: grid;
+  gap: .2rem;
+  padding: .65rem .8rem;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+.insight-pill strong { font-size: .92rem; }
+
+.timeline-overlay-row {
+  display: grid;
+  gap: .3rem;
+  margin-top: .45rem;
+}
+.timeline-schedule-overlay {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.timeline-schedule-overlay span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+.timeline-schedule-overlay span.lesson { background: var(--accent-2); opacity: .82; }
+.timeline-schedule-overlay span.night { background: var(--night); opacity: .78; }
+
+.activity-tools {
+  display: grid;
+  gap: .55rem;
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border);
+}
+.activity-tools input[type="search"] {
+  width: 100%;
+  min-height: 44px;
+  padding: .45rem .75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.activity-tool-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.activity-tool-buttons button { flex: 1 1 8rem; }
+
+#month-grid button[data-cal="holiday"] {
+  box-shadow: inset 0 -3px 0 var(--danger);
+}
+#month-grid button[data-cal="makeup"] {
+  box-shadow: inset 0 -3px 0 var(--warning);
+}
+.calendar-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .85rem;
+}
+.calendar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+.calendar-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.calendar-switch-row select { min-width: 11rem; min-height: 44px; }
+.calendar-body {
+  display: grid;
+  gap: .75rem;
+}
+.calendar-group {
+  display: grid;
+  gap: .4rem;
+}
+.calendar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.codes-filter {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .4rem;
+}
+@media (max-width: 679px) {
+  .codes-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.codes-filter button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.onetime-card {
+  display: grid;
+  gap: .75rem;
+}
+.onetime-row {
+  display: grid;
+  gap: .45rem;
+}
+.onetime-label {
+  font-size: .88rem;
+  font-weight: 700;
+}
+.onetime-card select,
+.onetime-card input[type="date"] {
+  min-height: 44px;
+}
+.issued-codes-box {
+  display: grid;
+  gap: .6rem;
+  padding: .85rem;
+  border-radius: 16px;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+}
+.issued-box-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.issued-codes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .45rem;
+}
+.issued-code-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .55rem .7rem;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+.issued-code-digits {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.redemptions-card {
+  display: grid;
+  gap: .65rem;
+}
+.redemptions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .45rem;
+}
+.redemption-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem .75rem;
+  padding: .6rem .75rem;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+.redemption-main {
+  display: grid;
+  gap: .15rem;
+}
+
+.device-tools {
+  display: grid;
+  gap: .55rem;
+}
+.health-content {
+  display: grid;
+  gap: 1rem;
+  margin-top: .75rem;
+  overflow-y: auto;
+  max-height: 75vh;
+}
+.health-section {
+  display: grid;
+  gap: .45rem;
+  padding-top: .5rem;
+  border-top: 1px solid var(--border);
+}
+.health-section h3 {
+  margin: 0;
+  font-size: .96rem;
+}
+.health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: .88rem;
+}
+.health-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .35rem;
+  font-size: .82rem;
+}
+.health-events li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem .5rem;
+  padding: .4rem .55rem;
+  border-radius: 10px;
+  background: var(--bg-raised);
+}

@@ -439,6 +439,15 @@ PtcErrorCode ptc_result_validate(const char *text)
             !json_bool_present(text, "converts_unlimited_to_limited"))) {
         return PTC_ERR_BAD_REQUEST;
     }
+    if (ok_status && json_string_equals(text, "type", "issue_offline_code") &&
+        (!has_key(text, "issued") ||
+            !json_i64_present(text, "day_index") ||
+            !json_i64_present(text, "minutes") ||
+            !has_key(text, "codes") ||
+            !json_i64_present(text, "issued_count") ||
+            !json_i64_present(text, "remaining_nonces"))) {
+        return PTC_ERR_BAD_REQUEST;
+    }
     return PTC_ERR_OK;
 }
 
@@ -536,6 +545,44 @@ int ptc_result_preview_ok_json(
             (long long)completed_at);
     }
     return written < 0 || (size_t)written >= out_size - used ? -1 : 0;
+}
+
+int ptc_result_issued_codes_ok_json(
+    char *out,
+    size_t out_size,
+    const char *request_id,
+    const char *request_type,
+    const PtcResultState *state,
+    const PtcIssuedOfflineCodes *issued,
+    int64_t completed_at)
+{
+    int written;
+    size_t used;
+    uint8_t i;
+    if (!out || !request_id || !request_type || !state || !issued ||
+        issued->count < 1u || issued->count > PTC_RESULT_ISSUED_CODES_MAX) return -1;
+    written = snprintf(
+        out,
+        out_size,
+        "{\"version\":1,\"request_id\":\"%s\",\"type\":\"%s\",\"status\":\"ok\",",
+        request_id,
+        request_type);
+    if (written < 0 || (size_t)written >= out_size) return -1;
+    append_state(out, out_size, state);
+    used = strlen(out);
+    used = append_fmt(out, out_size, used,
+        ",\"issued\":{\"day_index\":%u,\"minutes\":%u,\"codes\":[",
+        (unsigned int)issued->day_index, (unsigned int)issued->minutes);
+    for (i = 0; i < issued->count; ++i) {
+        used = append_fmt(out, out_size, used, "%s\"%.8s\"", i == 0u ? "" : ",", issued->codes[i]);
+    }
+    used = append_fmt(out, out_size, used,
+        "],\"issued_count\":%u,\"remaining_nonces\":%u,\"max_add_minutes\":%u},\"completed_at\":%lld}\n",
+        (unsigned int)issued->issued_count,
+        (unsigned int)issued->remaining_nonces,
+        (unsigned int)issued->max_add_minutes,
+        (long long)completed_at);
+    return used >= out_size ? -1 : 0;
 }
 
 int ptc_result_error_json(

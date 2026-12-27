@@ -821,7 +821,6 @@ def test_stage2_rules_and_conflicts(client: Client) -> None:
         "complete_setup": {}, "restore_install_snapshot": {}, "create_config_backup": {},
         "restore_config_backup": {"groups": 1, "stage_id": "stage2", "sha256": "a" * 64},
         "import_holiday_calendar": {"file_name": "calendar.json", "sha256": "a" * 64},
-        "activate_holiday_calendar": {"option_id": "builtin-cn", "catalog_sha256": "a" * 64},
         "confirm_bedtime_requirements": {"official_setting_confirmed": True, "overlay_risk_accepted": True,
                                          "confirmation_version": 1, "environment_fingerprint": "a" * 64},
         "disable_bedtime": {}, "offline_code": {"code": "12345678"},
@@ -1020,7 +1019,6 @@ def test_security_and_operations(client: Client) -> None:
         "confirm_bedtime_requirements": {"official_setting_confirmed": True, "overlay_risk_accepted": True,
                                          "confirmation_version": 1, "environment_fingerprint": "a" * 64},
         "disable_bedtime": {},
-        "activate_holiday_calendar": {"option_id": "JP", "catalog_sha256": "b" * 64},
         "import_holiday_calendar": {"file_name": "test-calendar.json", "sha256": "b" * 64},
         "offline_code": {"code": "12345678"},
     }
@@ -1264,6 +1262,107 @@ def test_daily_passcodes_e2e(client: Client) -> None:
     assert final_list["passcodes"][0]["enabled"] is False
 
 
+def test_extended_lan_e2e(client: Client) -> None:
+    client.handshake()
+    # Read-only endpoints auth & query boundaries
+    client.request("GET", f"{API}/redemptions").json(401, 600, "remote_auth_required")
+    client.request("GET", f"{API}/activity").json(401, 600, "remote_auth_required")
+    client.request("GET", f"{API}/calendars").json(401, 600, "remote_auth_required")
+    client.request("GET", f"{API}/redemptions?limit=0", signed=True).json(400, 101, "bad_request")
+    client.request("GET", f"{API}/activity?offset=501", signed=True).json(400, 101, "bad_request")
+    client.request("GET", f"{API}/calendars?year=2019", signed=True).json(400, 101, "bad_request")
+
+    red = client.request("GET", f"{API}/redemptions", signed=True)
+    assert_redacted(red)
+    red_data = red.json(200)
+    assert red_data["max_daily_nonces"] == 512 and red_data["issued_today_count"] == 0
+
+    act0_resp = client.request("GET", f"{API}/activity?limit=2&offset=0", signed=True)
+    assert_redacted(act0_resp)
+    act0 = act0_resp.json(200)
+    assert act0["total_count"] == 4 and len(act0["activity"]) == 2 and act0["has_more"] is True
+    act1_resp = client.request("GET", f"{API}/activity?limit=2&offset=2", signed=True)
+    assert_redacted(act1_resp)
+    act1 = act1_resp.json(200)
+    assert len(act1["activity"]) == 2 and act1["has_more"] is False
+
+    # issue_offline_code single + batch + idempotent replay + redaction
+    r1_resp = client.action("e2e-issue-1", "issue_offline_code",
+                            {"day_index": DAY, "minutes": 30, "count": 1})
+    assert_redacted(r1_resp)
+    r1 = receipt(r1_resp, "e2e-issue-1", "issue_offline_code")
+    assert len(r1["issued"]["codes"]) == 1 and r1["issued"]["issued_count"] == 1
+    code1 = r1["issued"]["codes"][0]
+    assert len(code1) == 8 and code1.isdigit()
+
+    replay_resp = client.action("e2e-issue-1", "issue_offline_code",
+                                {"day_index": DAY, "minutes": 30, "count": 1})
+    assert receipt(replay_resp, "e2e-issue-1", "issue_offline_code") == r1
+
+    r2_resp = client.action("e2e-issue-2", "issue_offline_code",
+                            {"day_index": DAY + 1, "minutes": 15, "count": 2})
+    assert_redacted(r2_resp)
+    r2 = receipt(r2_resp, "e2e-issue-2", "issue_offline_code")
+    assert len(r2["issued"]["codes"]) == 2 and len(set(r2["issued"]["codes"])) == 2
+    all_codes = [code1, *r2["issued"]["codes"]]
+
+    assert client.request("GET", f"{API}/redemptions", signed=True).json(200)["issued_today_count"] == 1
+    act_after = client.request("GET", f"{API}/activity?limit=10&offset=0", signed=True)
+    assert_redacted(act_after)
+    act_rows = act_after.json(200)["activity"]
+    assert sum(1 for row in act_rows if row["action"] == "grant_lan_issue") == 2
+    for secret_code in all_codes:
+        assert secret_code.encode() not in act_after.wire
+
+    # disable.flag blocks issuing new codes (300)
+    disable = client.root / "flags" / "disable.flag"
+    disable.write_bytes(b"e2e\n")
+    dis_res = receipt(client.action("e2e-issue-dis", "issue_offline_code",
+                                    {"day_index": DAY, "minutes": 15, "count": 1}),
+                      "e2e-issue-dis", "issue_offline_code", error=True)
+    assert dis_res["error"]["code"] == 300
+    disable.unlink()
+
+    # Import a region calendar via local inbox queue, then test LAN listing & activation
+    cal_dir = client.root / "calendar-import"
+    cal_dir.mkdir(exist_ok=True)
+    cal_bytes = json_bytes({
+        "format_version": 1, "region_id": "JP", "region_name": "Japan E2E", "year": 2026,
+        "holidays": [{"name": "TestDay", "from": "2026-10-20", "to": "2026-10-20"}],
+        "workdays": [],
+    })
+    (cal_dir / "JP-2026.json").write_bytes(cal_bytes)
+    cal_sha = hashlib.sha256(cal_bytes).hexdigest()
+    inbox = client.root / "inbox" / "pending"
+    inbox.mkdir(parents=True, exist_ok=True)
+    replace_bytes(inbox / "00-import-jp.json", json_bytes({
+        "version": 1, "request_id": "00-import-jp", "type": "import_holiday_calendar",
+        "created_at": client.now, "payload": {"file_name": "JP-2026.json", "sha256": cal_sha},
+    }))
+    receipt(client.action("trigger-cal-import", "status"), "trigger-cal-import", "status")
+    import_receipt = json.loads((client.root / "results" / "00-import-jp.json").read_bytes())
+    assert import_receipt["status"] == "ok", import_receipt
+
+    cals = client.request("GET", f"{API}/calendars", signed=True).json(200)
+    assert cals["active_option_id"] == "builtin-cn"
+    assert {opt["option_id"] for opt in cals["options"]} >= {"builtin-cn", "JP"}
+    cat_sha = cals["catalog_sha256"]
+    assert len(cat_sha) == 64
+
+    stale = receipt(client.action("cal-stale", "activate_holiday_calendar",
+                                  {"option_id": "JP", "catalog_sha256": "0" * 64}),
+                    "cal-stale", "activate_holiday_calendar", error=True)
+    assert stale["error"]["code"] == 506
+    receipt(client.action("cal-jp", "activate_holiday_calendar",
+                          {"option_id": "JP", "catalog_sha256": cat_sha}),
+            "cal-jp", "activate_holiday_calendar")
+    assert client.request("GET", f"{API}/calendars?year=2026", signed=True).json(200)["active_option_id"] == "JP"
+    receipt(client.action("cal-cn", "activate_holiday_calendar",
+                          {"option_id": "builtin-cn", "catalog_sha256": cat_sha}),
+            "cal-cn", "activate_holiday_calendar")
+    assert client.request("GET", f"{API}/calendars", signed=True).json(200)["active_option_id"] == "builtin-cn"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the PlayWise LAN v1 TCP/HTTP black-box suite")
     parser.add_argument("host_server", type=Path)
@@ -1283,7 +1382,7 @@ def main() -> int:
         tests = (test_health_and_page, test_handshake, test_dashboard_and_actions,
                  test_stage2_rules_and_conflicts, test_concurrent_clients, test_active_eye_care_skip,
                  test_deferred_result, test_security_and_operations, test_tcp_boundaries,
-                 test_pin_session_e2e, test_daily_passcodes_e2e, *time_tests)
+                 test_pin_session_e2e, test_daily_passcodes_e2e, test_extended_lan_e2e, *time_tests)
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="playwise-lan-") as directory:
             root = Path(directory)

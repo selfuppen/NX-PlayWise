@@ -410,6 +410,8 @@ int main(int argc, char **argv)
     ptc_fake_time_init(&server.clock, server.initial_time, 0, 0);
     if (!set_wall_clock(&server, control_number(&server, ".test-clock-offset"))) return 1;
     ptc_sysmodule_init(&server.core, ".", server.storage, &server.pctl.pctl, &server.clock.provider);
+    server.core.config_random = fill_random;
+    server.core.config_random_ctx = &server;
     server.mode_file = (PtcFileOperationMode){server.storage, "."};
     server.mode = (PtcOperationModeProvider){ptc_file_operation_mode_read, &server.mode_file};
     server.core.operation_mode_provider = &server.mode;

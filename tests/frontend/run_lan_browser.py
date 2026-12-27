@@ -81,8 +81,9 @@ def run_preview(command: list[str], suite: str) -> int:
     clock = SimpleNamespace(time=lambda: now, monotonic=time.monotonic)
     with ExitStack() as stack:
         stack.enter_context(patch("tools.build.lan_preview.time", clock))
-        for scenario in SCENARIOS if scenarios is None else scenarios:
-            preview = Preview("normal" if scenario == "rotated" else scenario, page)
+        names = (*SCENARIOS, "extended") if suite == "smoke" else (("normal", "normal_1280") if suite == "visual" else scenarios)
+        for scenario in names:
+            preview = Preview("normal" if scenario in ("rotated", "extended", "normal_1280") else scenario, page)
             server = stack.enter_context(PreviewServer(("127.0.0.1", 0), preview))
             worker = Thread(target=server.serve_forever, args=(0.05,))
             worker.start()

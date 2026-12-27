@@ -111,8 +111,8 @@ def test_translations() -> None:
     assert all(dictionary.keys() == dictionaries[0].keys() for dictionary in dictionaries)
     for row in rows.values():
         assert all(set(re.findall(r"\{\w+\}", item)) == set(re.findall(r"\{\w+\}", row[0])) for item in row)
-    for code in [103, *range(209, 217), 300, 301, 317, 318, 319, 321, 322, 323, 324, 326, 327, 328, 329, 330,
-                 331, 332, 333, 500, 503, *range(600, 608)]:
+    for code in [103, 205, 207, *range(209, 218), 300, 301, 317, 318, 319, 321, 322, 323, 324, 326, 327, 328, 329, 330,
+                 331, 332, 333, 500, 502, 503, 505, 506, *range(600, 608)]:
         assert f"error{code}" in rows
     html = (SOURCE / "index.html").read_text(encoding="utf-8")
     assert set(re.findall(r'data-(?:i18n|label)="([^"]+)"', html)) <= rows.keys()
@@ -676,7 +676,6 @@ def test_preview_rules() -> None:
             "complete_setup": {}, "restore_install_snapshot": {}, "create_config_backup": {},
             "restore_config_backup": {"groups": 1, "stage_id": "preview", "sha256": "a" * 64},
             "import_holiday_calendar": {"file_name": "calendar.json", "sha256": "a" * 64},
-            "activate_holiday_calendar": {"option_id": "builtin-cn", "catalog_sha256": "a" * 64},
             "confirm_bedtime_requirements": {"official_setting_confirmed": True, "overlay_risk_accepted": True,
                                              "confirmation_version": 1, "environment_fingerprint": "a" * 64},
             "disable_bedtime": {}, "offline_code": {"code": "12345678"},
@@ -809,6 +808,7 @@ def test_preview(html: bytes, compressed: bytes) -> None:
     test_pin_login()
     test_preview_rules()
     test_preview_passcodes()
+    test_preview_extended()
 
 
 def test_preview_passcodes() -> None:
@@ -861,6 +861,110 @@ def test_preview_passcodes() -> None:
         client.action(dash, "pc-em-en", "set_daily_passcode_enabled", {"id": 1, "enabled": True})
         assert client.receipt("pc-em-en", "set_daily_passcode_enabled")["error"]["code"] == 300
     print("PASS: LAN preview passcodes")
+
+
+def test_preview_extended() -> None:
+    with running_preview("normal") as details:
+        client = Client(*details)
+        assert json.loads(client.send("GET", API + "/redemptions", 401)[1])["error_code"] == 600
+        assert json.loads(client.send("GET", API + "/activity", 401)[1])["error_code"] == 600
+        assert json.loads(client.send("GET", API + "/calendars", 401)[1])["error_code"] == 600
+        client.handshake()
+        dash = client.get(DASH)
+        day = dash["state"]["day_index"]
+
+        red = client.get(API + "/redemptions")
+        assert red["ok"] is True and red["max_daily_nonces"] == 512 and red["max_add_minutes"] == 240
+        assert len(red["redemptions"]) == 2 and red["issued_today_count"] == 0
+        assert red["redemptions"][0]["redeemed_at"] >= red["redemptions"][1]["redeemed_at"]
+        assert len(client.get(API + "/redemptions?limit=1")["redemptions"]) == 1
+        for bad_q in ("/redemptions?", "/redemptions?limit=0", "/redemptions?limit=101", "/redemptions?foo=1"):
+            assert client.get(API + bad_q, 400)["error_code"] == 101
+
+        act0 = client.get(API + "/activity?limit=1&offset=0")
+        assert act0["ok"] is True and act0["total_count"] >= 1 and len(act0["activity"]) == 1
+        for bad_q in ("/activity?", "/activity?limit=0", "/activity?offset=501", "/activity?x=1"):
+            assert client.get(API + bad_q, 400)["error_code"] == 101
+
+        cals = client.get(API + "/calendars")
+        assert cals["ok"] is True and cals["active_option_id"] == "builtin-cn"
+        assert {opt["option_id"] for opt in cals["options"]} >= {"builtin-cn", "demo-jp"}
+        assert len(cals["years"]) == 2 and len(cals["catalog_sha256"]) == 64
+        assert len(client.get(API + "/calendars?year=2027")["years"]) == 1
+        for bad_q in ("/calendars?", "/calendars?year=2019", "/calendars?year=abc"):
+            assert client.get(API + bad_q, 400)["error_code"] == 101
+
+        # Issue single code for today and batch of 3 for tomorrow
+        client.action(dash, "ot-1", "issue_offline_code", {"day_index": day, "minutes": 30, "count": 1})
+        r1 = client.receipt("ot-1", "issue_offline_code")
+        assert r1["status"] == "ok" and len(r1["issued"]["codes"]) == 1
+        c1 = r1["issued"]["codes"][0]
+        assert len(c1) == 8 and c1.isdigit()
+        assert r1["issued"]["issued_count"] == 1 and r1["issued"]["remaining_nonces"] == 511
+
+        client.action(dash, "ot-3", "issue_offline_code", {"day_index": day + 1, "minutes": 15, "count": 3})
+        r3 = client.receipt("ot-3", "issue_offline_code")
+        assert r3["status"] == "ok" and len(r3["issued"]["codes"]) == 3
+        assert len(set(r3["issued"]["codes"])) == 3
+        assert r3["issued"]["issued_count"] == 3 and r3["issued"]["remaining_nonces"] == 509
+
+        # Activity records grant_lan_issue without leaking plaintext 8-digit codes
+        act_after = client.get(API + "/activity?limit=10&offset=0")
+        assert act_after["has_more"] is False and act_after["total_count"] >= 3
+        issue_rows = [row for row in act_after["activity"] if row["action"] == "grant_lan_issue"]
+        assert len(issue_rows) == 2
+        act_text = json.dumps(act_after)
+        for code in [c1, *r3["issued"]["codes"]]:
+            assert code not in act_text
+        assert client.get(API + "/redemptions")["issued_today_count"] == 1
+
+        # Validation & error paths
+        assert client.action(dash, "ot-bad-min", "issue_offline_code",
+                             {"day_index": day, "minutes": 7, "count": 1}, 400)["error_code"] == 101
+        client.action(dash, "ot-past", "issue_offline_code", {"day_index": day - 1, "minutes": 15, "count": 1})
+        assert client.receipt("ot-past", "issue_offline_code")["error"]["code"] == 205
+
+        # Switch holiday calendar with optimistic catalog_sha256 lock
+        sha = cals["catalog_sha256"]
+        client.action(dash, "cal-stale", "activate_holiday_calendar",
+                      {"option_id": "demo-jp", "catalog_sha256": "0" * 64})
+        assert client.receipt("cal-stale", "activate_holiday_calendar")["error"]["code"] == 506
+        client.action(dash, "cal-missing", "activate_holiday_calendar",
+                      {"option_id": "no-such", "catalog_sha256": sha})
+        assert client.receipt("cal-missing", "activate_holiday_calendar")["error"]["code"] == 505
+        client.action(dash, "cal-jp", "activate_holiday_calendar",
+                      {"option_id": "demo-jp", "catalog_sha256": sha})
+        assert client.receipt("cal-jp", "activate_holiday_calendar")["status"] == "ok"
+        assert client.get(API + "/calendars")["active_option_id"] == "demo-jp"
+
+    # Max add limit (207) and quota exhaustion (217)
+    preview = Preview("normal", b"")
+    preview.max_add_minutes = 60
+    preview.issued_nonces[preview.day] = set(range(510))
+    with PreviewServer(("127.0.0.1", 0), preview) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": .01})
+        worker.start()
+        try:
+            client = Client(server.server_port, lan_preview.DEVICE, preview.secret)
+            client.handshake()
+            dash = client.get(DASH)
+            day = dash["state"]["day_index"]
+            client.action(dash, "ot-cap", "issue_offline_code", {"day_index": day, "minutes": 90, "count": 1})
+            assert client.receipt("ot-cap", "issue_offline_code")["error"]["code"] == 207
+            client.action(dash, "ot-full", "issue_offline_code", {"day_index": day, "minutes": 15, "count": 3})
+            assert client.receipt("ot-full", "issue_offline_code")["error"]["code"] == 217
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+
+    with running_preview("disabled") as details:
+        client = Client(*details)
+        client.handshake()
+        dash = client.get(DASH)
+        client.action(dash, "ot-dis", "issue_offline_code",
+                      {"day_index": dash["state"]["day_index"], "minutes": 15, "count": 1})
+        assert client.receipt("ot-dis", "issue_offline_code")["error"]["code"] == 300
+    print("PASS: LAN preview extended APIs and actions")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

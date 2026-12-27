@@ -37,10 +37,13 @@ async function checkPreferences(page, language, mode, labels) {
 
 const layoutGroups = [
   ".topbar-inner", ".header-tools", ".view-switch", "#today-view", ".hero", ".facts > div",
-  ".policies", ".card-heading", ".quick", ".action-grid", ".input-row", ".activity-filters", ".activity li",
+  ".policies", ".autonomy-strip", ".usage-insights", ".card-heading", ".quick", ".action-grid", ".input-row",
+  ".activity-filters", ".activity li", ".activity-tools",
   "#planner-view", "#month-grid", ".month-nav", ".schedule-row", ".usage-stats", ".usage-timeline", ".timeline-spans", ".copy-schedule",
+  ".calendar-panel", ".calendar-controls",
   "#rule-picker", "#rule-picker button", ".rule-workspace", ".quota-comparison", ".rule-row",
   ".rule-slot", ".rule-pair", ".rule-check", ".rule-field", ".rule-footer",
+  ".codes-filter", ".onetime-card", ".redemptions-card",
 ].join(", ");
 
 async function checkLayout(page, width, view) {
@@ -155,6 +158,7 @@ async function renderViews(page, width, labels) {
   await showToday(page, labels);
   const today = await capture(page, width, "today");
   await page.locator("#planner-tab").click();
+  await page.locator("#calendar-body .calendar-group").first().waitFor();
   assert.equal(await page.locator("#month-grid .forecast").count(), 7);
   assert.equal(await page.locator("#month-grid [aria-current=date]").getAttribute("data-date"), "2026-10-20");
   assert.equal(await page.locator(".schedule-row .lesson").count(), 7);
@@ -190,7 +194,8 @@ export async function runVisual(browser, links, errors, device = "preview-switch
         }};
         let page;
         try {
-          page = await pairedPage(viewportBrowser, links.normal, device, errors, width);
+          const link = width === 1280 && links.normal_1280 ? links.normal_1280 : links.normal;
+          page = await pairedPage(viewportBrowser, link, device, errors, width);
           let actionPosts = 0;
           page.on("request", request => {
             if (request.method() === "POST" && new URL(request.url()).pathname === actions) actionPosts++;

@@ -134,6 +134,17 @@ typedef struct {
     uint8_t passcode_max_uses;
 } PtcOfflineCodePreview;
 
+#define PTC_RESULT_ISSUED_CODES_MAX 5u
+typedef struct {
+    uint16_t day_index;
+    uint16_t minutes;
+    uint8_t count;
+    char codes[PTC_RESULT_ISSUED_CODES_MAX][9];
+    uint16_t issued_count;
+    uint16_t remaining_nonces;
+    uint16_t max_add_minutes;
+} PtcIssuedOfflineCodes;
+
 void ptc_result_state_default(PtcResultState *state, uint16_t day_index);
 PtcErrorCode ptc_result_validate(const char *text);
 int ptc_result_ok_json(
@@ -152,6 +163,14 @@ int ptc_result_preview_ok_json(
     const char *request_type,
     const PtcResultState *state,
     const PtcOfflineCodePreview *preview,
+    int64_t completed_at);
+int ptc_result_issued_codes_ok_json(
+    char *out,
+    size_t out_size,
+    const char *request_id,
+    const char *request_type,
+    const PtcResultState *state,
+    const PtcIssuedOfflineCodes *issued,
     int64_t completed_at);
 int ptc_result_error_json(
     char *out,

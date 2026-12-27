@@ -151,6 +151,8 @@ void append_pctl_debug(
     const PtcPctlDebugSnapshot *after);
 PtcErrorCode check_nonce_used(PtcSysmodule *sysmodule, uint16_t day_index, uint32_t nonce,
                             unsigned int version, bool *used);
+PtcErrorCode collect_consumed_v2_nonces(PtcSysmodule *sysmodule, uint16_t day_index,
+                                        bool consumed[PTC_TOKEN_V2_MAX_NONCE + 1u]);
 PtcErrorCode compact_nonce_ledger(PtcSysmodule *sysmodule, uint16_t day_index);
 bool consume_nonce(PtcSysmodule *sysmodule, const PtcRequest *request, uint16_t day_index, uint32_t nonce, unsigned int token_version);
 PtcErrorCode load_passcode_store(PtcSysmodule *sysmodule, PtcDailyPasscodeStore *out);

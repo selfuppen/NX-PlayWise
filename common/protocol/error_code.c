@@ -29,6 +29,7 @@ static const PtcErrorInfo PTC_ERROR_TABLE[] = {
     {PTC_ERR_PASSCODE_NOT_FOUND, "passcode_not_found", "未找到对应的周期加时码"},
     {PTC_ERR_PASSCODE_CONFLICTS_PIN, "passcode_conflicts_pin", "周期加时码不能与家长密码相同"},
     {PTC_ERR_PASSCODE_DAY_NOT_ALLOWED, "passcode_day_not_allowed", "该周期加时码今日不适用（星期限制）"},
+    {PTC_ERR_OFFLINE_CODE_QUOTA_EXHAUSTED, "offline_code_quota_exhausted", "该日期可用离线加时码编号已达上限（每天最多 512 个）"},
     {PTC_ERR_DISABLED, "disabled", "后台当前已禁用"},
     {PTC_ERR_UNLIMITED_NOT_ALLOWED, "unlimited_not_allowed", "今日不限时，加时码不可用"},
 #ifdef PLAYWISE_DEVICE_LAB

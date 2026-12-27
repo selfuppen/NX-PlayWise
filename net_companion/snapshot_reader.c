@@ -3,8 +3,14 @@
 #include <inttypes.h>
 
 #include "net_json.h"
+#include "../common/protocol/redemption_history.h"
 #include "../common/protocol/remote_auth.h"
+#include "../common/rules/holiday_calendar.h"
+#include "../common/time/ptc_time.h"
 #include "../common/token/passcode.h"
+#include "../platform/calendar_store.h"
+#include "../third_party/cjson/cJSON.h"
+#include <stdlib.h>
 
 static const char *const RULE_KEYS[] = {
     "week", "today_override_present", "today_override_day_index", "today_override_mode",
@@ -519,4 +525,503 @@ bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
     }
     net_json_put(&json, "]}");
     return json.ok;
+}
+
+static uint16_t read_config_max_add_minutes(PtcStorage *storage, const char *app_root)
+{
+    char path[320];
+    char *text;
+    cJSON *root;
+    const cJSON *max_item;
+    uint16_t result = 240u;
+    if (!net_path(path, app_root, "config.json") || !storage->vtable->exists(storage, path)) return result;
+    text = (char *)calloc(4096u, 1u);
+    if (!text) return result;
+    if (storage->vtable->read_text(storage, path, text, 4096u)) {
+        root = cJSON_Parse(text);
+        if (cJSON_IsObject(root)) {
+            max_item = cJSON_GetObjectItemCaseSensitive(root, "max_add_minutes");
+            if (cJSON_IsNumber(max_item) && max_item->valueint >= 1 && max_item->valueint <= 240) {
+                result = (uint16_t)max_item->valueint;
+            }
+        }
+        cJSON_Delete(root);
+    }
+    free(text);
+    return result;
+}
+
+static uint16_t read_issued_today_count(PtcStorage *storage, const char *app_root, uint16_t today)
+{
+    enum { ISSUED_MAX_BYTES = 16384u };
+    char path[320];
+    char day_key[16];
+    char *text;
+    cJSON *root;
+    uint16_t count = 0u;
+    if (today == 0u || !net_path(path, app_root, "issued_nonces.json") ||
+        !storage->vtable->exists(storage, path)) {
+        return 0u;
+    }
+    text = (char *)calloc(ISSUED_MAX_BYTES, 1u);
+    if (!text) return 0u;
+    if (storage->vtable->read_text(storage, path, text, ISSUED_MAX_BYTES)) {
+        root = cJSON_Parse(text);
+        if (cJSON_IsObject(root)) {
+            const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
+            const cJSON *days = cJSON_GetObjectItemCaseSensitive(root, "days");
+            if (cJSON_IsNumber(version) && version->valueint == 2 && cJSON_IsObject(days)) {
+                const cJSON *arr;
+                snprintf(day_key, sizeof(day_key), "%u", (unsigned int)today);
+                arr = cJSON_GetObjectItemCaseSensitive(days, day_key);
+                if (cJSON_IsArray(arr)) {
+                    int n = cJSON_GetArraySize(arr);
+                    if (n > 0) count = n > 512 ? 512u : (uint16_t)n;
+                }
+            } else {
+                const cJSON *stored_day = cJSON_GetObjectItemCaseSensitive(root, "day_index");
+                const cJSON *nonces = cJSON_GetObjectItemCaseSensitive(root, "nonces");
+                if (cJSON_IsNumber(stored_day) && stored_day->valueint == (int)today &&
+                    cJSON_IsArray(nonces)) {
+                    int n = cJSON_GetArraySize(nonces);
+                    if (n > 0) count = n > 512 ? 512u : (uint16_t)n;
+                }
+            }
+        }
+        cJSON_Delete(root);
+    }
+    free(text);
+    return count;
+}
+
+bool ptc_net_build_redemptions_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, unsigned limit, PtcNetSnapshotScratch *scratch, char *out, size_t size)
+{
+    char path[320];
+    char line[PTC_REDEMPTION_HISTORY_LINE_SIZE];
+    char row_buf[320];
+    PtcRedemptionHistoryRecord *ring = NULL;
+    size_t total = 0u;
+    size_t keep = 0u;
+    uint16_t max_add_minutes;
+    uint16_t issued_today;
+    PtcNetJson json = net_json_output(out, size);
+    bool ok = false;
+
+    if (!storage || !app_root || !scratch || !out || size < 128u || limit < 1u || limit > 100u) return false;
+    ring = (PtcRedemptionHistoryRecord *)calloc(limit, sizeof(*ring));
+    if (!ring) return false;
+
+    if (!net_path(path, app_root, "ledger/redemption-history.jsonl")) goto cleanup;
+    if (storage->vtable->exists(storage, path) && storage->vtable->read_range) {
+        size_t offset = 0u, used = 0u, count = 0u;
+        bool discard = false;
+        do {
+            if (!storage->vtable->read_range(storage, path, offset, scratch->chunk,
+                    sizeof(scratch->chunk), &count) ||
+                count > sizeof(scratch->chunk) ||
+                offset + count > PTC_REDEMPTION_HISTORY_FILE_SIZE) {
+                goto cleanup;
+            }
+            for (size_t i = 0u; i < count; ++i) {
+                char c = scratch->chunk[i];
+                if (c == '\n') {
+                    line[used] = '\0';
+                    if (!discard && used > 0u) {
+                        PtcRedemptionHistoryRecord rec;
+                        if (ptc_redemption_history_parse_line(line, &rec)) {
+                            ring[total % limit] = rec;
+                            ++total;
+                        }
+                    }
+                    used = 0u;
+                    discard = false;
+                } else if (!discard && c && used < sizeof(line) - 1u) {
+                    line[used++] = c;
+                } else {
+                    discard = true;
+                }
+            }
+            offset += count;
+        } while (count == sizeof(scratch->chunk));
+        if (!discard && used > 0u) {
+            PtcRedemptionHistoryRecord rec;
+            line[used] = '\0';
+            if (ptc_redemption_history_parse_line(line, &rec)) {
+                ring[total % limit] = rec;
+                ++total;
+            }
+        }
+    }
+
+    max_add_minutes = read_config_max_add_minutes(storage, app_root);
+    issued_today = read_issued_today_count(storage, app_root, today);
+    keep = total < limit ? total : limit;
+
+    net_json_format(&json,
+        "{\"ok\":true,\"today\":%u,\"max_add_minutes\":%u,\"issued_today_count\":%u,"
+        "\"max_daily_nonces\":512,\"total_count\":%u,\"redemptions\":[",
+        (unsigned)today, (unsigned)max_add_minutes, (unsigned)issued_today, (unsigned)total);
+    for (size_t idx = 0u; idx < keep && json.ok; ++idx) {
+        size_t pos = (total - 1u - idx) % limit;
+        const PtcRedemptionHistoryRecord *rec = &ring[pos];
+        PtcNetJson row = net_json_output(row_buf, sizeof(row_buf));
+        net_json_format(&row,
+            "%s{\"redeemed_at\":%" PRId64 ",\"day_index\":%u,\"token_version\":%u,"
+            "\"grant_minutes\":%u,\"effective_add_minutes\":%u,"
+            "\"remaining_after_available\":%s,\"remaining_after_minutes\":%" PRId64
+            ",\"passcode_id\":%" PRIu32 ",\"passcode_label\":",
+            idx == 0u ? "" : ",",
+            rec->redeemed_at, (unsigned)rec->day_index, rec->token_version,
+            (unsigned)rec->grant_minutes, (unsigned)rec->effective_add_minutes,
+            net_bool(rec->remaining_after_available), rec->remaining_after_minutes,
+            rec->passcode_id);
+        net_json_escaped_string(&row, rec->passcode_label);
+        net_json_put(&row, "}");
+        if (!row.ok || json.length + row.length + 3u >= json.capacity) break;
+        net_json_text(&json, row_buf, row.length);
+    }
+    net_json_put(&json, "]}");
+    ok = json.ok;
+
+cleanup:
+    free(ring);
+    if (!ok && size) out[0] = '\0';
+    return ok;
+}
+
+static bool scan_activity_file(PtcStorage *storage, const char *path, PtcNetSnapshotScratch *scratch,
+    size_t start_idx, size_t end_idx, PtcActivityHistoryRecord *records_out, size_t *total_out)
+{
+    char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+    size_t offset = 0u, used = 0u, count = 0u, total = 0u;
+    bool discard = false;
+    do {
+        if (!storage->vtable->read_range(storage, path, offset, scratch->chunk,
+                sizeof(scratch->chunk), &count) ||
+            count > sizeof(scratch->chunk) ||
+            offset + count > PTC_ACTIVITY_HISTORY_FILE_SIZE) {
+            return false;
+        }
+        for (size_t i = 0u; i < count; ++i) {
+            char c = scratch->chunk[i];
+            if (c == '\n') {
+                line[used] = '\0';
+                if (!discard && *json_space(line) == '{') {
+                    const char *end = json_value_end(json_space(line), 0);
+                    PtcActivityHistoryRecord rec;
+                    if (end && !*json_space(end) && ptc_activity_history_parse_line(line, &rec)) {
+                        if (records_out && total >= start_idx && total < end_idx) {
+                            records_out[total - start_idx] = rec;
+                        }
+                        ++total;
+                    }
+                }
+                used = 0u;
+                discard = false;
+            } else if (!discard && c && used < sizeof(line) - 1u) {
+                line[used++] = c;
+            } else {
+                discard = true;
+            }
+        }
+        offset += count;
+    } while (count == sizeof(scratch->chunk));
+    if (total_out) *total_out = total;
+    return true;
+}
+
+bool ptc_net_build_activity_json(PtcStorage *storage, const char *app_root,
+    unsigned limit, unsigned offset, PtcNetSnapshotScratch *scratch, char *out, size_t size)
+{
+    char path[320];
+    char line[PTC_ACTIVITY_HISTORY_LINE_SIZE];
+    size_t total = 0u;
+    size_t take = 0u;
+    size_t emitted = 0u;
+    PtcActivityHistoryRecord *rows = NULL;
+    char *arr_buf = NULL;
+    PtcNetJson arr_json;
+    PtcNetJson json = net_json_output(out, size);
+    bool ok = false;
+
+    if (!storage || !app_root || !scratch || !out || size < 128u ||
+        limit < 1u || limit > 100u || offset > 500u) {
+        return false;
+    }
+    if (!net_path(path, app_root, "activity/history.jsonl")) return false;
+    if (storage->vtable->exists(storage, path)) {
+        if (!storage->vtable->read_range ||
+            !scan_activity_file(storage, path, scratch, 0u, 0u, NULL, &total)) {
+            goto cleanup;
+        }
+    }
+    if (offset < total) {
+        size_t remaining = total - offset;
+        size_t start_idx;
+        take = remaining < limit ? remaining : limit;
+        start_idx = total - offset - take;
+        rows = (PtcActivityHistoryRecord *)calloc(take, sizeof(*rows));
+        arr_buf = (char *)calloc(size, 1u);
+        if (!rows || !arr_buf) goto cleanup;
+        if (!scan_activity_file(storage, path, scratch, start_idx, start_idx + take, rows, NULL)) {
+            goto cleanup;
+        }
+        arr_json = net_json_output(arr_buf, size - 128u);
+        for (size_t i = 0u; i < take; ++i) {
+            size_t pos = take - 1u - i;
+            size_t len;
+            if (!ptc_activity_history_format_line(line, sizeof(line), &rows[pos])) goto cleanup;
+            len = strlen(line) + (emitted > 0u ? 1u : 0u);
+            if (arr_json.length + len + 4u >= arr_json.capacity) break;
+            if (emitted > 0u) net_json_put(&arr_json, ",");
+            net_json_put(&arr_json, line);
+            ++emitted;
+        }
+    }
+    net_json_format(&json,
+        "{\"ok\":true,\"total_count\":%u,\"offset\":%u,\"limit\":%u,\"has_more\":%s,\"activity\":[",
+        (unsigned)total, offset, limit, net_bool(offset + emitted < total));
+    if (arr_buf && emitted > 0u) net_json_text(&json, arr_buf, strlen(arr_buf));
+    net_json_put(&json, "]}");
+    ok = json.ok;
+
+cleanup:
+    free(rows);
+    free(arr_buf);
+    if (!ok && size) out[0] = '\0';
+    return ok;
+}
+
+static bool has_year_in_list(const uint16_t *years, size_t count, uint16_t year)
+{
+    for (size_t i = 0u; i < count; ++i) {
+        if (years[i] == year) return true;
+    }
+    return false;
+}
+
+static void add_sorted_year(uint16_t *years, size_t *count, size_t max_count, uint16_t year)
+{
+    size_t i;
+    if (!year || *count >= max_count || has_year_in_list(years, *count, year)) return;
+    years[(*count)++] = year;
+    for (i = *count - 1u; i > 0u && years[i - 1u] > years[i]; --i) {
+        uint16_t tmp = years[i - 1u];
+        years[i - 1u] = years[i];
+        years[i] = tmp;
+    }
+}
+
+static void append_imported_year_json(PtcNetJson *json, const PtcImportedCalendarYear *cal, uint16_t year)
+{
+    uint16_t jan1 = 0u;
+    bool first = true;
+    net_json_format(json, "{\"year\":%u,\"covered\":true,\"holidays\":[", (unsigned)year);
+    for (uint16_t i = 0u; i < cal->group_count && json->ok; ++i) {
+        const PtcCalendarHolidayGroup *g = &cal->groups[i];
+        if (i > 0u) net_json_put(json, ",");
+        net_json_put(json, "{\"name\":");
+        net_json_escaped_string(json, g->name);
+        net_json_format(json, ",\"start_day\":%u,\"end_day\":%u}",
+            (unsigned)g->first_day_index, (unsigned)g->last_day_index);
+    }
+    net_json_put(json, "],\"makeup_workdays\":[");
+    if (ptc_day_index_from_date(year, 1u, 1u, &jan1)) {
+        uint16_t total_days = ((year % 4u == 0u && year % 100u != 0u) || (year % 400u == 0u)) ? 366u : 365u;
+        for (uint16_t off = 0u; off < total_days && json->ok; ++off) {
+            if (cal->days[off] == PTC_CALENDAR_DAY_MAKEUP_WORKDAY) {
+                net_json_format(json, "%s%u", first ? "" : ",", (unsigned)(jan1 + off));
+                first = false;
+            }
+        }
+    }
+    net_json_put(json, "]}");
+}
+
+bool ptc_net_build_calendars_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, uint16_t requested_year, PtcNetSnapshotScratch *scratch, char *out, size_t size)
+{
+    PtcCalendarIndex *catalog = NULL;
+    PtcCalendarIndex *active = NULL;
+    PtcImportedCalendarYear *year_buf = NULL;
+    PtcCalendarRuntime *runtime = NULL;
+    char catalog_sha[65] = "";
+    char active_id[PTC_CALENDAR_REGION_ID_SIZE] = "builtin-cn";
+    bool active_builtin = true;
+    uint16_t today_year = 2026u;
+    uint8_t m = 1u, d = 1u;
+    uint16_t target_years[2] = {0u, 0u};
+    size_t target_count = 0u;
+    PtcNetJson json = net_json_output(out, size);
+    bool ok = false;
+    const PtcHolidayCalendarInfo *info = ptc_holiday_calendar_info();
+    char catalog_path[320], active_path[320];
+
+    (void)scratch;
+    if (!storage || !app_root || !out || size < 256u) return false;
+    catalog = (PtcCalendarIndex *)calloc(1u, sizeof(*catalog));
+    active = (PtcCalendarIndex *)calloc(1u, sizeof(*active));
+    year_buf = (PtcImportedCalendarYear *)calloc(1u, sizeof(*year_buf));
+    if (!catalog || !active || !year_buf) goto cleanup;
+
+    if (!net_path(catalog_path, app_root, "calendars/catalog.json") ||
+        !net_path(active_path, app_root, "calendars/active.json")) {
+        goto cleanup;
+    }
+    if (storage->vtable->exists(storage, catalog_path)) {
+        if (!ptc_calendar_index_load(storage, app_root, false, catalog, catalog_sha)) {
+            catalog->count = 0u;
+            catalog_sha[0] = '\0';
+        }
+    }
+    if (storage->vtable->exists(storage, active_path)) {
+        if (ptc_calendar_index_load(storage, app_root, true, active, NULL) && active->option_id[0]) {
+            snprintf(active_id, sizeof(active_id), "%s", active->option_id);
+            active_builtin = strcmp(active_id, "builtin-cn") == 0;
+        }
+    }
+    if (today > 0u) (void)ptc_date_from_day_index(today, &today_year, &m, &d);
+    if (requested_year >= 2020u && requested_year <= PTC_CALENDAR_PUBLISHED_MAX_YEAR) {
+        target_years[target_count++] = requested_year;
+    } else {
+        target_years[target_count++] = today_year;
+        if (today_year < PTC_CALENDAR_PUBLISHED_MAX_YEAR) {
+            target_years[target_count++] = (uint16_t)(today_year + 1u);
+        }
+    }
+
+    net_json_format(&json,
+        "{\"ok\":true,\"today\":%u,\"active_option_id\":", (unsigned)today);
+    net_json_escaped_string(&json, active_id);
+    net_json_format(&json, ",\"active_source\":\"%s\",\"catalog_sha256\":\"%s\",\"options\":[",
+        active_builtin ? "builtin" : "user_import", catalog_sha);
+
+    /* Builtin option first */
+    {
+        uint16_t builtin_years[16];
+        size_t builtin_count = 0u;
+        for (uint16_t y = info->first_year; y <= info->last_year; ++y) {
+            add_sorted_year(builtin_years, &builtin_count, 16u, y);
+        }
+        for (size_t i = 0u; i < target_count; ++i) {
+            uint16_t y = target_years[i];
+            if ((y < info->first_year || y > info->last_year) &&
+                ptc_calendar_published_load(storage, app_root, y, year_buf)) {
+                add_sorted_year(builtin_years, &builtin_count, 16u, y);
+            }
+        }
+        net_json_put(&json, "{\"option_id\":\"builtin-cn\",\"name\":\"中国大陆（内置）\",\"source\":\"builtin\",\"years\":[");
+        for (size_t i = 0u; i < builtin_count && json.ok; ++i) {
+            net_json_format(&json, "%s%u", i == 0u ? "" : ",", (unsigned)builtin_years[i]);
+        }
+        net_json_put(&json, "]}");
+    }
+
+    /* Imported region options grouped by region_id */
+    for (size_t i = 0u; i < catalog->count && json.ok; ++i) {
+        const PtcCalendarIndexEntry *entry = &catalog->entries[i];
+        bool seen = false;
+        uint16_t region_years[32];
+        size_t region_count = 0u;
+        for (size_t p = 0u; p < i; ++p) {
+            if (strcmp(catalog->entries[p].region_id, entry->region_id) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        for (size_t j = i; j < catalog->count; ++j) {
+            if (strcmp(catalog->entries[j].region_id, entry->region_id) == 0) {
+                add_sorted_year(region_years, &region_count, 32u, catalog->entries[j].year);
+            }
+        }
+        net_json_put(&json, ",{\"option_id\":");
+        net_json_escaped_string(&json, entry->region_id);
+        net_json_put(&json, ",\"name\":");
+        net_json_escaped_string(&json, entry->region_name);
+        net_json_put(&json, ",\"source\":\"user_import\",\"years\":[");
+        for (size_t k = 0u; k < region_count && json.ok; ++k) {
+            net_json_format(&json, "%s%u", k == 0u ? "" : ",", (unsigned)region_years[k]);
+        }
+        net_json_put(&json, "]}");
+    }
+
+    net_json_put(&json, "],\"years\":[");
+    for (size_t ti = 0u; ti < target_count && json.ok; ++ti) {
+        uint16_t y = target_years[ti];
+        if (ti > 0u) net_json_put(&json, ",");
+        if (active_builtin) {
+            size_t arr_count = ptc_holiday_calendar_arrangement_count(y);
+            if (arr_count > 0u) {
+                uint16_t jan1 = 0u;
+                bool first = true;
+                net_json_format(&json, "{\"year\":%u,\"covered\":true,\"holidays\":[", (unsigned)y);
+                for (size_t ai = 0u; ai < arr_count && json.ok; ++ai) {
+                    const PtcHolidayArrangement *arr = ptc_holiday_calendar_arrangement(y, ai);
+                    uint16_t s_day = 0u, e_day = 0u;
+                    if (!arr || !ptc_day_index_from_date(y, arr->start_month, arr->start_day, &s_day) ||
+                        !ptc_day_index_from_date(y, arr->end_month, arr->end_day, &e_day)) continue;
+                    net_json_format(&json, "%s{\"name\":", first ? "" : ",");
+                    net_json_escaped_string(&json, arr->display_name);
+                    net_json_format(&json, ",\"start_day\":%u,\"end_day\":%u}",
+                        (unsigned)s_day, (unsigned)e_day);
+                    first = false;
+                }
+                net_json_put(&json, "],\"makeup_workdays\":[");
+                first = true;
+                if (ptc_day_index_from_date(y, 1u, 1u, &jan1)) {
+                    uint16_t total_days = ((y % 4u == 0u && y % 100u != 0u) || (y % 400u == 0u)) ? 366u : 365u;
+                    for (uint16_t off = 0u; off < total_days && json.ok; ++off) {
+                        bool covered = false;
+                        if (ptc_holiday_calendar_classify((uint16_t)(jan1 + off), &covered) ==
+                            PTC_CALENDAR_DAY_MAKEUP_WORKDAY && covered) {
+                            net_json_format(&json, "%s%u", first ? "" : ",", (unsigned)(jan1 + off));
+                            first = false;
+                        }
+                    }
+                }
+                net_json_put(&json, "]}");
+            } else if (ptc_calendar_published_load(storage, app_root, y, year_buf)) {
+                append_imported_year_json(&json, year_buf, y);
+            } else {
+                net_json_format(&json, "{\"year\":%u,\"covered\":false,\"holidays\":[],\"makeup_workdays\":[]}", (unsigned)y);
+            }
+        } else {
+            bool has_entry = false;
+            for (size_t ei = 0u; ei < active->count; ++ei) {
+                if (active->entries[ei].year == y) { has_entry = true; break; }
+            }
+            if (has_entry) {
+                uint16_t jan1 = 0u;
+                bool matched = false;
+                if (!runtime) runtime = (PtcCalendarRuntime *)calloc(1u, sizeof(*runtime));
+                if (runtime && ptc_day_index_from_date(y, 1u, 1u, &jan1) &&
+                    ptc_calendar_runtime_from_selection(storage, app_root, active, jan1, runtime)) {
+                    for (size_t ri = 0u; ri < runtime->set.count; ++ri) {
+                        if (runtime->set.years[ri] && runtime->set.years[ri]->year == y) {
+                            append_imported_year_json(&json, runtime->set.years[ri], y);
+                            matched = true;
+                            break;
+                        }
+                    }
+                }
+                if (!matched) {
+                    net_json_format(&json, "{\"year\":%u,\"covered\":false,\"holidays\":[],\"makeup_workdays\":[]}", (unsigned)y);
+                }
+            } else {
+                net_json_format(&json, "{\"year\":%u,\"covered\":false,\"holidays\":[],\"makeup_workdays\":[]}", (unsigned)y);
+            }
+        }
+    }
+    net_json_put(&json, "]}");
+    ok = json.ok;
+
+cleanup:
+    free(runtime);
+    free(year_buf);
+    free(active);
+    free(catalog);
+    if (!ok && size) out[0] = '\0';
+    return ok;
 }

@@ -11,7 +11,7 @@ include $(TOPDIR)/../common/version.mk
 TARGET := playwise-net
 BUILD := build
 SOURCES := source . ../common/crypto ../common/protocol ../common/token ../common/rules ../common/usage \
-	../common/security ../common/time ../third_party/cjson ../platform/switch ../companion
+	../common/security ../common/time ../third_party/cjson ../platform ../platform/switch ../companion
 INCLUDES := . .. ../build/generated
 
 ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
@@ -34,7 +34,7 @@ export APP_JSON := $(CURDIR)/sysmodule.json
 export LD := $(CC)
 export OFILES := main.o net_config.o http_parser.o net_recovery.o snapshot_reader.o \
 	lan_api.o connection_pool.o remote_auth.o request_schema.o passcode.o error_code.o \
-	activity_history.o daily_summary.o usage_timeline.o sha256.o credential_policy.o rules.o holiday_calendar.o holiday_calendar_import.o \
+	activity_history.o redemption_history.o daily_summary.o usage_timeline.o sha256.o credential_policy.o rules.o holiday_calendar.o holiday_calendar_import.o calendar_store.o \
 	ptc_time.o cJSON.o fs_storage.o time_client.o time_provider.o switch_ipc_client.o
 
 .PHONY: all clean $(BUILD)

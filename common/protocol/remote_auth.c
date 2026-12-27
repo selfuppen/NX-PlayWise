@@ -518,6 +518,8 @@ bool ptc_remote_request_allowed_lan_v1(PtcRequestType type)
     case PTC_REQUEST_UPSERT_DAILY_PASSCODE:
     case PTC_REQUEST_SET_DAILY_PASSCODE_ENABLED:
     case PTC_REQUEST_DELETE_DAILY_PASSCODE:
+    case PTC_REQUEST_ISSUE_OFFLINE_CODE:
+    case PTC_REQUEST_ACTIVATE_HOLIDAY_CALENDAR:
         return true;
     default:
         return ptc_remote_request_requires_rules_hash(type);

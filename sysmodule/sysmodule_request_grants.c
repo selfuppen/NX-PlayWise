@@ -1,4 +1,8 @@
 #include "sysmodule_internal.h"
+#include "../third_party/cjson/cJSON.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 static bool process_claim_daily_buffer(PtcSysmodule *sysmodule, const PtcRequest *request,
     bool disable_flag, PtcClockSnapshot now)
@@ -531,6 +535,346 @@ static bool process_offline_code(PtcSysmodule *sysmodule, const PtcRequest *requ
     return false;
 }
 
+static bool load_issued_nonces_for_day(
+    const char *text,
+    bool exists,
+    uint16_t target_day,
+    uint16_t today,
+    bool issued[PTC_TOKEN_V2_MAX_NONCE + 1u],
+    cJSON **clean_days_out)
+{
+    cJSON *root = NULL;
+    cJSON *clean = NULL;
+    const cJSON *version = NULL;
+    const cJSON *days = NULL;
+    memset(issued, 0, (PTC_TOKEN_V2_MAX_NONCE + 1u) * sizeof(bool));
+    *clean_days_out = NULL;
+    clean = cJSON_CreateObject();
+    if (!clean) return false;
+    if (!exists) {
+        *clean_days_out = clean;
+        return true;
+    }
+    root = cJSON_ParseWithOpts(text, NULL, true);
+    if (!cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        cJSON_Delete(clean);
+        return false;
+    }
+    version = cJSON_GetObjectItemCaseSensitive(root, "version");
+    days = cJSON_GetObjectItemCaseSensitive(root, "days");
+    if (cJSON_IsNumber(version) && version->valueint == 2 && cJSON_IsObject(days)) {
+        const cJSON *entry = NULL;
+        cJSON_ArrayForEach(entry, days) {
+            char *endptr = NULL;
+            unsigned long d;
+            if (!entry->string || !cJSON_IsArray(entry)) continue;
+            d = strtoul(entry->string, &endptr, 10);
+            if (endptr == entry->string || *endptr != '\0' || d < today || d > UINT16_MAX) continue;
+            if (d == target_day) {
+                const cJSON *item;
+                cJSON_ArrayForEach(item, entry) {
+                    if (cJSON_IsNumber(item) && item->valuedouble >= 0.0 &&
+                        item->valuedouble <= (double)PTC_TOKEN_V2_MAX_NONCE &&
+                        item->valuedouble == (double)(unsigned int)item->valuedouble) {
+                        issued[(unsigned int)item->valuedouble] = true;
+                    }
+                }
+            } else if (cJSON_GetArraySize(clean) < 15) {
+                cJSON *dup = cJSON_Duplicate(entry, true);
+                if (!dup || !cJSON_AddItemToObject(clean, entry->string, dup)) {
+                    cJSON_Delete(dup);
+                    cJSON_Delete(root);
+                    cJSON_Delete(clean);
+                    return false;
+                }
+            }
+        }
+        cJSON_Delete(root);
+        *clean_days_out = clean;
+        return true;
+    }
+    {
+        const cJSON *stored_day = cJSON_GetObjectItemCaseSensitive(root, "day_index");
+        const cJSON *nonces = cJSON_GetObjectItemCaseSensitive(root, "nonces");
+        if (!cJSON_IsNumber(stored_day) || !cJSON_IsArray(nonces) ||
+            stored_day->valuedouble < 0.0 || stored_day->valuedouble > (double)UINT16_MAX ||
+            stored_day->valuedouble != (double)(uint16_t)stored_day->valuedouble) {
+            cJSON_Delete(root);
+            cJSON_Delete(clean);
+            return false;
+        }
+        if ((uint16_t)stored_day->valuedouble == target_day) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, nonces) {
+                if (cJSON_IsNumber(item) && item->valuedouble >= 0.0 &&
+                    item->valuedouble <= (double)PTC_TOKEN_V2_MAX_NONCE &&
+                    item->valuedouble == (double)(unsigned int)item->valuedouble) {
+                    issued[(unsigned int)item->valuedouble] = true;
+                }
+            }
+        } else if ((uint16_t)stored_day->valuedouble >= today) {
+            char old_key[16];
+            cJSON *dup = cJSON_Duplicate(nonces, true);
+            snprintf(old_key, sizeof(old_key), "%u", (unsigned int)(uint16_t)stored_day->valuedouble);
+            if (!dup || !cJSON_AddItemToObject(clean, old_key, dup)) {
+                cJSON_Delete(dup);
+                cJSON_Delete(root);
+                cJSON_Delete(clean);
+                return false;
+            }
+        }
+        cJSON_Delete(root);
+        *clean_days_out = clean;
+        return true;
+    }
+}
+
+static uint16_t issue_nonce_start(
+    PtcSysmodule *sysmodule,
+    const PtcRequest *request,
+    PtcClockSnapshot now,
+    uint8_t index)
+{
+    uint16_t start = 0u;
+#ifdef __SWITCH__
+    (void)sysmodule;
+    (void)request;
+    (void)now;
+    (void)index;
+    randomGet(&start, sizeof(start));
+#else
+    if (sysmodule->config_random) {
+        uint8_t bytes[2] = {0};
+        if (sysmodule->config_random(sysmodule->config_random_ctx, bytes, sizeof(bytes))) {
+            return (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
+        }
+    }
+    {
+        char seed_buf[160];
+        uint8_t digest[PTC_SHA256_DIGEST_SIZE];
+        PtcSha256Ctx sha;
+        int n = snprintf(seed_buf, sizeof(seed_buf), "%s:%u:%lld",
+            request ? request->request_id : "", (unsigned int)index, (long long)now.unix_seconds);
+        ptc_sha256_init(&sha);
+        ptc_sha256_update(&sha, (const uint8_t *)seed_buf, n > 0 ? (size_t)n : 0u);
+        ptc_sha256_final(&sha, digest);
+        start = (uint16_t)(((uint16_t)digest[0] << 8) | digest[1]);
+    }
+#endif
+    return start;
+}
+
+static void rollback_issued_nonces(
+    PtcSysmodule *sysmodule,
+    const char *path,
+    bool prev_existed,
+    const char *prev_text)
+{
+    if (!sysmodule || !path) return;
+    if (prev_existed && prev_text) {
+        (void)sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, path, prev_text);
+    } else if (sysmodule->storage->vtable->exists(sysmodule->storage, path)) {
+        (void)sysmodule->storage->vtable->remove_path(sysmodule->storage, path);
+    }
+}
+
+static bool process_issue_offline_code(
+    PtcSysmodule *sysmodule,
+    const PtcRequest *request,
+    const PtcRuntimeConfig *config,
+    bool disable_flag,
+    PtcClockSnapshot now)
+{
+    enum { ISSUED_NONCES_FILE_SIZE = 16384 };
+    PtcRuntimeConfig active_config;
+    PtcRules rules;
+    PtcRuntimeState runtime_state;
+    PtcPctlStatus pctl_status;
+    PtcResultState state;
+    PtcIssuedOfflineCodes issued_out;
+    PtcErrorCode err;
+    uint16_t target_day;
+    uint16_t max_minutes;
+    uint16_t minutes;
+    uint8_t count;
+    uint8_t tier = 0u;
+    uint16_t available = 0u;
+    uint16_t issued_count_after = 0u;
+    bool consumed[PTC_TOKEN_V2_MAX_NONCE + 1u] = {false};
+    bool issued[PTC_TOKEN_V2_MAX_NONCE + 1u] = {false};
+    bool prev_existed = false;
+    char issued_path[320];
+    char *prev_text = NULL;
+    cJSON *days_map = NULL;
+    cJSON *root = NULL;
+    cJSON *nonces_arr = NULL;
+    char *rendered = NULL;
+    char json[6144];
+    char date_label[16] = "";
+    char audit_label[PTC_PASSCODE_LABEL_SIZE] = "";
+    char day_key[16];
+    unsigned int n;
+    uint8_t i;
+
+    if (disable_flag) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_DISABLED, now.day_index);
+    }
+    if (now.day_index == 0u || now.unix_seconds <= 0) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_BAD_CLOCK, now.day_index);
+    }
+    target_day = request->issue_offline_code.day_index;
+    minutes = request->issue_offline_code.minutes;
+    count = request->issue_offline_code.count;
+    if (target_day < now.day_index || (uint32_t)target_day > (uint32_t)now.day_index + 365u) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_WRONG_DATE, now.day_index);
+    }
+    if (count < 1u || count > PTC_ISSUE_OFFLINE_CODE_MAX_COUNT) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_BAD_REQUEST, now.day_index);
+    }
+    memset(&active_config, 0, sizeof(active_config));
+    if (config) active_config = *config;
+    if (active_config.device_id[0] == '\0' || active_config.grant_secret[0] == '\0') {
+        sysmodule->config_cache_valid = false;
+        if (!load_config(sysmodule, &active_config)) {
+            return finish_with_error(sysmodule, request, "release", true, PTC_ERR_CONFIG_INVALID, now.day_index);
+        }
+    }
+    if (active_config.device_id[0] == '\0' || active_config.grant_secret[0] == '\0') {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_CONFIG_INVALID, now.day_index);
+    }
+    max_minutes = (active_config.max_add_minutes >= 1u && active_config.max_add_minutes <= PTC_TOKEN_V2_MAX_MINUTES)
+        ? active_config.max_add_minutes : PTC_TOKEN_V2_MAX_MINUTES;
+    if (minutes > max_minutes) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_MINUTES_EXCEED_LIMIT, now.day_index);
+    }
+    if (ptc_token_v2_tier_for_minutes(minutes, &tier) != PTC_ERR_OK) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_BAD_REQUEST, now.day_index);
+    }
+    err = collect_consumed_v2_nonces(sysmodule, target_day, consumed);
+    if (err != PTC_ERR_OK) {
+        return finish_with_error(sysmodule, request, "release", true, err, now.day_index);
+    }
+
+    join_path(issued_path, sizeof(issued_path), sysmodule->app_root, "issued_nonces.json");
+    prev_text = (char *)calloc(ISSUED_NONCES_FILE_SIZE, 1u);
+    if (!prev_text) {
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_STORAGE_READ_FAILED, now.day_index);
+    }
+    if (sysmodule->storage->vtable->read_text_status) {
+        PtcStorageReadResult res = sysmodule->storage->vtable->read_text_status(
+            sysmodule->storage, issued_path, prev_text, ISSUED_NONCES_FILE_SIZE);
+        if (res == PTC_STORAGE_READ_MISSING) {
+            prev_existed = false;
+        } else if (res == PTC_STORAGE_READ_OK) {
+            prev_existed = true;
+        } else {
+            free(prev_text);
+            return finish_with_error(sysmodule, request, "release", true, PTC_ERR_STORAGE_READ_FAILED, now.day_index);
+        }
+    } else if (sysmodule->storage->vtable->exists(sysmodule->storage, issued_path)) {
+        prev_existed = true;
+        if (!sysmodule->storage->vtable->read_text(sysmodule->storage, issued_path, prev_text, ISSUED_NONCES_FILE_SIZE)) {
+            free(prev_text);
+            return finish_with_error(sysmodule, request, "release", true, PTC_ERR_STORAGE_READ_FAILED, now.day_index);
+        }
+    }
+    if (!load_issued_nonces_for_day(prev_text, prev_existed, target_day, now.day_index, issued, &days_map)) {
+        free(prev_text);
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_STORAGE_READ_FAILED, now.day_index);
+    }
+    for (n = 0u; n <= PTC_TOKEN_V2_MAX_NONCE; ++n) {
+        if (!consumed[n] && !issued[n]) ++available;
+    }
+    if (available < count) {
+        cJSON_Delete(days_map);
+        free(prev_text);
+        return finish_with_error(sysmodule, request, "release", true,
+            PTC_ERR_OFFLINE_CODE_QUOTA_EXHAUSTED, now.day_index);
+    }
+
+    memset(&issued_out, 0, sizeof(issued_out));
+    issued_out.day_index = target_day;
+    issued_out.minutes = minutes;
+    issued_out.count = count;
+    issued_out.max_add_minutes = max_minutes;
+    for (i = 0u; i < count; ++i) {
+        uint16_t nonce = 0u;
+        uint16_t start = issue_nonce_start(sysmodule, request, now, i);
+        if (!ptc_token_v2_find_available_nonce(consumed, issued, start, &nonce) ||
+            ptc_token_v2_encode(tier, nonce, active_config.device_id, active_config.grant_secret,
+                target_day, issued_out.codes[i]) != PTC_ERR_OK) {
+            cJSON_Delete(days_map);
+            free(prev_text);
+            return finish_with_error(sysmodule, request, "release", true,
+                PTC_ERR_OFFLINE_CODE_QUOTA_EXHAUSTED, now.day_index);
+        }
+        issued[nonce] = true;
+    }
+    for (n = 0u; n <= PTC_TOKEN_V2_MAX_NONCE; ++n) {
+        if (issued[n]) ++issued_count_after;
+    }
+    issued_out.issued_count = issued_count_after;
+    issued_out.remaining_nonces = (uint16_t)(available - count);
+
+    root = cJSON_CreateObject();
+    nonces_arr = cJSON_CreateArray();
+    if (!root || !nonces_arr) {
+        cJSON_Delete(root);
+        cJSON_Delete(nonces_arr);
+        cJSON_Delete(days_map);
+        free(prev_text);
+        return finish_with_error(sysmodule, request, "release", true, PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
+    }
+    for (n = 0u; n <= PTC_TOKEN_V2_MAX_NONCE; ++n) {
+        if (issued[n]) cJSON_AddItemToArray(nonces_arr, cJSON_CreateNumber((double)n));
+    }
+    snprintf(day_key, sizeof(day_key), "%u", (unsigned int)target_day);
+    cJSON_DeleteItemFromObject(days_map, day_key);
+    cJSON_AddItemToObject(days_map, day_key, nonces_arr);
+    cJSON_AddNumberToObject(root, "version", 2);
+    cJSON_AddItemToObject(root, "days", days_map);
+    rendered = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!rendered || strlen(rendered) >= ISSUED_NONCES_FILE_SIZE ||
+        !sysmodule->storage->vtable->write_text_atomic(sysmodule->storage, issued_path, rendered)) {
+        free(rendered);
+        free(prev_text);
+        return finish_with_error(sysmodule, request, "release", false, PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
+    }
+    free(rendered);
+
+    ptc_result_state_default(&state, now.day_index);
+    if (load_rules(sysmodule, &rules) && load_state(sysmodule, &runtime_state) &&
+        sysmodule->pctl->vtable->read_status(sysmodule->pctl,
+            ptc_weekday_from_day_index(now.day_index), &pctl_status) == PTC_ERR_OK) {
+        result_state_from_pctl(&state, now.day_index, &pctl_status);
+        fill_extended_result_state(sysmodule, &state, &rules, &runtime_state, &pctl_status, now);
+    }
+    {
+        PtcClockSnapshot completed = result_completed_clock(sysmodule, now);
+        if (ptc_result_issued_codes_ok_json(json, sizeof(json), request->request_id,
+                request->type_text, &state, &issued_out, completed.unix_seconds) != 0 ||
+            !write_result(sysmodule, request->request_id, json)) {
+            rollback_issued_nonces(sysmodule, issued_path, prev_existed, prev_text);
+            free(prev_text);
+            return finish_with_error(sysmodule, request, "release", false,
+                PTC_ERR_STORAGE_WRITE_FAILED, now.day_index);
+        }
+    }
+    free(prev_text);
+    (void)ptc_format_date(target_day, date_label);
+    if (count > 1u) {
+        snprintf(audit_label, sizeof(audit_label), "%s x%u", date_label, (unsigned int)count);
+    } else {
+        snprintf(audit_label, sizeof(audit_label), "%s", date_label);
+    }
+    (void)record_activity_action_with_label(sysmodule, now, "grant_lan_issue",
+        minutes, minutes, audit_label);
+    append_event(sysmodule, request, "result_ok", PTC_ERR_OK, "issue_offline_code");
+    return true;
+}
+
 bool process_grant_request_surface(
     PtcSysmodule *sysmodule,
     const PtcRequest *request,
@@ -547,6 +891,9 @@ bool process_grant_request_surface(
         return true;
     case PTC_REQUEST_PREVIEW_OFFLINE_CODE:
         (void)process_preview_offline_code(sysmodule, request, config, disable_flag, now);
+        return true;
+    case PTC_REQUEST_ISSUE_OFFLINE_CODE:
+        (void)process_issue_offline_code(sysmodule, request, config, disable_flag, now);
         return true;
     default:
         return false;

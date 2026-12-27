@@ -43,6 +43,8 @@
       <p id="self-test" class="notice" data-tone="danger" data-i18n="selfTestFailed" hidden></p>
       <p id="lock" class="notice" data-tone="warning" hidden></p>
       <p id="notice" class="notice" hidden></p>
+      <p id="temp-unlock-notice" class="notice" data-tone="warning" data-i18n="tempUnlockWarning" hidden></p>
+      <p id="calendar-warning-notice" class="notice" data-tone="warning" data-i18n="calendarWarning" hidden></p>
       <p id="disabled" class="notice" data-tone="danger" data-i18n="disabledHelp" hidden></p>
       <p id="random" class="notice" data-tone="warning" data-i18n="randomFallback" hidden></p>
       <p id="storage" class="notice" data-tone="warning" data-i18n="storageUnavailable" hidden></p>
@@ -162,6 +164,13 @@
           <button type="button" id="dock-action" disabled data-i18n="waive_dock_policy_today"></button>
         </section>
       </div>
+      <section class="card autonomy-strip" id="autonomy-strip" hidden>
+        <div class="card-heading">
+          <strong data-i18n="autonomyStripLabel"></strong>
+          <span class="badge" id="autonomy-strip-badge"></span>
+        </div>
+        <p class="quiet" id="autonomy-strip-detail"></p>
+      </section>
       <section class="card trends" aria-labelledby="trend-title">
         <div class="card-heading">
           <h2 id="trend-title" data-i18n="trendTitle"></h2>
@@ -171,6 +180,7 @@
           </div>
         </div>
         <div id="trends"></div>
+        <div id="usage-insights" class="usage-insights" hidden></div>
       </section>
       <section class="card adjustments">
         <div class="card-heading">
@@ -205,6 +215,14 @@
         </div>
         <p class="quiet" id="no-activity" data-i18n="noActivity">暂无活动记录</p>
         <ul id="activity-list"></ul>
+        <div class="activity-tools">
+          <input id="activity-search" type="search" autocomplete="off" spellcheck="false" aria-label="搜索活动记录" data-label="activitySearchPlaceholder">
+          <div class="activity-tool-buttons">
+            <button type="button" id="activity-load-more" data-i18n="activityLoadMore" hidden></button>
+            <button type="button" id="activity-export-csv" data-i18n="activityExportCsv"></button>
+          </div>
+          <small id="activity-meta" class="quiet"></small>
+        </div>
       </section>
       </div>
       <div id="planner-view" hidden>
@@ -236,6 +254,24 @@
           <div class="legend"><span class="school-key" data-i18n="school"></span><span class="bed-key" data-i18n="bedtime"></span></div>
           <div id="week-timetable"></div>
           <p class="quiet legend" data-i18n="planNote"></p>
+        </section>
+        <section class="card calendar-panel" id="calendar-panel" aria-labelledby="calendar-panel-title">
+          <div class="card-heading">
+            <h2 id="calendar-panel-title" data-i18n="calendarPanelTitle"></h2>
+            <span class="badge" id="calendar-active-badge" data-tone="accent"></span>
+          </div>
+          <div class="calendar-controls">
+            <div class="month-nav">
+              <button type="button" id="calendar-prev-year" data-label="calendarPrevYear">‹</button>
+              <strong id="calendar-year-label"></strong>
+              <button type="button" id="calendar-next-year" data-label="calendarNextYear">›</button>
+            </div>
+            <div class="calendar-switch-row" id="calendar-switch-row" hidden>
+              <select id="calendar-select" aria-label="切换地区日历" data-label="calendarSwitchLabel"></select>
+              <button type="button" id="calendar-activate" data-i18n="calendarSwitchBtn"></button>
+            </div>
+          </div>
+          <div id="calendar-body" class="calendar-body"></div>
         </section>
       </div>
       <div class="rules-view" id="rules-view" hidden>
@@ -269,19 +305,85 @@
         </div>
       </div>
       <div id="passcodes-view" class="passcodes-view" hidden>
-        <section class="card passcodes-toolbar" aria-labelledby="passcodes-title">
+        <div class="codes-filter" id="codes-filter" role="group" data-label="codesFilterLabel">
+          <button type="button" data-codes-filter="all" aria-pressed="true" data-i18n="codesFilterAll"></button>
+          <button type="button" data-codes-filter="onetime" aria-pressed="false" data-i18n="codesFilterOnetime"></button>
+          <button type="button" data-codes-filter="recurring" aria-pressed="false" data-i18n="codesFilterRecurring"></button>
+          <button type="button" data-codes-filter="redemptions" aria-pressed="false" data-i18n="codesFilterRedemptions"></button>
+        </div>
+        <section class="card onetime-card" id="onetime-section" aria-labelledby="onetime-title">
           <div class="card-heading">
-            <h2 id="passcodes-title" data-i18n="passcodesTitle"></h2>
-            <span class="badge" id="passcodes-count" data-tone="accent"></span>
+            <h2 id="onetime-title" data-i18n="onetimeTitle"></h2>
+            <span class="badge" id="onetime-quota" data-tone="accent"></span>
           </div>
-          <p class="quiet" data-i18n="passcodesHelp"></p>
-          <div class="passcodes-toolbar-actions">
-            <button type="button" id="passcodes-toggle-digits" data-i18n="passcodesShowDigits"></button>
-            <button type="button" id="passcodes-new" class="primary" data-i18n="passcodesNew"></button>
+          <p class="quiet" data-i18n="onetimeHelp"></p>
+          <form id="onetime-form" class="rule-stack" novalidate>
+            <div class="onetime-row">
+              <span class="onetime-label" data-i18n="onetimeDateLabel"></span>
+              <div class="rule-options rule-capsules" id="onetime-date-mode">
+                <button type="button" data-ot-date="today" aria-pressed="true" data-i18n="onetimeToday"></button>
+                <button type="button" data-ot-date="tomorrow" aria-pressed="false" data-i18n="onetimeTomorrow"></button>
+                <button type="button" data-ot-date="custom" aria-pressed="false" data-i18n="onetimeCustomDate"></button>
+              </div>
+              <input id="onetime-date-input" type="date" hidden>
+            </div>
+            <div class="onetime-row">
+              <label for="onetime-minutes" id="onetime-minutes-label" class="onetime-label"></label>
+              <div class="limit-presets" id="onetime-minute-presets">
+                <button type="button" data-ot-min="15">15</button>
+                <button type="button" data-ot-min="30">30</button>
+                <button type="button" data-ot-min="45">45</button>
+                <button type="button" data-ot-min="60">60</button>
+              </div>
+              <select id="onetime-minutes"></select>
+            </div>
+            <div class="onetime-row">
+              <span class="onetime-label" data-i18n="onetimeCountLabel"></span>
+              <div class="rule-options rule-capsules" id="onetime-count-group">
+                <button type="button" data-ot-count="1" aria-pressed="true">1</button>
+                <button type="button" data-ot-count="2" aria-pressed="false">2</button>
+                <button type="button" data-ot-count="3" aria-pressed="false">3</button>
+                <button type="button" data-ot-count="4" aria-pressed="false">4</button>
+                <button type="button" data-ot-count="5" aria-pressed="false">5</button>
+              </div>
+            </div>
+            <p id="onetime-error" class="form-error" role="alert" hidden></p>
+            <button type="submit" id="issue-code-btn" class="primary" data-i18n="onetimeIssueBtn"></button>
+          </form>
+          <div id="issued-codes-result" class="issued-codes-box" hidden>
+            <div class="card-heading">
+              <strong data-i18n="onetimeIssuedTitle"></strong>
+              <div class="issued-box-actions">
+                <button type="button" id="issued-copy-all" data-i18n="onetimeCopyAll"></button>
+                <button type="button" id="issued-clear" data-i18n="onetimeClear"></button>
+              </div>
+            </div>
+            <ul id="issued-codes-list" class="issued-codes-list"></ul>
           </div>
         </section>
-        <p class="quiet passcodes-empty" id="passcodes-empty" data-i18n="passcodesEmpty" hidden></p>
-        <div class="passcodes-grid" id="passcodes-list"></div>
+        <div id="recurring-section" class="rule-stack">
+          <section class="card passcodes-toolbar" aria-labelledby="passcodes-title">
+            <div class="card-heading">
+              <h2 id="passcodes-title" data-i18n="passcodesTitle"></h2>
+              <span class="badge" id="passcodes-count" data-tone="accent"></span>
+            </div>
+            <p class="quiet" data-i18n="passcodesHelp"></p>
+            <div class="passcodes-toolbar-actions">
+              <button type="button" id="passcodes-toggle-digits" data-i18n="passcodesShowDigits"></button>
+              <button type="button" id="passcodes-new" class="primary" data-i18n="passcodesNew"></button>
+            </div>
+          </section>
+          <p class="quiet passcodes-empty" id="passcodes-empty" data-i18n="passcodesEmpty" hidden></p>
+          <div class="passcodes-grid" id="passcodes-list"></div>
+        </div>
+        <section class="card redemptions-card" id="redemptions-section" aria-labelledby="redemptions-title">
+          <div class="card-heading">
+            <h2 id="redemptions-title" data-i18n="redemptionsTitle"></h2>
+            <span class="badge" id="redemptions-count"></span>
+          </div>
+          <p class="quiet" id="redemptions-empty" data-i18n="redemptionsEmpty" hidden></p>
+          <ul id="redemptions-list" class="redemptions-list"></ul>
+        </section>
       </div>
       <div class="card receipt" id="receipt" hidden>
         <strong data-i18n="latestReceipt">最近一次操作</strong>
@@ -330,6 +432,17 @@
         <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
         <option value="en" lang="en">English</option>
       </select>
+      <label for="auto-refresh" data-i18n="autoRefreshLabel"></label>
+      <select id="auto-refresh">
+        <option value="off" data-i18n="autoRefreshOff"></option>
+        <option value="30" data-i18n="autoRefresh30"></option>
+        <option value="60" data-i18n="autoRefresh60"></option>
+      </select>
+    </div>
+    <div class="preferences device-tools">
+      <strong data-i18n="deviceToolsLabel"></strong>
+      <button type="button" id="open-health" data-i18n="openHealthBtn"></button>
+      <button type="button" id="export-rules-json" data-i18n="exportRulesBtn"></button>
     </div>
   </dialog>
   <dialog id="confirm-dialog" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-help">
@@ -413,6 +526,21 @@
     <div class="action-grid">
       <button type="button" id="passcode-delete-cancel" data-i18n="cancel" autofocus></button>
       <button type="button" id="passcode-delete-confirm" class="danger-btn" data-i18n="passcodeDeleteConfirm"></button>
+    </div>
+  </dialog>
+  <dialog id="health-dialog" class="drawer" aria-labelledby="health-title">
+    <div class="card-heading drawer-head">
+      <h2 id="health-title" data-i18n="healthTitle"></h2>
+      <button type="button" id="close-health" data-i18n="close"></button>
+    </div>
+    <div id="health-content" class="health-content"></div>
+  </dialog>
+  <dialog id="calendar-confirm-dialog" class="confirm" aria-labelledby="calendar-confirm-title" aria-describedby="calendar-confirm-help">
+    <h2 id="calendar-confirm-title" data-i18n="calendarSwitchConfirmTitle"></h2>
+    <p id="calendar-confirm-help"></p>
+    <div class="action-grid">
+      <button type="button" id="calendar-confirm-cancel" data-i18n="cancel" autofocus></button>
+      <button type="button" id="calendar-confirm-ok" class="primary" data-i18n="confirm"></button>
     </div>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>

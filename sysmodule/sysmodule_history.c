@@ -8,6 +8,7 @@ typedef struct {
     uint32_t nonce;
     unsigned int version;
     bool used;
+    bool *consumed_v2_map;
     char *output;
     size_t length;
     bool changed;
@@ -48,6 +49,10 @@ static bool visit_ledger_line(const char *line, void *ctx)
     cJSON_Delete(root);
     if (!valid) return false;
     if (day == scan->day_index && nonce == scan->nonce && version == scan->version) scan->used = true;
+    if (scan->consumed_v2_map && day == scan->day_index && version == 2u &&
+        nonce <= PTC_TOKEN_V2_MAX_NONCE) {
+        scan->consumed_v2_map[nonce] = true;
+    }
     if (scan->output) {
         char normalized[128];
         int length;
@@ -97,6 +102,18 @@ PtcErrorCode check_nonce_used(PtcSysmodule *sysmodule, uint16_t day_index, uint3
     error = scan_ledger(sysmodule, &scan);
     if (error == PTC_ERR_OK) *used = scan.used;
     return error;
+}
+
+PtcErrorCode collect_consumed_v2_nonces(PtcSysmodule *sysmodule, uint16_t day_index,
+                                        bool consumed[PTC_TOKEN_V2_MAX_NONCE + 1u])
+{
+    PtcLedgerScan scan = {0};
+    if (!sysmodule || !consumed) return PTC_ERR_BAD_REQUEST;
+    memset(consumed, 0, (PTC_TOKEN_V2_MAX_NONCE + 1u) * sizeof(bool));
+    scan.day_index = day_index;
+    scan.version = 2u;
+    scan.consumed_v2_map = consumed;
+    return scan_ledger(sysmodule, &scan);
 }
 
 PtcErrorCode compact_nonce_ledger(PtcSysmodule *sysmodule, uint16_t day_index)

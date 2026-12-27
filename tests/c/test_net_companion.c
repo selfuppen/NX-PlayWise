@@ -933,6 +933,103 @@ static void test_usage_timeline_api(void)
     CHECK(strstr(response.body, "[21,1080]") != NULL);
 }
 
+static void test_extended_lan_apis(void)
+{
+    char issued_first[16384];
+    char code_a[16] = "";
+    cJSON *json, *arr, *codes;
+    fixture();
+
+    /* Auth and method gates on new read-only endpoints */
+    route("GET", "/api/v1/redemptions", "", NULL, false);
+    expect(401, "\"error_code\":600");
+    route("GET", "/api/v1/redemptions?", "", NULL, false);
+    expect(401, "\"error_code\":600");
+    route("GET", "/api/v1/activity", "", NULL, false);
+    expect(401, "\"error_code\":600");
+    route("GET", "/api/v1/calendars", "", NULL, false);
+    expect(401, "\"error_code\":600");
+    route("POST", "/api/v1/redemptions", "{}", NULL, false);
+    expect(405, "\"error_code\":101");
+    route("GET", "/?", "", NULL, false);
+    expect(404, "not_found");
+
+    handshake(SECRET, true, 200);
+    seed("app/ledger/redemption-history.jsonl",
+        "{\"version\":1,\"redeemed_at\":1783526000,\"day_index\":2380,\"token_version\":2,"
+        "\"grant_minutes\":30,\"effective_add_minutes\":30,\"remaining_after_available\":true,"
+        "\"remaining_after_minutes\":90}\n"
+        "{\"version\":1,\"redeemed_at\":1783526100,\"day_index\":2380,\"token_version\":3,"
+        "\"grant_minutes\":20,\"effective_add_minutes\":20,\"remaining_after_available\":true,"
+        "\"remaining_after_minutes\":110,\"passcode_id\":1,\"passcode_label\":\"Kid\"}\n");
+    seed("app/issued_nonces.json", "{\"version\":2,\"days\":{\"2380\":[1,2,3]}}");
+
+    signed_get("/api/v1/redemptions");
+    expect(200, "\"max_daily_nonces\":512");
+    CHECK(strstr(response.body, "\"issued_today_count\":3") != NULL);
+    CHECK(!strstr(response.body, ROTATED_SECRET) && !strstr(response.body, SECRET));
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    arr = cJSON_GetObjectItemCaseSensitive(json, "redemptions");
+    CHECK(cJSON_GetArraySize(arr) == 2 &&
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(arr, 0), "redeemed_at")->valuedouble == 1783526100.0);
+    cJSON_Delete(json);
+    signed_get("/api/v1/redemptions?limit=1");
+    expect(200, "\"token_version\":3");
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(json, "redemptions")) == 1);
+    cJSON_Delete(json);
+    signed_get("/api/v1/redemptions?");
+    expect(400, "\"error_code\":101");
+    signed_get("/api/v1/redemptions?limit=0");
+    expect(400, "\"error_code\":101");
+
+    for (unsigned i = 0; i < 15u; ++i) {
+        char line[256];
+        snprintf(line, sizeof(line), "{\"version\":1,\"occurred_at\":%u,\"day_index\":2380,"
+            "\"action\":\"today_add\",\"minutes\":5,\"effective_minutes\":5,\"grant_secret\":\"hidden\"}", i + 1u);
+        CHECK(mem.storage.vtable->append_line(&mem.storage, "app/activity/history.jsonl", line));
+    }
+    signed_get("/api/v1/activity?limit=10&offset=0");
+    expect(200, "\"has_more\":true");
+    CHECK(!strstr(response.body, "grant_secret"));
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(json, "activity")) == 10);
+    cJSON_Delete(json);
+    signed_get("/api/v1/activity?limit=10&offset=10");
+    expect(200, "\"has_more\":false");
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(json, "activity")) == 5);
+    cJSON_Delete(json);
+    signed_get("/api/v1/activity?limit=101");
+    expect(400, "\"error_code\":101");
+    signed_get("/api/v1/activity?offset=501");
+    expect(400, "\"error_code\":101");
+
+    signed_get("/api/v1/calendars");
+    expect(200, "\"active_option_id\":\"builtin-cn\"");
+    signed_get("/api/v1/calendars?year=2027");
+    expect(200, "\"year\":2027");
+    signed_get("/api/v1/calendars?year=2019");
+    expect(400, "\"error_code\":101");
+
+    /* issue_offline_code through LAN actions + idempotent retry + zero secret exposure */
+    action("lan-issue-1", "issue_offline_code", "{\"day_index\":2380,\"minutes\":30,\"count\":2}", DAY, "", false);
+    expect(200, "\"type\":\"issue_offline_code\"");
+    CHECK(!strstr(response.body, ROTATED_SECRET) && !strstr(response.body, SECRET));
+    snprintf(issued_first, sizeof(issued_first), "%s", response.body);
+    json = cJSON_ParseWithOpts(response.body, NULL, true);
+    codes = cJSON_GetObjectItemCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(json, "receipt"), "issued"), "codes");
+    CHECK(cJSON_IsArray(codes) && cJSON_GetArraySize(codes) == 2);
+    snprintf(code_a, sizeof(code_a), "%s", cJSON_GetStringValue(cJSON_GetArrayItem(codes, 0)));
+    CHECK(strlen(code_a) == 8u);
+    cJSON_Delete(json);
+
+    action("lan-issue-1", "issue_offline_code", "{\"day_index\":2380,\"minutes\":30,\"count\":2}", DAY, "", false);
+    expect(200, code_a);
+    CHECK(strcmp(response.body, issued_first) == 0);
+}
+
 int main(void)
 {
     test_parser();
@@ -940,6 +1037,7 @@ int main(void)
     test_api();
     test_snapshot_usage();
     test_usage_timeline_api();
+    test_extended_lan_apis();
     test_snapshot_activity_capacity();
     test_signed_rule_edits();
     test_pool();

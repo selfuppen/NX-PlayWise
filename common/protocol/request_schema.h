@@ -10,6 +10,8 @@
 #include "request_type.h"
 #include "../../third_party/cjson/cJSON.h"
 
+#define PTC_ISSUE_OFFLINE_CODE_MAX_COUNT 5u
+
 typedef struct {
     PtcRequestType type;
     char request_id[80];
@@ -51,6 +53,11 @@ typedef struct {
         uint16_t minutes;
         char label[PTC_PASSCODE_LABEL_SIZE];
     } activity_log;
+    struct {
+        uint16_t day_index;
+        uint16_t minutes;
+        uint8_t count;
+    } issue_offline_code;
 #ifdef PLAYWISE_DEVICE_LAB
     char lab_mode[32];
     char phase[32];

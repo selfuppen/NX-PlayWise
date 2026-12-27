@@ -30,6 +30,12 @@ bool ptc_net_build_usage_timeline_json(PtcStorage *storage, const char *app_root
     uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size);
 bool ptc_net_build_passcodes_json(PtcStorage *storage, const char *app_root,
     uint16_t today, PtcNetSnapshotScratch *scratch, char *out, size_t size);
+bool ptc_net_build_redemptions_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, unsigned limit, PtcNetSnapshotScratch *scratch, char *out, size_t size);
+bool ptc_net_build_activity_json(PtcStorage *storage, const char *app_root,
+    unsigned limit, unsigned offset, PtcNetSnapshotScratch *scratch, char *out, size_t size);
+bool ptc_net_build_calendars_json(PtcStorage *storage, const char *app_root,
+    uint16_t today, uint16_t requested_year, PtcNetSnapshotScratch *scratch, char *out, size_t size);
 bool ptc_net_receipt_validate(const char *receipt, const char *request_id, bool raw, PtcRequestType *type);
 
 #endif

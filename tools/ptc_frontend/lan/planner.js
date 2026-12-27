@@ -15,22 +15,23 @@ function usageSeries(snapshot) {
   return valid(data?.direct) && valid(data?.estimate) ? data : null;
 }
 
-function calendarPlan(snapshot, rules, day) {
+function calendarPlan(snapshot, rules, day, calendarLookup = null) {
   const {state, rules_summary: raw = {}} = snapshot;
   const today = day === state.day_index;
   const forecast = (today && raw.today) || state.forecast?.find(row => row.day_index === day);
-  // A weekly quota alone cannot identify a holiday. Only apply a reported classification.
-  const type = (today && state.calendar_day_type) || forecast?.rule_source;
-  const covered = Boolean((today && state.calendar_covered) || forecast?.calendar_covered);
+  const calHit = calendarLookup?.get(day) ?? null;
+  // A weekly quota alone cannot identify a holiday. Only apply a reported classification or fetched calendar.
+  const type = (today && state.calendar_day_type) || calHit?.type || forecast?.rule_source;
+  const covered = Boolean((today && state.calendar_covered) || calHit?.covered || forecast?.calendar_covered);
   const quota = forecast || (raw.week?.length === 7 ? resolveQuotaForDay(rules, day, covered, type) : null);
   const school = raw.school?.days?.length === 7 ? resolveSchoolForDay(rules.school, day, covered, type).windows : null;
   const bedtime = raw.bedtime_week?.length === 7 && rules.bedtime.enabled ?
     resolveBedtimeForStartDay(rules.bedtime, day, covered, type).window : null;
-  return {quota, forecast: Boolean(forecast), school, bedtime};
+  return {quota, forecast: Boolean(forecast), school, bedtime, calHit};
 }
 
 function renderPlanner(snapshot, selected, selectDay, ui) {
-  const {t, element, ruleButton, minutes, windowText, $, weekdays, language} = ui;
+  const {t, element, ruleButton, minutes, windowText, $, weekdays, language, calendarLookup} = ui;
   const today = snapshot.state.day_index;
   const rules = draftFromSnapshot(snapshot);
   const data = usageSeries(snapshot);
@@ -63,12 +64,20 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
         button.style.setProperty("--usage-pct", `${Math.min(100, Math.round(100 * recorded / maxPast))}%`);
       }
     } else {
-      const plan = calendarPlan(snapshot, rules, day);
+      const plan = calendarPlan(snapshot, rules, day, calendarLookup);
       value = amount(plan.quota);
       label = t(plan.forecast ? "consoleForecast" : "ruleEstimate") + " · " +
         (value === "∞" ? t("unlimited") : minutes(plan.quota?.minutes));
       button.classList.toggle("forecast", plan.forecast);
       button.classList.toggle("projected", !plan.forecast);
+    }
+    const calEntry = calendarLookup?.get(day);
+    if (calEntry?.type === "statutory_holiday") {
+      button.dataset.cal = "holiday";
+      label += " · " + (calEntry.name ? t("calendarHoliday") + " " + calEntry.name : t("calendarHoliday"));
+    } else if (calEntry?.type === "makeup_workday") {
+      button.dataset.cal = "makeup";
+      label += " · " + t("calendarMakeup");
     }
     button.setAttribute("aria-label", date + " · " + label);
     button.append(element("strong", "", String(day - first + 1)), element("small", "", value));
@@ -86,9 +95,14 @@ function renderPlanner(snapshot, selected, selectDay, ui) {
     }
   }
   if (selected >= today) {
-    const {quota, forecast, school, bedtime} = calendarPlan(snapshot, rules, selected);
+    const {quota, forecast, school, bedtime, calHit} = calendarPlan(snapshot, rules, selected, calendarLookup);
     const source = quota?.rule_source || quota?.source;
     const limit = amount(quota) === "∞" ? t("unlimited") : minutes(quota?.minutes);
+    if (calHit?.type === "statutory_holiday") {
+      detail.append(fact("calendarHoliday", calHit.name || t("calendarHoliday")));
+    } else if (calHit?.type === "makeup_workday") {
+      detail.append(fact("calendarMakeup", t("calendarMakeup")));
+    }
     detail.append(fact(forecast ? "consoleForecast" : "ruleEstimate", source ? limit + " · " + t(source) : limit),
       fact("school", school ? school.map(span => windowText(...span)).join(" · ") || t("noWindow") : t("unknown")),
       fact("bedtime", bedtime?.enabled ? windowText(bedtime.start_minute, bedtime.end_minute) +

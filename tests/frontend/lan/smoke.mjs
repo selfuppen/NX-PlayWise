@@ -190,13 +190,16 @@ async function checkConflict(first, second) {
 async function checkPasscodes(page, disabled = false) {
   await page.locator("#passcodes-tab").click();
   await page.locator("#passcodes-view").waitFor();
+  await page.locator("#onetime-section").waitFor();
   await page.locator("#passcodes-count", {hasText: "2 / 8"}).waitFor();
   await page.locator("#passcodes-list .passcode-card").first().waitFor();
+  await page.locator("#redemptions-list .redemption-item").first().waitFor();
   const initialText = await page.locator("#passcodes-list").innerText();
   assert.ok(initialText.includes("••••••••"), "passcode digits must be masked by default");
   assert.ok(!initialText.includes("11223344"), "passcode digits must not leak while masked");
 
   if (disabled) {
+    assert.ok(await page.locator("#issue-code-btn").isDisabled(), "onetime issue must be disabled under protection");
     assert.ok(await page.locator("#passcodes-new").isDisabled(), "new passcode must be disabled under protection");
     const firstCard = page.locator("#passcodes-list .passcode-card").first();
     assert.ok(await firstCard.getByRole("button", {name: "编辑"}).isDisabled());
@@ -207,6 +210,29 @@ async function checkPasscodes(page, disabled = false) {
     await firstCard.locator(".badge", {hasText: "已停用"}).waitFor();
     return;
   }
+
+  // Test segmented filter tabs
+  await page.locator('#codes-filter button[data-codes-filter="onetime"]').click();
+  assert.ok(await page.locator("#onetime-section").isVisible());
+  assert.ok(await page.locator("#recurring-section").isHidden());
+  assert.ok(await page.locator("#redemptions-section").isHidden());
+
+  // Issue single code for today
+  await page.locator('#onetime-minute-presets button[data-ot-min="30"]').click();
+  await submit(page, "#issue-code-btn", "issue_offline_code");
+  await page.locator("#issued-codes-result").waitFor();
+  assert.equal(await page.locator("#issued-codes-list .issued-code-item").count(), 1);
+  // Issue batch of 2 codes for tomorrow
+  await page.locator('#onetime-date-mode button[data-ot-date="tomorrow"]').click();
+  await page.locator('#onetime-count-group button[data-ot-count="2"]').click();
+  await submit(page, "#issue-code-btn", "issue_offline_code");
+  assert.equal(await page.locator("#issued-codes-list .issued-code-item").count(), 3);
+  await page.locator("#issued-clear").click();
+  assert.ok(await page.locator("#issued-codes-result").isHidden());
+
+  await page.locator('#codes-filter button[data-codes-filter="all"]').click();
+  assert.ok(await page.locator("#recurring-section").isVisible());
+  assert.ok(await page.locator("#redemptions-section").isVisible());
 
   await page.locator("#passcodes-toggle-digits").click();
   assert.ok((await page.locator("#passcodes-list").innerText()).includes("11223344"));
@@ -256,6 +282,10 @@ export async function runSmoke(browser, links, errors) {
   await first.close();
   await second.close();
   console.log("PASS concurrent rule edits, draft protection and forget pairing");
+
+  const extPage = await paired("extended");
+  await checkExtendedFeatures(extPage);
+  await extPage.close();
 
   for (const [scenario, button, type, code, message] of [
     ["bedtime", "#bedtime-action", "skip_bedtime", 317, "就寝限制"],
@@ -340,4 +370,51 @@ async function checkPinLogin(browser, links, errors) {
   assert.ok(await page.evaluate(() => sessionStorage.getItem("playwise.lan.pin-session.v1") === null));
   await page.close();
   console.log("PASS welcome PIN login, sessionStorage reload, signed action and sign out");
+}
+
+async function checkExtendedFeatures(page) {
+  await page.locator("#today-tab").click();
+  // Skip next bedtime/school window ahead of time and undo
+  await submit(page, "#bedtime-action", "skip_bedtime");
+  await submit(page, "#bedtime-action", "clear_bedtime_skip");
+  await submit(page, "#school-action", "skip_school");
+  await submit(page, "#school-action", "clear_school_skip");
+
+  // Activity keyword search & CSV export button
+  const totalRows = await page.locator("#activity-list li").count();
+  assert.ok(totalRows >= 1);
+  await page.locator("#activity-search").fill("加时");
+  assert.ok(await page.locator("#activity-list li").count() >= 1);
+  await page.locator("#activity-search").fill("no-matching-keyword-xyz");
+  assert.equal(await page.locator("#activity-list li").count(), 0);
+  assert.ok(await page.locator("#no-activity").isVisible());
+  await page.locator("#activity-search").fill("");
+  assert.equal(await page.locator("#activity-list li").count(), totalRows);
+  await page.locator("#activity-export-csv").click();
+
+  // Health dialog from settings drawer
+  await page.locator("#settings").click();
+  await page.locator("#open-health").click();
+  await page.locator("#health-dialog").waitFor();
+  assert.ok((await page.locator("#health-content").innerText()).length > 0);
+  await page.locator("#close-health").click();
+
+  // Calendar panel year navigation and region switch with confirmation dialog
+  await page.locator("#planner-tab").click();
+  await page.locator("#calendar-body .calendar-group").first().waitFor();
+  const initialYear = await page.locator("#calendar-year-label").innerText();
+  await page.locator("#calendar-next-year").click();
+  assert.notEqual(await page.locator("#calendar-year-label").innerText(), initialYear);
+  await page.locator("#calendar-prev-year").click();
+  assert.equal(await page.locator("#calendar-year-label").innerText(), initialYear);
+  await page.locator("#calendar-select").selectOption("demo-jp");
+  await page.locator("#calendar-activate").click();
+  await page.locator("#calendar-confirm-dialog").waitFor();
+  await submit(page, "#calendar-confirm-ok", "activate_holiday_calendar");
+  await page.locator("#calendar-active-badge").filter({hasText: "日本"}).waitFor();
+  await page.locator("#calendar-select").selectOption("builtin-cn");
+  await page.locator("#calendar-activate").click();
+  await page.locator("#calendar-confirm-dialog").waitFor();
+  await submit(page, "#calendar-confirm-ok", "activate_holiday_calendar");
+  console.log("PASS extended features: next-window skip, activity search/CSV, health dialog, calendar switch");
 }

@@ -5587,6 +5587,187 @@ static void test_power_ledger(void)
         "a monotonic regression only rebuilds the baseline");
 }
 
+static void test_issue_offline_code(void)
+{
+    PtcMemStorage mem;
+    PtcPctlStub pctl;
+    PtcFakeTime fake_time;
+    PtcSysmodule sysmodule;
+    char request[512];
+    char result[6144];
+    char issued_json[16384];
+    char activity_text[8192];
+    char code1[9] = "", code_batch[3][9] = {"", "", ""};
+    char full_nonces[4096];
+    size_t pos = 0;
+    cJSON *parsed, *issued, *codes_arr;
+    int i;
+
+    ptc_mem_storage_init(&mem);
+    ptc_pctl_stub_init(&pctl);
+    pctl.model_elapsed_time = true;
+    pctl.configured_minutes = 60;
+    pctl.played_minutes_today = 10;
+    pctl.status.limited_today = true;
+    pctl.status.unrestricted_today = false;
+    pctl.status.remaining_available = true;
+    pctl.status.remaining_minutes = 50;
+    pctl.status.configured_minutes_available = true;
+    pctl.status.configured_minutes = 60;
+    pctl.status.play_timer_enabled = true;
+    ptc_fake_time_init(&fake_time, 1783526401, 2380, 720);
+    ptc_sysmodule_init(&sysmodule, "app", &mem.storage, &pctl.pctl, &fake_time.provider);
+    seed_release_setup(&mem);
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/setup.json",
+        "{\"version\":1,\"phase\":\"active\",\"compatibility_status\":\"verified\",\"restriction_cleared\":true,"
+        "\"snapshot_available\":true,\"activate_after\":0,\"last_error\":\"\"}"), "seed active setup for issue");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/config.json",
+        "{\"version\":1,\"device_id\":\"kid-switch\",\"max_add_minutes\":120}"), "seed config for issue");
+
+    /* 1. Issue single code for today */
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-1\",\"type\":\"issue_offline_code\","
+        "\"created_at\":1,\"payload\":{\"day_index\":2380,\"minutes\":30,\"count\":1}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-1.json", request), "queue single issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "single issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-1.json", result, sizeof(result)),
+        "read single issue result");
+    check_int(ptc_result_validate(result), PTC_ERR_OK, "single issue receipt valid");
+    parsed = cJSON_Parse(result);
+    issued = cJSON_GetObjectItemCaseSensitive(parsed, "issued");
+    codes_arr = cJSON_GetObjectItemCaseSensitive(issued, "codes");
+    check_true(cJSON_IsArray(codes_arr) && cJSON_GetArraySize(codes_arr) == 1 &&
+        cJSON_GetObjectItemCaseSensitive(issued, "issued_count")->valueint == 1 &&
+        cJSON_GetObjectItemCaseSensitive(issued, "remaining_nonces")->valueint == 511 &&
+        strlen(cJSON_GetStringValue(cJSON_GetArrayItem(codes_arr, 0))) == 8u,
+        "single issue returns 1 valid 8-digit code and updated quota");
+    snprintf(code1, sizeof(code1), "%s", cJSON_GetStringValue(cJSON_GetArrayItem(codes_arr, 0)));
+    cJSON_Delete(parsed);
+
+    /* 2. Issue batch of 3 codes for tomorrow */
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-batch\",\"type\":\"issue_offline_code\","
+        "\"created_at\":2,\"payload\":{\"day_index\":2381,\"minutes\":15,\"count\":3}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-batch.json", request), "queue batch issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "batch issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-batch.json", result, sizeof(result)),
+        "read batch issue result");
+    parsed = cJSON_Parse(result);
+    issued = cJSON_GetObjectItemCaseSensitive(parsed, "issued");
+    codes_arr = cJSON_GetObjectItemCaseSensitive(issued, "codes");
+    check_true(cJSON_GetArraySize(codes_arr) == 3 &&
+        cJSON_GetObjectItemCaseSensitive(issued, "issued_count")->valueint == 3 &&
+        cJSON_GetObjectItemCaseSensitive(issued, "remaining_nonces")->valueint == 509,
+        "batch issue returns 3 codes");
+    for (i = 0; i < 3; ++i) {
+        snprintf(code_batch[i], sizeof(code_batch[i]), "%s",
+            cJSON_GetStringValue(cJSON_GetArrayItem(codes_arr, i)));
+    }
+    check_true(strcmp(code_batch[0], code_batch[1]) != 0 &&
+        strcmp(code_batch[0], code_batch[2]) != 0 &&
+        strcmp(code_batch[1], code_batch[2]) != 0, "batch codes are distinct");
+    cJSON_Delete(parsed);
+
+    /* 3. Verify issued_nonces.json v2 format & activity audit redaction */
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/issued_nonces.json",
+        issued_json, sizeof(issued_json)) &&
+        strstr(issued_json, "\"version\":2") &&
+        strstr(issued_json, "\"2380\"") && strstr(issued_json, "\"2381\""),
+        "issued_nonces.json persisted in v2 format");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/activity/history.jsonl",
+        activity_text, sizeof(activity_text)) &&
+        strstr(activity_text, "\"action\":\"grant_lan_issue\"") &&
+        !strstr(activity_text, code1) && !strstr(activity_text, code_batch[0]) &&
+        !strstr(activity_text, "0123456789abcdef0123456789abcdef"),
+        "activity records grant_lan_issue without leaking codes or secret");
+
+    /* 4. Redeem issued code once, reject replay with used_token */
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"redeem-issued\",\"type\":\"offline_code\","
+        "\"created_at\":3,\"payload\":{\"code\":\"%s\"}}", code1);
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/redeem-issued.json", request), "queue redeem issued");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "redeem issued processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/redeem-issued.json",
+        result, sizeof(result)) && strstr(result, "\"status\":\"ok\""),
+        "issued code redeems cleanly");
+
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"redeem-again\",\"type\":\"offline_code\","
+        "\"created_at\":4,\"payload\":{\"code\":\"%s\"}}", code1);
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/redeem-again.json", request), "queue replay redeem");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "replay redeem processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/redeem-again.json",
+        result, sizeof(result)) && strstr(result, "\"code\":206") &&
+        strstr(result, "\"reason\":\"used_token\""), "replaying issued code returns 206");
+
+    /* 5. Validation & failure paths */
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-past\",\"type\":\"issue_offline_code\","
+        "\"created_at\":5,\"payload\":{\"day_index\":2379,\"minutes\":15,\"count\":1}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-past.json", request), "queue past date issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "past date issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-past.json",
+        result, sizeof(result)) && strstr(result, "\"code\":205"), "past date returns 205");
+
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-cap\",\"type\":\"issue_offline_code\","
+        "\"created_at\":6,\"payload\":{\"day_index\":2380,\"minutes\":150,\"count\":1}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-cap.json", request), "queue over-cap issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "over-cap issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-cap.json",
+        result, sizeof(result)) && strstr(result, "\"code\":207"), "over max_add_minutes returns 207");
+
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-bad-tier\",\"type\":\"issue_offline_code\","
+        "\"created_at\":7,\"payload\":{\"day_index\":2380,\"minutes\":7,\"count\":1}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-bad-tier.json", request), "queue invalid tier issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "invalid tier issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-bad-tier.json",
+        result, sizeof(result)) && strstr(result, "\"code\":101"), "invalid tier returns 101");
+
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/flags/disable.flag", "test\n"),
+        "set disable flag");
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-dis\",\"type\":\"issue_offline_code\","
+        "\"created_at\":8,\"payload\":{\"day_index\":2380,\"minutes\":15,\"count\":1}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-dis.json", request), "queue disabled issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "disabled issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-dis.json",
+        result, sizeof(result)) && strstr(result, "\"code\":300"), "disable flag returns 300");
+    check_true(mem.storage.vtable->remove_path(&mem.storage, "app/flags/disable.flag"),
+        "clear disable flag");
+
+    /* 6. Quota exhaustion (510 issued, request 3 -> 217 and original file preserved) */
+    pos = (size_t)snprintf(full_nonces, sizeof(full_nonces), "{\"version\":2,\"days\":{\"2382\":[");
+    for (i = 0; i < 510; ++i) {
+        pos += (size_t)snprintf(full_nonces + pos, sizeof(full_nonces) - pos, "%s%d", i == 0 ? "" : ",", i);
+    }
+    (void)snprintf(full_nonces + pos, sizeof(full_nonces) - pos, "]}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage, "app/issued_nonces.json", full_nonces),
+        "seed 510 issued nonces");
+    snprintf(request, sizeof(request),
+        "{\"version\":1,\"request_id\":\"issue-exhaust\",\"type\":\"issue_offline_code\","
+        "\"created_at\":9,\"payload\":{\"day_index\":2382,\"minutes\":15,\"count\":3}}");
+    check_true(mem.storage.vtable->write_text_atomic(&mem.storage,
+        "app/inbox/pending/issue-exhaust.json", request), "queue quota exhaust issue");
+    check_int(ptc_sysmodule_process_all(&sysmodule), 1, "quota exhaust issue processed");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/results/issue-exhaust.json",
+        result, sizeof(result)) && strstr(result, "\"code\":217") &&
+        strstr(result, "\"reason\":\"offline_code_quota_exhausted\""),
+        "quota exhaustion returns 217");
+    check_true(mem.storage.vtable->read_text(&mem.storage, "app/issued_nonces.json",
+        issued_json, sizeof(issued_json)) && strcmp(issued_json, full_nonces) == 0,
+        "quota exhaustion leaves issued_nonces.json untouched");
+}
+
 #include "test_result_polling.inc"
 
 #include "test_passcodes.inc"
@@ -5671,6 +5852,7 @@ int main(void)
     test_restore_exhausted_weekly_limit_accepts_transient_restriction();
     test_pctl_stub_unrestricted_snapshot_round_trip();
     test_offline_code_preview_is_non_consuming();
+    test_issue_offline_code();
     test_daily_passcodes();
     test_redemption_history_transaction_and_clear();
     test_play_timer_layout();
